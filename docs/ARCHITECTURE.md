@@ -1,6 +1,9 @@
 # Architecture Baseline
 
-Status: proposed baseline; implementation details must be validated against the exact MyGo version in `go.mod`.
+Status: baseline, partly verified. MyGo **v0.11.1** is the audited platform
+(`docs/research/MYGO_EDITOR_AUDIT.md`); the parser boundary is decided in
+`docs/decisions/0003-markdown-parser-boundary.md`. Sections marked
+**UNVERIFIED** still need the M0 spike or a later ADR.
 
 ## 1. Source-First Data Flow
 
@@ -31,7 +34,7 @@ All parser, projection and layout output is derived state. The buffer is authori
 ## 2. Responsibilities
 
 - `document/`: document lifecycle and a narrow adapter around the verified MyGo editor Buffer. Do not duplicate the Buffer or undo stack without an ADR.
-- `markdown/`: Markdown parsing, syntax nodes, source ranges and parser invalidation. Keep this package independent of MyGo UI.
+- `markdown/`: Markdown parsing, syntax nodes, source ranges and parser invalidation. Its public API must stay independent of MyGo; internally it wraps MyGo's parser (ADR 0003), so no MyGo type may leak through it.
 - `projection/`: convert syntax + caret/selection state into visual decorations/replacements/blocks. Never mutate the source.
 - `editor/`: editor controller, commands and mapping between user operations and source-buffer transactions.
 - `layout/`: only custom layout behavior not already supplied by MyGo.
@@ -41,35 +44,53 @@ The exact package layout may change after the MyGo audit. Avoid creating empty a
 
 ## 3. MyGo Integration Strategy
 
-Audit the exact dependency version and source before implementation. Candidate capabilities documented by MyGo `ui/editor` include:
+Verified against `github.com/egoist/mygo v0.11.1`; citations are in
+`docs/research/MYGO_EDITOR_AUDIT.md`. The projection surface is exactly four primitives:
 
-- Buffer and editor state.
-- Selection/caret management and editor commands.
-- `SetReplacements` for showing ranges as text, elements or nothing.
-- `SetBlocks` for elements between lines.
-- `SetLineStyles` for line-specific typography.
-- Viewport-oriented layout/painting.
+- `editor.Buffer` — the authoritative source text: UTF-8 byte offsets, per-line line endings,
+  undo/redo, `Transact` for one-step commands, `Snapshot` + `Version` for immutable reads.
+- `SetReplacements` — show a byte range as text, an element, or nothing. The source bytes remain
+  in the buffer; carets step over a range as one character and an empty range costs no step.
+- `SetBlocks` — an element between lines, used to stand in for whole lines hidden by an empty
+  replacement (table, image). This is the only way to render anything taller than one row.
+- `SetLineStyles` — per-line font and line height, for headings.
 
-These are candidate primitives, not proof that all Typora interactions work. In particular, test hidden ranges, cursor movement, selection crossing replacements, IME composition, undo/redo and update timing.
+`Selection` is byte offsets; IME composition, undo grouping and viewport-bounded layout are the
+editor's responsibility and are verified by upstream tests. What is **not** provided and must be
+ours: the projection itself, its version guard, and any copy filtering.
+
+Do not assume the editor renders a rich document: replacements are one row high, blocks are
+stand-ins for hidden lines, and line styles carry typography only (no colour, no padding).
 
 ## 4. Source Coordinates
 
-Choose and document a canonical source coordinate system. The initial candidate is UTF-8 byte offsets because Go strings and many parser APIs use byte indices. This does **not** mean cursor movement advances one byte.
-
-Explicitly distinguish:
+Canonical coordinate: **UTF-8 byte offset**, matching `editor.Buffer` (`Pos{Line, Col}` with
+`Col` in bytes) and the parser's `Block.Start/End` and `Inline.Start/End`. The only second
+coordinate the application owns is the **line index**. Explicitly distinguish:
 
 - UTF-8 byte offset: source slicing and parser ranges.
 - Unicode scalar/rune index: code-point iteration.
 - Grapheme cluster: user-perceived character movement/deletion.
-- UTF-16 offset: APIs that require it.
+- UTF-16 offset: only at an OS or clipboard boundary that actually demands it. None exists today.
 
-All conversions must be explicit and tested with CJK, emoji, combining marks, ZWJ sequences and mixed line endings. Confirm MyGo's actual offset contract before relying on it.
+Verified: the editor's cursor motion, word motion, backspace and IME commit are grapheme-aware
+internally while every public offset is bytes, so the application never converts between grapheme
+positions and offsets. Keep it that way. Tests must cover CJK, emoji, combining marks, ZWJ
+sequences and mixed line endings.
 
 ## 5. Parser Strategy
 
-Start with a correctness-first parser baseline and a narrow syntax subset. Goldmark can be evaluated as the Go parser/reference implementation. Preserve source fidelity deliberately: AST alone may not retain every formatting choice, delimiter or whitespace detail needed by an editor. Decide whether a CST, token/trivia side table, or source-slice strategy is required through an ADR.
+Decided in ADR 0003: parse with MyGo's `ui/markdown/parser` behind the local `markdown` package.
+It returns byte ranges that **include delimiters** for every block and inline, decoded text
+alongside the raw range, `Block.Open` for incomplete input and `Inline.Pending` for a link being
+typed. Goldmark is not a runtime dependency; it is at most a conformance oracle in a separate
+test tool.
 
-Incremental parsing is a later optimization. A safe implementation must:
+The M0 subset is headings, emphasis/strong, code spans, links and bullet lists. Tables, images
+and fenced code blocks stay source until M2, where they become blocks.
+
+Incremental parsing is a later optimization; the parser exposes `Document.Edit`. A safe
+implementation must:
 
 - Receive a precise edit description and source document version.
 - Determine a conservative dirty region.
@@ -88,7 +109,20 @@ Projection computes how source ranges appear without changing source. It must ac
 - Replacements that render visible text or widgets.
 - Mapping hit-test and visual caret positions back to source positions.
 
-Do not assume that `SetReplacements` alone solves mapping semantics. Prove it in an executable spike.
+Verified behaviour that the projection relies on: the editor keeps the source bytes behind a
+replacement, steps carets over it as one character, skips empty ranges entirely, moves ranges
+through edits, and reuses unchanged line layouts, so emitting the full document's replacements
+every frame is the intended usage. What it does **not** do: clamp a programmatic selection out of
+a hidden range, and keep a hidden range out of a copied selection.
+
+**UNVERIFIED — reveal granularity.** The shipped example reveals by caret *line*
+(`examples/code-editor/preview.go`); Silkdown documents Typora as revealing by *block* and
+Obsidian by *line*. The product targets Typora, so the spike must compare line-granularity,
+block-granularity and span-adjacent reveal on the same fixture and the result must be recorded in
+an ADR before M1.
+
+**Open — copy semantics.** Copy yields source bytes including hidden markers. Typora copies
+rendered text. Decide before M1.
 
 ## 7. Editing Transactions
 

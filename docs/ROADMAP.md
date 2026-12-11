@@ -4,17 +4,24 @@ Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. 
 
 ## M0 — Feasibility and editor spike
 
-Status: Proposed
+Status: Ready — issue draft `docs/issues/0001-m0-live-preview-spike.md` awaits approval.
 
-- [ ] Audit the exact MyGo `ui/editor` version and APIs.
-- [ ] Build a minimal Native window with a Markdown source buffer.
-- [ ] Prove heading and bold marker projection.
-- [ ] Verify caret reveal/hide and selection mapping.
-- [ ] Verify typing, deletion, undo/redo and CJK IME.
-- [ ] Verify save/reopen source fidelity.
+- [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1).
+  Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`.
+- [x] Audit Markdown parser options and fix the parser boundary (ADR 0003).
+  Evidence: `docs/research/MARKDOWN_ENGINE_RESEARCH.md`.
+- [ ] Create `go.mod` pinning `github.com/egoist/mygo v0.11.1`; no other direct dependencies.
+- [ ] Build a minimal Native window with a Markdown source buffer opened from a file path.
+- [ ] Prove heading, bold/italic, inline-code and link marker projection from parser spans.
+- [ ] Record the reveal-granularity decision and the copy-semantics decision in ADRs.
+- [ ] Verify caret reveal/hide, selection mapping and deletion next to hidden markers.
+- [ ] Verify typing, deletion, undo/redo and CJK IME, including composition next to a marker.
+- [ ] Verify save/reopen byte fidelity for LF, CRLF, mixed endings, missing final newline, CJK,
+      emoji/ZWJ and combining marks.
 - [ ] Record limitations and decide whether MyGo needs an upstream extension or local adapter.
 
-Exit condition: a small, tested end-to-end slice works without a second authoritative rich-text model.
+Exit condition: a small, tested end-to-end slice works without a second authoritative rich-text
+model, and the two open interaction decisions are written down.
 
 ## M1 — Core Markdown editing
 

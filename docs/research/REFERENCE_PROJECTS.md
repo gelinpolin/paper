@@ -54,3 +54,21 @@ When an agent studies a reference project, it must record:
 4. What cannot be reused directly and why.
 5. License and dependency implications if code reuse is proposed.
 6. Tests or a spike needed to validate the idea locally.
+
+## Audit Log
+
+| Date | Reference | Version inspected | Output |
+|---|---|---|---|
+| 2026-12-12 | MyGo | `v0.11.1` (also `v0.10.0`, `v1.0.0-beta.11`) | `MYGO_EDITOR_AUDIT.md` |
+| 2026-12-12 | MyGo Markdown parser | `v0.11.1`, `ui/markdown/parser` | `MARKDOWN_ENGINE_RESEARCH.md` §3 |
+| 2026-12-12 | Goldmark | `v1.8.7` | `MARKDOWN_ENGINE_RESEARCH.md` §4 |
+| 2026-12-12 | Cindermark | `0.3.0` (docs.rs / crates.io) | `MARKDOWN_ENGINE_RESEARCH.md` §5 |
+| 2026-12-12 | CodeMirror 6 / Silkdown | current docs and repo sources | `MARKDOWN_ENGINE_RESEARCH.md` §6 |
+
+Notes recorded during the audit:
+
+- Silkdown is a CodeMirror 6 live-preview extension for Typora/Obsidian-style editing, not a
+  ProseMirror editor; it explicitly exists to keep the Markdown source as the document.
+- CodeMirror offsets are UTF-16 code units. Do not port any offset arithmetic; only concepts.
+- Cindermark's declared GitHub repository returned 404 during the audit, so its claims rest on
+  Rustdoc and the crate-hosted README.
