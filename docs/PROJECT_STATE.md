@@ -16,8 +16,9 @@
 
 - Overall phase: Bootstrap complete → first spike not started.
 - Active milestone: M0 — Feasibility and editor spike.
-- Active GitHub Issue: **none created**; draft ready at `docs/issues/0001-m0-live-preview-spike.md`
-  and awaiting approval.
+- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** — M0 spike, labelled
+  `enhancement`, created 2026-12-13. Local source of record:
+  `docs/issues/0001-m0-live-preview-spike.md`.
 - Active branch: `main`.
 - Working tree: clean; this session's documentation is the tip commit of `main` (not pushed).
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -65,9 +66,8 @@ window, and record the reveal-granularity and copy-semantics observations in an 
 
 ## Blockers / Unknowns
 
-- **Module path**: `github.com/gelinpolin/paper`, derived from the git remote
-  (`https://github.com/gelinpolin/paper.git`, private, issues enabled, no issues, no milestones).
-  Record it in `go.mod` when the spike starts; confirm before any push.
+- **Module path**: `github.com/gelinpolin/paper` — **confirmed by the user 2026-12-13**. Use it in
+  `go.mod`.
 - **Reveal granularity** (Typora-block vs caret-line vs span-adjacent) is unverified: M0 decides.
 - **Copy semantics** (source with markers vs rendered text) is undecided: decide before M1.
 - **Composition inside a replacement** has no upstream test: M0 must try it with a real IME.

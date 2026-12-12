@@ -4,7 +4,8 @@ Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. 
 
 ## M0 — Feasibility and editor spike
 
-Status: Ready — issue draft `docs/issues/0001-m0-live-preview-spike.md` awaits approval.
+Status: Ready — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1)
+(draft: `docs/issues/0001-m0-live-preview-spike.md`); no implementation session has started.
 
 - [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1, re-checked at v1.0.0-beta.12).
   Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`.

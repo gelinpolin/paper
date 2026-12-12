@@ -1,7 +1,11 @@
 # M0 Spike — Single-File Live Preview over MyGo v1.0.0-beta.12
 
-- Status: **Draft for approval — not created on GitHub.**
-- Milestone: M0
+- Status: **Approved 2026-12-13; tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1).**
+- Milestone: M0 (no GitHub milestone exists; tracked in `docs/ROADMAP.md`)
+
+> GitHub issue #1 is the tracker and the copy a Developer session claims. This file is the
+> repository copy of the approved scope, kept so the acceptance criteria survive independently of
+> the issue tracker. When the scope changes, update both.
 - Type: technical spike
 - Related: ADR 0001, ADR 0002 (verified), ADR 0003 (Proposed)
 - Evidence base: `docs/research/MYGO_EDITOR_AUDIT.md`,

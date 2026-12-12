@@ -12,7 +12,9 @@
 - Branch: `main` (prior commit: `431170c docs: establish AI-assisted project workflow`)
 - Remote: `main` → `https://github.com/gelinpolin/paper.git` (private; issues enabled, none open,
   no milestones)
-- Related Issue / PR: none created. Draft: `docs/issues/0001-m0-live-preview-spike.md`
+- Related Issue / PR: [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1)
+  (`enhancement`, open, created 2026-12-13); local copy:
+  `docs/issues/0001-m0-live-preview-spike.md`
 
 ## Outcome
 
@@ -29,6 +31,7 @@
     adapter as the safety boundary.
 - Partially completed: ADR 0003 is Proposed, to be accepted after the M0 spike.
 - Not started: any Go code, `go.mod`, window, spike.
+- Created: GitHub issue #1 with the approved scope and acceptance criteria.
 
 ## Evidence
 
@@ -41,6 +44,9 @@
   - `docs/ARCHITECTURE.md` (§3–§6)
   - `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands actually run (and results):
+  - `gh issue create -R gelinpolin/paper --title "M0 spike: single-file Live Preview over MyGo v1.0.0-beta.12" --body-file … --label enhancement`
+    → `https://github.com/gelinpolin/paper/issues/1`, state `OPEN`, label `enhancement`
+    (verified with `gh issue view 1 --json …`)
   - `go version` → `go1.27.4-X:nodwarf5 linux/amd64`
   - `go list -m -versions github.com/egoist/mygo` → at first pass latest stable `v0.11.1`, latest
     beta `v1.0.0-beta.11`; the re-evaluation found `v1.0.0-beta.12` (2026-12-12 09:44Z)
@@ -91,10 +97,11 @@
 
 ## Exact Next Action
 
-Ask the user to approve `docs/issues/0001-m0-live-preview-spike.md` (and whether to open it on
-GitHub). On approval, create `go.mod` — module `github.com/gelinpolin/paper`, requiring
-`github.com/egoist/mygo v1.0.0-beta.12` — and implement the spike in the order of its acceptance
-criteria, keeping `ui`/`style` imports inside the app shell.
+Start a Developer session on issue #1, following `docs/SESSION_PROTOCOL.md` and
+`agents/developer.md`: claim `docs/WORK_LOCK.md`, create `go.mod` — module
+`github.com/gelinpolin/paper`, requiring `github.com/egoist/mygo v1.0.0-beta.12` — and implement
+the spike in the order of the issue's acceptance criteria, keeping `ui`/`style` imports inside
+the app shell.
 
 ## Work Lock
 
