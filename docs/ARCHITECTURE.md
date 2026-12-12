@@ -1,9 +1,10 @@
 # Architecture Baseline
 
-Status: baseline, partly verified. MyGo **v1.0.0-beta.12** is the audited platform for M0
+Status: baseline, verified through the M0 spike. MyGo **v1.0.0-beta.12** is the audited platform
 (`docs/research/MYGO_EDITOR_AUDIT.md`); the parser boundary is decided in
-`docs/decisions/0003-markdown-parser-boundary.md`. Sections marked
-**UNVERIFIED** still need the M0 spike or a later ADR.
+`docs/decisions/0003-markdown-parser-boundary.md` and the reveal policy in
+`docs/decisions/0004-live-preview-reveal.md`. M0's code lives in `internal/markdown`,
+`internal/projection`, `internal/document`, `internal/editing` and `internal/shell`.
 
 ## 1. Source-First Data Flow
 
@@ -123,14 +124,15 @@ replacements is cheap. In the 1.0 engine that recomputation belongs in a `ui.Eff
 versions. What the editor does **not** do: clamp a programmatic selection out of a hidden range,
 and keep a hidden range out of a copied selection.
 
-**UNVERIFIED — reveal granularity.** The shipped example reveals by caret *line*
-(`examples/code-editor/preview.go`); Silkdown documents Typora as revealing by *block* and
-Obsidian by *line*. The product targets Typora, so the spike must compare line-granularity,
-block-granularity and span-adjacent reveal on the same fixture and the result must be recorded in
-an ADR before M1.
+**Decided — reveal granularity (ADR 0004).** Inline constructs reveal span by span: a construct's
+markers show when a selection touches its range, boundaries included, and hide otherwise.
+Headings and list markers span a line, so they reveal when the caret is on that line. Line- and
+block-granularity were implemented and compared (`projection.RevealLine`,
+`projection.RevealBlock`) and rejected: they show syntax the user is not editing.
 
-**Open — copy semantics.** Copy yields source bytes including hidden markers. Typora copies
-rendered text. Decide before M1.
+**Open — copy semantics.** M0 copies source bytes including hidden markers
+(`TestCopyCarriesSourceMarkers`). Typora copies rendered text. Decide in M1, without changing the
+source.
 
 ## 7. Editing Transactions
 

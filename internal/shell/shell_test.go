@@ -1,0 +1,147 @@
+package shell_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/shell"
+)
+
+// render draws a frame of the app without a window, which mounts the editor.
+func render(a *shell.App) { ui.Render(a.Mount, 900, 700, 1) }
+
+func newApp(t *testing.T, src string) *shell.App {
+	t.Helper()
+	a := shell.New(document.New("t.md", src))
+	render(a)
+	a.Apply()
+	render(a)
+	return a
+}
+
+// The projection hides exactly the markers, so the editor's own caret
+// behaviour carries the user across them as one step each.
+func TestCaretsStepOverMarkers(t *testing.T) {
+	a := newApp(t, "a **b** c")
+	st := a.State()
+	if got := len(st.Replacements()); got != 2 {
+		t.Fatalf("%d replacements, want 2", got)
+	}
+	st.Select(1, 1)
+	for _, want := range []int{4, 7, 8} {
+		if ok := st.Run(editor.MoveRight); !ok {
+			t.Fatalf("MoveRight at %d did nothing", st.Cursor())
+		}
+		if got := st.Cursor(); got != want {
+			t.Fatalf("right went to %d, want %d", got, want)
+		}
+	}
+	for _, want := range []int{5, 2, 1} {
+		st.Run(editor.MoveLeft)
+		if got := st.Cursor(); got != want {
+			t.Fatalf("left went to %d, want %d", got, want)
+		}
+	}
+}
+
+func TestSelectionCoversHiddenMarkers(t *testing.T) {
+	a := newApp(t, "a **b** c")
+	st := a.State()
+	st.Select(1, 1)
+	st.Run(editor.SelectRight)
+	if sel := st.Selection(); sel != (editor.Selection{Anchor: 1, Head: 4}) {
+		t.Fatalf("selection %+v", sel)
+	}
+}
+
+// Deleting beside a hidden marker deletes the visible character, not the
+// Markdown syntax.
+func TestBackspaceSkipsHiddenMarker(t *testing.T) {
+	a := newApp(t, "a **b** c")
+	st := a.State()
+	st.Select(4, 4)
+	st.Run(editor.Backspace)
+	if got := a.Document().Buffer().String(); got != "a**b** c" {
+		t.Fatalf("backspace left %q", got)
+	}
+}
+
+// A formatting command is one undo step, and undoing it restores the source,
+// the selection and the document's saved state.
+func TestToggleBoldIsOneUndoStep(t *testing.T) {
+	a := newApp(t, "abc")
+	st := a.State()
+	st.Select(0, 3)
+	a.ToggleBold()
+	if got := a.Document().Buffer().String(); got != "**abc**" {
+		t.Fatalf("toggled to %q", got)
+	}
+	if sel := st.Selection(); sel != (editor.Selection{Anchor: 2, Head: 5}) {
+		t.Fatalf("selection after toggle %+v", sel)
+	}
+	if !a.Document().Modified() {
+		t.Fatal("the document is not modified after a toggle")
+	}
+	st.Run(editor.Undo)
+	if got := a.Document().Buffer().String(); got != "abc" {
+		t.Fatalf("one undo left %q", got)
+	}
+	if sel := st.Selection(); sel != (editor.Selection{Anchor: 0, Head: 3}) {
+		t.Fatalf("selection after undo %+v", sel)
+	}
+	if a.Document().Modified() {
+		t.Fatal("undo back to the saved text left the document modified")
+	}
+}
+
+// The caret's own line decides what shows when the editor reports a caret:
+// a heading's "# " hides while the caret is elsewhere.
+func TestProjectionFollowsCaret(t *testing.T) {
+	a := newApp(t, "# Title\n\nbody\n")
+	st := a.State()
+	st.Select(len("# Title\n\nbody\n"), len("# Title\n\nbody\n"))
+	a.Apply()
+	if got := len(st.Replacements()); got != 1 {
+		t.Fatalf("%d replacements away from the heading, want 1", got)
+	}
+	st.Select(0, 0)
+	a.Apply()
+	if got := len(st.Replacements()); got != 0 {
+		t.Fatalf("%d replacements on the heading, want 0", got)
+	}
+}
+
+// Projection is derived state: dropping it and rebuilding from the buffer
+// gives the same result, and never touches the source.
+func TestApplyRebuildsFromSource(t *testing.T) {
+	a := newApp(t, "# Title\n\nA **bold** and *it*.\n")
+	first := a.State().Replacements()
+	before := a.Document().Buffer().String()
+
+	a.State().SetReplacements(nil)
+	a.State().SetLineStyles(nil)
+	a.Apply()
+
+	if got := a.State().Replacements(); !reflect.DeepEqual(first, got) {
+		t.Fatalf("rebuild differs:\n%+v\n%+v", first, got)
+	}
+	if got := a.Document().Buffer().String(); got != before {
+		t.Fatalf("projecting changed the source: %q", got)
+	}
+}
+
+// Copy takes the source bytes, markers included: a replacement hides text
+// without removing it from the buffer. ADR 0004 records the decision this
+// leaves open for M1, when copied text may need to lose its markers.
+func TestCopyCarriesSourceMarkers(t *testing.T) {
+	a := newApp(t, "A **bold** word.\n")
+	st := a.State()
+	st.Select(2, 10)
+	if got := st.SelectedText(); got != "**bold**" {
+		t.Fatalf("copied %q", got)
+	}
+}

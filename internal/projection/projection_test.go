@@ -1,0 +1,101 @@
+package projection_test
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/gelinpolin/paper/internal/markdown"
+	"github.com/gelinpolin/paper/internal/projection"
+)
+
+func ranges(rs []markdown.Range) string {
+	parts := make([]string, 0, len(rs))
+	for _, r := range rs {
+		parts = append(parts, fmt.Sprintf("%d:%d", r.Start, r.End))
+	}
+	return strings.Join(parts, " ")
+}
+
+// The fixture, with every construct on the second line, so a caret on it can
+// reveal all of them at once.
+const fixture = "# Title\n\nA **bold** and *it* and `code` and [link](u).\n"
+
+func TestHidesEveryMarkerWhenNoCaret(t *testing.T) {
+	d := markdown.Parse(fixture)
+	end := len(fixture)
+	res := projection.Build(d, []projection.Selection{{Anchor: end, Head: end}}, projection.RevealSpan)
+	want := "0:2 11:13 17:19 24:25 27:28 33:34 38:39 44:45 49:53"
+	if got := ranges(res.Hidden); got != want {
+		t.Fatalf("hidden %q, want %q", got, want)
+	}
+}
+
+// The three reveal modes, compared on one fixture. A caret inside "**a**"
+// leaves the other constructs alone in span mode, reveals the rest of its line
+// in line mode, and reveals the rest of its paragraph in block mode.
+func TestRevealModes(t *testing.T) {
+	const src = "**a** *b*\n*y* z\n"
+	d := markdown.Parse(src)
+	sels := []projection.Selection{{Anchor: 1, Head: 1}}
+	for _, tc := range []struct {
+		mode projection.Mode
+		want string
+	}{
+		{projection.RevealSpan, "6:7 8:9 10:11 12:13"},
+		{projection.RevealLine, "10:11 12:13"},
+		{projection.RevealBlock, ""},
+	} {
+		t.Run(tc.mode.String(), func(t *testing.T) {
+			if got := ranges(projection.Build(d, sels, tc.mode).Hidden); got != tc.want {
+				t.Fatalf("hidden %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A caret at either end of a construct counts as being on it, so stepping off
+// a word shows its markers instead of leaving a stale hiding.
+func TestRevealIsInclusiveAtEdges(t *testing.T) {
+	d := markdown.Parse("**a**")
+	for _, caret := range []int{0, 5} {
+		res := projection.Build(d, []projection.Selection{{Anchor: caret, Head: caret}}, projection.RevealSpan)
+		if len(res.Hidden) != 0 {
+			t.Fatalf("caret %d hid %q", caret, ranges(res.Hidden))
+		}
+	}
+	// Past the construct, and its markers hide again.
+	res := projection.Build(d, []projection.Selection{{Anchor: 6, Head: 6}}, projection.RevealSpan)
+	if got := ranges(res.Hidden); got != "0:2 3:5" {
+		t.Fatalf("caret past the construct hid %q", got)
+	}
+}
+
+func TestHeadings(t *testing.T) {
+	d := markdown.Parse("# One\n\ntext\n\n### Three\n")
+	res := projection.Build(d, nil, projection.RevealSpan)
+	if len(res.Headings) != 2 {
+		t.Fatalf("headings %+v", res.Headings)
+	}
+	if res.Headings[0] != (projection.Heading{Line: 0, Level: 1}) ||
+		res.Headings[1] != (projection.Heading{Line: 4, Level: 3}) {
+		t.Fatalf("headings %+v", res.Headings)
+	}
+}
+
+// Nothing is cached between builds: parsing and projecting the same source
+// again gives the same result, whatever happened to the previous one.
+func TestRebuildIsIdentical(t *testing.T) {
+	sels := []projection.Selection{{Anchor: 20, Head: 24}}
+	first := projection.Build(markdown.Parse(fixture), sels, projection.RevealSpan)
+	second := projection.Build(markdown.Parse(fixture), sels, projection.RevealSpan)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("rebuild differs:\n%+v\n%+v", first, second)
+	}
+	// And a projection built twice from the same document is stable too.
+	doc := markdown.Parse(fixture)
+	if a, b := projection.Build(doc, sels, projection.RevealBlock), projection.Build(doc, sels, projection.RevealBlock); !reflect.DeepEqual(a, b) {
+		t.Fatalf("second build differs: %+v %+v", a, b)
+	}
+}

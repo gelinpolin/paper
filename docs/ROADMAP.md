@@ -4,23 +4,27 @@ Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. 
 
 ## M0 — Feasibility and editor spike
 
-Status: Ready — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1)
-(draft: `docs/issues/0001-m0-live-preview-spike.md`); no implementation session has started.
+Status: In Progress — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1);
+implementation is committed and 10 of 11 acceptance criteria are verified. The remaining one,
+CJK IME in the real window, needs a human.
 
 - [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1, re-checked at v1.0.0-beta.12).
   Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`.
 - [x] Audit Markdown parser options and fix the parser boundary (ADR 0003).
   Evidence: `docs/research/MARKDOWN_ENGINE_RESEARCH.md`.
-- [ ] Create `go.mod` pinning `github.com/egoist/mygo v1.0.0-beta.12`; no other direct
-      dependencies. Re-check for `v1.0.0` at the end of M0 and bump if it has shipped.
-- [ ] Build a minimal Native window with a Markdown source buffer opened from a file path.
-- [ ] Prove heading, bold/italic, inline-code and link marker projection from parser spans.
-- [ ] Record the reveal-granularity decision and the copy-semantics decision in ADRs.
-- [ ] Verify caret reveal/hide, selection mapping and deletion next to hidden markers.
+- [x] Create `go.mod` pinning `github.com/egoist/mygo v1.0.0-beta.12`; no other direct
+      dependencies. Re-check for `v1.0.0` before M1 and bump if it has shipped.
+- [x] Build a minimal Native window with a Markdown source buffer opened from a file path.
+- [x] Prove heading, bold/italic, inline-code and link marker projection from parser spans.
+- [x] Record the reveal-granularity decision in an ADR (0004); copy semantics recorded there
+      for M1.
+- [x] Verify caret reveal/hide, selection mapping and deletion next to hidden markers.
 - [ ] Verify typing, deletion, undo/redo and CJK IME, including composition next to a marker.
-- [ ] Verify save/reopen byte fidelity for LF, CRLF, mixed endings, missing final newline, CJK,
+      Typing, deletion and undo/redo are tested; CJK IME in the window is pending (AC-9).
+- [x] Verify save/reopen byte fidelity for LF, CRLF, mixed endings, missing final newline, CJK,
       emoji/ZWJ and combining marks.
-- [ ] Record limitations and decide whether MyGo needs an upstream extension or local adapter.
+- [x] Record limitations and decide whether MyGo needs an upstream extension or local adapter:
+      no upstream work needed for the M0 scope.
 
 Exit condition: a small, tested end-to-end slice works without a second authoritative rich-text
 model, and the two open interaction decisions are written down.

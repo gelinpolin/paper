@@ -5,78 +5,87 @@
 
 ## Identity
 
-- Project: Native Source-First Markdown editor (working title TBD)
+- Project: Native Source-First Markdown editor (working title TBD; binary `paper`)
 - Product model: Typora-style Live Preview; Markdown source is the only authoritative document.
-- UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** for M0, to be
-  moved to `v1.0.0` when it ships (audited; the 1.0 retained/signal engine).
-- Parser: **MyGo `ui/markdown/parser`, behind the local `markdown` package** (ADR 0003).
-- Last verified: 2026-12-13, bootstrap/architecture audit and the v1.0.0-beta.12 re-evaluation.
+- UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
+- Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
+- Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
+- Last verified: 2026-12-13, M0 implementation session.
 
 ## Current Status
 
-- Overall phase: Bootstrap complete → first spike not started.
+- Overall phase: M0 implemented; one manual check left.
 - Active milestone: M0 — Feasibility and editor spike.
-- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** — M0 spike, labelled
-  `enhancement`, created 2026-12-13. Local source of record:
-  `docs/issues/0001-m0-live-preview-spike.md`.
+- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** (open; 10 of 11
+  acceptance criteria verified, AC-9 manual IME pending).
 - Active branch: `main`.
-- Working tree: clean; this session's documentation is the tip commit of `main` (not pushed).
+- Working tree: implementation committed; see `docs/HANDOFF.md`.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
-- Code: **no `go.mod`, no Go source yet.** The repository contains only process documents.
+
+## What exists
+
+```text
+main.go                      the window, one file from os.Args
+internal/markdown/           MyGo parser → byte ranges, delimiters included; no MyGo type escapes
+internal/projection/         pure Build(doc, selections, mode) → hidden ranges + heading lines
+internal/document/           open/save/edit with per-line line endings; atomic save
+internal/editing/            ToggleEmphasis as one undo step
+internal/shell/              the only package importing ui/style/editor.View
+internal/boundary/           a test that fails if that boundary is crossed
+```
+
+Verified by tests: span precision (fresh parse of every construct, CJK included), byte-exact
+round-trip (LF, CRLF, CR, mixed, no final newline, CJK, emoji/ZWJ, combining marks), atomic save,
+one-step undo with selection restoration, invisible-marker caret stepping, and span-by-span
+reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clean.
 
 ## Confirmed Decisions
 
 1. Markdown source is the single source of truth (ADR 0001).
 2. Typora-style Live Preview, not a canonical rich-text model (ADR 0001, `docs/PRODUCT.md`).
-3. MyGo Native UI is the platform; verified against v0.11.1 and v1.0.0-beta.12 (ADR 0002
-   verification section). The M0 pin is beta.12 because 1.0 replaces the UI engine and we have no
-   code to migrate; the product baseline waits for `v1.0.0`.
-4. Exactly one package (the app shell) may import `ui`, `style` or `editor.View`; `markdown` and
-   `projection` stay independent of the UI generation.
+3. MyGo Native UI is the platform; M0 pins `v1.0.0-beta.12`, the product baseline waits for
+   `v1.0.0` (ADR 0002 verification section).
+4. Only the app shell may import `ui`, `style` or `editor.View`; `markdown`, `projection`,
+   `document` and `editing` stay independent of the UI generation (ARCHITECTURE §3, enforced by
+   `internal/boundary`).
 5. Markdown parsing uses MyGo's source-preserving parser behind a local boundary; Goldmark is not
-   a runtime dependency (ADR 0003, proposed — accepted after the M0 spike).
-6. Canonical coordinate is the UTF-8 byte offset; the only other coordinate the app owns is the
-   line index (`docs/ARCHITECTURE.md` §4).
-7. AI work is coordinated through Issues, repository documents and handoffs, not chat history.
+   a runtime dependency (ADR 0003).
+6. Inline syntax reveals span by span; line and block reveal were implemented and rejected
+   (ADR 0004).
+7. Canonical coordinate is the UTF-8 byte offset; the only other coordinate the app owns is the
+   line index (ARCHITECTURE §4).
 
-## What the audit established (do not re-litigate without new evidence)
+## Acceptance status for issue #1
 
-- MyGo supplies every primitive M0 needs: `Buffer` (byte offsets, per-line endings,
-  undo/redo/`Transact`, `Snapshot`/`Version`), `Selection`, IME composition with undo grouping,
-  `SetReplacements`, `SetBlocks`, `SetLineStyles`, viewport-bounded layout, headless `ui.Render`.
-- `SetBlocks` exists only from v0.11.1; v0.10.0 lacks it.
-- v1.0.0-beta.12 replaces the immediate-mode `ui` engine with a retained, signal-based one. The
-  editor API is unchanged (Buffer identical plus `EditWithLineEndings`; same `Replacement`,
-  `Block`, `LineStyle` semantics; same editor test results on this host). Only the shell API moved.
-- `go list -m …@latest` still resolves to v0.11.1, because a pre-release sorts below stable —
-  pin the beta explicitly.
-- Replacements keep the source bytes; carets step over them as one character; an empty range costs
-  no step. `Content` is one row high; anything taller must be a `Block`.
-- MyGo's parser returns byte ranges **including delimiters**, decoded text, and `Open`/`Pending`
-  for incomplete input. Its CommonMark 0.31.2 and GFM spec tests pass on this host.
-- Goldmark cannot provide delimiter ranges, so it cannot drive projection.
-
-Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`, `docs/research/MARKDOWN_ENGINE_RESEARCH.md`.
+| AC | Status |
+|---|---|
+| AC-1 build, pin, vet, gofmt | done |
+| AC-2 parse → project, boundary kept | done (`internal/boundary` enforces it) |
+| AC-3 span precision, CJK, incomplete input | done |
+| AC-4 no second document model | done (`TestApplyRebuildsFromSource`, `TestRebuildIsIdentical`) |
+| AC-5 byte-exact persistence, endings kept | done |
+| AC-6 reveal decision recorded | done (ADR 0004 + `TestRevealModes`) |
+| AC-7 caret/selection around hidden markers | done; the hidden-line sub-case cannot arise in M0 (no blocks) |
+| AC-8 one undo step, selection restored | done |
+| AC-9 CJK IME, manual | **pending — needs a human at a real IME** |
+| AC-10 copy semantics recorded | done (ADR 0004, `TestCopyCarriesSourceMarkers`) |
+| AC-11 scope guard | kept: no tables, images, blocks, settings or custom text editing |
 
 ## Next Action
 
-Get approval for `docs/issues/0001-m0-live-preview-spike.md`, then run it as written: create
-`go.mod` pinning `github.com/egoist/mygo v1.0.0-beta.12`, build the single-file Live Preview
-window, and record the reveal-granularity and copy-semantics observations in an ADR.
+Have a human run `go run . some.md` and compose `你好` before and after a `**` marker with a real
+Chinese IME; record the result on issue #1, then decide whether M0 is accepted and M1 starts.
 
 ## Blockers / Unknowns
 
-- **Module path**: `github.com/gelinpolin/paper` — **confirmed by the user 2026-12-13**. Use it in
-  `go.mod`.
-- **Reveal granularity** (Typora-block vs caret-line vs span-adjacent) is unverified: M0 decides.
-- **Copy semantics** (source with markers vs rendered text) is undecided: decide before M1.
-- **Composition inside a replacement** has no upstream test: M0 must try it with a real IME.
-- **Beta churn**: beta.12 is one day old at the time of writing and betas land near-daily. The
-  shell-adapter boundary is what makes a bump cheap; the product baseline waits for `v1.0.0`.
-- **GTK 3 at runtime**: this Linux host has a display but no GTK 3 development headers;
-  `go build`/tests work, but running the window is unverified here.
-- GitHub: `gh` is installed and authenticated as `gelinpolin`. The repository exists and is
-  private. No issue has been created, per project rules.
+- **AC-9 is manual.** No automated test can drive a system IME; the editor's own composition
+  behaviour is covered upstream (`TestCodeEditorComposition`), but the window path is unverified.
+- **Copy keeps Markdown markers**; M1 must decide whether to filter them (ADR 0004).
+- **Beta pin**: `v1.0.0-beta.12` is a beta with near-daily releases; the shell boundary keeps a
+  bump to `v1.0.0` cheap. Re-check for the final release before M1.
+- Trailing ATX hashes are hidden (`## H2 ##`), but closing hashes inside a heading's own block
+  are not styled differently — cosmetic, M1.
+- Images are parsed but not projected; they stay source (M2).
 
 ## Last Session Handoff
 

@@ -1,0 +1,293 @@
+// Package markdown turns Markdown source into the byte ranges a live preview
+// hides.
+//
+// It is the only package that knows MyGo's parser: no type from MyGo leaves
+// this package. Everything it returns is a byte range into the source it was
+// given, so a caller can rebuild it from the editor buffer at any time and
+// throw it away again.
+package markdown
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+// Kind is what a node marks.
+type Kind uint8
+
+const (
+	// Heading is an ATX or setext heading, its Level from 1 to 6.
+	Heading Kind = iota + 1
+	// Strong is **text** or __text__.
+	Strong
+	// Emphasis is *text* or _text_.
+	Emphasis
+	// Code is a `code span`.
+	Code
+	// Link is [text](destination), its markers the brackets and destination.
+	Link
+	// Bullet is the marker of an unordered list item, such as "- ".
+	Bullet
+)
+
+// Range is a span of the source, in bytes: Start included, End excluded.
+type Range struct {
+	Start, End int
+}
+
+// Node is one construct of the source: where it is, which block holds it, and
+// which ranges show its syntax rather than its content.
+type Node struct {
+	Kind       Kind
+	Start      int // bytes, delimiters included
+	End        int
+	Level      int     // a heading's, 1 to 6
+	Markers    []Range // the syntax to hide when the node is not being edited
+	Line       int     // the line Start is on, from 0
+	BlockStart int     // the block holding the node
+	BlockEnd   int
+}
+
+// Doc is Markdown parsed into nodes, with the line index a projection needs to
+// reveal what the caret is on.
+type Doc struct {
+	src   string
+	lines []int // byte offset of each line's first byte
+	nodes []Node
+}
+
+// Parse reads src. It never fails: an incomplete construct is simply not a
+// node, so its source shows as written.
+func Parse(src string) *Doc {
+	d := &Doc{src: src, lines: lineStarts(src)}
+	p := parser.Parse(src)
+	for i := 0; i < p.Len(); i++ {
+		b := p.Block(i)
+		switch b.Kind {
+		case parser.Heading:
+			d.heading(p, i, b)
+			d.inlines(p, i, b)
+		case parser.Item:
+			d.bullet(p, i, b)
+			d.inlines(p, i, b)
+		case parser.Paragraph, parser.TableCell:
+			d.inlines(p, i, b)
+		}
+	}
+	return d
+}
+
+// Src returns the source the document was parsed from.
+func (d *Doc) Src() string { return d.src }
+
+// Nodes returns the constructs in document order.
+func (d *Doc) Nodes() []Node { return d.nodes }
+
+// LineOf returns the line holding the byte offset.
+func (d *Doc) LineOf(offset int) int {
+	if offset < 0 {
+		return 0
+	}
+	return sort.Search(len(d.lines), func(i int) bool { return d.lines[i] > offset }) - 1
+}
+
+// LineStart returns the byte offset of the first byte of line.
+func (d *Doc) LineStart(line int) int {
+	if line < 0 {
+		return 0
+	}
+	if line >= len(d.lines) {
+		return len(d.src)
+	}
+	return d.lines[line]
+}
+
+// LineEnd returns the byte offset of the line's newline, or the end of the
+// source for the last line.
+func (d *Doc) LineEnd(line int) int {
+	if line < 0 {
+		return 0
+	}
+	if line+1 >= len(d.lines) {
+		return len(d.src)
+	}
+	return d.lines[line+1] - 1
+}
+
+func lineStarts(src string) []int {
+	starts := []int{0}
+	for i := 0; i < len(src); i++ {
+		if src[i] == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// heading records an ATX heading's "#" prefix and its closing "#"s, and a
+// setext heading, which has neither.
+func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
+	n := Node{Kind: Heading, Start: b.Start, End: b.End, Level: b.Level,
+		Line: d.LineOf(b.Start), BlockStart: b.Start, BlockEnd: b.End}
+	if b.Start < len(d.src) && d.src[b.Start] == '#' {
+		hashes := 0
+		for b.Start+hashes < len(d.src) && d.src[b.Start+hashes] == '#' {
+			hashes++
+		}
+		end := b.Start + hashes
+		if end < len(d.src) && d.src[end] == ' ' {
+			end++
+		}
+		n.Markers = append(n.Markers, Range{Start: b.Start, End: end})
+	}
+	// A closing run of "#"s, as in "## Title ##", is not part of the block.
+	if restStart := b.End; restStart < len(d.src) {
+		rest := d.src[restStart:d.LineEnd(n.Line)]
+		if strings.Contains(rest, "#") && strings.TrimSpace(rest) != "" && strings.Trim(rest, " \t#") == "" {
+			n.Markers = append(n.Markers, Range{Start: restStart, End: restStart + len(rest)})
+		}
+	}
+	d.nodes = append(d.nodes, n)
+}
+
+// bullet records the marker of an item, up to its first block.
+func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
+	if b.Start >= len(d.src) {
+		return
+	}
+	switch d.src[b.Start] {
+	case '-', '*', '+':
+	default:
+		return
+	}
+	end := b.Start
+	for c := range p.Children(i) {
+		if cb := p.Block(c); cb.Start > end {
+			end = cb.Start
+		}
+		break
+	}
+	if end <= b.Start {
+		return
+	}
+	d.nodes = append(d.nodes, Node{Kind: Bullet, Start: b.Start, End: b.End,
+		Markers: []Range{{Start: b.Start, End: end}},
+		Line:    d.LineOf(b.Start), BlockStart: b.Start, BlockEnd: b.End})
+}
+
+// inlines records the emphasis, strong, code and link inlines of a block,
+// innermost delimiters included.
+func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
+	ins := p.Inlines(i)
+	for k := 0; k < len(ins); k++ {
+		in := ins[k]
+		end := in.Next
+		if end <= k {
+			end = k + 1
+		}
+		var node Node
+		switch in.Kind {
+		case parser.Emphasis, parser.Strong, parser.Link:
+			node = d.inlineWithChildren(in, ins, k, end)
+		case parser.Code:
+			node = d.code(in)
+		default:
+		}
+		if node.Kind != 0 {
+			node.Line = d.LineOf(node.Start)
+			node.BlockStart, node.BlockEnd = b.Start, b.End
+			d.nodes = append(d.nodes, node)
+		}
+	}
+}
+
+func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end int) Node {
+	if in.Auto {
+		return Node{}
+	}
+	n := Node{Start: in.Start, End: in.End}
+	switch in.Kind {
+	case parser.Emphasis:
+		n.Kind = Emphasis
+	case parser.Strong:
+		n.Kind = Strong
+	case parser.Link:
+		n.Kind = Link
+	}
+	if end > k+1 {
+		first := ins[k+1]
+		last := first
+		// The children of this inline, not their descendants: each child's
+		// Next skips its own.
+		for c := k + 1; c < end; {
+			last = ins[c]
+			next := ins[c].Next
+			if next <= c {
+				break
+			}
+			c = next
+		}
+		if first.Start > n.Start {
+			n.Markers = append(n.Markers, Range{Start: n.Start, End: first.Start})
+		}
+		if last.End < n.End {
+			n.Markers = append(n.Markers, Range{Start: last.End, End: n.End})
+		}
+		return n
+	}
+	// No children: fall back to the delimiter run the source shows.
+	n.Markers = d.delimiters(n.Start, n.End)
+	return n
+}
+
+// code records a code span's backticks, which the parser reports without
+// children.
+func (d *Doc) code(in parser.Inline) Node {
+	n := Node{Kind: Code, Start: in.Start, End: in.End}
+	n.Markers = d.delimiters(n.Start, n.End)
+	return n
+}
+
+// delimiters returns the runs of the same byte at both ends of a span.
+func (d *Doc) delimiters(start, end int) []Range {
+	if start < 0 || end > len(d.src) || end-start < 2 {
+		return nil
+	}
+	c := d.src[start]
+	if c != '*' && c != '_' && c != '`' {
+		return nil
+	}
+	open := 0
+	for start+open < end && d.src[start+open] == c {
+		open++
+	}
+	close := 0
+	for end-close > start && d.src[end-close-1] == c {
+		close++
+	}
+	if open == 0 || close == 0 || start+open > end-close {
+		return nil
+	}
+	return []Range{{Start: start, End: start + open}, {Start: end - close, End: end}}
+}
+
+// String names the kind, for reports and tests.
+func (k Kind) String() string {
+	switch k {
+	case Heading:
+		return "heading"
+	case Strong:
+		return "strong"
+	case Emphasis:
+		return "emphasis"
+	case Code:
+		return "code"
+	case Link:
+		return "link"
+	case Bullet:
+		return "bullet"
+	}
+	return "unknown"
+}
