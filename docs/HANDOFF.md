@@ -5,7 +5,8 @@
 
 ## Session
 
-- Date/time: 2026-12-12 (Asia/Shanghai)
+- Date/time: 2026-12-12 → 2026-12-13 (Asia/Shanghai); the `v1.0.0-beta.12` re-evaluation is from
+  the later date
 - Agent role: Architect (project bootstrap, per `prompts/01-bootstrap-architect.md`)
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main` (prior commit: `431170c docs: establish AI-assisted project workflow`)
@@ -16,11 +17,16 @@
 ## Outcome
 
 - Completed:
-  - Resolved the platform question: MyGo **v0.11.1** is the pinned candidate; audit written.
+  - Resolved the platform question: audit written; the M0 pin became **v1.0.0-beta.12** after the
+    re-evaluation (v0.11.1 was the first-pass answer).
   - Resolved the parser question: MyGo `ui/markdown/parser` behind a local boundary (ADR 0003).
   - Researched Goldmark (rejected as runtime), Cindermark and CodeMirror 6/Silkdown (references).
   - Updated `ARCHITECTURE.md`, ADR 0002 (verification), `ROADMAP.md`, `PROJECT_STATE.md`.
   - Wrote the M0 issue proposal and acceptance criteria.
+  - **Re-evaluated the pin for `v1.0.0-beta.12`** (published 2026-12-12 09:44Z): it is the 1.0
+    retained/signal engine, the editor primitives are unchanged, and the recommendation moved
+    from v0.11.1 to beta.12 for M0, with `v1.0.0` as the ship baseline and a one-file shell
+    adapter as the safety boundary.
 - Partially completed: ADR 0003 is Proposed, to be accepted after the M0 spike.
 - Not started: any Go code, `go.mod`, window, spike.
 
@@ -36,11 +42,19 @@
   - `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands actually run (and results):
   - `go version` → `go1.27.4-X:nodwarf5 linux/amd64`
-  - `go list -m -versions github.com/egoist/mygo` → latest stable `v0.11.1`, latest `v1.0.0-beta.11`
+  - `go list -m -versions github.com/egoist/mygo` → at first pass latest stable `v0.11.1`, latest
+    beta `v1.0.0-beta.11`; the re-evaluation found `v1.0.0-beta.12` (2026-12-12 09:44Z)
   - `go doc` on `ui/editor`, `ui/markdown/parser` (v0.10.0, v0.11.1, v1.0.0-beta.11)
   - `go test github.com/egoist/mygo/ui/markdown/parser` → `ok … 5.626s`
   - `go test -run 'TestReplacements|TestBlocksStandIn|TestCodeEditorComposition|TestBackspaceCombiningMarks|TestClickBetweenGraphemes' github.com/egoist/mygo/ui/editor`
     → 143 cases, 1 failure: `TestReplacementsWrap` (`wrapped into 2 rows, want 3`, host font metrics)
+  - `go test github.com/egoist/mygo/ui/markdown/parser` on `v1.0.0-beta.12` → `ok … 5.920s`
+  - the same editor subset on `v1.0.0-beta.12` → 143 cases, 40 top-level passes,
+    the same single `TestReplacementsWrap` failure
+  - `diff -rq` beta.11 vs beta.12 on `ui/editor`, `ui/markdown/parser`, `examples/code-editor`
+    → editor: 17 files; parser: identical; `preview.go`: identical
+  - `gh api repos/egoist/mygo/releases` → beta.12 notes (retained engine; editor line-ending fix
+    #2836); `go list -m github.com/egoist/mygo@latest` → still `v0.11.1`
   - Custom `go run` probes over `goldmark v1.8.7` and the MyGo parser to dump node spans
   - `pkg-config --exists gtk+-3.0` → not installed; `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`
   - `gh auth status` → authenticated as `gelinpolin`
@@ -51,7 +65,7 @@
 
 - `git status --short --branch` after the session commit: `## main` with a clean tree.
 - Committed: the tip of `main`, message
-  `docs: verify MyGo v0.11.1 platform and parser boundary; propose M0 spike`
+  `docs: audit MyGo editor and parser; pin v1.0.0-beta.12; propose M0 spike`
   (no push; no remote operation).
 - Uncommitted changes: none.
 - Untracked files: none.
@@ -60,7 +74,8 @@
 ## Decisions and Risks
 
 - New or changed decisions:
-  - ADR 0002 status → verified, version pinned to v0.11.1.
+  - ADR 0002 status → verified; **M0 pin is `v1.0.0-beta.12`**, ship baseline `v1.0.0`.
+  - Only the app-shell package may import `ui`/`style`/`editor.View`.
   - ADR 0003 (Proposed): MyGo parser behind a local boundary; Goldmark not a runtime dependency.
 - Known defects / limitations: none in the repository (no code). Upstream limitation recorded:
   replacement content is one row high; line styles carry only font/height; copy includes hidden
@@ -69,6 +84,8 @@
   - Reveal granularity is a product decision, not an API one — M0 must compare options.
   - Copy semantics (source vs rendered text) must be decided before M1.
   - Composition inside a replacement has no upstream test; verify with a real IME.
+  - beta.12 is a one-day-old beta with near-daily releases; the shell-adapter boundary keeps a
+    bump cheap, and the product baseline waits for `v1.0.0`.
   - The module path (`github.com/gelinpolin/paper`) comes from the git remote and still needs
     confirmation at the first `go.mod`.
 
@@ -76,8 +93,8 @@
 
 Ask the user to approve `docs/issues/0001-m0-live-preview-spike.md` (and whether to open it on
 GitHub). On approval, create `go.mod` — module `github.com/gelinpolin/paper`, requiring
-`github.com/egoist/mygo v0.11.1` — and implement the spike in the order of its acceptance
-criteria.
+`github.com/egoist/mygo v1.0.0-beta.12` — and implement the spike in the order of its acceptance
+criteria, keeping `ui`/`style` imports inside the app shell.
 
 ## Work Lock
 

@@ -1,6 +1,6 @@
 # Architecture Baseline
 
-Status: baseline, partly verified. MyGo **v0.11.1** is the audited platform
+Status: baseline, partly verified. MyGo **v1.0.0-beta.12** is the audited platform for M0
 (`docs/research/MYGO_EDITOR_AUDIT.md`); the parser boundary is decided in
 `docs/decisions/0003-markdown-parser-boundary.md`. Sections marked
 **UNVERIFIED** still need the M0 spike or a later ADR.
@@ -44,7 +44,7 @@ The exact package layout may change after the MyGo audit. Avoid creating empty a
 
 ## 3. MyGo Integration Strategy
 
-Verified against `github.com/egoist/mygo v0.11.1`; citations are in
+Verified against `github.com/egoist/mygo` v0.11.1 and v1.0.0-beta.12; citations are in
 `docs/research/MYGO_EDITOR_AUDIT.md`. The projection surface is exactly four primitives:
 
 - `editor.Buffer` — the authoritative source text: UTF-8 byte offsets, per-line line endings,
@@ -61,6 +61,12 @@ ours: the projection itself, its version guard, and any copy filtering.
 
 Do not assume the editor renders a rich document: replacements are one row high, blocks are
 stand-ins for hidden lines, and line styles carry typography only (no colour, no padding).
+
+**UI-generation boundary.** MyGo 1.0 replaced the immediate-mode `ui` engine with a retained,
+signal-based one (`View(st)` instead of `View(c, st)`, `*ui.Signal`, `github.com/egoist/mygo/style`).
+The editor primitives above are identical across the two, so exactly one package — the app shell —
+may import `ui`, `style` or `editor.View`. `markdown` and `projection` must not, so a MyGo major
+bump, or a fallback to the previous generation, is a one-file change.
 
 ## 4. Source Coordinates
 
@@ -111,9 +117,11 @@ Projection computes how source ranges appear without changing source. It must ac
 
 Verified behaviour that the projection relies on: the editor keeps the source bytes behind a
 replacement, steps carets over it as one character, skips empty ranges entirely, moves ranges
-through edits, and reuses unchanged line layouts, so emitting the full document's replacements
-every frame is the intended usage. What it does **not** do: clamp a programmatic selection out of
-a hidden range, and keep a hidden range out of a copied selection.
+through edits, and reuses unchanged line layouts, so recomputing the whole document's
+replacements is cheap. In the 1.0 engine that recomputation belongs in a `ui.Effect` that reads
+`st.Version()` and `st.Selections()` — the same invalidation rule the parser gets from document
+versions. What the editor does **not** do: clamp a programmatic selection out of a hidden range,
+and keep a hidden range out of a copied selection.
 
 **UNVERIFIED — reveal granularity.** The shipped example reveals by caret *line*
 (`examples/code-editor/preview.go`); Silkdown documents Typora as revealing by *block* and

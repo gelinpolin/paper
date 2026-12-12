@@ -59,8 +59,8 @@ When an agent studies a reference project, it must record:
 
 | Date | Reference | Version inspected | Output |
 |---|---|---|---|
-| 2026-12-12 | MyGo | `v0.11.1` (also `v0.10.0`, `v1.0.0-beta.11`) | `MYGO_EDITOR_AUDIT.md` |
-| 2026-12-12 | MyGo Markdown parser | `v0.11.1`, `ui/markdown/parser` | `MARKDOWN_ENGINE_RESEARCH.md` §3 |
+| 2026-12-12/13 | MyGo | `v0.11.1` (also `v0.10.0`, `v1.0.0-beta.11`, `v1.0.0-beta.12`) | `MYGO_EDITOR_AUDIT.md` |
+| 2026-12-12/13 | MyGo Markdown parser | `v0.11.1`, identical in `v1.0.0-beta.12`, `ui/markdown/parser` | `MARKDOWN_ENGINE_RESEARCH.md` §3 |
 | 2026-12-12 | Goldmark | `v1.8.7` | `MARKDOWN_ENGINE_RESEARCH.md` §4 |
 | 2026-12-12 | Cindermark | `0.3.0` (docs.rs / crates.io) | `MARKDOWN_ENGINE_RESEARCH.md` §5 |
 | 2026-12-12 | CodeMirror 6 / Silkdown | current docs and repo sources | `MARKDOWN_ENGINE_RESEARCH.md` §6 |

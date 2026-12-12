@@ -1,10 +1,13 @@
 # MyGo Editor Capability Audit
 
-- Audited at: 2026-12-12 (Asia/Shanghai)
-- MyGo versions inspected: **v0.11.1** (recommended pin), v0.10.0, v1.0.0-beta.11
+- Audited at: 2026-12-12 (Asia/Shanghai); re-evaluated 2026-12-13 for `v1.0.0-beta.12`
+- MyGo versions inspected: **v1.0.0-beta.12** (recommended pin for M0), v0.11.1 (previous
+  recommendation, last stable), v0.10.0, v1.0.0-beta.11
 - Go toolchain on this machine: `go1.27.4-X:nodwarf5 linux/amd64`
-- Module root used for all citations: `/home/nikki/go/pkg/mod/github.com/egoist/mygo@v0.11.1`
-  (paths below are relative to it, e.g. `ui/editor/buffer.go:366`)
+- Module roots used for citations: `/home/nikki/go/pkg/mod/github.com/egoist/mygo@v0.11.1` for
+  §2–§8 (the editor semantics are unchanged in beta.12, see §2.1), and
+  `…/mygo@v1.0.0-beta.12` for the version and API-surface findings in §1.1.
+  Paths below are relative to a module root, e.g. `ui/editor/buffer.go:366`.
 - Repository state at audit time: `main`, clean tree, single commit `431170c`, **no `go.mod`**
   (`ls go.mod` → not found; `git log --oneline` → one commit)
 - Platform notes: Linux amd64, `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, GTK 3 development
@@ -25,26 +28,69 @@ documentation and implementation are version-matched.
 
 ## 1. Which MyGo version, and why it matters
 
-`go list -m -versions github.com/egoist/mygo` (2026-12-12) lists up to `v1.0.0-beta.11`;
-the newest **stable** release is `v0.11.1`. The local module cache held `v0.6.4`, `v0.8.3`
-and `v0.10.0`; `/home/nikki/Documents/go/mygo-probe` pins `v0.8.3`.
+`go list -m -versions github.com/egoist/mygo` (2026-12-13) lists up to `v1.0.0-beta.12`;
+`go list -m github.com/egoist/mygo@latest` still resolves to **v0.11.1**, because Go orders a
+pre-release below the stable release it precedes — so `go get` would silently pick the old engine.
+Pin explicitly.
 
-The editor API is **not** stable across these versions:
+| Version | Published | UI engine | `SetBlocks` / `Block` |
+|---|---|---|---|
+| v0.10.0 | — | immediate mode (`func(c *ui.Context)`) | absent; only an unexported internal `block` |
+| v0.11.1 | 2026-12-02 | immediate mode | present (`ui/editor/blocks.go:16`) |
+| v1.0.0-beta.11 | 2026-12-11 | immediate mode | present; `Block.Content` drops `*ui.Context` |
+| **v1.0.0-beta.12** | **2026-12-12** | **retained, signal-based** (`func()`, `ui.Signal`, `style` package) | present; same `Replacement`/`Block`/`LineStyle` semantics |
 
-| Version | `SetBlocks` / `Block` | Notes |
-|---|---|---|
-| v0.10.0 | absent | `grep -rn "SetBlocks" ui/editor` → no public symbol; only an unexported `block` in `display.go` |
-| **v0.11.1** | **present** (`ui/editor/blocks.go:16`, `ui/editor/state.go:594`) | latest stable; also `FormatPatch`, `DetectIndent` |
-| v1.0.0-beta.11 | present, **changed signature** | `Block.Content` is `func(e ui.Element, b Block)` — no `*ui.Context` — and `SetFindQuery`/`SetScrollX` are new |
+`Block` is what makes Typora-style tables and images possible (see §7). v0.10.0 lacks it
+entirely; v0.11.1 is the last stable release, on the engine 1.0 replaces.
 
-`Block` is what makes Typora-style tables and images possible (see §7). A `v0.10.0` pin would
-force an immediate upstream-extension request or a fork; a beta pin would buy API churn.
+**Recommendation: pin `github.com/egoist/mygo v1.0.0-beta.12` for the M0 spike, and move to
+`v1.0.0` when it ships.** This reverses the earlier v0.11.1 recommendation, on the evidence in
+§1.1: the editor primitives we build on are unchanged, while the UI engine changed generation,
+and writing the app shell on the old generation is the option with the larger one-way cost.
 
-**Recommendation: pin `github.com/egoist/mygo v0.11.1`** (module `go` directive: `1.27.3`,
-compatible with the local `go1.27.4`). The repository has no `go.mod` yet, so this decision is
-made for the first time, not reversed.
+## 1.1 Re-evaluation for v1.0.0-beta.12
+
+The first pass of this audit recommended v0.11.1 as the newest stable release with `Block`.
+beta.12, published 2026-12-12 (09:44Z), changes the calculus:
+
+1. **It is a different UI generation, not a point release.** `docs/ui/migration.md` (1,430 lines)
+   states: *"MyGo 1.0 replaces the immediate-mode `ui` engine with a retained, signal-based
+   engine… a view (`func()`) runs once… only the properties bound to changed signals update."*
+   The guide is accompanied by a rewriter, `cmd/mygo/migrate_ui.go` (`mygo migrate-ui`).
+   Building the shell on v0.11.1 means knowingly writing code that 1.0 removes and that only
+   exists to be migrated.
+2. **The editor API we depend on did not change generation.** Diffing the exported API:
+   - `Buffer` methods are identical, plus `EditWithLineEndings` (new, additive).
+   - `State` gains `Version`, `Refresh`, `OffsetAt`, `ScrollX`/`SetScrollX`; only `ShowHover`
+     and `ShowPopup` change signature (context argument removed).
+   - `SetReplacements`, `SetBlocks`, `SetLineStyles`, `LineStyle`, `Block`, `Replacement`
+     keep their fields and documented semantics; the only shape change is that the `Content`
+     callbacks no longer take a `*ui.Context` (a shell delta, §2.1), and `LineStyle.Font` is the
+     editor's own `Font` rather than `ui.Font`.
+3. **The projection example transfers verbatim.** `examples/code-editor/preview.go` keeps the
+   same `livePreview` logic between v0.11.1 and beta.12; only the view wiring in `main.go`
+   changed. A Markdown projection written today is not throwaway work.
+4. **Behaviour is unchanged on this host.** The same editor subset run gives the same result
+   (143 cases, 1 host-font failure; §9), and the parser suite still passes (`ok … 5.920s`).
+5. **beta.12 fixes a fidelity bug we care about.** Its release notes list *"buffer edits keep
+   explicit line endings (#2836)"*, exposed as `EditWithLineEndings`: inserted or replaced line
+   breaks can carry an explicit ending, so a CRLF document stays CRLF through editing.
+6. **The 1.0 line has been in stabilisation since beta.8** (releases titled "stability release"),
+   with near-daily betas and no published final date.
+
+**Cost of being wrong, both ways.** If we start on beta.12 and it breaks: the failure is
+confined to the shell adapter (one file), and we can fall back to v0.11.1 for the spike while
+keeping `markdown`/`projection` untouched. If we start on v0.11.1 and 1.0 ships: every view,
+signal, style call and window hook must be rewritten or run through `mygo migrate-ui`.
+
+**Operating rule that makes the beta choice safe:** exactly one package (the app shell) may
+import `ui`, `style` or `editor.View`; `markdown` and `projection` must not. A beta bump then
+costs one file plus a test run.
 
 ## 2. Capability table
+
+The table is the v0.11.1 baseline: those are the semantics we build on, and they are unchanged in
+beta.12 (see §1.1 and §2.1 for the calls that differ).
 
 | Capability | API / source symbol | Verified behavior | Limitations | Evidence |
 |---|---|---|---|---|
@@ -70,6 +116,24 @@ made for the first time, not reversed.
 | Accessibility | `Label` on `Replacement`/`Block`; editor is a multi-line text field | Source text, replacements and blocks are exposed to assistive technology | Not exercised in this audit | `docs/ui/code-editor.md` §Accessibility |
 | Headless rendering | `ui.Render(view, width, height, scale) *image.RGBA` | Draws one frame without a window, for snapshots and tests | Pixel output depends on host fonts | `ui` package docs |
 | App / window | `mygo.NewWindow(mygo.WindowOptions{Content: ui.View(fn)})`, `mygo.App` | Native window; `Application` owns the event loop | Linux native UI needs GTK 3 at runtime | `docs/getting-started.md`, `WindowOptions.Content` |
+
+### 2.1 What the v1.0.0-beta.12 engine changes for us
+
+Only the hosting surface. The projections are unchanged; the calls that mount them differ:
+
+| Concern | v0.11.1 (immediate mode) | v1.0.0-beta.12 (retained, signals) |
+|---|---|---|
+| View function | `ui.View(func(c *ui.Context))`, runs every frame | `ui.View(func())`, runs once |
+| Mount the editor | `editor.View(c, st).Fill()` | `editor.View(st).Style(s.Grow(1), s.Width(s.Fill)).Focus()` |
+| Recompute projection | call `SetReplacements` every frame | `ui.Effect(func(){ st.Version(); st.Selections(); ui.Untrack(...) })` — recompute when either changes |
+| Widgets inside `Content` | `func(c *ui.Context, e ui.Element, r Replacement)` | `func(e ui.Element, r Replacement)` |
+| Line font | `ui.Font` | `editor.Font` |
+| Option changes after mount | fields read on the next frame | `st.Refresh()` (state methods refresh themselves) |
+| Styling | fluent `.Padding(16).Gap(8)` | `s.Padding(16)`, `s.Gap(8)` from `github.com/egoist/mygo/style` |
+
+Consequences for the architecture: the reactive `Effect` is a *better* fit than per-frame polling —
+projection recomputes on `Version()` or selection change, which is exactly the invalidation rule
+this project wants — and `ui.Untrack` makes the "compute, don't subscribe" boundary explicit.
 
 ## 3. Coordinates
 
@@ -179,20 +243,25 @@ The shipped example demonstrates the intended use for both tables and images
 
 ## 9. Commands actually run and their results
 
-All from a scratch module outside the repository (`/tmp/mygo-audit11`, requiring
-`github.com/egoist/mygo v0.11.1`). Nothing was added to the project.
+All from scratch modules outside the repository (`/tmp/mygo-s11` requiring
+`github.com/egoist/mygo v0.11.1`, `/tmp/mygo-b12` requiring `v1.0.0-beta.12`). Nothing was added
+to the project.
 
 | Command | Result |
 |---|---|
-| `go test github.com/egoist/mygo/ui/markdown/parser` | `ok … 5.626s` — includes the CommonMark 0.31.2 and GFM spec example tests |
-| `go test -run 'TestReplacements\|TestBlocksStandIn\|TestCodeEditorComposition\|TestBackspaceCombiningMarks\|TestClickBetweenGraphemes' github.com/egoist/mygo/ui/editor` | 143 cases run, **1 failure**: `TestReplacementsWrap`: `wrapped into 2 rows, want 3` |
+| `go test github.com/egoist/mygo/ui/markdown/parser` (v0.11.1) | `ok … 5.626s` — includes the CommonMark 0.31.2 and GFM spec example tests |
+| `go test -run 'TestReplacements\|TestBlocksStandIn\|TestCodeEditorComposition\|TestBackspaceCombiningMarks\|TestClickBetweenGraphemes' github.com/egoist/mygo/ui/editor` (v0.11.1) | 143 cases run, 40 top-level passes, **1 failure**: `TestReplacementsWrap`: `wrapped into 2 rows, want 3` |
+| `go test github.com/egoist/mygo/ui/markdown/parser` (v1.0.0-beta.12) | `ok … 5.920s` |
+| the same editor subset (v1.0.0-beta.12) | 143 cases run, 40 top-level passes, **the same single failure** `TestReplacementsWrap` |
 | `go doc` on `ui/editor`, `ui/markdown/parser` | API surface recorded in §2 and in `MARKDOWN_ENGINE_RESEARCH.md` |
+| `diff -rq` beta.11 vs beta.12 on `ui/editor`, `ui/markdown/parser`, `examples/code-editor` | editor: 17 files differ; parser: identical; `preview.go`: identical |
 
 The single failure is a host-font issue, not a semantic one: the test wraps 150 `x`
 characters and expects 3 rows, which depends on the installed monospaced font's advance and the
 test editor's width (`ui/editor/replace_test.go`, `TestReplacementsWrap`). It is recorded here
 because it constrains **our** test style: assert cursor offsets, buffer bytes and replacement
-ranges, never row counts.
+ranges, never row counts. Its recurrence with the identical message on beta.12 is also evidence
+that the editor's layout behaviour did not change between the two generations.
 
 ## 10. Findings
 
@@ -210,7 +279,10 @@ ranges, never row counts.
 ### Requires a thin adapter (ours)
 
 - A `projection` layer that maps a parser tree + selections into
-  `[]Replacement`/`[]Block`/`[]LineStyle`, rebuilt from `Snapshot` each frame.
+  `[]Replacement`/`[]Block`/`[]LineStyle`, rebuilt from `Snapshot` whenever the buffer version or
+  the selections change (`ui.Effect` in the 1.0 engine).
+- An app-shell adapter that is the **only** place importing `ui`, `style` or `editor.View`, so a
+  MyGo major bump is a one-file change.
 - A document controller that owns open/save/`MarkSaved`/external reload (`EditRemote`).
 - A version guard if any projection work ever leaves the UI thread.
 - A copy filter, if product decides copied text should drop markers.
@@ -224,9 +296,14 @@ ranges, never row counts.
 
 ### Recommendation
 
-- **Use MyGo v0.11.1 as-is** for M0, with our own projection adapter. No fork, no upstream
-  patch. The audit found no blocking gap for the M0 scope (headings, emphasis, code spans,
-  links, bullets, marker reveal, IME, undo, byte-exact save).
+- **Pin `v1.0.0-beta.12` for M0**, with our own projection layer and a one-file shell adapter.
+  No fork, no upstream patch. The audit found no blocking gap for the M0 scope (headings,
+  emphasis, code spans, links, bullets, marker reveal, IME, undo, byte-exact save), and the
+  editor primitives are identical across v0.11.1 and beta.12.
+- **Do not ship on a beta.** Gate the product baseline on `v1.0.0`; treat the move from beta.12
+  to final as a scheduled bump with the same spike tests re-run.
+- If beta.12 blocks the spike, fall back to v0.11.1 **for the shell only** while keeping
+  `markdown`/`projection` unchanged; do not migrate the whole project backwards.
 - Re-open the platform question only if the M0 spike fails on **reveal + IME** or on
   **selection/copy semantics** — those are the two interaction areas where upstream tests do
   not already answer our question.

@@ -6,11 +6,12 @@ Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. 
 
 Status: Ready — issue draft `docs/issues/0001-m0-live-preview-spike.md` awaits approval.
 
-- [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1).
+- [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1, re-checked at v1.0.0-beta.12).
   Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`.
 - [x] Audit Markdown parser options and fix the parser boundary (ADR 0003).
   Evidence: `docs/research/MARKDOWN_ENGINE_RESEARCH.md`.
-- [ ] Create `go.mod` pinning `github.com/egoist/mygo v0.11.1`; no other direct dependencies.
+- [ ] Create `go.mod` pinning `github.com/egoist/mygo v1.0.0-beta.12`; no other direct
+      dependencies. Re-check for `v1.0.0` at the end of M0 and bump if it has shipped.
 - [ ] Build a minimal Native window with a Markdown source buffer opened from a file path.
 - [ ] Prove heading, bold/italic, inline-code and link marker projection from parser spans.
 - [ ] Record the reveal-granularity decision and the copy-semantics decision in ADRs.

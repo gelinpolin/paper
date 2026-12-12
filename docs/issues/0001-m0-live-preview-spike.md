@@ -1,4 +1,4 @@
-# M0 Spike — Single-File Live Preview over MyGo v0.11.1
+# M0 Spike — Single-File Live Preview over MyGo v1.0.0-beta.12
 
 - Status: **Draft for approval — not created on GitHub.**
 - Milestone: M0
@@ -9,8 +9,8 @@
 
 ## Context
 
-The platform and parser audits are complete. MyGo v0.11.1 provides the primitive set the product
-needs (`Buffer`, `Selection`, IME, undo, `SetReplacements`, `SetBlocks`, `SetLineStyles`), and
+The platform and parser audits are complete. MyGo (pinned `v1.0.0-beta.12`; the editor primitives
+are the same as the v0.11.1 baseline) provides the primitive set the product needs (`Buffer`, `Selection`, IME, undo, `SetReplacements`, `SetBlocks`, `SetLineStyles`), and
 MyGo's Markdown parser returns byte ranges that include delimiters. What remains unproven is the
 **interaction loop**: does a source-first projection over these primitives behave like Typora for
 caret movement, selection, deletion, undo and IME — and can the document round-trip byte-exactly?
@@ -43,11 +43,13 @@ edits.
 Each criterion is verifiable without a GPU unless marked manual.
 
 - [ ] **AC-1 Build**: `go.mod` exists (module `github.com/gelinpolin/paper`, per the git remote)
-      and pins `github.com/egoist/mygo v0.11.1`; no other direct dependency; `go build ./...`,
-      `go vet ./...` and `gofmt -l .` are clean.
-- [ ] **AC-2 Parse → project**: a pure function maps (`Buffer.Snapshot`, selections) to
-      `[]editor.Replacement` + `[]editor.LineStyle` for the five constructs, using MyGo's parser
-      through the local `markdown` package. No MyGo type escapes that package.
+      and pins `github.com/egoist/mygo v1.0.0-beta.12`; no other direct dependency;
+      `go build ./...`, `go vet ./...` and `gofmt -l .` are clean.
+- [ ] **AC-2 Parse → project**: a pure function maps (`Buffer.Snapshot`, selections) to the
+      project's own span model for the five constructs, using MyGo's parser through the local
+      `markdown` package, and a shell adapter converts that to `[]editor.Replacement` +
+      `[]editor.LineStyle`. No MyGo type escapes `markdown`, and only the app shell imports
+      `ui`, `style` or `editor.View`.
 - [ ] **AC-3 Span precision**: table-driven tests assert exact byte ranges for each construct on
       a fixture set, including: `*a*`, `**a**`, `***a***`, `` `a` ``, `[t](u)`, `[t](<u v>)`,
       `# h`, `## h`, `- x`, CJK inside each, and an incomplete `**a` at end of file.
@@ -55,10 +57,12 @@ Each criterion is verifiable without a GPU unless marked manual.
       `Snapshot` produces byte-identical replacement/line-style output. Asserted as a test.
 - [ ] **AC-5 Byte-exact persistence**: for fixtures covering LF, CRLF, lone CR, mixed endings, a
       missing final newline, CJK, emoji with ZWJ, and combining marks, `Buffer.WriteTo` output
-      equals the input bytes. A round-trip test asserts `bytes.Equal`.
+      equals the input bytes. A round-trip test asserts `bytes.Equal`. Editing commands use
+      `EditWithLineEndings` so inserted breaks keep the document's ending.
 - [ ] **AC-6 Reveal decision recorded**: the spike compares (a) caret-line reveal, (b) enclosing
       block reveal, (c) span-adjacent reveal, on a fixture with nested emphasis and a link inside
-      a heading; the chosen policy and its consequences are written in a new ADR.
+      a heading, with projection recomputed in a `ui.Effect` over `st.Version()` and
+      `st.Selections()`; the chosen policy and its consequences are written in a new ADR.
 - [ ] **AC-7 Caret and selection**: tests assert right/left arrow steps over `**` as one stop,
       Shift+Right across a hidden range, Backspace at a hidden range deletes the visible character
       before it, and vertical movement across a hidden line behaves.
@@ -91,14 +95,16 @@ Each criterion is verifiable without a GPU unless marked manual.
 
 ## Technical Notes
 
-Verified constraints (see audit; do not re-derive):
+Verified constraints (see audit; do not re-derive). The pin is the 1.0 engine, so the hosting
+API is `editor.View(st)`, `*ui.Signal`, and `github.com/egoist/mygo/style`; the editor primitives
+are the same as the v0.11.1 baseline:
 
 - Offsets are UTF-8 bytes everywhere; `Pos{Line, Col}` has `Col` in bytes.
 - `Buffer.Edit` offsets are in the pre-edit text; `Transact` groups edits into one undo step.
 - Replacements keep the source bytes; `Content` is one row high; taller elements need `Block`.
 - `LineStyle` carries font and line height only — heading colour is not settable there.
 - MyGo's parser yields delimiter-inclusive byte spans, decoded text and `Open`/`Pending` flags.
-- `ui.Render(view, w, h, scale)` draws a frame without a window, for optional screenshot tests.
+- `ui.Render(func(), w, h, scale)` draws a frame without a window, for optional screenshot tests.
 
 Hypotheses to test, not constraints:
 

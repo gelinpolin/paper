@@ -22,7 +22,8 @@ exposes only a level, `ast.CodeSpan` has no span, `ast.Link` exposes a decoded d
 `ast.String` values have no source range. Ranges would have to be re-derived by re-scanning the
 source around partially known children — an error-prone second parser.
 
-MyGo v0.11.1 already contains a parser that satisfies all four (`ui/markdown/parser`):
+MyGo already contains a parser that satisfies all four (`ui/markdown/parser`; audited in v0.11.1
+and unchanged in v1.0.0-beta.12):
 `Block.Start/End` and `Inline.Start/End` are byte ranges that include delimiters, `Inline.Text`
 and `Dest` are decoded, `Block.Open`/`Inline.Pending` describe incomplete input, and the package
 imports only the standard library. Its tests include the CommonMark 0.31.2 and GFM spec examples

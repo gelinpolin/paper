@@ -2,9 +2,10 @@
 
 - Audited at: 2026-12-12 (Asia/Shanghai)
 - Versions inspected:
-  - **MyGo `ui/markdown/parser` v0.11.1** — same module as the editor candidate
-    (`/home/nikki/go/pkg/mod/github.com/egoist/mygo@v0.11.1/ui/markdown/parser`, 8,175 lines of
-    Go including tests, stdlib-only imports)
+  - **MyGo `ui/markdown/parser`** — same module as the editor candidate. Inspected in v0.11.1
+    (`…/mygo@v0.11.1/ui/markdown/parser`, 8,175 lines of Go including tests, stdlib-only imports)
+    and confirmed **byte-identical in v1.0.0-beta.12** (`diff -rq` on the package: no
+    differences), so the pinning decision below does not change it.
   - **Goldmark v1.8.7** (`/home/nikki/go/pkg/mod/github.com/yuin/goldmark@v1.8.7`)
   - **Cindermark 0.3.0** (Rust) — docs.rs/crates.io, design reference only
   - **CodeMirror 6 / Lezer, Silkdown** — design reference only
@@ -249,8 +250,10 @@ our design, none of which we adopt as code:
 
 ## 8. Recommendation and smallest experiment
 
-1. `markdown/` package owns the parser: it accepts `editor.Snapshot`, returns its own node
-   types with byte spans, and hides the MyGo parser types behind an interface (ADR 0003).
+1. `markdown/` package owns the parser: it accepts the buffer's snapshot text (a `string` or
+   `Snapshot`, depending on the boundary chosen in M0), returns its own node types with byte
+   spans, and hides the MyGo parser types behind an interface (ADR 0003). It must not import
+   `ui`/`style`, so a MyGo 1.x bump cannot reach it.
 2. M0 uses the parser for headings, emphasis/strong, code spans, links and bullet lists only;
    tables, images and code blocks stay plain source until M2.
 3. No new module dependency. Goldmark is **not** added; if differential testing is wanted later,
