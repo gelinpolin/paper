@@ -4,9 +4,9 @@ Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. 
 
 ## M0 — Feasibility and editor spike
 
-Status: In Progress — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1);
-implementation is committed and 10 of 11 acceptance criteria are verified. The remaining one,
-CJK IME in the real window, needs a human.
+Status: Done — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1);
+all 11 acceptance criteria are verified, the last one (CJK IME in the real window) by a human on
+2026-12-13.
 
 - [x] Audit the exact MyGo `ui/editor` version and APIs (v0.11.1, re-checked at v1.0.0-beta.12).
   Evidence: `docs/research/MYGO_EDITOR_AUDIT.md`.
@@ -19,8 +19,9 @@ CJK IME in the real window, needs a human.
 - [x] Record the reveal-granularity decision in an ADR (0004); copy semantics recorded there
       for M1.
 - [x] Verify caret reveal/hide, selection mapping and deletion next to hidden markers.
-- [ ] Verify typing, deletion, undo/redo and CJK IME, including composition next to a marker.
-      Typing, deletion and undo/redo are tested; CJK IME in the window is pending (AC-9).
+- [x] Verify typing, deletion, undo/redo and CJK IME, including composition next to a marker.
+      CJK IME verified by hand on 2026-12-13: composing 你好 before and after a `**` marker then
+      undoing drops no characters.
 - [x] Verify save/reopen byte fidelity for LF, CRLF, mixed endings, missing final newline, CJK,
       emoji/ZWJ and combining marks.
 - [x] Record limitations and decide whether MyGo needs an upstream extension or local adapter:
@@ -31,7 +32,8 @@ model, and the two open interaction decisions are written down.
 
 ## M1 — Core Markdown editing
 
-Status: Proposed
+Status: Ready — first slice drafted at `docs/issues/0002-m1-inline-runs.md` (inline runs, links,
+external-change guard); awaiting approval. The rest of M1 follows it.
 
 - [ ] Paragraphs and headings.
 - [ ] Bold, italic, strike and inline code.

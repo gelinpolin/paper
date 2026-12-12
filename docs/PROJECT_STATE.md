@@ -14,10 +14,12 @@
 
 ## Current Status
 
-- Overall phase: M0 implemented; one manual check left.
-- Active milestone: M0 — Feasibility and editor spike.
-- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** (open; 10 of 11
-  acceptance criteria verified, AC-9 manual IME pending).
+- Overall phase: **M0 complete** — all 11 acceptance criteria verified, including the manual CJK
+  IME check, reported by the human on 2026-12-13 ("在 ** 标记前、后各输入 你好，再撤销，没有掉字").
+- Active milestone: M0 — Feasibility and editor spike (done). Next: M1.
+- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** (open; awaiting the
+  owner's decision to close it). M1 has no issue yet; a draft is at
+  `docs/issues/0002-m1-inline-runs.md`.
 - Active branch: `main`.
 - Working tree: implementation committed; see `docs/HANDOFF.md`.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -67,19 +69,19 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-6 reveal decision recorded | done (ADR 0004 + `TestRevealModes`) |
 | AC-7 caret/selection around hidden markers | done; the hidden-line sub-case cannot arise in M0 (no blocks) |
 | AC-8 one undo step, selection restored | done |
-| AC-9 CJK IME, manual | **pending — needs a human at a real IME** |
+| AC-9 CJK IME, manual | done — human check 2026-12-13, no dropped characters |
 | AC-10 copy semantics recorded | done (ADR 0004, `TestCopyCarriesSourceMarkers`) |
 | AC-11 scope guard | kept: no tables, images, blocks, settings or custom text editing |
 
 ## Next Action
 
-Have a human run `go run . some.md` and compose `你好` before and after a `**` marker with a real
-Chinese IME; record the result on issue #1, then decide whether M0 is accepted and M1 starts.
+Approve `docs/issues/0002-m1-inline-runs.md` (inline runs, links, external-change warning), create
+it on GitHub, and implement it in a Developer session. Ask the owner to close issue #1 first.
 
 ## Blockers / Unknowns
 
-- **AC-9 is manual.** No automated test can drive a system IME; the editor's own composition
-  behaviour is covered upstream (`TestCodeEditorComposition`), but the window path is unverified.
+- **CJK IME is verified by a human only.** No automated test can drive a system IME; the
+  editor's own composition behaviour is covered upstream (`TestCodeEditorComposition`).
 - **Copy keeps Markdown markers**; M1 must decide whether to filter them (ADR 0004).
 - **Beta pin**: `v1.0.0-beta.12` is a beta with near-daily releases; the shell boundary keeps a
   bump to `v1.0.0` cheap. Re-check for the final release before M1.

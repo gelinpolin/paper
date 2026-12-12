@@ -28,7 +28,9 @@
     and a boundary test that fails if the UI boundary is crossed.
 - Partially completed: AC-7's "vertical movement across a hidden line" cannot arise in M0,
   because nothing hides a whole line yet (no blocks); it belongs with M2 tables/images.
-- Not started: M1; CJK IME verification in the real window (manual).
+- Verified by the human on 2026-12-13: composing 你好 before and after a `**` marker, then
+  undoing, drops no characters — AC-9. **M0 is complete: 11 of 11 criteria.**
+- Not started: M1; its first slice is drafted at `docs/issues/0002-m1-inline-runs.md`.
 
 ## Evidence
 
@@ -54,8 +56,8 @@
     `# ` visible while the caret was on it, bold and bullet markers hidden on the other lines
 - Test results: all packages pass; no test asserts row counts or pixel metrics, so host fonts do
   not affect the suite.
-- Manual checks still required: AC-9, composing `你好` before and after a `**` marker with a real
-  Chinese IME, then undoing it.
+- Manual checks done: AC-9, composing `你好` before and after a `**` marker with a real Chinese
+  IME then undoing it — no dropped characters (reported by the owner, 2026-12-13).
 
 ## Working Tree
 
@@ -79,8 +81,8 @@
 
 ## Exact Next Action
 
-Run `go run . <some.md>` from the repository root, compose `你好` immediately before and after a
-`**` marker, undo it, and record the result on issue #1 — then close M0 and start M1 planning.
+Approve `docs/issues/0002-m1-inline-runs.md`, create it on GitHub as `enhancement`, close issue #1
+(M0), and implement the new issue in a Developer session.
 
 ## Work Lock
 
