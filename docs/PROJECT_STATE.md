@@ -10,20 +10,19 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after Markdown kernel K2b (inline HTML, comments, hard breaks,
-  entities) merged as `af43737`.
+- Last verified: 2026-12-14, after M2's outline/find/replace slice merged as `1f47b3d`.
 
 ## Current Status
 
-- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b), K1, the Typora-aligned
-  quote/task pass, K2a block images and K2b inline HTML/comments/hard breaks/entities are merged;
-  the find/replace bar and the outline are the remaining M2 work.
-- Active milestone: M1 closed out; M2 in progress.
+- Overall phase: **M2 complete** — code blocks (M2a), tables (M2b), K1, the Typora-aligned
+  quote/task pass, K2a/K2b and the outline/find/replace slice are merged; M3 (parser correctness,
+  performance, incremental evaluation) is next.
+- Active milestone: M1/M2 closed out; M3 next.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
-  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images` and `feat/k2b-html`
-  branches are merged.
+  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html` and
+  `feat/m2-outline` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -182,6 +181,26 @@ only image path); inline `<br>/<hr>/<input>/media` stay source; optional-end HTM
 the source-only context longer than expected; entities in table cells stay source at rest; a
 comment on a list/quote line copies with the marker joined in rendered copy. See ADR 0014.
 
+## M2 — outline and find/replace
+
+Status: merged 2026-12-14 (`1f47b3d`); reviewed (three rounds: label masking, bare links,
+hide-focus; final Approve).
+
+| Check | Status |
+|---|---|
+| outline | 220 DIP sidebar, ATX/setext/CJK headings, level indentation, empty note; hidden by default; status switch + Cmd+Shift+O |
+| labels | derived from the parsed heading nodes: marker ranges masked, image Alt, entities decoded, bare URLs/emails kept; empty fallback `(empty heading)`; no source writes |
+| navigation | click scrolls the heading to the top, highlights it, keeps the caret/selection/buffer/modified state, focuses the editor; keyboard browsing keeps the sidebar focused; hide returns the keyboard |
+| update | one reactive frame after typing/add/remove/setext↔ATX/level/CJK; line-keyed selection |
+| find/replace | editor's built-in Cmd+F/Cmd+Alt+F (Ctrl+H fallback); query/matches, one replace, Replace All, one undo, Escape closes/refocuses |
+| tests/docs | outline/find/layout/narrow/keyboard/platform tests; screenshot `docs/images/m2-outline.png`; ADR 0015 |
+
+Limits: repeat-clicking the already-selected row after a manual scroll does not scroll again
+(MyGo's equal-signal guard); rows are keyed by line, so structural edits can move the remembered
+choice; visibility is session-only; rows are visually indented but flat for assistive technology;
+hiding while the find bar is open focuses the editor (the next keys edit the document); at very
+narrow widths the filename/Ln/Col elide to zero and only the switch remains. See ADR 0015.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -254,9 +273,9 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-M2 finish: add the outline sidebar (headings, click to scroll, toggle) and verify the editor's
-built-in find/replace bar (Cmd+F, Cmd+Alt+F) in the app. Then M3: correctness corpus/fuzz,
-incremental parsing evaluation, and large-document benchmarks.
+M3: correctness corpus and fuzz/property tests, an incremental-parsing evaluation with a
+conservative fallback, projection/layout cache invalidation, and large-document benchmarks. Keep
+the source-first contract and the `all-features.md` corpus.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
 pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
@@ -294,6 +313,9 @@ unchanged). Close #9 after the latter passes.
   (`div`, `details`, HTML `img`) stay source, so no centering/folding/HTML images; inline
   `br`/`hr`/`input`/media stay source; optional-end elements can extend the source-only context;
   table-cell entities stay source at rest; rendered copy of a prefixed comment can join lines.
+- **M2 outline limits** (non-blocking): repeat-click within one showing does not scroll; line-keyed
+  selection after structural edits; session-only visibility; flat accessibility rows; hiding while
+  the find bar is open moves focus to the editor; very narrow widths elide the status texts.
 
 ## Last Session Handoff
 

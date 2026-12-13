@@ -52,12 +52,13 @@ and merged. Only the manual crash-recovery check remains for #9.
 
 ## M2 — Structural Markdown
 
-Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
+Status: Complete — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
 (tables, `docs/images/m2b-table.png`), Markdown kernel K1 (quotes, nested lists, task items,
 setext headings, thematic breaks) and the Typora-aligned quote/task pass
 (`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
 and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
-find/replace bar and the outline are the remaining M2 work; raw HTML blocks stay source by design.
+outline and find/replace slice is done (`docs/images/m2-outline.png`); raw HTML blocks stay source
+by design.
 
 - [x] Block quotes and nested lists (K1).
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
@@ -66,11 +67,11 @@ find/replace bar and the outline are the remaining M2 work; raw HTML blocks stay
 - [x] Tables (M2b).
 - [x] Setext headings and thematic breaks (K1).
 - [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
-- [ ] Find/replace and outline.
+- [x] Find/replace and outline (M2 final slice).
 
 ## M3 — Parser and performance
 
-Status: Proposed
+Status: In Progress — correctness/fuzz and benchmarking next.
 
 - [ ] Correctness corpus and fuzz/property tests.
 - [ ] Incremental parsing with conservative fallback.

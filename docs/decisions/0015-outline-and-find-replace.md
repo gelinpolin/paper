@@ -142,10 +142,18 @@ a sidebar or make a heading label clickable.
 - Navigation cannot corrupt the document. Every outline operation is a read of
   the buffer plus a viewport change; an outline click cannot create an edit,
   move the caret, reveal a marker, mark the document dirty or alter a save.
-- The outline cannot drift from the preview. It is computed from the parse
-  `Apply` already made, so a heading that the preview styles is exactly a
-  heading the outline lists; no heading-specific scanner exists to fall out of
-  date.
+- Hiding the outline always focuses the editor, so browsing with the keyboard
+  cannot strand typing in a gone pane. If the find bar is open, the same
+  shortcut moves focus from the query to the document; MyGo's public `State`
+  does not expose find-open state to guard it yet, so this remains a documented
+  edge.
+- The outline cannot drift from the preview about which headings exist: it is
+  computed from the parse `Apply` already made, so a heading the preview styles
+  is exactly a heading the outline lists. The row **text** is presentation: it
+  masks the recorded syntax, decodes entities, folds some whitespace (including
+  U+3000/NBSP runs to a space), and uses `(empty heading)` when no content
+  remains, so spacing can differ from the rendered line without dropping
+  content the parser kept.
 - The label is not a second inline parser: it removes only the ranges the parse
   recorded as syntax and keeps everything else. A construct the parser did not
   mark (an unresolved reference such as `[x][missing]`, strikethrough in this
