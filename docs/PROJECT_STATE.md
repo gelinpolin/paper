@@ -125,6 +125,7 @@ continuation lines and a rule inside a quote have no bar; task boxes are glyphs 
 the rule block is 17 DIP. A definition on a list item's first line (`- [a]: /x`) is not detected;
 a fence/table as an item's first block loses that item's bullet/box because the whole-line marker
 wins (documented behavior). ADR 0007/0010/0011 were updated with the copy/reveal/definition rules.
+Screenshot (headless `ui.Tester`): `docs/images/markdown-kernel-k1.png`.
 
 ## Acceptance status for issue #3 (M1b)
 
