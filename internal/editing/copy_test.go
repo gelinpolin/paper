@@ -89,6 +89,56 @@ func TestRenderedText(t *testing.T) {
 	}
 }
 
+// The filter across every construct the app ships: a whole selection loses the
+// construct's markers, and a selection that cuts one keeps the source bytes.
+// A table is one whole-line marker, so its rendered copy drops the hidden
+// source; copying its cells is a product decision not made here. A block
+// image's Markdown is not a marker, so it stays in the rendered copy.
+func TestRenderedTextShippedConstructs(t *testing.T) {
+	const table = "| a | b |\n|---|---|\n| c | d |\n"
+	for _, tc := range []struct {
+		name       string
+		src        string
+		start, end int
+		want       string
+	}{
+		{"heading", "# Title\n", 0, 8, "Title\n"},
+		{"heading with closing hashes", "## H2 ##\n", 0, 9, "H2\n"},
+		{"setext heading", "Title\n===\n", 0, 10, "Title\n"},
+		{"unordered list", "- a\n- b\n", 0, 8, "• a\n• b\n"},
+		{"ordered list keeps its numbers", "1. a\n2. b\n", 0, 10, "1. a\n2. b\n"},
+		{"quote", "> q\n> > q2\n", 0, 11, "│ q\n│ │ q2\n"},
+		{"task list", "- [ ] t\n- [x] d\n", 0, 16, "☐ t\n☑ d\n"},
+		{"thematic break", "***\n", 0, 4, ""},
+		{"table", table, 0, len(table), ""},
+		{"partial table keeps source", table, 0, 5, "| a |"},
+		{"fenced code keeps its code", "```go\nx := 1\n```\n", 0, 17, "x := 1\n"},
+		{"block image keeps its source", "![alt](pic.png)\n", 0, 16, "![alt](pic.png)\n"},
+		{"inline html", "<kbd>K</kbd>\n", 0, 13, "K\n"},
+		{"raw html block stays source", "<div>\nx\n</div>\n", 0, 15, "<div>\nx\n</div>\n"},
+		{"inline comment", "a <!-- c --> b\n", 0, 15, "a  b\n"},
+		{"block comment", "<!-- c -->\n", 0, 11, ""},
+		{"two-space hard break", "a  \nb\n", 0, 6, "a\nb\n"},
+		{"backslash hard break", "a\\\nb\n", 0, 5, "a\nb\n"},
+		{"entities", "&amp; &copy;\n", 0, 13, "& ©\n"},
+		{"inline link", "[x](https://a)\n", 0, 15, "x\n"},
+		{"angle autolink", "<https://a>\n", 0, 12, "https://a\n"},
+		{"bare autolink", "https://a\n", 0, 10, "https://a\n"},
+		{"reference link", "See [x][r].\n\n[r]: https://a\n", 0, 12, "See x.\n"},
+		{"partial inline link keeps source", "[x](https://a)\n", 0, 5, "[x](h"},
+		{"partial task keeps source", "- [ ] t\n", 0, 5, "- [ ]"},
+		{"partial fence keeps source", "```go\nx\n```\n", 0, 8, "```go\nx\n"},
+		{"cjk heading", "# 标题\n", 0, 9, "标题\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := markdown.Parse(tc.src)
+			if got := editing.RenderedText(doc, tc.src, tc.start, tc.end); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // No selection of any document may make the filter panic: a construct and its
 // markers are not required to end where the node does, so a selection can cut
 // through one of them.

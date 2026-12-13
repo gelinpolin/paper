@@ -83,6 +83,43 @@ func TestFinishKeepsCopyWhenSaveIsRefused(t *testing.T) {
 	}
 }
 
+// A file removed under the editor also refuses the clean-exit save, and the
+// recovery copy stays for the next launch.
+func TestFinishKeepsCopyWhenFileIsRemoved(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Replace(0, 0, "x")
+	store, err := recovery.New(filepath.Join(dir, "recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := recovery.Key(path)
+	keeper := recovery.NewKeeper(store, key, doc.Buffer(), path)
+	if err := store.Save(key, []byte("xone"), recovery.Entry{Path: path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := finish(doc, keeper); err == nil {
+		t.Fatal("finish saved a file that was removed under it")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("finish created the removed file: %v", err)
+	}
+	if _, _, ok := store.Load(key); !ok {
+		t.Fatal("a refused save discarded the recovery copy")
+	}
+}
+
 // An unmodified document drops a stale copy and leaves the file alone.
 func TestFinishDropsCopyWhenUnmodified(t *testing.T) {
 	dir := t.TempDir()

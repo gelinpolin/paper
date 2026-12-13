@@ -89,6 +89,35 @@ func TestImageCacheDecodesOnce(t *testing.T) {
 	}
 }
 
+// The cache identity is the resolved path, not the destination spelling:
+// blocks that write the same file differently decode it once.
+func TestImageCacheKeyedByResolvedPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), testPNG(t, 80, 40), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const src = "![a](pic.png)\n\n![b](./pic.png)\n\n![c](sub/../pic.png)\n"
+	a := New(document.New(filepath.Join(dir, "note.md"), src))
+	var decodes atomic.Int64
+	a.images.decode = func(data []byte) (*ui.Bitmap, error) {
+		decodes.Add(1)
+		return ui.DecodeBitmap(data)
+	}
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	a.WaitImages()
+	tr.Frame()
+	if got := decodes.Load(); got != 1 {
+		t.Fatalf("%d decodes for one resolved file, want 1", got)
+	}
+	if blocks := a.State().Blocks(); len(blocks) != 3 {
+		t.Fatalf("%d blocks, want 3", len(blocks))
+	}
+}
+
 // A frame never waits for a decode: while the worker is blocked, Apply and a
 // frame return with the placeholder, and the picture appears after the post.
 func TestImageLoadIsOffTheUICallPath(t *testing.T) {

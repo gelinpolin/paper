@@ -234,7 +234,10 @@ func (a *App) outlineView() {
 		ui.For(a.outline, func(h markdown.OutlineEntry) int { return h.Line },
 			func(h markdown.OutlineEntry) {
 				id := strconv.Itoa(h.Line)
-				ui.SidebarItem(id, nil, outlineLabel(h.Text)).
+				// The row's accessible level is its heading level: the rows
+				// are a tree, and visual indentation alone tells assistive
+				// technology nothing.
+				ui.SidebarItem(id, nil, outlineLabel(h.Text)).Level(h.Level).
 					Style(s.Padding(6, 8, 6, outlineIndent(h.Level))).
 					OnPress(func(down bool) {
 						if !down {
@@ -261,7 +264,7 @@ func (a *App) outlineView() {
 		ui.Show(func() bool { return len(a.outline.Get()) == 0 }, func() {
 			ui.Text("No headings").Style(noHeadings)
 		})
-	}).Style(outlinePane)
+	}).Label("Outline").Style(outlinePane)
 }
 
 // emptyHeadingLabel is the row a heading with no text still gets, so an empty
