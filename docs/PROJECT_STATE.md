@@ -14,12 +14,10 @@
 
 ## Current Status
 
-- Overall phase: **M0 complete** — all 11 acceptance criteria verified, including the manual CJK
-  IME check, reported by the human on 2026-12-13 ("在 ** 标记前、后各输入 你好，再撤销，没有掉字").
-- Active milestone: M0 — Feasibility and editor spike (done). Next: M1.
-- Active GitHub Issue: **[#1](https://github.com/gelinpolin/paper/issues/1)** (open; awaiting the
-  owner's decision to close it). M1 has no issue yet; a draft is at
-  `docs/issues/0002-m1-inline-runs.md`.
+- Overall phase: **M1a implemented** — inline faces, link opening, external-change guard.
+- Active milestone: M1 — Core Markdown editing.
+- Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open; 7 of 8
+  acceptance criteria verified; AC-5's Cmd+click needs a manual check). #1 is closed.
 - Active branch: `main`.
 - Working tree: implementation committed; see `docs/HANDOFF.md`.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -53,7 +51,8 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 5. Markdown parsing uses MyGo's source-preserving parser behind a local boundary; Goldmark is not
    a runtime dependency (ADR 0003).
 6. Inline syntax reveals span by span; line and block reveal were implemented and rejected
-   (ADR 0004).
+   (ADR 0004). Inline faces come from a Markdown language's tokens fed by the projection
+   (ADR 0005).
 7. Canonical coordinate is the UTF-8 byte offset; the only other coordinate the app owns is the
    line index (ARCHITECTURE §4).
 
@@ -73,10 +72,23 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-10 copy semantics recorded | done (ADR 0004, `TestCopyCarriesSourceMarkers`) |
 | AC-11 scope guard | kept: no tables, images, blocks, settings or custom text editing |
 
+## Acceptance status for issue #2 (M1a)
+
+| AC | Status |
+|---|---|
+| AC-1 runs in source bytes | done (`TestRuns`, `TestRunsDoNotDependOnReveal`) |
+| AC-2 language + pure tokenizer | done (`TestTokenRuns`, `TestLineRuns`) |
+| AC-3 bold/italic/code faces | done, screenshot `docs/images/m1a-faces.png` |
+| AC-4 faces steady across reveal | done (`TestRunsDoNotDependOnReveal`) |
+| AC-5 links | lookup and scheme filter tested; the Cmd+click itself is **manual, pending** |
+| AC-6 external change guard | done (table tests in `internal/document`) |
+| AC-7 status + reload | done (`TestSaveRefusesWhenFileChanged`, `TestReload`) |
+| AC-8 regression | done: build, vet, gofmt, all tests clean; no new direct dependency |
+
 ## Next Action
 
-Approve `docs/issues/0002-m1-inline-runs.md` (inline runs, links, external-change warning), create
-it on GitHub, and implement it in a Developer session. Ask the owner to close issue #1 first.
+Have a human run `go run . some.md`, Cmd+click a `[text](https://…)` link, and confirm a browser
+opens (AC-5); then close #2 and plan the rest of M1 (ordered lists, recovery, copy filter).
 
 ## Blockers / Unknowns
 

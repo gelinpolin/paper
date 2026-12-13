@@ -99,3 +99,40 @@ func TestRebuildIsIdentical(t *testing.T) {
 		t.Fatalf("second build differs: %+v %+v", a, b)
 	}
 }
+
+func TestRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"three faces", "**bold** *it* `code`", "strong@0:8 emphasis@9:13 code@14:20"},
+		{"nested", "***a***", "emphasis@0:1 strong@1:6 emphasis@6:7"},
+		{"cjk", "**粗体**", "strong@0:10"},
+		{"none", "plain text", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := projection.Build(markdown.Parse(tc.src), nil, projection.RevealSpan)
+			var parts []string
+			for _, r := range res.Runs {
+				parts = append(parts, fmt.Sprintf("%s@%d:%d", r.Kind, r.Start, r.End))
+			}
+			if got := strings.Join(parts, " "); got != tc.want {
+				t.Fatalf("runs %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Runs do not depend on the caret: a face stays when its markers appear.
+func TestRunsDoNotDependOnReveal(t *testing.T) {
+	d := markdown.Parse("A **bold** word")
+	hidden := projection.Build(d, []projection.Selection{{Anchor: 0, Head: 0}}, projection.RevealSpan)
+	shown := projection.Build(d, []projection.Selection{{Anchor: 5, Head: 5}}, projection.RevealSpan)
+	if !reflect.DeepEqual(hidden.Runs, shown.Runs) {
+		t.Fatalf("runs changed with the caret: %+v %+v", hidden.Runs, shown.Runs)
+	}
+	if len(hidden.Hidden) == len(shown.Hidden) {
+		t.Fatalf("the caret did not reveal anything: %+v", shown.Hidden)
+	}
+}

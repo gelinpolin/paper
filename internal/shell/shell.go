@@ -1,13 +1,15 @@
 // Package shell is the only place that knows MyGo's UI.
 //
-// It mounts the editor, turns a projection into the editor's replacements and
-// line styles, and binds the window's shortcuts. The Markdown and projection
-// packages under it never import ui, style or editor.View, so a MyGo major
-// version changes this package alone.
+// It mounts the editor, turns a projection into the editor's replacements,
+// line styles and token faces, and binds the window's shortcuts. The Markdown
+// and projection packages under it never import ui, style or editor.View, so a
+// MyGo major version changes this package alone.
 package shell
 
 import (
 	"fmt"
+	"net/url"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -34,20 +36,29 @@ type App struct {
 	st     *editor.State
 	mode   projection.Mode
 	status *ui.Signal[string]
+
+	// parsed and runs are the projection's source: rebuilt by Apply, read by
+	// the command shortcuts and the tokenizer. Everything runs on the UI
+	// thread, so they need no lock.
+	parsed *markdown.Doc
+	runs   [][]projection.Run
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
 func New(doc *document.Document) *App {
-	return &App{
-		doc: doc,
-		st: &editor.State{
-			Buffer:      doc.Buffer(),
-			SoftWrap:    true,
-			LineNumbers: editor.LineNumbersOff,
-		},
+	a := &App{
+		doc:    doc,
+		st:     &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
 		mode:   projection.RevealSpan,
 		status: ui.NewSignal(""),
 	}
+	doc.Buffer().SetLanguage(&editor.Language{
+		Name: "Markdown",
+		Tokenizer: editor.HighlighterFunc(func(editor.Snapshot, func()) editor.Highlighter {
+			return &faces{a: a}
+		}),
+	})
+	return a
 }
 
 // State returns the editor's state, for the view and for tests.
@@ -56,12 +67,16 @@ func (a *App) State() *editor.State { return a.st }
 // Document returns the document being edited.
 func (a *App) Document() *document.Document { return a.doc }
 
+// Status returns the message the status bar shows.
+func (a *App) Status() string { return a.status.Get() }
+
 // Mount builds the window's view. It runs once: the editor is a retained
 // element, and the projection is an effect that runs again when the text or
 // the selections change.
 func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.Reload)
 	ui.Effect(func() {
 		a.st.Version()
 		a.st.Selections()
@@ -70,6 +85,7 @@ func (a *App) Mount() {
 			return struct{}{}
 		})
 	})
+	a.st.OnDefinition = a.openLink
 	ui.Column().Style(page).Children(func() {
 		editor.View(a.st).Style(fill).Focus()
 		ui.Row().Style(statusRow).Children(func() {
@@ -98,6 +114,7 @@ func (a *App) Mount() {
 // it to the editor. It reads the buffer, never writes it.
 func (a *App) Apply() {
 	doc := markdown.Parse(a.doc.Src())
+	a.parsed = doc
 	sels := a.st.Selections()
 	selections := make([]projection.Selection, 0, len(sels))
 	for _, sel := range sels {
@@ -119,6 +136,34 @@ func (a *App) Apply() {
 		})
 	}
 	a.st.SetLineStyles(styles)
+	a.runs = lineRuns(doc, res.Runs)
+}
+
+// lineRuns splits runs that cross a line into per-line runs, relative to the
+// line's first byte, which is what a token of a line counts from.
+func lineRuns(doc *markdown.Doc, runs []projection.Run) [][]projection.Run {
+	out := make([][]projection.Run, lineCount(doc))
+	for _, r := range runs {
+		first := doc.LineOf(r.Start)
+		last := doc.LineOf(max(r.Start, r.End-1))
+		for line := first; line <= last && line < len(out); line++ {
+			start := max(r.Start, doc.LineStart(line))
+			end := min(r.End, doc.LineEnd(line))
+			if end <= start {
+				continue
+			}
+			out[line] = append(out[line], projection.Run{
+				Start: start - doc.LineStart(line),
+				End:   end - doc.LineStart(line),
+				Kind:  r.Kind,
+			})
+		}
+	}
+	return out
+}
+
+func lineCount(doc *markdown.Doc) int {
+	return doc.LineOf(len(doc.Src())) + 1
 }
 
 // ToggleBold wraps or unwraps the current selection in "**" as one undo step.
@@ -128,13 +173,64 @@ func (a *App) ToggleBold() {
 	a.Apply()
 }
 
-// Save writes the document back to its path.
+// Save writes the document back, unless the file changed on disk under it.
 func (a *App) Save() {
+	if err := a.doc.CanSave(); err != nil {
+		a.status.Set("Not saved: " + err.Error())
+		return
+	}
 	if err := a.doc.Save(); err != nil {
 		a.status.Set("Save failed: " + err.Error())
 		return
 	}
 	a.status.Set("Saved")
+}
+
+// Reload reads the file again, refusing when the buffer has unsaved edits,
+// which reloading would discard.
+func (a *App) Reload() {
+	if a.doc.Modified() {
+		a.status.Set("Reload refused: the document has unsaved changes")
+		return
+	}
+	if err := a.doc.Reload(); err != nil {
+		a.status.Set("Reload failed: " + err.Error())
+		return
+	}
+	a.Apply()
+	a.status.Set("Reloaded")
+}
+
+// openLink opens the link under the byte offset, for Cmd+click and F12. Only
+// addresses a browser or mail client takes are opened; a relative path or an
+// anchor is left alone in M1.
+func (a *App) openLink(offset int) {
+	if a.parsed == nil {
+		return
+	}
+	dest, ok := a.parsed.LinkAt(offset)
+	if !ok {
+		return
+	}
+	if url, ok := openableURL(dest); ok {
+		ui.Current().OpenURL(url)
+		return
+	}
+	a.status.Set("Not opened: " + dest)
+}
+
+// openableURL reports whether an address is one to hand to the system: a web
+// page or a mail address, and nothing else in M1.
+func openableURL(dest string) (string, bool) {
+	u, err := url.Parse(dest)
+	if err != nil {
+		return "", false
+	}
+	switch u.Scheme {
+	case "http", "https", "mailto":
+		return dest, true
+	}
+	return "", false
 }
 
 // headingSize is the size of a heading's line, by level. The editor's own font
@@ -154,4 +250,53 @@ func headingSize(level int) float32 {
 	default:
 		return 14
 	}
+}
+
+// faces styles the runs of each line as bold, italic or code, through the
+// editor's token pipeline: a token's End is a source byte of its line, which
+// the editor maps onto the text it shows once markers are hidden.
+type faces struct{ a *App }
+
+func (f *faces) Edit(editor.Snapshot, editor.Snapshot, []editor.Change) {}
+
+func (f *faces) Highlight(int, time.Duration) bool { return true }
+
+func (f *faces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, bool) {
+	if i < 0 || i >= len(f.a.runs) {
+		return dst[:0], true
+	}
+	return tokenRuns(dst[:0], text, f.a.runs[i]), true
+}
+
+// tokenRuns turns a line's runs into the editor's tokens: each token ends where
+// the next begins, and the gaps between runs are plain text.
+func tokenRuns(dst []editor.Token, text string, runs []projection.Run) []editor.Token {
+	at := 0
+	for _, r := range runs {
+		start, end := max(0, min(r.Start, len(text))), max(0, min(r.End, len(text)))
+		if end <= at {
+			continue
+		}
+		if start > at {
+			dst = append(dst, editor.Token{End: start, Kind: editor.TokenText})
+		}
+		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Kind)})
+		at = end
+	}
+	if at > 0 && at < len(text) {
+		dst = append(dst, editor.Token{End: len(text), Kind: editor.TokenText})
+	}
+	return dst
+}
+
+func tokenKind(k markdown.Kind) editor.TokenKind {
+	switch k {
+	case markdown.Strong:
+		return editor.TokenStrong
+	case markdown.Emphasis:
+		return editor.TokenEmphasis
+	case markdown.Code:
+		return editor.TokenCode
+	}
+	return editor.TokenText
 }

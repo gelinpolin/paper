@@ -134,6 +134,13 @@ block-granularity were implemented and compared (`projection.RevealLine`,
 (`TestCopyCarriesSourceMarkers`). Typora copies rendered text. Decide in M1, without changing the
 source.
 
+**Decided — inline faces (ADR 0005).** The projection also returns runs for strong, emphasis and
+code in source bytes, delimiters included, and the shell turns them into tokens of a Markdown
+`editor.Language`. The editor maps a token's end from source bytes to displayed bytes, so the face
+survives hidden markers. `TokenStyle` carries colour, bold and italic only: strikethrough, code
+backgrounds and another family are not expressible in this generation, and `~~x~~` therefore stays
+source rather than being hidden without a strike.
+
 ## 7. Editing Transactions
 
 All user-visible operations must become edits against the source buffer. Examples: toggle bold inserts/removes Markdown delimiters; heading commands update the source prefix; task checkbox changes the task marker in source.

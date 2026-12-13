@@ -67,11 +67,20 @@ type Heading struct {
 	Line, Level int
 }
 
-// Result is what a frame shows: the ranges to hide, in document order, and the
-// headings to style.
+// Run is a span of source text drawn in a face of its own: bold, italic or
+// code. Its ranges are source bytes, delimiters included, so the editor can map
+// them onto the text it shows once markers are hidden.
+type Run struct {
+	Start, End int
+	Kind       markdown.Kind
+}
+
+// Result is what a frame shows: the ranges to hide, in document order, the
+// headings to style, and the runs to draw in another face.
 type Result struct {
 	Hidden   []markdown.Range
 	Headings []Heading
+	Runs     []Run
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -85,11 +94,15 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			headings[n.Line] = true
 			res.Headings = append(res.Headings, Heading{Line: n.Line, Level: n.Level})
 		}
+		if styled(n.Kind) {
+			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})
+		}
 		if revealed(doc, n, sels, mode) {
 			continue
 		}
 		res.Hidden = append(res.Hidden, n.Markers...)
 	}
+	res.Runs = resolveRuns(res.Runs)
 	sort.SliceStable(res.Hidden, func(i, j int) bool {
 		if res.Hidden[i].Start != res.Hidden[j].Start {
 			return res.Hidden[i].Start < res.Hidden[j].Start
@@ -97,6 +110,56 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		return res.Hidden[i].End < res.Hidden[j].End
 	})
 	return res
+}
+
+// styled reports whether a kind is drawn in a face of its own. A heading is
+// drawn by its line's style instead, and a bullet has no face.
+func styled(k markdown.Kind) bool {
+	switch k {
+	case markdown.Strong, markdown.Emphasis, markdown.Code:
+		return true
+	}
+	return false
+}
+
+// resolveRuns cuts overlapping runs into non-overlapping ones, the innermost
+// winning: "***a***" is a strong inside an emphasis, and the text within it is
+// bold, while the outer delimiters are italic.
+func resolveRuns(runs []Run) []Run {
+	if len(runs) == 0 {
+		return nil
+	}
+	bounds := make([]int, 0, len(runs)*2)
+	for _, r := range runs {
+		bounds = append(bounds, r.Start, r.End)
+	}
+	sort.Ints(bounds)
+	var out []Run
+	for i := 0; i+1 < len(bounds); i++ {
+		a, b := bounds[i], bounds[i+1]
+		if a == b {
+			continue
+		}
+		best := -1
+		for k, r := range runs {
+			if r.Start > a || r.End < b {
+				continue
+			}
+			if best < 0 || r.End-r.Start < runs[best].End-runs[best].Start {
+				best = k
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		kind := runs[best].Kind
+		if n := len(out); n > 0 && out[n-1].End == a && out[n-1].Kind == kind {
+			out[n-1].End = b
+			continue
+		}
+		out = append(out, Run{Start: a, End: b, Kind: kind})
+	}
+	return out
 }
 
 func revealed(doc *markdown.Doc, n markdown.Node, sels []Selection, mode Mode) bool {

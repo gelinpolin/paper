@@ -114,3 +114,23 @@ func TestCodeBlockIsNotProjected(t *testing.T) {
 		t.Fatalf("nodes in a code block: %v", summary(nodes))
 	}
 }
+
+func TestLinkAt(t *testing.T) {
+	d := markdown.Parse("A [text](https://x) and [b](mailto:y).")
+	for _, tc := range []struct {
+		offset int
+		want   string
+		ok     bool
+	}{
+		{10, "https://x", true},
+		{2, "https://x", true}, // the "[" itself is the link
+		{19, "", false},        // the space between the links
+		{25, "mailto:y", true}, // inside the second link
+		{0, "", false},         // before any link
+	} {
+		got, ok := d.LinkAt(tc.offset)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("LinkAt(%d) = %q, %v; want %q, %v", tc.offset, got, ok, tc.want, tc.ok)
+		}
+	}
+}

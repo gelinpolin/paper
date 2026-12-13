@@ -2,6 +2,7 @@ package document_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,5 +96,83 @@ func TestSaveWithoutPathFails(t *testing.T) {
 	}
 	if doc.Modified() {
 		t.Fatal("a failed save changed the modified state")
+	}
+}
+
+// A save is refused when the file changed under the buffer, and the file is
+// left exactly as the other writer left it.
+func TestCanSaveDetectsExternalChange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.CanSave(); err != nil {
+		t.Fatalf("fresh document cannot save: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("one two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.CanSave(); !errors.Is(err, document.ErrChangedOnDisk) {
+		t.Fatalf("CanSave = %v, want ErrChangedOnDisk", err)
+	}
+	if err := doc.Save(); !errors.Is(err, document.ErrChangedOnDisk) {
+		t.Fatalf("Save = %v, want ErrChangedOnDisk", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "one two" {
+		t.Fatalf("a refused save wrote %q", got)
+	}
+}
+
+func TestCanSaveDetectsRemoval(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.CanSave(); err == nil || errors.Is(err, document.ErrChangedOnDisk) {
+		t.Fatalf("CanSave = %v, want a removal error", err)
+	}
+}
+
+func TestReloadReadsTheFileAgain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("second\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Src(); got != "second\n" {
+		t.Fatalf("reloaded %q", got)
+	}
+	if doc.Modified() {
+		t.Fatal("a reload left the document modified")
+	}
+	if err := doc.CanSave(); err != nil {
+		t.Fatalf("after a reload: %v", err)
 	}
 }

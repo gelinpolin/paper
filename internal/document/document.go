@@ -10,19 +10,43 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// ErrChangedOnDisk is returned by Save when the file changed since it was
+// opened or last saved.
+var ErrChangedOnDisk = errors.New("the file changed on disk")
+
+// fileState is what the document remembers of the file on disk.
+type fileState struct {
+	exists bool
+	size   int64
+	mod    time.Time
+}
+
+func statOf(path string) fileState {
+	if path == "" {
+		return fileState{}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileState{}
+	}
+	return fileState{exists: true, size: info.Size(), mod: info.ModTime()}
+}
+
 // Document is a Markdown file and its buffer.
 type Document struct {
-	path string
-	buf  *editor.Buffer
+	path  string
+	buf   *editor.Buffer
+	saved fileState
 }
 
 // New returns a document holding src, which counts as saved.
 func New(path, src string) *Document {
-	return &Document{path: path, buf: editor.NewBuffer(src)}
+	return &Document{path: path, buf: editor.NewBuffer(src), saved: statOf(path)}
 }
 
 // Open reads the file at path.
@@ -77,12 +101,43 @@ func (d *Document) withEnding(text string) string {
 	return strings.ReplaceAll(text, "\n", ending)
 }
 
+// CanSave reports why saving would be unsafe: no path, or a file that changed
+// since it was opened or last saved.
+func (d *Document) CanSave() error {
+	if d.path == "" {
+		return errors.New("the document has no path")
+	}
+	now := statOf(d.path)
+	switch {
+	case d.saved.exists && !now.exists:
+		return errors.New("the file was removed")
+	case d.saved.exists && now.exists && (now.size != d.saved.size || !now.mod.Equal(d.saved.mod)):
+		return ErrChangedOnDisk
+	}
+	return nil
+}
+
+// Reload reads the file again as a new document, without undo history. It is
+// the other half of CanSave: the caller decides what to do with unsaved edits.
+func (d *Document) Reload() error {
+	if d.path == "" {
+		return errors.New("the document has no path")
+	}
+	data, err := os.ReadFile(d.path)
+	if err != nil {
+		return err
+	}
+	d.buf.Reset(string(data))
+	d.saved = statOf(d.path)
+	return nil
+}
+
 // Save writes the document back through a temporary file beside it, so a
 // failed write never truncates the file the user has. The buffer is marked
 // saved only after the rename succeeds.
 func (d *Document) Save() error {
-	if d.path == "" {
-		return errors.New("document has no path")
+	if err := d.CanSave(); err != nil {
+		return err
 	}
 	data := d.Bytes()
 	if data == nil {
@@ -117,5 +172,6 @@ func (d *Document) Save() error {
 		return err
 	}
 	d.buf.MarkSaved()
+	d.saved = statOf(d.path)
 	return nil
 }

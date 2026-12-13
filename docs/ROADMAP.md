@@ -32,14 +32,18 @@ model, and the two open interaction decisions are written down.
 
 ## M1 — Core Markdown editing
 
-Status: Ready — first slice drafted at `docs/issues/0002-m1-inline-runs.md` (inline runs, links,
-external-change guard); awaiting approval. The rest of M1 follows it.
+Status: In Progress — first slice tracked as
+[gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2) (inline runs, links,
+external-change guard): implemented, one manual check left.
 
-- [ ] Paragraphs and headings.
-- [ ] Bold, italic, strike and inline code.
-- [ ] Links and basic lists.
-- [ ] Source mapping and robust selection behavior.
-- [ ] Basic save, external modification warning and recovery baseline.
+- [x] Paragraphs and headings (headings styled by line, paragraphs plain).
+- [x] Bold, italic and inline code rendered as faces (ADR 0005). Strike is **not** expressible
+      in this MyGo generation: `TokenStyle` has no strikethrough, so `~~x~~` stays source.
+- [x] Links open on Cmd+click for http/https/mailto; lookup and scheme filter tested, the click
+      itself pending a manual check.
+- [ ] Ordered lists, and bullets drawn rather than hidden.
+- [x] Source mapping and robust selection behavior (byte offsets, hidden-marker stepping).
+- [ ] Basic save (done), external modification warning (done) and recovery baseline (not started).
 
 ## M2 — Structural Markdown
 

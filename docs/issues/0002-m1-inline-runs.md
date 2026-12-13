@@ -1,6 +1,6 @@
 # M1a — Inline Runs, Links, and External-Change Guard
 
-- Status: **Draft for approval — not created on GitHub.**
+- Status: **Approved 2026-12-13; tracked as [gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2).**
 - Milestone: M1
 - Type: feature slice
 - Related: ADR 0001, ADR 0003, ADR 0004, M0 issue #1

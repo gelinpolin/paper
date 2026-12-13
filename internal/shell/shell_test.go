@@ -1,7 +1,10 @@
 package shell_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -143,5 +146,75 @@ func TestCopyCarriesSourceMarkers(t *testing.T) {
 	st.Select(2, 10)
 	if got := st.SelectedText(); got != "**bold**" {
 		t.Fatalf("copied %q", got)
+	}
+}
+
+// Saving refuses to overwrite a file someone else changed, and says why.
+func TestSaveRefusesWhenFileChanged(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := shell.New(doc)
+	render(a)
+	a.Apply()
+	render(a)
+
+	if err := os.WriteFile(path, []byte("one, changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Save()
+	if got := a.Status(); !strings.Contains(got, "changed on disk") {
+		t.Fatalf("status %q", got)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "one, changed" {
+		t.Fatalf("a refused save wrote %q", got)
+	}
+}
+
+// Reload rereads the file when the buffer has no edits, and refuses when it
+// does, rather than discarding them.
+func TestReload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := shell.New(doc)
+	render(a)
+	a.Apply()
+	render(a)
+
+	if err := os.WriteFile(path, []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Reload()
+	if got := a.Document().Src(); got != "second" {
+		t.Fatalf("reloaded %q", got)
+	}
+	if got := a.Status(); got != "Reloaded" {
+		t.Fatalf("status %q", got)
+	}
+
+	a.Document().Buffer().Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	a.Reload()
+	if got := a.Document().Src(); got != "xsecond" {
+		t.Fatalf("a refused reload replaced the text with %q", got)
+	}
+	if got := a.Status(); !strings.Contains(got, "refused") {
+		t.Fatalf("status %q", got)
 	}
 }

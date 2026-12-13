@@ -44,6 +44,7 @@ type Node struct {
 	Start      int // bytes, delimiters included
 	End        int
 	Level      int     // a heading's, 1 to 6
+	Dest       string  // a link's destination, as written
 	Markers    []Range // the syntax to hide when the node is not being edited
 	Line       int     // the line Start is on, from 0
 	BlockStart int     // the block holding the node
@@ -215,6 +216,7 @@ func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end i
 		n.Kind = Strong
 	case parser.Link:
 		n.Kind = Link
+		n.Dest = in.Dest
 	}
 	if end > k+1 {
 		first := ins[k+1]
@@ -240,6 +242,22 @@ func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end i
 	// No children: fall back to the delimiter run the source shows.
 	n.Markers = d.delimiters(n.Start, n.End)
 	return n
+}
+
+// LinkAt returns the destination of the innermost link holding the byte
+// offset, or false when no link does.
+func (d *Doc) LinkAt(offset int) (string, bool) {
+	best := -1
+	dest := ""
+	for i, n := range d.nodes {
+		if n.Kind != Link || offset < n.Start || offset >= n.End {
+			continue
+		}
+		if best < 0 || n.End-n.Start < d.nodes[best].End-d.nodes[best].Start {
+			best, dest = i, n.Dest
+		}
+	}
+	return dest, best >= 0
 }
 
 // code records a code span's backticks, which the parser reports without
