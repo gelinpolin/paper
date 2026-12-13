@@ -45,6 +45,10 @@ type App struct {
 
 	// onSaved runs after a successful save, for the recovery copy to discard.
 	onSaved func()
+
+	// hint is the destination of the link under the pointer, shown while the
+	// pointer is on it.
+	hint *ui.Signal[string]
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -54,6 +58,7 @@ func New(doc *document.Document) *App {
 		st:     &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
 		mode:   projection.RevealSpan,
 		status: ui.NewSignal(""),
+		hint:   ui.NewSignal(""),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -117,7 +122,12 @@ func (a *App) Mount() {
 				pos := a.st.CursorPos()
 				return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
 			}).Style(small)
-			ui.Text(func() string { return a.status.Get() }).Style(small)
+			ui.Text(func() string {
+				if h := a.hint.Get(); h != "" {
+					return h
+				}
+				return a.status.Get()
+			}).Style(small)
 		})
 	})
 }
@@ -224,6 +234,11 @@ func (a *App) openLink(offset int) {
 	if !ok {
 		return
 	}
+	a.openURL(dest)
+}
+
+// openURL hands an address to the system, and says so in the status bar.
+func (a *App) openURL(dest string) {
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
 		a.status.Set("Opening " + url)

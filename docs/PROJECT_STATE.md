@@ -81,7 +81,7 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-2 language + pure tokenizer | done (`TestTokenRuns`, `TestLineRuns`) |
 | AC-3 bold/italic/code faces | done, screenshot `docs/images/m1a-faces.png` |
 | AC-4 faces steady across reveal | done (`TestRunsDoNotDependOnReveal`) |
-| AC-5 links | done — `TestCtrlClickOpensLink` and `TestCtrlClickOpensEveryLinkInFixture` press Ctrl+click through `ui.Tester` and assert `OpenedURLs`; the status bar confirms. The word-level definition highlight is off; a link's destination shows on hover (ADR 0008) |
+| AC-5 links | done — inline, titled, reference, autolink, mail and bare-URL links all open (`TestSection10LinksOpen` clicks section 10 of `all-features.md` through `ui.Tester`); the word-level definition highlight is off and the status bar names the link under the pointer (ADR 0008, ADR 0009) |
 | AC-6 external change guard | done (table tests in `internal/document`) |
 | AC-7 status + reload | done (`TestSaveRefusesWhenFileChanged`, `TestReload`) |
 | AC-8 regression | done: build, vet, gofmt, all tests clean; no new direct dependency |

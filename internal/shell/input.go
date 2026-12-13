@@ -18,6 +18,11 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			return a.copySelection(true)
 		}
 		return false
+	case editor.InputPointerMove:
+		a.hover(ev)
+		return false
+	case editor.InputPointerDown:
+		return a.clickLink(ev)
 	case editor.InputKeyDown:
 		switch ev.Key {
 		case ui.KeyC:
@@ -37,6 +42,43 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 	}
 	return false
+}
+
+// hover shows a link's destination in the status bar while the pointer is on
+// it, so the affordance does not depend on a tooltip.
+func (a *App) hover(ev editor.InputEvent) {
+	dest, ok := a.linkAtPoint(ev.X, ev.Y)
+	if !ok {
+		a.hint.Set("")
+		return
+	}
+	a.hint.Set(dest)
+}
+
+// clickLink opens the link under a Ctrl+click. It takes the press so the same
+// click cannot also place a caret, and so opening does not depend on the
+// editor's own definition click.
+func (a *App) clickLink(ev editor.InputEvent) bool {
+	if ev.Mods != ui.Cmd || ev.Clicks != 1 {
+		return false
+	}
+	dest, ok := a.linkAtPoint(ev.X, ev.Y)
+	if !ok {
+		return false
+	}
+	a.openURL(dest)
+	return true
+}
+
+func (a *App) linkAtPoint(x, y float32) (string, bool) {
+	if a.parsed == nil {
+		return "", false
+	}
+	off, ok := a.st.OffsetAt(ui.Point{X: x, Y: y})
+	if !ok {
+		return "", false
+	}
+	return a.linkAt(off)
 }
 
 // copySelection puts the selection on the clipboard. Filtered, it is the text

@@ -208,9 +208,6 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 }
 
 func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end int) Node {
-	if in.Auto {
-		return Node{}
-	}
 	n := Node{Start: in.Start, End: in.End}
 	switch in.Kind {
 	case parser.Emphasis:
