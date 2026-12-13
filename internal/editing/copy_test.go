@@ -24,6 +24,23 @@ func TestRenderedText(t *testing.T) {
 		{"partial keeps markers", "**bold**", 0, 4, "**bo"},
 		{"plain", "hello", 1, 4, "ell"},
 		{"cjk", "**粗体**", 0, 10, "粗体"},
+		// A link reference definition's own marker carries the line's
+		// newline, so a selection of the line alone cuts through it and
+		// keeps the source. Selecting the newline too hides it with the
+		// line, as the preview does.
+		{"definition line without its newline", "[ref]: https://example.com\n", 0, 26,
+			"[ref]: https://example.com"},
+		{"definition line with its newline", "[ref]: https://example.com\n", 0, 27, ""},
+		// A definition at the end of the source has no newline to carry,
+		// so its whole line is inside a selection of that line.
+		{"definition at eof", "[ref]: https://example.com", 0, 26, ""},
+		// A heading's closing hashes sit after the block, so a selection
+		// that stops at the heading's text keeps them.
+		{"heading up to its closing hashes", "## H2 ##", 0, 5, "H2"},
+		{"heading whole", "## H2 ##", 0, 8, "H2"},
+		{"cjk heading up to its closing hashes", "## 标题 ##", 0, 12, "标题"},
+		{"cjk definition line without its newline", "[参考]: https://example.com/中文\n", 0, 36,
+			"[参考]: https://example.com/中文"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := markdown.Parse(tc.src)
@@ -31,5 +48,25 @@ func TestRenderedText(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// No selection of any document may make the filter panic: a construct and its
+// markers are not required to end where the node does, so a selection can cut
+// through one of them.
+func TestRenderedTextNeverPanics(t *testing.T) {
+	const src = "# 标题\n\n[ref]: https://example.com\n\nA **粗体** and `code` text.\n## H2 ##\n[二]: https://example.com/二"
+	doc := markdown.Parse(src)
+	for start := 0; start <= len(src); start++ {
+		for end := start; end <= len(src); end++ {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("RenderedText(%d, %d) panicked: %v", start, end, r)
+					}
+				}()
+				editing.RenderedText(doc, src, start, end)
+			}()
+		}
 	}
 }

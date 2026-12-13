@@ -99,6 +99,42 @@ func TestSaveWithoutPathFails(t *testing.T) {
 	}
 }
 
+// An empty file is a document like any other: opening and saving it leaves it
+// empty, rather than reporting that the buffer cannot be read.
+func TestSaveEmptyDocument(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "empty.md")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Modified() {
+		t.Fatal("a freshly opened empty document is modified")
+	}
+	if err := doc.CanSave(); err != nil {
+		t.Fatalf("an empty document cannot save: %v", err)
+	}
+	if err := doc.Save(); err != nil {
+		t.Fatalf("saving an empty document: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 0 {
+		t.Fatalf("the file is %d bytes, want 0", info.Size())
+	}
+	if doc.Modified() {
+		t.Fatal("saving left an empty document modified")
+	}
+	if got := doc.Bytes(); len(got) != 0 {
+		t.Fatalf("Bytes() = %q, want empty", got)
+	}
+}
+
 // A save is refused when the file changed under the buffer, and the file is
 // left exactly as the other writer left it.
 func TestCanSaveDetectsExternalChange(t *testing.T) {
@@ -174,5 +210,131 @@ func TestReloadReadsTheFileAgain(t *testing.T) {
 	}
 	if err := doc.CanSave(); err != nil {
 		t.Fatalf("after a reload: %v", err)
+	}
+}
+
+// AC-6: what the document does when the file changes under it. A save is
+// allowed while the file is as it was; a change refuses the save and keeps the
+// other writer's bytes; a reload is the way forward, and saving after it writes
+// the text the file now holds.
+func TestExternalChangeTable(t *testing.T) {
+	write := func(text string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name      string
+		change    func(*testing.T, string) // what the other writer does, nil for none
+		edit      string                   // bytes the buffer takes first, "" for none
+		canSave   string                   // "ok", "changed" or "removed"
+		saveFails bool
+		external  string // the file after the other writer, "" when it is gone
+		reload    bool
+		wantSrc   string
+	}{
+		{name: "unchanged", canSave: "ok", external: "one", wantSrc: "one"},
+		{name: "changed while unmodified", change: write("one, changed"), canSave: "changed",
+			saveFails: true, external: "one, changed", reload: true, wantSrc: "one, changed"},
+		{name: "changed while modified", change: write("one, changed"), edit: "x", canSave: "changed",
+			saveFails: true, external: "one, changed", reload: true, wantSrc: "one, changed"},
+		{name: "removed", change: remove, edit: "x", canSave: "removed",
+			saveFails: true, wantSrc: "xone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "note.md")
+			if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := document.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.change != nil {
+				tc.change(t, path)
+			}
+			if tc.edit != "" {
+				doc.Replace(0, 0, tc.edit)
+			}
+
+			switch tc.canSave {
+			case "ok":
+				if err := doc.CanSave(); err != nil {
+					t.Fatalf("CanSave = %v", err)
+				}
+			case "changed":
+				if err := doc.CanSave(); !errors.Is(err, document.ErrChangedOnDisk) {
+					t.Fatalf("CanSave = %v, want ErrChangedOnDisk", err)
+				}
+			case "removed":
+				if err := doc.CanSave(); err == nil || errors.Is(err, document.ErrChangedOnDisk) {
+					t.Fatalf("CanSave = %v, want a removal error", err)
+				}
+			}
+
+			if err := doc.Save(); (err != nil) != tc.saveFails {
+				t.Fatalf("Save = %v, want failure %v", err, tc.saveFails)
+			} else if tc.saveFails && tc.canSave == "changed" && !errors.Is(err, document.ErrChangedOnDisk) {
+				t.Fatalf("Save = %v, want ErrChangedOnDisk", err)
+			}
+			if tc.saveFails {
+				// A refused save writes nothing: the other writer's
+				// file is still exactly as that writer left it.
+				if tc.canSave == "changed" {
+					got, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if string(got) != tc.external {
+						t.Fatalf("a refused save wrote %q, want %q", got, tc.external)
+					}
+				}
+				if tc.canSave == "removed" {
+					if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("a refused save created the file: %v", err)
+					}
+				}
+			}
+
+			if !tc.reload {
+				if got := doc.Src(); got != tc.wantSrc {
+					t.Fatalf("buffer %q, want %q", got, tc.wantSrc)
+				}
+				return
+			}
+
+			if err := doc.Reload(); err != nil {
+				t.Fatalf("Reload: %v", err)
+			}
+			if got := doc.Src(); got != tc.wantSrc {
+				t.Fatalf("reloaded %q, want %q", got, tc.wantSrc)
+			}
+			if doc.Modified() {
+				t.Fatal("Reload left the document modified")
+			}
+			if err := doc.CanSave(); err != nil {
+				t.Fatalf("after Reload, CanSave = %v", err)
+			}
+			if err := doc.Save(); err != nil {
+				t.Fatalf("Save after Reload: %v", err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.wantSrc {
+				t.Fatalf("after Reload, Save wrote %q, want %q", got, tc.wantSrc)
+			}
+		})
 	}
 }
