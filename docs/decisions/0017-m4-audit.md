@@ -104,6 +104,11 @@ One outcome is **verified, not changed**: a block image's Markdown syntax is
 not a marker in the parse, so rendered copy keeps `![alt](dest)` rather than
 inventing an image for a text-only clipboard.
 
+Through the app, copy uses `Document.Src()`, whose buffer snapshot is LF, so a
+CRLF/CR file's Cmd+C and Cmd+Shift+C are LF-normalized. Direct `editing` tests
+pin CRLF/CR preservation; file-byte-exact copy would need `Document.Bytes` and a
+file-ending-preserving snapshot.
+
 ## 4. Accessibility
 
 The audit found three real gaps, all fixed without visual change:

@@ -5,9 +5,9 @@
 
 ## Session
 
-- Date/time: 2026-12-14 05:20 (Asia/Shanghai)
-- Agent role: Lead orchestration; Developer and Reviewer subagents for the M3 fuzz/performance
-  slice; the lead applied the lone-CR definition follow-up before merging
+- Date/time: 2026-12-14 06:10 (Asia/Shanghai)
+- Agent role: Lead orchestration; Developer and Reviewer subagents for M4's audit, clipboard and
+  accessibility fixes; the lead added the pure CI workflow and manual test matrix
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
 - Related Issue / PR: no new GitHub issue; #2 is closed and #9 remains open only for its manual
@@ -15,55 +15,64 @@
 
 ## Outcome
 
-- Merged **M3 correctness/fuzz/performance**:
-  - `FuzzParse`/`FuzzProjection`, seed tests over the corpus and awkward constructs, reproducible
-    crashers in `testdata`, invariant checks for source, ranges, lines, replacement order/overlap
-    and descriptors, all reveal modes.
-  - Five real bugs fixed: setext/ATX misclassification (`#a\n-`), empty-quote End (`>`), lone-CR
-    line indexing (`>\r\r>0`), quadratic definition detection, quadratic projection runs. The
-    review independently reproduced the fixes and found projections byte-identical on the corpus
-    and generated documents.
-  - Performance: 1 MB Parse ~42.8 ms (from ~0.6–1 s), Build ~9.25 ms (from ~0.1 s); benchmarks and
-    a deterministic 1 MB invariant test; incremental parsing measured and deferred in ADR 0016.
-  - Follow-up fix: a lone-CR definition line ending now hides; ADR 0016 numbers softened and the
-    multi-line definition/nested-empty-quote limits recorded.
+- Merged **M4**:
+  - M3 cache/async audit: no projection/layout cache; the image loader's cache is keyed by the
+    resolved path/data digest and its coalesced post refreshes the latest source. Held-decode
+    moved/deleted/destination-changed and one-refresh tests.
+  - Rich clipboard: a whole table copies as TSV (header/body, tabs, rows, CRLF/CR, empty/CJK
+    cells, quote/list prefix excluded); partial selection keeps source; Cmd+Shift+C is
+    byte-exact; a block image keeps its Markdown syntax.
+  - Accessibility: outline tree named "Outline", rows carry levels 1–6; task names include their
+    source text and state; image alt; find bar fields/buttons; tests.
+  - Recovery fault injection: keeper write/clear failures, store failure, corrupt/stale copy,
+    removed-file clean-exit refusal; no sleeps or permission tricks.
+  - `.github/workflows/ci.yml` pure-package matrix (Ubuntu/macOS/Windows, Linux race) and
+    `docs/TESTING.md` full UI/manual matrix.
+- Review: M4 audit approved; clipboard fixes went through Request changes on the coalescing proof
+  and table CRLF/EOF, then Approve. The coalescing test was mutation-proven against removing the
+  posting guard.
+- Math/Mermaid remain deferred by decision (no native renderer; ADR 0017). The source stays
+  editable and valid.
 
 ## Evidence
 
 - Commits merged into `main`:
-  - `438d9c8` test: add M3 fuzz/property tests, benchmarks and performance fixes
-  - `d8f6289` fix: hide a lone-CR definition line ending; correct the M3 notes
-  - `524b889` Merge branch `feat/m3-fuzz`
-- Files: `internal/markdown/{fuzz_test,fuzz_regression_test,bench_test}.go`,
-  `internal/projection/{fuzz_test,fuzz_regression_test,bench_test,large_test,runs_internal_test}.go`,
-  `internal/markdowntest/`, production fixes in `markdown/definition/item/quote/markdown.go` and
-  `projection/projection.go`, `docs/decisions/0016-parser-tests-and-performance.md`.
+  - `029f07b` test: audit M4 async images, clipboard, accessibility and recovery
+  - `afa70fa` Merge branch `feat/m4-polish`
+  - `b524c1d` fix: copy whole tables as TSV and name tasks by their text
+  - `40e26e6` fix: prove refresh coalescing and keep table line endings
+  - `64ad9f8` Merge branch `feat/m4-clipboard`
+  - the lead's CI/manual docs follow in the next docs commit
+- Files: `internal/editing/copy.go` + tests, `internal/shell/{shell.go,images_async_test.go,
+  accessibility_test.go,rich_copy_test.go,task_internal_test.go}`, `internal/recovery/fault_test.go`,
+  `main_test.go`, ADR 0017, `.github/workflows/ci.yml`, `docs/TESTING.md`.
 - Commands: gofmt/build/vet clean; `go test -count=1 ./...` all 9 packages ok; `-race` all ok;
-  fuzz 10–40 s PASS; 1 MB invariant test ~0.2 s; benchmarks recorded in ADR 0016; no
-  main.go/recovery/all-features/go.mod changes.
+  changed tests `-count=5`; coalescing `-race -count=20`; pure CI commands pass locally; no
+  main.go/go.mod/recovery production changes; owner fixture untouched.
 
 ## Working Tree
 
 - `git status --short --branch`: `## main` plus the owner's `M all-features.md` (the `asdasdas`
   line; backup at `/tmp/owner-all-features.patch`, preserved and not committed).
-- Pushed: yes (`524b889`).
+- Pushed: yes (`64ad9f8`; docs/CI next).
 - Untracked files: none; `paper` is ignored.
 
 ## Decisions and Risks
 
-- ADR 0016: fuzz/property strategy, seeds/invariants, benchmark method/numbers, five bugs,
-  incremental-parsing decision (full parse stays; revisit after cache/version guard), limits.
-- M3 limits: Parse ~86 MB/1 MB allocation; multi-line reference definitions hide only the first
-  line; nested empty quotes can leave the outer bar in span mode; fuzz is not a conformance oracle.
+- ADR 0017: no cache; latest-source image refresh; TSV table copy; task names; recovery tests;
+  math/Mermaid and full-UI CI deferred.
+- ADR 0016: full parse per Apply; incremental parsing deferred until a versioned cache/guard.
 - **Deferred MyGo visual gaps** remain (soft-wrap quote indent, quote text color; ADR 0011).
+- Manual checks: real OS Ctrl/Cmd+click, IME, OS clipboard, crash recovery (#9), accessibility and
+  the UI matrix on Linux/macOS/Windows; a full-UI CI runner is not set up.
 - Risk: preserve the owner's uncommitted `all-features.md`; verify after every merge.
 
 ## Exact Next Action
 
-Finish M3 with the projection/layout cache and stale-async audit: there is no projection/layout
-cache today, and the image loader's cache/posts are keyed and refresh the latest state — verify
-both with tests or document why no cache is right. Then audit M4: implement or explicitly defer
-math/Mermaid, rich clipboard, accessibility depth, recovery fault injection and cross-platform CI.
+The source-first native scope is complete. Run the two human checks (real Ctrl/Cmd+click and the
+#9 crash-recovery pass) and the `docs/TESTING.md` matrix on the available desktop. A future goal can
+take math/Mermaid (native renderer/dependency decision) or a full-UI CI runner; the pure CI matrix
+is already in `.github/workflows/ci.yml`.
 
 ## Work Lock
 

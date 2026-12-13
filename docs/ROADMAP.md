@@ -81,13 +81,13 @@ Status: In Progress — correctness/fuzz and benchmarking next.
 
 ## M4 — Advanced features and polish
 
-Status: Proposed
+Status: Complete for the source-first native scope; math/Mermaid deferred by decision.
 
-- [ ] Math and Mermaid extensions.
-- [ ] Rich clipboard behavior.
-- [ ] Accessibility and keyboard polish.
-- [ ] Recovery and fault-injection testing.
-- [ ] Cross-platform CI and manual test matrix.
+- [ ] Math and Mermaid extensions (deferred; native renderer or dependency required; ADR 0017).
+- [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
+- [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
+- [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
+- [x] Cross-platform CI and manual test matrix (pure CI matrix; `docs/TESTING.md` UI matrix).
 
 ## Deferred — MyGo visual gaps (owner-marked 2026-12-14, not blocking K2)
 

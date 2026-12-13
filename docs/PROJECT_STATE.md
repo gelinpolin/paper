@@ -10,19 +10,21 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after the M3 correctness/fuzz/performance slice merged as `524b889`.
+- Last verified: 2026-12-14, after the M4 audit/clipboard/accessibility/recovery slice merged as
+  `64ad9f8` and the CI/manual-test evidence was added.
 
 ## Current Status
 
-- Overall phase: **M3 in progress** — M1/M2 and the M3 correctness/fuzz/performance slice are
-  merged; the remaining M3 work is the projection/layout cache and stale-async audit, plus the
-  M4 advanced items (math/Mermaid, clipboard, accessibility, recovery fault injection, CI).
-- Active milestone: M1/M2 closed out; M3 in progress.
+- Overall phase: **M4 complete for the source-first native scope** — M1/M2, M3 (fuzz/performance
+  and the cache/async audit) and M4 (clipboard, accessibility, recovery fault injection, pure CI and
+  the manual matrix) are merged. Math/Mermaid remain deferred by design; the real-window/manual
+  checks and a full-UI CI runner are the only open items.
+- Active milestone: M1–M4 closed out; math/Mermaid deferred; manual checks remain.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
   `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html`,
-  `feat/m2-outline` and `feat/m3-fuzz` branches are merged.
+  `feat/m2-outline`, `feat/m3-fuzz`, `feat/m4-polish` and `feat/m4-clipboard` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -221,6 +223,26 @@ not CommonMark conformance (MyGo owns the grammar); the generator is synthetic; 
 allocates ~86 MB per 1 MB document; multi-line reference definitions hide only their first line;
 nested empty quotes can leave the outer bar in span mode; benchmark numbers are machine-specific.
 
+## M4 — advanced audit, clipboard, accessibility, recovery, CI
+
+Status: merged 2026-12-14 (`afa70fa`, `64ad9f8`); reviewed (M4 audit Approve; clipboard fixes
+Request changes on the coalescing proof/table endings, then Approve).
+
+| Check | Status |
+|---|---|
+| cache/async | no projection/layout cache; the image loader caches by resolved path/data digest and its coalesced post refreshes the latest source; held-decode moved/deleted/destination-changed and one-refresh tests |
+| rich clipboard | whole table copies as TSV (header/body, tabs, rows, CRLF/CR, empty/CJK cells, prefix excluded); partial selection keeps source; Cmd+Shift+C byte-exact; block image keeps Markdown syntax |
+| accessibility | outline tree named "Outline", rows carry levels 1–6; task names include their text and state; image alt; find bar fields/buttons; tests |
+| recovery fault | keeper write/clear failures, store failure, corrupt/stale copy, removed-file clean-exit refusal; no sleeps/permission tricks |
+| CI/manual | `.github/workflows/ci.yml` pure-package matrix (Ubuntu/macOS/Windows, Linux race); `docs/TESTING.md` full UI matrix and commands |
+| docs | ADR 0017 (no cache, image async, clipboard/a11y/recovery, remaining M4) |
+
+Limits: math and Mermaid stay source (no native renderer; ADR 0017); raw HTML blocks, image title
+and narrow-window clipping remain as ADR 0013/0014; the app's copy uses the LF buffer snapshot, so
+CRLF/CR file copy is LF-normalized; task names repeat for identical text/state; the shell/UI suite
+is manual because a headless CI runner is not a desktop; the real Ctrl+click, IME, OS clipboard,
+crash recovery and accessibility checks remain human.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -293,11 +315,13 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Finish M3 with the projection/layout cache and stale-async audit: there is currently no projection
-or layout cache to invalidate, and the image loader's cache/posts are keyed and refresh the latest
-state — verify both with tests or document why no cache is the right design. Then audit M4:
-implement or explicitly defer math/Mermaid, rich clipboard, accessibility depth, recovery fault
-injection and cross-platform CI. Keep the source-first contract and the `all-features.md` corpus.
+The source-first native scope is complete. Remaining work is deliberately small:
+
+- Run the two human checks: a real OS Ctrl/Cmd+click and the #9 crash-recovery pass; run the
+  `docs/TESTING.md` UI matrix on Linux/macOS/Windows when the next MyGo pin or shell change lands.
+- Math and Mermaid stay deferred (native renderer/WebView/dependency; ADR 0017). A future goal can
+  take them; the source remains editable and valid.
+- Optional: a full-UI CI runner with a display/GL stack; the pure CI matrix is in place.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
 pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
@@ -342,6 +366,9 @@ unchanged). Close #9 after the latter passes.
   parsing is deferred until the cache/version guard; multi-line reference definitions hide only
   their first line; nested empty quotes can leave the outer bar in span mode; fuzz is not a
   conformance oracle; benchmarks are machine-specific.
+- **M4 advanced limits** (by design/deferred): math/Mermaid source-only; raw HTML blocks source;
+  LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite
+  and real-window/clipboard/IME/crash checks are manual; no full-UI CI runner.
 
 ## Last Session Handoff
 
