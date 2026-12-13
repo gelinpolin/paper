@@ -45,6 +45,8 @@
   - `d3506e3` feat: draw quote borders and interactive task check boxes
   - `50ddcbd` docs: record the border quote and interactive task checkbox
   - `0f0dda6` fix: align quotes in lists and make the whole task cell toggle
+  - `8895f97` docs: record quote alignment, checkbox cells and the soft-wrap limit
+  - `8b12319` refactor: describe the inkless quote pad accurately
 - Files changed this pass:
   - `internal/projection/projection.go`, `internal/projection/blocks_test.go`
   - `internal/shell/shell.go`, `internal/shell/blocks_test.go`, `internal/shell/typora_test.go`
@@ -87,9 +89,9 @@
 
 ## Exact Next Action
 
-Lead review of `feat/typora-quote-task` (latest `0f0dda6` plus the docs commit). If approved, merge
-the branch into `main`; do not push or merge without the lead's instruction. The next feature is
-kernel K2 (images, HTML, hard breaks), then M2 find/replace and outline.
+Lead review of `feat/typora-quote-task` at its head. If approved, merge the branch into `main`; do
+not push or merge without the lead's instruction. The next feature is kernel K2 (images, HTML,
+hard breaks), then M2 find/replace and outline.
 
 ## Work Lock
 
