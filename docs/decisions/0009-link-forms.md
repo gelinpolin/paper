@@ -52,3 +52,5 @@ give the angle brackets their ranges.
   bare URL; `TestAutolinkMarkers` for the angle brackets.
 - `internal/shell/link_section_test.go`: `TestSection10LinksOpen` reads section 10 out of
   `all-features.md`, clicks every link with `ui.Tester` and asserts the six destinations in order.
+- `docs/images/section10-links.png`: the real window with section 10, angle brackets of the two
+  autolinks hidden.
