@@ -123,16 +123,19 @@ Status: merged 2026-12-13 (`1f3cd79`); reviewed (Approve).
 | regression | full suite and `go test -race ./...` clean; no new dependency; boundary holds |
 
 Visual limits: quote text is not muted (`editor.Font` has no colour); a soft-wrapped quote line
-paints its border on the source line's first row only, and wrapped rows start at the bar's column,
-because MyGo 1.0's `wrapIndent` reads leading spaces of the displayed text and a replacement
-displays an object character (pinned by `TestSoftWrappedQuoteBorderPinsMyGoLimit`, ADR 0011). Lazy
-continuation lines, and a four-space line inside a list item whose `>` is literal content, have no
-bar; a rule inside a quote has none either. A quote starting a task item is not width-padded on its
-continuation lines. The rule block is 17 DIP. A definition on a list item's first line
+paints its border on the source line's first row only, because MyGo 1.0's `wrapIndent` reads
+leading spaces of the displayed text and a replacement displays an object character (pinned by
+`TestSoftWrappedQuoteBorderPinsMyGoLimit`, ADR 0011). A column-0 quote's wrapped rows start at the
+bar's column; an indented or list quote's wrapped rows start at the line's left, inside the
+border. Lazy continuation lines, and a four-space line inside a list item whose `>` is literal
+content, have no bar; a rule inside a quote has none either. A quote starting a task item is not
+width-padded on its continuation lines (its bar is 20 DIPs off, the check-box cell's width). The
+rule block is 17 DIP. A definition on a list item's first line
 (`- [a]: /x`) is not detected; a fence/table as an item's first block loses that item's bullet/box
 because the whole-line marker wins (documented behavior). ADR 0007/0010/0011/0012 record the
 copy/reveal/definition and quote/task rules. Screenshots (headless `ui.Tester`):
-`docs/images/markdown-kernel-k1.png` and `docs/images/typora-quote-task.png`.
+`docs/images/markdown-kernel-k1.png` (pre-Typora K1, text bars and glyphs) and
+`docs/images/typora-quote-task.png` (the border and real check boxes).
 
 ## Acceptance status for issue #3 (M1b)
 

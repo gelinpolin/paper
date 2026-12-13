@@ -73,14 +73,19 @@ with the editor primitives already in use.
   quote is hidden, so it never shows through a selection. A quote starting a
   task item is not padded, because the task's check box has a width of its
   own; its bar may be a few DIPs off on continuation lines.
+- The canonical column is a byte column, not a display column. Mixed tab and
+  space indentation is not expanded, so such a quote can still jog; normal
+  space-only indentation is aligned.
 - **Soft-wrapped quote lines are the remaining Typora gap.** `editor.Replacement`
   content is one row high, and MyGo 1.0's `wrapIndent` reads the leading spaces
   of the displayed text. A replacement displays one object character, not
-  spaces, so wrapped rows start at the bar's column and the border is painted
-  on the source line's first row only. There is no public API that drives the
-  indent from a replacement's width; fixing it needs a MyGo change, not a
-  projection or shell workaround. `TestSoftWrappedQuoteBorderPinsMyGoLimit`
-  pins the current rows so a future MyGo fix fails loudly.
+  spaces, so for a column-0 quote the wrapped rows start at the bar's column
+  while an indented or list quote's wrapped rows start at the line's left,
+  inside the border; the border is painted on the source line's first row
+  only. There is no public API that drives the indent from a replacement's
+  width; fixing it needs a MyGo change, not a projection or shell workaround.
+  `TestSoftWrappedQuoteBorderPinsMyGoLimit` pins the current rows so a future
+  MyGo fix fails loudly.
 
 ## Evidence
 

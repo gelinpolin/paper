@@ -363,8 +363,8 @@ var (
 	// the border.
 	quoteBar = s.Of(s.Width(s.Fill), s.Height(s.Fill),
 		s.BorderWidth(0, 0, 0, quoteBorderWidth), s.BorderColor(s.Palette.Border))
-	taskCell = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Start),
-		s.Cursor(s.CursorPointer))
+	taskCell = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Horizontal),
+		s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 	checkMark = s.Of(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
 )
 

@@ -47,6 +47,8 @@
   - `0f0dda6` fix: align quotes in lists and make the whole task cell toggle
   - `8895f97` docs: record quote alignment, checkbox cells and the soft-wrap limit
   - `8b12319` refactor: describe the inkless quote pad accurately
+  - `5d28d27` docs: point the handoff at the branch head
+  - `e8755b3` test: require the checkbox redraw one frame after Cmd+Z
 - Files changed this pass:
   - `internal/projection/projection.go`, `internal/projection/blocks_test.go`
   - `internal/shell/shell.go`, `internal/shell/blocks_test.go`, `internal/shell/typora_test.go`

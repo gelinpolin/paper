@@ -145,6 +145,34 @@ func TestTaskCheckboxMarginPress(t *testing.T) {
 	}
 }
 
+// The box is flush left in its 20 DIP cell and centred on the text's line, so
+// the cell's gap is the only space before the text.
+func TestTaskCheckboxAlignment(t *testing.T) {
+	const src = "- [ ] task\n"
+	a, tr := blockApp(t, src)
+	st := a.State()
+	st.Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	box, ok := tr.Find("Not done")
+	if !ok {
+		t.Fatal("no check box named Not done")
+	}
+	text, ok := st.Rect(6) // the "t" of "task"
+	if !ok {
+		t.Fatal("no rect for the task text")
+	}
+	if box.W != 14 || box.H != 14 {
+		t.Fatalf("the box is %.1fx%.1f, want 14x14", box.W, box.H)
+	}
+	if got := box.X + 20; got != text.X {
+		t.Fatalf("the text starts at x=%.1f, want the cell's end %.1f", text.X, got)
+	}
+	if got := box.Y + box.H/2; math.Abs(float64(got-(text.Y+text.H/2))) > 0.5 {
+		t.Fatalf("the box centre y=%.1f is not on the text's centre %.1f", got, text.Y+text.H/2)
+	}
+}
+
 // A task's box moves with edits before it: the control still edits the right
 // source byte after the line has shifted.
 func TestTaskCheckboxFollowsEdits(t *testing.T) {
