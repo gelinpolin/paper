@@ -35,7 +35,7 @@ func (d *Doc) definitions() {
 			continue
 		}
 		blockEnd := d.LineEnd(line)
-		if blockEnd < len(d.src) && d.src[blockEnd] == '\n' {
+		if blockEnd < len(d.src) && (d.src[blockEnd] == '\n' || d.src[blockEnd] == '\r') {
 			blockEnd++
 		}
 		d.nodes = append(d.nodes, Node{
@@ -52,9 +52,10 @@ func (d *Doc) definitions() {
 
 // coveredLines marks the lines a leaf block of the parse holds. A reference
 // definition line is consumed by the parser and has no block of its own, so a
-// line a block already covers is content, not a definition. Checking the line
-// once is exact here: a definition has to start at the line's content start,
-// which is where its block would start too.
+// line a block already covers is content, not a definition. Marking whole
+// lines is conservative: a list item's leaf block starts after its marker,
+// but looksDefined already rejects a marker, and a definition cannot share a
+// line with other content.
 func (d *Doc) coveredLines() []bool {
 	covered := make([]bool, len(d.lines))
 	for _, b := range d.blocks {

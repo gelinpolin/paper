@@ -105,10 +105,12 @@ go test ./internal/projection -run '^$' -bench BenchmarkProjectionBuild -benchme
 | `projection.Build` | 5.35 µs, 8.9 KB, 43 allocs | 0.89 ms, 1.15 MB, 138 allocs | 9.25 ms, 15.6 MB, 219 allocs |
 | estimated `Apply` | ~55 µs | ~6.2 ms | ~52 ms |
 
-Before the two performance fixes the same benchmarks reported 14.3 ms / 960 ms
-for Parse at 100 KB / 1 MB and 2.06 ms / 120 ms for Build: the 1 MB document was
-22× slower to parse and 13× slower to project. Both are now linear in size
-(Parse ~24 MB/s, Build ~115 MB/s).
+Before the two performance fixes the developer's run reported 14.3 ms / 960 ms
+for Parse at 100 KB / 1 MB and 2.06 ms / 120 ms for Build; an independent
+re-measure on base `8adeb1a` saw 10.9 ms / 608–625 ms for Parse and a similar
+Build figure. The exact ratio is machine/run dependent; the stable claim is
+that the 1 MB document is now roughly 14–22× faster to parse and ~10–13× faster
+to project, and both are linear in size (Parse ~24 MB/s, Build ~115 MB/s).
 
 ### 4. Incremental parsing is deferred, not integrated
 
@@ -163,3 +165,11 @@ benchmark and its 1 MB baseline are in place for that comparison.
 - In block-reveal mode an empty quote still uses the parser's empty block range
   for reveal; the shipped mode is span reveal (ADR 0004), where the fixed node
   range applies.
+- Nested empty quotes (`">>"`, `"> >"`) may leave the outer bar visible in span
+  mode: each empty quote's range was extended only to its own marker, not to a
+  descendant's. This is not a regression from the pre-M3 behavior; extending
+  inherited ranges is a follow-up.
+- A multi-line reference definition (`[a]: /u` with an indented title line, or
+  the destination on the next line) is consumed by MyGo, but `definitions()`
+  hides only the first line in the pre-existing cases; the link still
+  resolves. This is a known follow-up, not part of M3's performance fix.

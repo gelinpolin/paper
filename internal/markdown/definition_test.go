@@ -35,6 +35,28 @@ func TestDefinitionIsAHiddenNode(t *testing.T) {
 	}
 }
 
+// A definition line ending in a lone CR hides that CR too: the line model
+// treats CR as a line ending (CommonMark), and leaving it behind would add an
+// extra empty line to the preview.
+func TestDefinitionLoneCRHidesTheLineEnding(t *testing.T) {
+	const src = "[a]: /u\rx\r"
+	d := markdown.Parse(src)
+	for _, n := range d.Nodes() {
+		if n.Kind != markdown.Definition {
+			continue
+		}
+		if len(n.Markers) != 1 || n.Markers[0].Start != 0 || n.Markers[0].End != 8 {
+			t.Fatalf("definition markers %+v, want [0,8)", n.Markers)
+		}
+		res := projection.Build(d, nil, projection.RevealSpan)
+		if r, ok := hiddenAt(res, 0); !ok || r.End != 8 {
+			t.Fatalf("the lone CR is not hidden: %+v", res.Replacements)
+		}
+		return
+	}
+	t.Fatal("no definition node")
+}
+
 // A definition inside a fenced code block is code, not a definition.
 // hiddenAt returns the replacement starting at off.
 func hiddenAt(res projection.Result, off int) (projection.Replacement, bool) {
