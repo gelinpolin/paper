@@ -150,8 +150,21 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		if res.Replacements[i].Start != res.Replacements[j].Start {
 			return res.Replacements[i].Start < res.Replacements[j].Start
 		}
-		return res.Replacements[i].End < res.Replacements[j].End
+		// A construct that hides a whole line comes before the item,
+		// task or quote marker it contains when both start together.
+		return res.Replacements[i].End > res.Replacements[j].End
 	})
+	// The editor drops a replacement that starts inside another one, so drop
+	// it here: a rule's whole-line marker wins over a bullet, task box or
+	// quote bar on the same line instead of leaving the source visible.
+	kept := res.Replacements[:0]
+	for _, r := range res.Replacements {
+		if n := len(kept); n > 0 && r.Start < kept[n-1].End {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	res.Replacements = kept
 	return res
 }
 

@@ -33,7 +33,14 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 			cuts = append(cuts, cut{start: m.Start, end: m.End, text: fill})
 		}
 	}
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i].start < cuts[j].start })
+	sort.Slice(cuts, func(i, j int) bool {
+		if cuts[i].start != cuts[j].start {
+			return cuts[i].start < cuts[j].start
+		}
+		// A whole-line marker wins over the item marker it contains, as the
+		// projection's replacements do.
+		return cuts[i].end > cuts[j].end
+	})
 
 	var b strings.Builder
 	at := start

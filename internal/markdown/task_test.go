@@ -23,6 +23,8 @@ func TestTaskMarkers(t *testing.T) {
 		{"plus bullet", "+ [x] task\n", true, "+ [x] "},
 		{"nested", "- a\n  - [ ] b\n", false, "- [ ] "},
 		{"cjk", "- [ ] 任务\n", false, "- [ ] "},
+		{"ordered keeps its number", "1. [ ] x\n", false, "[ ] "},
+		{"ordered parenthesis", "2) [x] x\n", true, "[x] "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := markdown.Parse(tc.src)
@@ -52,7 +54,7 @@ func TestTaskMarkers(t *testing.T) {
 // An incomplete task, which the parser does not call a task, keeps its source
 // instead of becoming a bullet: "- [ ]" at the end of the file.
 func TestIncompleteTaskStaysSource(t *testing.T) {
-	for _, src := range []string{"- [ ]", "- [x]"} {
+	for _, src := range []string{"- [ ]", "- [x]", "- [ ]\r\n"} {
 		d := markdown.Parse(src)
 		for _, n := range d.Nodes() {
 			if n.Kind == markdown.Task {
@@ -62,6 +64,28 @@ func TestIncompleteTaskStaysSource(t *testing.T) {
 				t.Fatalf("%q became a bullet", src)
 			}
 		}
+	}
+}
+
+// A task's marker is only its first line; the rest of the item is content,
+// and the caret anywhere in the item reveals the marker.
+func TestTaskWithContinuation(t *testing.T) {
+	const src = "- [ ] task\n  continued\n"
+	d := markdown.Parse(src)
+	var task *markdown.Node
+	for i := range d.Nodes() {
+		if d.Nodes()[i].Kind == markdown.Task {
+			task = &d.Nodes()[i]
+		}
+	}
+	if task == nil {
+		t.Fatal("no task")
+	}
+	if task.Markers[0] != (markdown.Range{Start: 0, End: 6}) {
+		t.Fatalf("marker %+v", task.Markers[0])
+	}
+	if task.End != len(src)-1 {
+		t.Fatalf("task end %d, want %d", task.End, len(src)-1)
 	}
 }
 

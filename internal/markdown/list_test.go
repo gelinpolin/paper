@@ -91,6 +91,20 @@ func TestNestedMixedList(t *testing.T) {
 	}
 }
 
+// A bullet whose text merely starts with a bracket is not a task: there is no
+// space after the box, so it stays a bullet and its marker is drawn as one.
+func TestBracketTextIsNotATask(t *testing.T) {
+	for _, src := range []string{"- [x]foo\n", "- [ ]bar\n"} {
+		d := markdown.Parse(src)
+		if got := summariesOf(d, markdown.Task); len(got) != 0 {
+			t.Fatalf("%q became a task: %v", src, got)
+		}
+		if got := summariesOf(d, markdown.Bullet); !reflect.DeepEqual(got, []string{"0:[0:2]"}) {
+			t.Fatalf("%q bullets %v", src, got)
+		}
+	}
+}
+
 func hiddenRanges(rs []projection.Replacement) string {
 	parts := make([]string, 0, len(rs))
 	for _, r := range rs {

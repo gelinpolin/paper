@@ -66,3 +66,27 @@ func TestCopyDefinitionLine(t *testing.T) {
 		t.Fatalf("status %q", got)
 	}
 }
+
+// The rendered copy of a task and of a quote uses the same boxes and bars the
+// preview draws.
+func TestCopyTaskAndQuote(t *testing.T) {
+	const src = "- [x] done\n\n> quoted\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+
+	a.State().Select(0, len("- [x] done"))
+	tr.Key(ui.Cmd, ui.KeyC)
+	if got := tr.Clipboard(); got != "☑ done" {
+		t.Fatalf("task copied %q", got)
+	}
+
+	start := strings.Index(src, "> quoted")
+	a.State().Select(start, start+len("> quoted"))
+	tr.Key(ui.Cmd, ui.KeyC)
+	if got := tr.Clipboard(); got != "│ quoted" {
+		t.Fatalf("quote copied %q", got)
+	}
+}

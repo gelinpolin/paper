@@ -79,7 +79,7 @@ type Doc struct {
 	nodes  []Node
 	items  []Item
 	tables []Table
-	blocks []Range // every block of the parse except the root, for definition detection
+	blocks []Range // every leaf block of the parse, for definition detection
 	quotes []quoteBlock
 }
 
@@ -91,7 +91,13 @@ func Parse(src string) *Doc {
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
 		if b.Kind != parser.Root {
-			d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
+			switch b.Kind {
+			case parser.Quote, parser.List, parser.Item:
+				// Containers cover their children but do not make a
+				// definition line parsed content; a leaf block does.
+			default:
+				d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
+			}
 		}
 		switch b.Kind {
 		case parser.Heading:
@@ -156,6 +162,17 @@ func (d *Doc) LineEnd(line int) int {
 	return d.lines[line+1] - 1
 }
 
+// LineTextEnd returns where a line's text ends, before its line ending. A CR
+// before the newline is part of a CRLF line ending, not text, so CRLF and LF
+// sources read alike.
+func (d *Doc) LineTextEnd(line int) int {
+	end := d.LineEnd(line)
+	if end > d.LineStart(line) && d.src[end-1] == '\r' {
+		return end - 1
+	}
+	return end
+}
+
 func lineStarts(src string) []int {
 	starts := []int{0}
 	for i := 0; i < len(src); i++ {
@@ -185,7 +202,7 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 	}
 	// A closing run of "#"s, as in "## Title ##", is not part of the block.
 	if restStart := b.End; atx && restStart < len(d.src) {
-		rest := d.src[restStart:d.LineEnd(n.Line)]
+		rest := d.src[restStart:d.LineTextEnd(n.Line)]
 		if strings.Contains(rest, "#") && strings.TrimSpace(rest) != "" && strings.Trim(rest, " \t#") == "" {
 			n.Markers = append(n.Markers, Range{Start: restStart, End: restStart + len(rest)})
 		}
@@ -205,7 +222,7 @@ func (d *Doc) setext(n *Node, b *parser.Block) {
 	if line >= len(d.lines) {
 		return
 	}
-	start, end := d.LineStart(line), d.LineEnd(line)
+	start, end := d.LineStart(line), d.LineTextEnd(line)
 	// The underline sits after the heading's container prefix, the same
 	// bytes that precede the heading's own text, as in "> Title\n> ---".
 	prefix := b.Start - d.LineStart(d.LineOf(b.Start))
@@ -213,16 +230,16 @@ func (d *Doc) setext(n *Node, b *parser.Block) {
 		return
 	}
 	n.Setext = true
-	n.Markers = append(n.Markers, Range{Start: start, End: min(end+1, len(d.src))})
+	n.Markers = append(n.Markers, Range{Start: start, End: min(d.LineEnd(line)+1, len(d.src))})
 	// A selection on the underline counts as being in the heading block.
 	n.End = end
 	n.BlockEnd = end
 }
 
 // setextUnderline reports whether a line is a setext heading's underline: one
-// or more "=" or "-", and nothing else but spaces and tabs.
+// or more "=" or "-", and nothing else but spaces, tabs or a trailing CR.
 func setextUnderline(line string) bool {
-	line = strings.Trim(line, " \t")
+	line = strings.Trim(line, "\r \t")
 	if line == "" || (line[0] != '=' && line[0] != '-') {
 		return false
 	}
@@ -257,7 +274,7 @@ func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 	if end <= b.Start {
 		return
 	}
-	if taskMarker(d.src, end, d.LineEnd(d.LineOf(b.Start))) {
+	if taskMarker(d.src, end, d.LineTextEnd(d.LineOf(b.Start))) {
 		return
 	}
 	d.nodes = append(d.nodes, Node{Kind: Bullet, Start: b.Start, End: b.End,

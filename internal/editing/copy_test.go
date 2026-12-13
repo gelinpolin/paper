@@ -26,6 +26,8 @@ func TestRenderedText(t *testing.T) {
 		{"nested quote", "> > q\n", 0, 6, "│ │ q\n"},
 		{"setext heading", "Title\n===\n", 0, 10, "Title\n"},
 		{"thematic break", "***\n", 0, 4, ""},
+		{"rule in a list item", "- ***\n", 0, 6, ""},
+		{"rule in a task item", "- [ ] ***\n", 0, 10, ""},
 		{"partial keeps markers", "**bold**", 0, 4, "**bo"},
 		{"plain", "hello", 1, 4, "ell"},
 		{"cjk", "**粗体**", 0, 10, "粗体"},

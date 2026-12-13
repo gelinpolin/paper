@@ -26,6 +26,8 @@ func TestQuoteMarkers(t *testing.T) {
 		{"unclosed", "> unclosed", []string{"0:[0:2]"}},
 		{"cjk", "> 中文\n>> 引用\n", []string{"0:[0:2,9:10]", "10:[10:12]"}},
 		{"quote in a list item", "- > quote\n  > more\n", []string{"2:[2:4,12:14]"}},
+		{"list quote with a three-space indent", "- > quote\n   > more\n", []string{"2:[2:4,13:15]"}},
+		{"list quote with a four-space lazy line", "- > quote\n    > more\n", []string{"2:[2:4]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := summariesOf(markdown.Parse(tc.src), markdown.Quote)

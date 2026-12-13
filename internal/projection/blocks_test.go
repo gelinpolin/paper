@@ -143,6 +143,61 @@ func TestThematicBreak(t *testing.T) {
 	}
 }
 
+// A rule's whole-line marker wins over the bullet, task box or quote bar it
+// contains: the editor would otherwise keep the small marker and drop the
+// rule, leaving "• ***" visible.
+func TestRuleWinsOverItemMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		end  int
+	}{
+		{"bullet", "- ***\n\ntext\n", 6},
+		{"task", "- [ ] ***\n\ntext\n", 10},
+		{"quote", "> ***\n\ntext\n", 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := projection.Build(markdown.Parse(tc.src), nil, projection.RevealSpan)
+			if len(res.Replacements) != 1 {
+				t.Fatalf("replacements %+v", res.Replacements)
+			}
+			if r := res.Replacements[0]; r.Start != 0 || r.End != tc.end || r.Text != "" {
+				t.Fatalf("replacement %+v, want 0:%d hidden", r, tc.end)
+			}
+			if !reflect.DeepEqual(res.Rules, []projection.Rule{{Line: 0}}) {
+				t.Fatalf("rules %+v", res.Rules)
+			}
+			if got := markdown.Parse(tc.src).Src(); got != tc.src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
+}
+
+// An ordered task keeps its number: only the check box hides.
+func TestOrderedTaskKeepsItsNumber(t *testing.T) {
+	const src = "1. [ ] x\n"
+	res := projection.Build(markdown.Parse(src), nil, projection.RevealSpan)
+	if len(res.Replacements) != 1 || res.Replacements[0] != (projection.Replacement{Start: 3, End: 7, Text: "☐ "}) {
+		t.Fatalf("replacements %+v", res.Replacements)
+	}
+}
+
+// The caret on a task's continuation line reveals the marker on its first
+// line: the item is one construct.
+func TestTaskContinuationReveal(t *testing.T) {
+	const src = "- [ ] task\n  continued\n\nx\n"
+	d := markdown.Parse(src)
+	res := projection.Build(d, []projection.Selection{{Anchor: 15, Head: 15}}, projection.RevealSpan)
+	if len(res.Replacements) != 0 {
+		t.Fatalf("caret on the continuation left %+v", res.Replacements)
+	}
+	outside := projection.Build(d, []projection.Selection{{Anchor: len(src), Head: len(src)}}, projection.RevealSpan)
+	if got := ranges(outside.Replacements); got != "0:6" {
+		t.Fatalf("caret after the item left %q", got)
+	}
+}
+
 // No replacement of a mixed document overlaps another, which the editor would
 // otherwise silently drop.
 func TestBlockReplacementsDoNotOverlap(t *testing.T) {

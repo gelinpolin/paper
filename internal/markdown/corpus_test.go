@@ -1,7 +1,6 @@
 package markdown_test
 
 import (
-	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -19,7 +18,6 @@ func TestCorpusAllFeatures(t *testing.T) {
 		t.Fatalf("the fixture is missing: %v", err)
 	}
 	src := string(raw)
-	before := append([]byte(nil), raw...)
 
 	d := markdown.Parse(src)
 	if d.Src() != src {
@@ -101,6 +99,11 @@ func TestCorpusAllFeatures(t *testing.T) {
 			t.Fatalf("replacement %+v outside the source", r)
 		}
 	}
+	for i := 1; i < len(res.Replacements); i++ {
+		if res.Replacements[i].Start < res.Replacements[i-1].End {
+			t.Fatalf("replacements %d and %d overlap", i-1, i)
+		}
+	}
 	for _, rule := range res.Rules {
 		if rule.Line < 0 || rule.Line > d.LineOf(len(src)) {
 			t.Fatalf("rule on line %d outside the document", rule.Line)
@@ -119,8 +122,5 @@ func TestCorpusAllFeatures(t *testing.T) {
 
 	if string(raw) != src {
 		t.Fatal("the source bytes changed")
-	}
-	if !bytes.Equal(before, raw) {
-		t.Fatal("the fixture bytes changed")
 	}
 }

@@ -118,3 +118,35 @@ func TestThematicBreakBlock(t *testing.T) {
 		t.Fatalf("buffer changed to %q", got)
 	}
 }
+
+// A rule that starts a list item or a quote still hides its whole line and
+// shows exactly one rule block; the bullet, task box or bar is not drawn too.
+func TestRuleOverridesItemMarks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		end  int
+	}{
+		{"bullet", "- ***\n\ntext\n", 6},
+		{"task", "- [ ] ***\n\ntext\n", 10},
+		{"quote", "> ***\n\ntext\n", 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := blockApp(t, tc.src)
+			a.State().Select(len(tc.src), len(tc.src))
+			a.Apply()
+			tr.Frame()
+			blocks := a.State().Blocks()
+			if len(blocks) != 1 || blocks[0].Line != 0 || blocks[0].Label != "Thematic break" {
+				t.Fatalf("blocks %+v", blocks)
+			}
+			rs := a.State().Replacements()
+			if len(rs) != 1 || rs[0].Start != 0 || rs[0].End != tc.end || rs[0].Text != "" {
+				t.Fatalf("replacements %+v", rs)
+			}
+			if got := a.Document().Buffer().String(); got != tc.src {
+				t.Fatalf("buffer changed to %q", got)
+			}
+		})
+	}
+}

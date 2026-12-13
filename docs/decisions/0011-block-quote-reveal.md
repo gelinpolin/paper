@@ -57,9 +57,12 @@ with the editor primitives already in use.
 ## Evidence
 
 - `internal/markdown/quote_test.go` — exact per-line, per-level prefixes,
-  nesting, CJK, lazy and unclosed quotes, quotes around lists and fences.
+  nesting, CJK, lazy and unclosed quotes, quotes around lists and fences, and
+  quote-in-list indentation that does and does not form a marker.
 - `internal/projection/blocks_test.go` — block reveal, bars, and no overlap
   between a quote's prefix and a setext underline or rule.
 - `internal/shell/blocks_test.go` — the bars reach `editor.Replacement`.
 - `internal/markdown/corpus_test.go` — section 5 of `all-features.md` is found
   and projected without changing a byte.
+- `internal/markdown/definition_test.go` — a definition inside a quote hides
+  its whole line, prefixes included, as this ADR says for definitions.
