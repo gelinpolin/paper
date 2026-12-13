@@ -56,7 +56,8 @@ Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png
 (tables, `docs/images/m2b-table.png`), Markdown kernel K1 (quotes, nested lists, task items,
 setext headings, thematic breaks) and the Typora-aligned quote/task pass
 (`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
-is done. K2b (HTML block/inline and hard breaks) next.
+and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
+find/replace bar and the outline are the remaining M2 work; raw HTML blocks stay source by design.
 
 - [x] Block quotes and nested lists (K1).
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
@@ -64,7 +65,7 @@ is done. K2b (HTML block/inline and hard breaks) next.
 - [x] Images and relative assets (K2a).
 - [x] Tables (M2b).
 - [x] Setext headings and thematic breaks (K1).
-- [ ] HTML block/inline and hard breaks (K2b next).
+- [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
 - [ ] Find/replace and outline.
 
 ## M3 — Parser and performance

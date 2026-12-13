@@ -10,18 +10,20 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after Markdown kernel K2a (block images) merged as `777d208`.
+- Last verified: 2026-12-14, after Markdown kernel K2b (inline HTML, comments, hard breaks,
+  entities) merged as `af43737`.
 
 ## Current Status
 
-- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b), the first Markdown kernel
-  slice K1, the Typora-aligned quote/task pass and kernel K2a (block images) are merged; K2b
-  (HTML block/inline and hard breaks) is next.
+- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b), K1, the Typora-aligned
+  quote/task pass, K2a block images and K2b inline HTML/comments/hard breaks/entities are merged;
+  the find/replace bar and the outline are the remaining M2 work.
 - Active milestone: M1 closed out; M2 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
-  `feat/markdown-kernel-1`, `feat/typora-quote-task` and `feat/k2-images` branches are merged.
+  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images` and `feat/k2b-html`
+  branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -158,6 +160,28 @@ process-lifetime and keyed by destination (an overwritten file needs a restart);
 destination is recorded but clicking the picture does not open it; very large images decode at full
 size. See ADR 0013.
 
+## Markdown kernel K2b — inline HTML, comments, hard breaks, entities
+
+Status: merged 2026-12-14 (`af43737`); reviewed (Request changes on autolink entities and the
+source-only context, fixed; re-review Approve).
+
+| Check | Status |
+|---|---|
+| inline HTML | tags hide/reveal and their text shows (`<kbd>Ctrl</kbd>` → `Ctrl`); `<img>/<br>/<hr>/<input>/media/script/style/textarea/title/svg` stay source |
+| embedded context | a source-only element (`svg`, `picture`, `object`, `video`, …) keeps its whole subtree source; formatting after the matching close hides again |
+| comments | inline and block comments are invisible; a block comment after a list/task/quote prefix keeps that marker; comments inside raw HTML blocks stay source |
+| raw HTML blocks | `<div>`, `<details>/<summary>`, block `<img>` stay source; no centering or folding (explicit native-UI limit) |
+| hard breaks | two trailing spaces or `\` hide the marker, reveal at the caret, keep the source newline; soft breaks untouched; CRLF/CR/EOF |
+| entities | parser-decoded text shows (`&amp;` → `&`), source reveals at the caret; autolink labels stay raw (`&amp;` is not decoded into the URL); escaped and line-ending entities stay source |
+| projection/copy | spans/line reveal, no overlaps with images/quotes/tasks/rules; rendered copy filters the markers, source copy unchanged |
+| tests/docs | table and corpus tests, `ui.Tester` layout, screenshot `docs/images/k2b-html.png`, ADR 0014 |
+
+Limits: `<mark>` has no highlight and `<sup>/<sub>` sit on the baseline; raw `<div align=center>`
+is not centered and `<details>` does not fold; HTML `<img>` stays source (Markdown images are the
+only image path); inline `<br>/<hr>/<input>/media` stay source; optional-end HTML elements may keep
+the source-only context longer than expected; entities in table cells stay source at rest; a
+comment on a list/quote line copies with the marker joined in rendered copy. See ADR 0014.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -230,9 +254,9 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Markdown kernel K2b: HTML block/inline and hard breaks (two trailing spaces or `\`), then the
-remaining inline gaps; keep the same source-first contract and `all-features.md` corpus. After K2b,
-finish M2's find/replace and outline.
+M2 finish: add the outline sidebar (headings, click to scroll, toggle) and verify the editor's
+built-in find/replace bar (Cmd+F, Cmd+Alt+F) in the app. Then M3: correctness corpus/fuzz,
+incremental parsing evaluation, and large-document benchmarks.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
 pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
@@ -266,6 +290,10 @@ unchanged). Close #9 after the latter passes.
   of re-fitting; inline images mixed with text and images in quotes/lists/headings/tables stay
   source; reference-style images are promoted; percent-encoded paths are not decoded; the cache is
   process-lifetime/destination-keyed; a linked picture does not open its link; full-size decode.
+- **K2b HTML limits** (non-blocking): no `<mark>` background or sup/sub baseline; raw HTML blocks
+  (`div`, `details`, HTML `img`) stay source, so no centering/folding/HTML images; inline
+  `br`/`hr`/`input`/media stay source; optional-end elements can extend the source-only context;
+  table-cell entities stay source at rest; rendered copy of a prefixed comment can join lines.
 
 ## Last Session Handoff
 

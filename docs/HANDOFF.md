@@ -5,9 +5,9 @@
 
 ## Session
 
-- Date/time: 2026-12-14 02:10 (Asia/Shanghai)
-- Agent role: Lead orchestration; Developer and Reviewer subagents for Markdown kernel K2a; the
-  reviewer's docs-only findings were applied by the lead
+- Date/time: 2026-12-14 03:45 (Asia/Shanghai)
+- Agent role: Lead orchestration; Developer and Reviewer subagents for Markdown kernel K2b; the
+  lead applied the reviewer's one-line void-tag fix before merging
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
 - Related Issue / PR: no new GitHub issue; #2 is closed and #9 remains open only for its manual
@@ -15,76 +15,65 @@
 
 ## Outcome
 
-- Marked the two deferred MyGo visual gaps as requested: soft-wrap quote indent and quote text
-  color, in `docs/ROADMAP.md`, `docs/PROJECT_STATE.md` and this handoff (`390b5b9`).
-- Completed **K2a block images**:
-  - A one-line paragraph whose only content is one image, or one link wrapping only that image, is
-    a block image; the source line hides and a centered `ui.Image` block takes its place. A caret
-    on the line reveals the exact source; source bytes never change.
-  - Relative destinations resolve against the document directory; absolute paths, `data:` base64
-    and local PNG/JPEG/GIF work; missing/unreadable/remote/no-document-path images show an alt
-    placeholder; no network.
-  - One worker decodes off the UI thread; the cache is keyed by resolved identity and failures are
-    cached; a frame never reads or decodes; one coalesced `Context.Post` refresh updates the block.
-  - The block preserves aspect ratio, caps at 640 DIPs, has a stable height (96 DIP placeholder)
-    and is non-interactive, so a click falls through to the source line.
-  - Tests cover the candidate limits, reveal, resolution, data/JPEG/missing/CJK, off-UI decode,
-    decode-once cache, aspect/symmetry pixels, click-through, CRLF/last line, and the screenshot.
-- Review verdict: code approvable; the only items were the ADR addendum (title not shown, narrow
-  clipping, reference-style/percent-encoded/cache limits) and a reproducible screenshot path. Both
-  are fixed in `afc7067`.
+- Completed **K2b**:
+  - Inline HTML tags hide while not edited and reveal at the caret; their text remains. Tags whose
+    visible effect cannot be drawn (`img`, `br`, `hr`, inputs/media/script/style/textarea/title/svg)
+    stay source.
+  - A source-only element (`svg`, `picture`, `object`, `video`, …) keeps its whole embedded subtree
+    source; formatting after the matching close hides again. A void `frame` no longer opens a
+    context.
+  - Inline and block HTML comments are invisible; a block comment after a list/task/quote prefix
+    keeps that marker; comments inside raw HTML blocks stay source.
+  - Raw HTML blocks (`div`, `details`/`summary`, block `img`) stay source: K2b has no native HTML
+    renderer, so centering/folding/HTML images are explicit limits.
+  - Hard breaks (two spaces or `\`) hide their marker, reveal at the caret and keep the source
+    newline; soft breaks are untouched.
+  - Entities decoded by the parser show their character; autolink labels stay raw (`&amp;` is not
+    decoded into the URL); escaped and line-ending entities stay source.
+  - Projection/copy and the corpus tests cover sections 11 and 2; screenshot `docs/images/k2b-html.png`.
+- Reviewed: first round Request changes on autolink entity decoding and half-hidden source-only
+  subtrees; both fixed with tests; re-review Approve. The lead added the `frame` void-tag fix and
+  the optional-end ADR note.
 
 ## Evidence
 
 - Commits merged into `main`:
-  - `a103d80` feat: draw block images from the document's own directory
-  - `afc7067` docs: record the K2a image limits and make the screenshot reproducible
-  - `777d208` Merge branch `feat/k2-images`
-  - `390b5b9` docs: mark the deferred MyGo visual gaps and start K2
-- Files:
-  - `internal/markdown/image.go`, `image_test.go`, `markdown.go`
-  - `internal/projection/projection.go`, `images_test.go`
-  - `internal/shell/images.go`, `images_test.go`, `images_internal_test.go`, `shell.go`
-  - `docs/decisions/0013-block-images.md`
-  - `docs/images/k2-image.png`
-- Commands (in the K2 worktree; main after the merge):
-  - `gofmt -l .` → clean
-  - `go build ./...` → clean
-  - `go vet ./...` → clean
-  - `go test -count=1 ./...` → all 8 packages ok
-  - `go test -race -count=1 ./...` → all 8 packages ok
-  - `go test -count=5 ./internal/markdown ./internal/projection ./internal/shell` → ok
-  - `PAPER_SCREENSHOT=1 go test -run TestBlockImageScreenshot ./internal/shell` → wrote the
-    900×900 `docs/images/k2-image.png`; the document path is now stable, so the status row is
-    reproducible.
-- Visual evidence: `docs/images/k2-image.png` — centered landscape, centered portrait with its
-  aspect kept, and a CJK-alt placeholder for a missing picture.
+  - `7d28c0c` feat: hide inline HTML, comments and hard-break markers
+  - `c27cc14` fix: keep autolink entities and embedded HTML as source
+  - `bb7d1e5` fix: keep void frame tags out of the source-only context
+  - `af43737` Merge branch `feat/k2b-html`
+- Files: `internal/markdown/{html,break,entity}.go` + tests, `markdown.go`, `projection/projection.go`,
+  `editing/copy.go` + tests, `corpus_test.go`, `projection/html_test.go`, `shell/html_test.go`,
+  `docs/decisions/0014-inline-html-comments-hard-breaks.md`, `docs/images/k2b-html.png`.
+- Commands: `gofmt -l .` clean; `go build ./...`; `go vet ./...`; `go test -count=1 ./...` all 8
+  packages ok; `go test -race -count=1 ./...` all ok; new suites `-count=5` ok; screenshot test
+  regenerates the committed PNG; no `main.go`/`recovery`/`go.mod`/`all-features.md` changes.
 
 ## Working Tree
 
-- `git status --short --branch`: `## main` plus the owner's pre-existing `M all-features.md`.
-- Pushed: yes (`777d208`).
+- `git status --short --branch`: `## main` plus the owner's pre-existing `M all-features.md` (the
+  stray `asdasdas` line was restored after a merge clobbered it; it is preserved and not committed).
+- Pushed: yes (`af43737`).
 - Untracked files: none; `paper` is ignored.
-- Preserved: the owner's `all-features.md` edit (the stray `asdasdas` line) was not touched.
 
 ## Decisions and Risks
 
-- ADR 0013: block-image candidacy, line-granular reveal, the loader/threading, and the K2a limits.
+- ADR 0014: inline tags, comments, source-only contexts, hard breaks, entities and the raw-HTML
+  block limit.
 - **Deferred MyGo visual gaps** (owner-marked 2026-12-14, not blocking K2): soft-wrap quote indent
   and quote text color; both need a MyGo change/fork, recorded in ROADMAP and ADR 0011.
-- K2a limits: no title tooltip; narrow windows clip a wide picture instead of re-fitting; inline
-  images mixed with text and images in quotes/lists/headings/tables stay source; reference-style
-  images are promoted; percent-encoded local paths are not decoded; the cache is process-lifetime
-  and destination-keyed; a linked picture does not open its link; very large images decode at full
-  size.
-- Risks: the cache assumes one document per `App`; the target cache is keyed by destination, so a
-  future Open/Save-As must key by the document path too. The screenshot shows the user-visible
-  status bar, not a live GUI run; the loader/block pixel tests are the evidence.
+- K2b limits: no `<mark>` background or sup/sub baseline; raw HTML blocks stay source (no
+  centering/folding/HTML images); inline `br`/`hr`/`input`/media stay source; optional-end elements
+  can extend the source-only context; table-cell entities stay source at rest; rendered copy of a
+  prefixed comment can join lines.
+- Risk: the owner's `all-features.md` edit is an uncommitted working-tree change; a merge must not
+  clobber it again. Check it after every merge.
 
 ## Exact Next Action
 
-Kernel K2b: HTML block/inline and hard breaks (two trailing spaces or `\`), then the remaining
-inline gaps; extend the `all-features.md` corpus. After K2b, finish M2's find/replace and outline.
+M2 finish: add the outline sidebar (headings, click to scroll, toggle) and verify the editor's
+built-in find/replace bar (Cmd+F, Cmd+Alt+F) in the app. Then M3: correctness corpus/fuzz,
+incremental parsing evaluation, and large-document benchmarks.
 
 ## Work Lock
 
