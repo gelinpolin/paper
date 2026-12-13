@@ -157,3 +157,28 @@ func TestReplaceAllIsOneUndo(t *testing.T) {
 		t.Fatal("undo back to the saved text left the document modified")
 	}
 }
+
+// The editor's own platform shortcut for replace still works beside the app's
+// Cmd+Alt+F: Control+H where Control is not Command, and Command+Shift+H on
+// macOS.
+func TestReplacePlatformShortcut(t *testing.T) {
+	const src = "alpha beta\n"
+	a, tr := outlineApp(t, src)
+	st := a.State()
+	st.Select(0, 0)
+	a.Apply()
+	tr.Frame()
+
+	mods, key := ui.Ctrl, ui.KeyH
+	if ui.Cmd != ui.Ctrl {
+		mods, key = ui.Cmd|ui.Shift, ui.KeyH
+	}
+	tr.Key(mods, key)
+	tr.Frame()
+	if !tr.HasText("Replace All") {
+		t.Fatalf("the platform replace shortcut did not open the bar: %q", tr.Texts())
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("opening replace changed the source to %q", got)
+	}
+}

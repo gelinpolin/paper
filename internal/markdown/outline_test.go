@@ -52,10 +52,17 @@ func TestOutlineBareBrackets(t *testing.T) {
 // Inline, reference and image labels keep their text and lose the destination,
 // even when the destination holds parentheses of its own.
 func TestOutlineLinkLabels(t *testing.T) {
-	const src = "## [Wiki](https://x/Go_(language)) and [ref][r] and ![alt](a.png)\n"
+	const src = "## [Wiki](https://x/Go_(language)) and [ref][r] and ![alt](a.png)\n\n[r]: /u\n"
 	want := []OutlineEntry{{Line: 0, Level: 2, Text: "Wiki and ref and alt"}}
 	if got := Parse(src).Outline(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Outline() = %+v, want %+v", got, want)
+	}
+
+	// A reference with no definition is not a link to this parse, so its
+	// brackets are ordinary text.
+	got := Parse("## [ref][missing]\n").Outline()
+	if want := []OutlineEntry{{Line: 0, Level: 2, Text: "[ref][missing]"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("unresolved reference = %+v, want %+v", got, want)
 	}
 }
 
@@ -122,5 +129,35 @@ func TestOutlineUnicodeLabels(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Outline() = %+v, want %+v", got, want)
+	}
+}
+
+// A label removes exactly what the parse marked as syntax. The same bytes in
+// ordinary text are content and stay, so the outline never loses text the
+// preview itself shows.
+func TestOutlineMarkerShapes(t *testing.T) {
+	cases := []struct {
+		src  string
+		want string
+	}{
+		{"## `<b>`\n", "<b>"},
+		{"## a < b > c\n", "a < b > c"},
+		{"## a_b [x](u_v_w)\n", "a_b x"},
+		{"## 2 * 3 * 4\n", "2 * 3 * 4"},
+		{"## my_var and your_var\n", "my_var and your_var"},
+		{"## lone * star\n", "lone * star"},
+		{"## ~~strike~~\n", "~~strike~~"}, // not syntax in this parser's extensions
+		{"## A &amp; B &#65;\n", "A & B A"},
+		{"## <b>bold</b> and <i>it</i>\n", "bold and it"},
+		{"## a <!-- note --> b\n", "a b"},
+		{"## [**bold** label](u) and ![alt **x**](img)\n", "bold label and alt x"},
+		{"## **bold _inside_**\n", "bold inside"},
+		{"##\n", ""},
+	}
+	for _, c := range cases {
+		got := Parse(c.src).Outline()
+		if len(got) != 1 || got[0].Text != c.want {
+			t.Errorf("Outline(%q) = %+v, want label %q", c.src, got, c.want)
+		}
 	}
 }

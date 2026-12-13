@@ -33,7 +33,9 @@ var (
 	fill      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	statusRow = s.Of(s.Direction(s.Horizontal), s.Gap(16), s.Padding(4, 12),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	small = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	// small keeps every status text on one line: it elides rather than
+	// wrapping, and gives way to the fixed parts as the window narrows.
+	small = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	grow  = s.Grow(1)
 
 	// outlinePane is a 220 DIP surface beside the editor, its edge on the
@@ -45,7 +47,7 @@ var (
 	// outlineToggle is the status bar's switch: muted with the outline hidden,
 	// pressed in the surface colour while it shows.
 	outlineToggle = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(4),
-		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
+		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
 )
@@ -93,6 +95,12 @@ type App struct {
 	outline        *ui.Signal[[]markdown.OutlineEntry]
 	outlineVisible *ui.Signal[bool]
 	outlineChosen  *ui.Signal[string]
+	// outlinePressed is the ID of the row a pointer pressed, empty for none.
+	// The scroll effect gives the keyboard back to the editor only for that
+	// row; a keyboard or assistive choice leaves the sidebar focused, so its
+	// arrows and letters keep browsing the list. A press that does not become
+	// a choice clears itself on the next frame.
+	outlinePressed string
 
 	// images reads and decodes block images off the UI thread; ctx and editor
 	// are what a finished decode posts through to refresh them.
@@ -206,7 +214,15 @@ func (a *App) Mount() {
 			return
 		}
 		a.st.ScrollTo(line)
-		a.editor.Focus()
+		// A row pressed by the pointer gives the keyboard back, so typing
+		// continues where the caret was. A row chosen with the keyboard or
+		// assistive technology keeps the sidebar focused: Down and Up, Home
+		// and End, and the first letters go on browsing the list.
+		pressed := a.outlinePressed
+		a.outlinePressed = ""
+		if pressed == id {
+			a.editor.Focus()
+		}
 	})
 }
 
@@ -217,13 +233,48 @@ func (a *App) outlineView() {
 	ui.Sidebar(a.outlineChosen, func() {
 		ui.For(a.outline, func(h markdown.OutlineEntry) int { return h.Line },
 			func(h markdown.OutlineEntry) {
-				ui.SidebarItem(strconv.Itoa(h.Line), nil, h.Text).
-					Style(s.Padding(6, 8, 6, outlineIndent(h.Level)))
+				id := strconv.Itoa(h.Line)
+				ui.SidebarItem(id, nil, outlineLabel(h.Text)).
+					Style(s.Padding(6, 8, 6, outlineIndent(h.Level))).
+					OnPress(func(down bool) {
+						if !down {
+							return
+						}
+						a.outlinePressed = id
+						// A press that becomes no choice (a drag, or the row
+						// already chosen) leaves no mark behind for a later
+						// keyboard choice.
+						a.ctx.Post(func() {
+							if a.outlinePressed != id {
+								return
+							}
+							a.outlinePressed = ""
+							// The press chose the row already chosen: no
+							// choice changed, but the keyboard must still
+							// come back so typing continues.
+							if a.mounted && a.outlineChosen.Peek() == id {
+								a.editor.Focus()
+							}
+						})
+					})
 			})
 		ui.Show(func() bool { return len(a.outline.Get()) == 0 }, func() {
 			ui.Text("No headings").Style(noHeadings)
 		})
 	}).Style(outlinePane)
+}
+
+// emptyHeadingLabel is the row a heading with no text still gets, so an empty
+// heading is a visible, clickable row rather than a blank one.
+const emptyHeadingLabel = "(empty heading)"
+
+// outlineLabel is the row's text: the heading's own, or a note when it has
+// none.
+func outlineLabel(text string) string {
+	if text == "" {
+		return emptyHeadingLabel
+	}
+	return text
 }
 
 // outlineIndent is the row's left padding for a heading level, from 1 to 6.
@@ -276,7 +327,16 @@ func (a *App) OutlineVisible() bool { return a.outlineVisible.Peek() }
 
 // ToggleOutline shows or hides the outline sidebar. The state belongs to the
 // app session; it survives every frame and edit until the window closes.
-func (a *App) ToggleOutline() { a.outlineVisible.Set(!a.outlineVisible.Peek()) }
+// Hiding drops the chosen row, so opening the outline again and clicking the
+// same heading is a fresh choice that scrolls there.
+func (a *App) ToggleOutline() {
+	visible := !a.outlineVisible.Peek()
+	a.outlineVisible.Set(visible)
+	if !visible {
+		a.outlineChosen.Set("")
+		a.outlinePressed = ""
+	}
+}
 
 // WaitImages waits until every block image asked for so far has been read and
 // decoded. It is for tests and shutdown; the UI never waits on a decode.

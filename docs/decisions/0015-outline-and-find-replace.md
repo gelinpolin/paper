@@ -37,12 +37,19 @@ a sidebar or make a heading label clickable.
    line inside a fence or comment is not, because the parse did not. No second
    Markdown parser exists: markers already recorded by the parse delimit an
    ATX heading's content (opening hash run and any closing run are outside it)
-   and a setext heading's underline is its one marker. `plainLabel` only strips
-   the simple inline markers the preview draws as faces — emphasis, strong,
-   strike and code delimiters in pairs, link and image destinations with the
-   label kept, inline HTML tags — and folds the whitespace of a multi-line
-   setext heading to single spaces. A delimiter that occurs once (`snake_case`,
-   a lone `*`) stays as written. `markdown`/`projection` still import no UI.
+   and a setext heading's underline is its one marker.
+   Inside the content the label is assembled by masking the ranges the parser
+   called syntax and keeping every other byte: strong, emphasis and code
+   contribute their delimiter ranges; a link its brackets and destination,
+   with its label kept; an image its whole range, replaced by the parser's
+   decoded `Alt`; an inline HTML tag its tag; and an entity the character it
+   decodes to. A byte the parser did not mark as syntax is content and stays,
+   so `<b>` inside a code span is the label `<b>` while a `<b>` tag disappears,
+   and `a < b > c`, `a_b`, `2 * 3 * 4`, `my_var` and a lone `*` are unchanged.
+   `~~strike~~` stays source: strikethrough is not among the parser extensions
+   the app enables, so it is text to this parse, as ADR 0005 already says for
+   the preview. A multi-line setext heading folds its whitespace to one line.
+   `markdown`/`projection` still import no UI.
 
 2. **The shell adds a left pane and keeps the status row under the editor.**
    The app root stays a column; inside it a horizontal row holds the sidebar
@@ -52,26 +59,36 @@ a sidebar or make a heading label clickable.
    surface background, padding and scrolling. The editor keeps `Grow(1)` and
    `MinWidth(0)`, so it takes every DIP the sidebar does not, and the status row
    spans that same column at the bottom. At the default 900-wide test window
-   the editor keeps 680 DIPs.
+   the editor keeps 680 DIPs. Every status text is `SingleLine`, so it elides
+   instead of wrapping, and the switch is `NoShrink`: at 600×500 the row stays
+   one line with a long path and hint, and at 360×320 the switch stays inside
+   the window while the texts give way to it.
+   `TestOutlineStatusRowSurvivesNarrowWindow` covers both sizes.
 
 3. **Each heading is one `ui.SidebarItem`, indented by level.** The item's ID is
    its heading line as a decimal string (unique within a document), its label is
    the plain text, and its left padding is `8 + 12×(level−1)` DIPs. The level is
    therefore visible as indentation without putting leading spaces in the
    label, which the label layout would collapse. A document with no headings
-   shows a muted "No headings" note in the same pane.
+   shows a muted "No headings" note in the same pane. A heading with no text
+   gets the row "(empty heading)": an empty label would otherwise be a blank,
+   unreadable row, and the row still scrolls like any other.
 
-4. **A click scrolls; it never selects, reveals or writes.** The item click is
-   `ui.Sidebar`'s: it sets `App.outlineChosen` and paints the row chosen. One
-   `ui.Effect` follows that signal. On a change it parses the ID back to a line,
-   calls `editor.State.ScrollTo(line)`, and returns the keyboard to the editor
-   with `a.editor.Focus()`. ScrollTo moves only the viewport; the caret,
-   selection, buffer, document-modified state and projection are untouched, so
-   the clicked heading does not turn into source and typing continues where the
-   user left off. The effect remembers the last ID it acted on, so re-creating
-   the view does not move the editor by itself. The row stays highlighted after
-   the focus returns to the editor because the selected ID remains set; the
-   sidebar's own style paints the choice in the unfocused colour then.
+4. **A pointer click scrolls and returns the keyboard; a keyboard choice keeps
+   the sidebar focused.** The item click is `ui.Sidebar`'s: it sets
+   `App.outlineChosen` and paints the row chosen. One `ui.Effect` follows that
+   signal. On a change it parses the ID back to a line and calls
+   `editor.State.ScrollTo(line)`. A row's `OnPress` marks a pointer press;
+   when that mark is set the effect also calls `a.editor.Focus()` and clears
+   it, so typing continues where the caret was. A choice made with Down, Up,
+   Home, End, a first letter or assistive technology leaves the mark clear, so
+   the sidebar keeps the keyboard and browsing goes on. ScrollTo moves only the
+   viewport; the caret, selection, buffer, document-modified state and
+   projection are untouched, so the clicked heading does not turn into source.
+   The effect remembers the last ID it acted on, so re-creating the view does
+   not move the editor by itself. The row stays highlighted after the focus
+   moves because the selected ID remains set; the sidebar's own style paints
+   the choice in the unfocused colour then.
 
 5. **The outline updates from the same parse as the projection.** `Apply` reads
    `Doc.Outline()` after parsing and writes it to a slice signal with
@@ -91,7 +108,9 @@ a sidebar or make a heading label clickable.
    editor. The state is an in-memory signal: it survives every frame, edit and
    selection change in the window's session, and is deliberately not persisted
    across launches — the app has no settings store yet, and inventing one is out
-   of M2's scope.
+   of M2's scope. Hiding the outline clears the chosen ID; opening it again and
+   clicking the same heading is therefore a fresh choice that scrolls, while
+   the repeat-click limit below still applies within one showing.
 
 7. **Find and replace are the editor's own bar, with one portability shortcut.**
    The app does not build a second find bar. Cmd+F and the bar's own query,
@@ -104,9 +123,11 @@ a sidebar or make a heading label clickable.
    opens replace with Cmd+Alt+F on macOS but Ctrl+H elsewhere, the shell also
    binds Cmd+Alt+F to `editor.FindReplace`; that adds the requested shortcut
    where the editor does not supply it and leaves the platform default in place.
-   On Linux, where Cmd is Ctrl, a desktop may reserve Ctrl+Alt+Fn for virtual
-   terminals; the editor's own Ctrl+H still opens replace there, so the action
-   is never without a key.
+   On macOS the editor already takes Cmd+Alt+F, so the app binding is a harmless
+   duplicate; the platform shortcut is itself tested (Control+H where it is the
+   editor's binding, Command+Shift+H on macOS). On Linux, where Cmd is Ctrl, a
+   desktop may reserve Ctrl+Alt+Fn for virtual terminals; the editor's own
+   Ctrl+H still opens replace there, so the action is never without a key.
 
 ## Consequences
 
@@ -117,23 +138,38 @@ a sidebar or make a heading label clickable.
   `Apply` already made, so a heading that the preview styles is exactly a
   heading the outline lists; no heading-specific scanner exists to fall out of
   date.
-- The label helper is intentionally shallow. It strips markers it recognizes
-  and leaves everything else as source: a heading with an entity, a footnote
-  reference or an unusual construct shows its source spelling in the row rather
-  than guessing. This is deliberate — a fuller rendering would be a second
-  inline parser and could disagree with the preview.
+- The label is not a second inline parser: it removes only the ranges the parse
+  recorded as syntax and keeps everything else. A construct the parser did not
+  mark (an unresolved reference such as `[x][missing]`, strikethrough in this
+  configuration, a footnote reference) therefore shows its source spelling in
+  the row rather than being guessed at. That is deliberate, and it means the
+  outline can never disagree with the preview about what is content.
 - Rows are keyed by line, so an edit above a heading remakes the rows below it
-  and moves the chosen ID. The selection highlight follows the ID, not the
-  heading; after a structural shift the old highlight can land on a different
-  heading at the same line, or on no row if that line is gone. The list is never
-  wrong about the current document; only the remembered choice can be stale,
-  and clicking a row corrects it.
+  and the chosen ID moves with the line, not with the heading. After a
+  structural shift the highlight can land on a different heading at that line,
+  or on no row if the line is gone. The list is never wrong about the current
+  document; only the remembered choice can be stale, and choosing another row
+  corrects it. Choosing the stale row itself is the repeat-click limit below,
+  because the ID does not change.
 - Clicking the row that is already chosen does not scroll again after a manual
   scroll: `ui.Sidebar` writes the item's ID through `setByUser`, which skips an
   equal value, so neither the selected signal nor `OnChange` fires. Choosing
-  another row and coming back works. Fixing this needs a MyGo change or
+  another row and coming back works, and hiding then reopening the outline
+  clears the choice, so the same heading clicked after a toggle scrolls again.
+  The keyboard still comes back after a repeat press — a posted handler sees
+  that the chosen row was pressed again and refocuses the editor — so typing is
+  never stranded in the sidebar. Fixing the scroll needs a MyGo change or
   overriding the item's click, which this ADR rejects;
-  `TestOutlineSameRowClickPinsMyGoLimit` pins it.
+  `TestOutlineSameRowClickPinsMyGoLimit` pins it and
+  `TestOutlineSameRowAfterToggle` covers the fresh choice after a toggle.
+- The status row gives way before the switch: its texts are single-line and
+  elide, and the switch never shrinks. A very narrow window therefore loses
+  the filename and hint before it loses the only always-visible outline control.
+- A heading with no text is shown as "(empty heading)"; the fallback is a row
+  label, not a source edit.
+- Pointer and keyboard choices differ only in where the keyboard goes: both
+  scroll and highlight, and neither selects or writes. Down/Up, Home/End and
+  the first letters keep browsing because the sidebar keeps the focus.
 - The default is hidden, so the 900-wide window's editor column, the quote
   border and every existing coordinate-based test keep their previous geometry
   until the user asks for the pane. Showing the pane keeps the editor filling
@@ -151,19 +187,29 @@ a sidebar or make a heading label clickable.
 
 - `internal/markdown/outline_test.go` — ATX levels, closing hashes, setext and
   multi-line setext, CJK, emphasis/strong/code/link/image labels, containers,
-  code and comments ignored, empty documents, source unchanged, Unicode labels.
+  code and comments ignored, empty documents, source unchanged, Unicode labels,
+  and the exact marker shapes the review names: `<b>` in a code span, `a < b > c`,
+  `a_b [x](u_v_w)`, `2 * 3 * 4`, `my_var and your_var`, a lone `*`, an inline
+  HTML tag, a decoded entity, a resolved and an unresolved reference, a link
+  and an image label with nested markers, strikethrough left as source, and an
+  empty heading.
 - `internal/shell/outline_test.go` — labels and indentation for ATX/setext/CJK,
-  the empty note, click scrolls the heading to the editor's top and keeps
-  selection/source/projection unchanged, the row stays selected, the keyboard
-  stays in the editor and typing continues, the Cmd+Shift+O and status-bar
+  the empty note and the empty-heading fallback, click scrolls the heading to
+  the editor's top and keeps selection/source/projection unchanged, the row
+  stays selected, the keyboard returns to the editor and typing continues,
+  keyboard browsing keeps the sidebar focused, the Cmd+Shift+O and status-bar
   toggles, the state surviving frames and edits, one-frame updates after text,
-  addition, setext/ATX and removal, the pinned repeat-click limit, no source
-  writes, and the PAPER_SCREENSHOT render.
+  addition, setext/ATX and removal, the pinned repeat-click limit and the fresh
+  choice after a toggle, the 220 DIP pane with its right border beside an editor
+  that fills the rest and a status row under it, the single-line status row at
+  600×500 and 360×320 with the switch still inside the window, no source writes,
+  and the PAPER_SCREENSHOT render.
 - `internal/shell/find_test.go` — Cmd+F opens the bar with the word at the
   caret seeded, the count follows a typed query, the source does not change,
   Escape closes and refocuses the editor; Cmd+Alt+F opens replace, typing the
   replacement writes nothing, Enter replaces one match as one undo, Replace All
-  replaces every match as one undo.
+  replaces every match as one undo; the editor's own platform replace shortcut
+  (Control+H, or Command+Shift+H on macOS) opens the same bar.
 - `docs/images/m2-outline.png` — the 900×700 headless render, generated by
   `PAPER_SCREENSHOT=1 go test -run TestOutlineScreenshot ./internal/shell/`,
   with the highlighted row, the indented levels, the CJK setext heading, the

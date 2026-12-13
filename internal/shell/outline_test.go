@@ -221,6 +221,16 @@ func TestOutlineSameRowClickPinsMyGoLimit(t *testing.T) {
 	if st.ScrollY() != 0 {
 		t.Fatal("the second click scrolled: ui.Sidebar changed, remove this pin")
 	}
+	// The press chose the row already chosen, so nothing scrolled, but the
+	// keyboard still comes back and typing continues.
+	if !st.Focused() {
+		t.Fatal("a repeat click on the chosen row left the keyboard in the sidebar")
+	}
+	tr.Type("x")
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != "x"+src {
+		t.Fatalf("typing after a repeat click wrote %q, want %q", got[:20], "x"+src[:19])
+	}
 }
 
 // The switch is visible in the status bar and on Cmd+Shift+O, the sidebar is
@@ -418,5 +428,225 @@ func TestOutlineScreenshot(t *testing.T) {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// With the sidebar focused, the arrows, Home, End and the first letters go on
+// browsing it: the scroll effect does not take the keyboard back for a choice
+// made by the keyboard.
+func TestOutlineKeyboardBrowsingKeepsSidebarFocus(t *testing.T) {
+	const src = "# Top\n\n## Second\n\n### Third\n"
+	a, tr := outlineApp(t, src)
+	if err := tr.Focus("Top"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if a.State().Focused() {
+		t.Fatal("the editor has the focus instead of the sidebar")
+	}
+
+	check := func(label string) {
+		t.Helper()
+		info, ok := tr.AccessByRole(ui.RoleTreeItem, label)
+		if !ok || !info.Selected {
+			t.Fatalf("keyboard browsing did not choose %q: %+v (found %v)", label, info, ok)
+		}
+		if a.State().Focused() {
+			t.Fatalf("choosing %q with the keyboard focused the editor", label)
+		}
+	}
+	// Nothing is chosen yet, so the first Down enters the list.
+	tr.Key(0, ui.KeyDown)
+	tr.Frame()
+	check("Top")
+	tr.Key(0, ui.KeyDown)
+	tr.Frame()
+	check("Second")
+	tr.Key(0, ui.KeyEnd)
+	tr.Frame()
+	check("Third")
+	tr.Key(0, ui.KeyHome)
+	tr.Frame()
+	check("Top")
+	tr.Key(0, ui.KeyS)
+	tr.Frame()
+	check("Second")
+
+	// A pointer press is the one choice that gives the keyboard back.
+	if err := tr.Click("Top"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if !a.State().Focused() {
+		t.Fatal("a pointer choice did not return the keyboard to the editor")
+	}
+}
+
+// A heading with no text still gets a visible row, and the row scrolls like
+// any other.
+func TestOutlineEmptyHeadingLabel(t *testing.T) {
+	a, tr := outlineApp(t, "##\n\nbody\n")
+	if !tr.HasText("(empty heading)") {
+		t.Fatalf("no fallback label for an empty heading: %q", tr.Texts())
+	}
+	if err := tr.Click("(empty heading)"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if !a.State().Focused() {
+		t.Fatal("clicking the empty heading row did not return the keyboard to the editor")
+	}
+	info, ok := tr.AccessByRole(ui.RoleTreeItem, "(empty heading)")
+	if !ok || !info.Selected {
+		t.Fatalf("the empty heading row is not selected: %+v (found %v)", info, ok)
+	}
+}
+
+// Hiding the outline drops its chosen row, so opening it again and clicking
+// the same heading is a fresh choice that scrolls there.
+func TestOutlineSameRowAfterToggle(t *testing.T) {
+	src, _ := outlineDoc()
+	a, tr := outlineApp(t, src)
+	st := a.State()
+	st.Select(0, 0)
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	if err := tr.Click("Deep"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if st.ScrollY() <= 0 {
+		t.Fatal("the first click did not scroll")
+	}
+
+	st.SetScrollY(0)
+	tr.Frame()
+	a.ToggleOutline()
+	tr.Frame()
+	a.ToggleOutline()
+	tr.Frame()
+	if info, _ := tr.AccessByRole(ui.RoleTreeItem, "Deep"); info.Selected {
+		t.Fatal("hiding the outline kept its chosen row")
+	}
+	if err := tr.Click("Deep"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if st.ScrollY() <= 0 {
+		t.Fatal("clicking the same heading after the toggle did not scroll")
+	}
+}
+
+// The pane is 220 DIPs with a border on its right, the editor takes the rest
+// of the window, and the status row is under the editor column alone.
+func TestOutlineLayout(t *testing.T) {
+	a, tr := outlineApp(t, "# One\n\n## Two\n\nbody\n")
+	_ = a
+	tree, ok := tr.AccessByRole(ui.RoleTree, "")
+	if !ok {
+		t.Fatal("no outline tree")
+	}
+	if tree.Bounds.W != 220 {
+		t.Fatalf("the outline is %.1f DIPs wide, want 220", tree.Bounds.W)
+	}
+	field, ok := tr.AccessByRole(ui.RoleTextField, "Code editor")
+	if !ok {
+		t.Fatal("no editor field")
+	}
+	if field.Bounds.X != tree.Bounds.X+tree.Bounds.W {
+		t.Fatalf("the editor starts at x=%.1f, want the pane's right edge %.1f", field.Bounds.X, tree.Bounds.X+tree.Bounds.W)
+	}
+	if field.Bounds.W != 900-tree.Bounds.W {
+		t.Fatalf("the editor is %.1f wide, want the remaining %.1f", field.Bounds.W, 900-tree.Bounds.W)
+	}
+	name, ok := tr.Find("outline.md")
+	if !ok {
+		t.Fatal("no filename in the status row")
+	}
+	toggle, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+	if !ok {
+		t.Fatal("no outline switch")
+	}
+	if name.X < field.Bounds.X || toggle.Bounds.X < field.Bounds.X {
+		t.Fatalf("the status row is not under the editor column: name %.1f toggle %.1f editor %.1f", name.X, toggle.Bounds.X, field.Bounds.X)
+	}
+	if name.Y < field.Bounds.Y+field.Bounds.H || toggle.Bounds.Y < field.Bounds.Y+field.Bounds.H {
+		t.Fatalf("the status row is not below the editor: name %.1f toggle %.1f editor bottom %.1f", name.Y, toggle.Bounds.Y, field.Bounds.Y+field.Bounds.H)
+	}
+
+	// The right edge is a border, not the surface on either side, all the way
+	// down the pane.
+	img := tr.Image()
+	surface, editorBG := img.RGBAAt(2, 650), img.RGBAAt(500, 650)
+	border := img.RGBAAt(219, 650)
+	if border == surface || border == editorBG {
+		t.Fatalf("x=219 is not a border: %v (sidebar %v, editor %v)", border, surface, editorBG)
+	}
+	for y := 20; y < 680; y += 20 {
+		if got := img.RGBAAt(219, y); got != border {
+			t.Fatalf("the right border breaks at y=%d: %v, want %v", y, got, border)
+		}
+	}
+}
+
+// The status row stays one line and keeps the Outline switch inside the window
+// when it narrows, even with a long path and a long hint.
+func TestOutlineStatusRowSurvivesNarrowWindow(t *testing.T) {
+	path := "a/very/long/directory/for/the/status/row/outline.md"
+	a := shell.New(document.New(path, "# One\n\nbody\n"))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+	a.ToggleOutline()
+	tr.Frame()
+	a.SetStatus("a command result long enough to compete for the status row")
+	tr.Frame()
+
+	for _, size := range []struct{ w, h float32 }{{600, 500}, {360, 320}} {
+		tr.Resize(size.w, size.h)
+		tr.Frame()
+		tr.Frame()
+		name, ok := tr.Find(path)
+		if !ok {
+			t.Fatalf("%v: no filename in the status row", size)
+		}
+		pos, ok := tr.Find("Ln 1, Col 1")
+		if !ok {
+			t.Fatalf("%v: no caret position in the status row", size)
+		}
+		toggle, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+		if !ok || toggle.Bounds.W == 0 {
+			t.Fatalf("%v: the outline switch is gone", size)
+		}
+		if toggle.Bounds.X+toggle.Bounds.W > size.w+0.5 || toggle.Bounds.Y+toggle.Bounds.H > size.h+0.5 {
+			t.Fatalf("%v: the outline switch is outside the window: %+v", size, toggle.Bounds)
+		}
+		if name.H > 20 || pos.H > 20 {
+			t.Fatalf("%v: the status row wrapped: name %+v pos %+v", size, name, pos)
+		}
+		if math.Abs(float64(name.Y+name.H/2-(pos.Y+pos.H/2))) > 1 {
+			t.Fatalf("%v: the status texts are on different lines: name %+v pos %+v", size, name, pos)
+		}
+	}
+}
+
+// The rows show the heading's content, not its syntax: the parser's marker
+// ranges are removed and real text that looks like syntax stays.
+func TestOutlineRowsKeepContent(t *testing.T) {
+	const src = "## `<b>`\n\n## a < b > c\n\n## a_b [x](u_v_w)\n\n## 2 * 3 * 4\n\n## my_var and your_var\n\n## A &amp; B\n"
+	_, tr := outlineApp(t, src)
+	for _, want := range []string{"<b>", "a < b > c", "a_b x", "2 * 3 * 4", "my_var and your_var", "A & B"} {
+		if !tr.HasText(want) {
+			t.Fatalf("no row %q: %q", want, tr.Texts())
+		}
+	}
+	for _, gone := range []string{"a < b > c\n", "a_b [x](u_v_w)", "A &amp; B"} {
+		for _, got := range tr.Texts() {
+			if got == gone {
+				t.Fatalf("a row kept the syntax %q", gone)
+			}
+		}
 	}
 }
