@@ -9,7 +9,9 @@ package shell
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -23,12 +25,36 @@ import (
 )
 
 var (
-	page      = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
+	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
+	// workspace is the outline and the editor side by side; the status row
+	// sits under the editor alone, so it always spans the editing column.
+	workspace = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Horizontal))
+	editorCol = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Direction(s.Vertical))
 	fill      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	statusRow = s.Of(s.Direction(s.Horizontal), s.Gap(16), s.Padding(4, 12),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	small = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	grow  = s.Grow(1)
+
+	// outlinePane is a 220 DIP surface beside the editor, its edge on the
+	// right separating the two. The sidebar's own look supplies the surface
+	// background, padding and scrolling; this adds the size and the border.
+	outlinePane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+	noHeadings = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
+	// outlineToggle is the status bar's switch: muted with the outline hidden,
+	// pressed in the surface colour while it shows.
+	outlineToggle = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(4),
+		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+)
+
+const (
+	// outlineWidth is the outline's width, about Typora's 220 DIP pane.
+	outlineWidth = 220
+	// outlineIndentStep is how much deeper each heading level starts.
+	outlineIndentStep = 12
 )
 
 // App is one document in one window.
@@ -58,6 +84,16 @@ type App struct {
 	hint      *ui.Signal[string]
 	hoverLink *ui.Signal[markdown.Range]
 
+	// outline is the headings Apply derived from the last parse, and
+	// outlineVisible whether the sidebar shows: one switch for the session,
+	// not a preference stored across launches. It starts hidden, as Typora's
+	// outline does, so the editor keeps the full width until asked.
+	// outlineChosen is the sidebar's selected item, which a click sets and
+	// the scroll effect follows.
+	outline        *ui.Signal[[]markdown.OutlineEntry]
+	outlineVisible *ui.Signal[bool]
+	outlineChosen  *ui.Signal[string]
+
 	// images reads and decodes block images off the UI thread; ctx and editor
 	// are what a finished decode posts through to refresh them.
 	images  *imageLoader
@@ -77,6 +113,10 @@ func New(doc *document.Document) *App {
 		hint:      ui.NewSignal(""),
 		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
 		images:    newImageLoader(),
+		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
+			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
+		outlineVisible: ui.NewSignal(false),
+		outlineChosen:  ui.NewSignal(""),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -119,6 +159,13 @@ func (a *App) Mount() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
+	// Cmd+Alt+F opens the editor's replace bar on every platform. The
+	// editor's own bindings use Cmd+Alt+F on macOS and Ctrl+H elsewhere,
+	// so this adds the one shortcut the app promises where it is missing.
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyF, func() { a.st.Run(editor.FindReplace) })
+	// Cmd+Shift+O is the outline's keyboard switch; the status bar's own
+	// control sits beside the hint.
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, a.ToggleOutline)
 	ui.Effect(func() {
 		a.st.Version()
 		a.st.Selections()
@@ -131,36 +178,105 @@ func (a *App) Mount() {
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
 	ui.Column().Style(page).Children(func() {
-		a.editor = editor.View(a.st).Style(fill)
+		ui.Row().Style(workspace).Children(func() {
+			// The outline comes and goes with the switch; the editor keeps
+			// the remaining width and the status bar stays under it.
+			ui.Show(a.outlineVisible, a.outlineView)
+			ui.Column().Style(editorCol).Children(func() {
+				a.editor = editor.View(a.st).Style(fill)
+				a.editor.Focus()
+				a.mounted = true
+				a.statusBar()
+			})
+		})
+	})
+
+	// The sidebar's click chooses an item; this follows the choice, scrolling
+	// the heading to the top and giving the keyboard back to the editor. It
+	// never moves a selection or touches the source, so no syntax is revealed.
+	lastChosen := a.outlineChosen.Peek()
+	ui.Effect(func() {
+		id := a.outlineChosen.Get()
+		if id == lastChosen {
+			return
+		}
+		lastChosen = id
+		line, err := strconv.Atoi(id)
+		if err != nil || !a.mounted {
+			return
+		}
+		a.st.ScrollTo(line)
 		a.editor.Focus()
-		a.mounted = true
-		ui.Row().Style(statusRow).Children(func() {
-			ui.Text(func() string {
-				a.st.Version()
-				a.revision.Get()
-				name := a.doc.Path()
-				if name == "" {
-					name = "Untitled"
-				}
-				if a.doc.Modified() {
-					name += " •"
-				}
-				return name
-			}).Style(small)
-			ui.Box().Style(grow)
-			ui.Text(func() string {
-				pos := a.st.CursorPos()
-				return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
-			}).Style(small)
-			ui.Text(func() string {
-				if h := a.hint.Get(); h != "" {
-					return h
-				}
-				return a.status.Get()
-			}).Style(small)
+	})
+}
+
+// outlineView builds the sidebar: one row per heading, its level shown by the
+// row's left padding, or a plain note when the document has no headings. It is
+// derived state: a click scrolls and highlights, and never edits.
+func (a *App) outlineView() {
+	ui.Sidebar(a.outlineChosen, func() {
+		ui.For(a.outline, func(h markdown.OutlineEntry) int { return h.Line },
+			func(h markdown.OutlineEntry) {
+				ui.SidebarItem(strconv.Itoa(h.Line), nil, h.Text).
+					Style(s.Padding(6, 8, 6, outlineIndent(h.Level)))
+			})
+		ui.Show(func() bool { return len(a.outline.Get()) == 0 }, func() {
+			ui.Text("No headings").Style(noHeadings)
+		})
+	}).Style(outlinePane)
+}
+
+// outlineIndent is the row's left padding for a heading level, from 1 to 6.
+// A deeper heading starts one step further in, so the list reads as a tree
+// without collapsing the leading spaces of a label.
+func outlineIndent(level int) float32 {
+	level = max(1, min(level, 6))
+	return 8 + float32(level-1)*outlineIndentStep
+}
+
+// statusBar builds the row under the editor: the filename, the caret, the
+// link or command hint, and the outline switch.
+func (a *App) statusBar() {
+	ui.Row().Style(statusRow).Children(func() {
+		ui.Text(func() string {
+			a.st.Version()
+			a.revision.Get()
+			name := a.doc.Path()
+			if name == "" {
+				name = "Untitled"
+			}
+			if a.doc.Modified() {
+				name += " •"
+			}
+			return name
+		}).Style(small)
+		ui.Box().Style(grow)
+		ui.Text(func() string {
+			pos := a.st.CursorPos()
+			return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
+		}).Style(small)
+		ui.Text(func() string {
+			if h := a.hint.Get(); h != "" {
+				return h
+			}
+			return a.status.Get()
+		}).Style(small)
+		// A pressed-in "Outline" while the sidebar shows. KeepFocus leaves
+		// the keyboard where it was, so pressing it never stops typing.
+		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Outline").
+			Checked(func() bool { return a.outlineVisible.Get() }).
+			KeepFocus().OnClick(a.ToggleOutline).Children(func() {
+			ui.Text("Outline")
 		})
 	})
 }
+
+// OutlineVisible reports whether the outline sidebar is shown.
+func (a *App) OutlineVisible() bool { return a.outlineVisible.Peek() }
+
+// ToggleOutline shows or hides the outline sidebar. The state belongs to the
+// app session; it survives every frame and edit until the window closes.
+func (a *App) ToggleOutline() { a.outlineVisible.Set(!a.outlineVisible.Peek()) }
 
 // WaitImages waits until every block image asked for so far has been read and
 // decoded. It is for tests and shutdown; the UI never waits on a decode.
@@ -183,6 +299,9 @@ func (a *App) refreshImages() {
 func (a *App) Apply() {
 	doc := markdown.Parse(a.doc.Src())
 	a.parsed = doc
+	// The outline is derived from the same parse: writing it here keeps the
+	// list on the frame the text changed, with no stale frame in between.
+	a.outline.Set(doc.Outline())
 	sels := a.st.Selections()
 	selections := make([]projection.Selection, 0, len(sels))
 	for _, sel := range sels {
