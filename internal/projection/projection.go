@@ -112,6 +112,20 @@ type Rule struct {
 	Line int
 }
 
+// Image is a picture drawn in place of its hidden source line, the one whose
+// only content is the image. Src is the destination as the source writes it;
+// resolving it belongs to the shell, which is the only place that knows the
+// document's directory and the UI's image types. Link is the destination of
+// the one link wrapping the image, empty when it has none.
+type Image struct {
+	Line       int
+	Start, End int // the hidden line, its newline included when it has one
+	Alt        string
+	Src        string
+	Title      string
+	Link       string
+}
+
 // Result is what a frame shows: the ranges to hide, in document order, the
 // headings to style, the runs to draw in another face, and the code to draw in
 // a monospace one.
@@ -124,6 +138,7 @@ type Result struct {
 	Code         []CodeSpan
 	Tables       []markdown.Table
 	Rules        []Rule
+	Images       []Image
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -146,6 +161,22 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				First: doc.LineOf(n.InnerStart),
 				Last:  doc.LineOf(n.InnerEnd - 1),
 			})
+		}
+		if n.Kind == markdown.Image && n.ImageBlock {
+			// A picture stands in for the line the image is alone on, so a
+			// caret anywhere on that line reveals the source to edit, and
+			// nowhere else does.
+			if lineRevealed(doc, n.Line, sels) {
+				continue
+			}
+			start := doc.LineStart(n.Line)
+			end := min(doc.LineEnd(n.Line)+1, len(doc.Src()))
+			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
+			res.Images = append(res.Images, Image{
+				Line: n.Line, Start: start, End: end,
+				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: n.LinkDest,
+			})
+			continue
 		}
 		if styled(n.Kind) {
 			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})
@@ -419,6 +450,17 @@ func revealed(doc *markdown.Doc, n markdown.Node, sels []Selection, mode Mode) b
 			if n.Line >= first && n.Line <= last {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// lineRevealed reports whether a selection touches a line: a block image is a
+// line construct, revealed from anywhere on its line as a heading is.
+func lineRevealed(doc *markdown.Doc, line int, sels []Selection) bool {
+	for _, s := range sels {
+		if line >= doc.LineOf(s.Start()) && line <= doc.LineOf(s.End()) {
+			return true
 		}
 	}
 	return false

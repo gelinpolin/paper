@@ -57,6 +57,13 @@ type App struct {
 	// held over it.
 	hint      *ui.Signal[string]
 	hoverLink *ui.Signal[markdown.Range]
+
+	// images reads and decodes block images off the UI thread; ctx and editor
+	// are what a finished decode posts through to refresh them.
+	images  *imageLoader
+	ctx     *ui.Context
+	editor  ui.Element
+	mounted bool
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -69,6 +76,7 @@ func New(doc *document.Document) *App {
 		revision:  ui.NewSignal[uint64](0),
 		hint:      ui.NewSignal(""),
 		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
+		images:    newImageLoader(),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -98,6 +106,17 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 // element, and the projection is an effect that runs again when the text or
 // the selections change.
 func (a *App) Mount() {
+	a.ctx = ui.Current()
+	a.images.setPost(func() {
+		a.ctx.Post(func() {
+			a.images.refreshPosted()
+			a.refreshImages()
+		})
+	})
+	ui.OnCleanup(func() {
+		a.mounted = false
+		a.images.close()
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
 	ui.Effect(func() {
@@ -112,7 +131,9 @@ func (a *App) Mount() {
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
 	ui.Column().Style(page).Children(func() {
-		editor.View(a.st).Style(fill).Focus()
+		a.editor = editor.View(a.st).Style(fill)
+		a.editor.Focus()
+		a.mounted = true
 		ui.Row().Style(statusRow).Children(func() {
 			ui.Text(func() string {
 				a.st.Version()
@@ -139,6 +160,22 @@ func (a *App) Mount() {
 			}).Style(small)
 		})
 	})
+}
+
+// WaitImages waits until every block image asked for so far has been read and
+// decoded. It is for tests and shutdown; the UI never waits on a decode.
+func (a *App) WaitImages() { a.images.wait() }
+
+// refreshImages redraws the editor after a decode landed: Apply reads the
+// cache and hands the new block heights over, and the relayout asks for the
+// frame that shows the picture. It runs on the UI thread, posted by the
+// loader, once per finished image.
+func (a *App) refreshImages() {
+	if !a.mounted {
+		return
+	}
+	a.Apply()
+	a.editor.Relayout()
 }
 
 // Apply recomputes the projection from the buffer and the selections and hands
@@ -208,7 +245,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images))
 	for _, t := range res.Tables {
 		table := t
 		blocks = append(blocks, editor.Block{
@@ -229,6 +266,9 @@ func (a *App) Apply() {
 				})
 			},
 		})
+	}
+	for _, img := range res.Images {
+		blocks = append(blocks, a.imageBlock(img))
 	}
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
