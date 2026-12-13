@@ -220,7 +220,16 @@ func (d *Doc) LineTextEnd(line int) int {
 func lineStarts(src string) []int {
 	starts := []int{0}
 	for i := 0; i < len(src); i++ {
-		if src[i] == '\n' {
+		switch src[i] {
+		case '\n':
+			starts = append(starts, i+1)
+		case '\r':
+			// CommonMark's third line ending is a carriage return not
+			// followed by a line feed. MyGo's parser reads it as one too, so
+			// the line index must agree or a node lands on the wrong line.
+			if i+1 < len(src) && src[i+1] == '\n' {
+				i++
+			}
 			starts = append(starts, i+1)
 		}
 	}
@@ -230,9 +239,14 @@ func lineStarts(src string) []int {
 // heading records an ATX heading's "#" prefix and its closing "#"s, or a
 // setext heading's underline line.
 func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
+	line := d.LineOf(b.Start)
 	n := Node{Kind: Heading, Start: b.Start, End: b.End, Level: b.Level,
-		Line: d.LineOf(b.Start), BlockStart: b.Start, BlockEnd: b.End}
-	atx := b.Start < len(d.src) && d.src[b.Start] == '#'
+		Line: line, BlockStart: b.Start, BlockEnd: b.End}
+	// The first byte alone does not tell ATX from setext: a setext heading's
+	// text can start with "#", because "#text" without a space is a paragraph
+	// to CommonMark and can then be underlined.
+	lineEnd := d.LineTextEnd(line)
+	atx := atxOpening(d.src, b.Start, lineEnd)
 	if atx {
 		hashes := 0
 		for b.Start+hashes < len(d.src) && d.src[b.Start+hashes] == '#' {
@@ -245,8 +259,8 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 		n.Markers = append(n.Markers, Range{Start: b.Start, End: end})
 	}
 	// A closing run of "#"s, as in "## Title ##", is not part of the block.
-	if restStart := b.End; atx && restStart < len(d.src) {
-		rest := d.src[restStart:d.LineTextEnd(n.Line)]
+	if restStart := b.End; atx && restStart < lineEnd {
+		rest := d.src[restStart:lineEnd]
 		if strings.Contains(rest, "#") && strings.TrimSpace(rest) != "" && strings.Trim(rest, " \t#") == "" {
 			n.Markers = append(n.Markers, Range{Start: restStart, End: restStart + len(rest)})
 		}
@@ -255,6 +269,27 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 		d.setext(&n, b)
 	}
 	d.nodes = append(d.nodes, n)
+}
+
+// atxOpening reports whether the bytes at start begin an ATX heading: one to
+// six "#" followed by a space, a tab or the end of the line. CommonMark lets
+// "#text" stay a paragraph, which a setext underline can then turn into a
+// heading whose text keeps its "#".
+func atxOpening(src string, start, lineEnd int) bool {
+	if start < 0 || start >= lineEnd || start >= len(src) || src[start] != '#' {
+		return false
+	}
+	n := 0
+	for start+n < lineEnd && src[start+n] == '#' {
+		n++
+	}
+	if n > 6 {
+		return false
+	}
+	if start+n == lineEnd {
+		return true
+	}
+	return src[start+n] == ' ' || src[start+n] == '\t'
 }
 
 // setext hides the underline of a setext heading, the line after the heading's

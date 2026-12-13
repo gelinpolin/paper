@@ -111,3 +111,34 @@ func TestDefinitionInsideNestedQuote(t *testing.T) {
 		t.Fatalf("marker %+v", def.Markers[0])
 	}
 }
+
+// A definition cannot interrupt a paragraph: the parser gives both lines one
+// paragraph block, so the second line is content and must not be detected as a
+// definition from its shape alone.
+func TestDefinitionCannotInterruptParagraph(t *testing.T) {
+	const src = "text\n[a]: /x\n"
+	for _, n := range markdown.Parse(src).Nodes() {
+		if n.Kind == markdown.Definition {
+			t.Fatalf("a paragraph line became a definition at %d", n.Start)
+		}
+	}
+}
+
+// A definition after a block is still a definition: the block's lines are
+// covered, the definition's own line is not.
+func TestDefinitionAfterTable(t *testing.T) {
+	const src = "| a |\n| --- |\n| 1 |\n\n[a]: /x\n"
+	d := markdown.Parse(src)
+	var def *markdown.Node
+	for i := range d.Nodes() {
+		if d.Nodes()[i].Kind == markdown.Definition {
+			def = &d.Nodes()[i]
+		}
+	}
+	if def == nil {
+		t.Fatal("the definition after the table is not a node")
+	}
+	if def.Line != 4 {
+		t.Fatalf("definition on line %d, want 4", def.Line)
+	}
+}

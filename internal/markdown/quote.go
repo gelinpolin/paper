@@ -76,7 +76,15 @@ func (d *Doc) quoteMarkers() {
 				}
 			}
 			at := d.nodes[q.node]
-			at.Markers = append(at.Markers, Range{Start: start + marker.Start, End: start + marker.End})
+			markerRange := Range{Start: start + marker.Start, End: start + marker.End}
+			at.Markers = append(at.Markers, markerRange)
+			// An empty quote's block ends before its own prefix, as the
+			// parser reports ">" with Start == End. The node still spans its
+			// marker, so a caret at the end of ">" counts as inside the quote
+			// and reveals it, and every marker stays within its node.
+			if markerRange.End > at.End {
+				at.End = markerRange.End
+			}
 			d.nodes[q.node] = at
 		}
 	}

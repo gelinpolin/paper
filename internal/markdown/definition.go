@@ -7,6 +7,10 @@ func (d *Doc) definitions() {
 	if len(d.blocks) == 0 && len(d.lines) == 0 {
 		return
 	}
+	// One pass over the leaf blocks marks every line they hold. Asking each
+	// block about each definition-looking line instead is quadratic: a 1 MB
+	// document with a reference per section spent 93% of its parse time here.
+	covered := d.coveredLines()
 	fence := byte(0)
 	for line := 0; line < len(d.lines); line++ {
 		start, end := d.LineStart(line), d.LineTextEnd(line)
@@ -27,7 +31,7 @@ func (d *Doc) definitions() {
 		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
 			content = start + prefixes[len(prefixes)-1].End
 		}
-		if fence != 0 || d.covered(content) || !looksDefined(d.src[content:end]) {
+		if fence != 0 || covered[line] || !looksDefined(d.src[content:end]) {
 			continue
 		}
 		blockEnd := d.LineEnd(line)
@@ -46,14 +50,24 @@ func (d *Doc) definitions() {
 	}
 }
 
-// covered reports whether a leaf block of the parse holds the byte offset.
-func (d *Doc) covered(off int) bool {
+// coveredLines marks the lines a leaf block of the parse holds. A reference
+// definition line is consumed by the parser and has no block of its own, so a
+// line a block already covers is content, not a definition. Checking the line
+// once is exact here: a definition has to start at the line's content start,
+// which is where its block would start too.
+func (d *Doc) coveredLines() []bool {
+	covered := make([]bool, len(d.lines))
 	for _, b := range d.blocks {
-		if off >= b.Start && off < b.End {
-			return true
+		if b.End <= b.Start {
+			continue
+		}
+		first := d.LineOf(b.Start)
+		last := d.LineOf(max(b.Start, b.End-1))
+		for line := first; line <= last && line < len(covered); line++ {
+			covered[line] = true
 		}
 	}
-	return false
+	return covered
 }
 
 // fenceMarker returns the byte of a fenced code block's opening or closing

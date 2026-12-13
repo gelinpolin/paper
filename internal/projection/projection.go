@@ -433,19 +433,45 @@ func resolveRuns(runs []Run) []Run {
 		bounds = append(bounds, r.Start, r.End)
 	}
 	sort.Ints(bounds)
+	// Sweep the boundaries with the runs that cover the current interval
+	// active, instead of scanning every run per interval: a 1 MB document
+	// with a face per paragraph made the old scan quadratic.
+	byStart := make([]int, len(runs))
+	for i := range byStart {
+		byStart[i] = i
+	}
+	sort.SliceStable(byStart, func(i, j int) bool {
+		return runs[byStart[i]].Start < runs[byStart[j]].Start
+	})
 	var out []Run
+	var active []int
+	next := 0
 	for i := 0; i+1 < len(bounds); i++ {
 		a, b := bounds[i], bounds[i+1]
 		if a == b {
 			continue
 		}
+		for next < len(byStart) && runs[byStart[next]].Start <= a {
+			active = append(active, byStart[next])
+			next++
+		}
+		kept := active[:0]
+		for _, r := range active {
+			if runs[r].End > a {
+				kept = append(kept, r)
+			}
+		}
+		active = kept
 		best := -1
-		for k, r := range runs {
-			if r.Start > a || r.End < b {
+		for _, r := range active {
+			if runs[r].Start > a || runs[r].End < b {
 				continue
 			}
-			if best < 0 || r.End-r.Start < runs[best].End-runs[best].Start {
-				best = k
+			// The shortest containing run wins; equal lengths keep the
+			// earlier run, as the per-interval scan this replaced did.
+			if best < 0 || runs[r].End-runs[r].Start < runs[best].End-runs[best].Start ||
+				(runs[r].End-runs[r].Start == runs[best].End-runs[best].Start && r < best) {
+				best = r
 			}
 		}
 		if best < 0 {

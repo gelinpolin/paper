@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -61,10 +62,12 @@ func (d *Doc) addItem(p *parser.Document, i int, b *parser.Block) {
 // ItemAt returns the list item whose marker is on the line, or false for a
 // line that is not an item's first line.
 func (d *Doc) ItemAt(line int) (Item, bool) {
-	for _, it := range d.items {
-		if it.Line == line {
-			return it, true
-		}
+	// Items are appended in document order, so their lines are sorted. A
+	// binary search keeps a quote's pad lookup linear in quotes that start a
+	// list item, rather than quadratic in the document's items.
+	i := sort.Search(len(d.items), func(i int) bool { return d.items[i].Line >= line })
+	if i < len(d.items) && d.items[i].Line == line {
+		return d.items[i], true
 	}
 	return Item{}, false
 }
