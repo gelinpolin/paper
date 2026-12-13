@@ -45,6 +45,9 @@ const (
 	Task
 	// ThematicBreak is a line of three or more "*", "-" or "_".
 	ThematicBreak
+	// Image is ![alt](destination "title"). K2a records it as source: only
+	// an image alone in its paragraph is drawn as a block.
+	Image
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -63,9 +66,19 @@ type Node struct {
 	Lang       string  // a code block's info string
 	Level      int     // a heading's, 1 to 6
 	Dest       string  // a link's destination, as written
+	Alt        string  // an image's alt text, decoded
+	Title      string  // an image's title, decoded
 	Checked    bool    // a task item's box is checked
 	Setext     bool    // a heading's underline is one of its Markers
 	Markers    []Range // the syntax to hide when the node is not being edited
+	// LinkStart and LinkEnd span the one link wrapping an image that is the
+	// link's only content, and LinkDest its destination: [![alt](src)](url).
+	LinkStart int
+	LinkEnd   int
+	LinkDest  string
+	// ImageBlock is set when the image is the only content of its paragraph,
+	// so the preview may draw the picture in place of the source line.
+	ImageBlock bool
 	// BoxStart and BoxEnd are a task's check box, "[ ]" or "[x]", with the
 	// space after it up to the item's content. Markers still spans the whole
 	// marker, bullet included, for reveal and copy.
@@ -121,7 +134,10 @@ func Parse(src string) *Doc {
 			d.codeBlock(p, i, b)
 		case parser.Table:
 			d.table(p, i, b)
-		case parser.Paragraph, parser.TableCell:
+		case parser.Paragraph:
+			d.inlines(p, i, b)
+			d.blockImage(p, i, b)
+		case parser.TableCell:
 			d.inlines(p, i, b)
 		}
 	}
@@ -303,6 +319,8 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			node = d.inlineWithChildren(in, ins, k, end)
 		case parser.Code:
 			node = d.code(in)
+		case parser.Image:
+			node = d.image(in, ins, k, end)
 		default:
 		}
 		if node.Kind != 0 {
@@ -434,6 +452,8 @@ func (k Kind) String() string {
 		return "task"
 	case ThematicBreak:
 		return "thematic break"
+	case Image:
+		return "image"
 	}
 	return "unknown"
 }

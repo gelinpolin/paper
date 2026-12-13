@@ -76,7 +76,7 @@ func TestMarkers(t *testing.T) {
 		{"cjk bullet", "- 项目", []string{"bullet@0:[0:2]"}},
 		{"angle destination", "[t](<u v>)", []string{"link@0:[0:1,2:10]"}},
 		{"incomplete strong", "**a", nil},
-		{"image is not projected", "![i](j)", nil},
+		{"image is recorded without markers", "![i](j)", []string{"image@0:[]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := summary(markdown.Parse(tc.src).Nodes())
