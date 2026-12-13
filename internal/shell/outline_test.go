@@ -543,9 +543,9 @@ func TestOutlineSameRowAfterToggle(t *testing.T) {
 func TestOutlineLayout(t *testing.T) {
 	a, tr := outlineApp(t, "# One\n\n## Two\n\nbody\n")
 	_ = a
-	tree, ok := tr.AccessByRole(ui.RoleTree, "")
+	tree, ok := tr.AccessByRole(ui.RoleTree, "Outline")
 	if !ok {
-		t.Fatal("no outline tree")
+		t.Fatal("no named outline tree")
 	}
 	if tree.Bounds.W != 220 {
 		t.Fatalf("the outline is %.1f DIPs wide, want 220", tree.Bounds.W)

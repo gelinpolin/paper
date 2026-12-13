@@ -197,7 +197,9 @@ a sidebar or make a heading label clickable.
 - Limits: no per-level tree semantics in assistive technology (the rows are
   flat tree items, level shown visually and the row's line is the identity); no
   cross-session visibility preference; no heading bookmarks; the outline does
-  not highlight the heading the caret is in.
+  not highlight the heading the caret is in. M4 closes the first limit: the
+  tree is named "Outline" and each row exposes its heading level, with no visual
+  change (ADR 0017).
 
 ## Evidence
 
