@@ -110,9 +110,11 @@ func TestLines(t *testing.T) {
 	}
 }
 
+// The code is source, not Markdown: only the block itself is a node.
 func TestCodeBlockIsNotProjected(t *testing.T) {
 	d := markdown.Parse("```go\n**not strong**\n```\n")
-	if nodes := d.Nodes(); len(nodes) != 0 {
+	nodes := d.Nodes()
+	if len(nodes) != 1 || nodes[0].Kind != markdown.CodeBlock {
 		t.Fatalf("nodes in a code block: %v", summary(nodes))
 	}
 }

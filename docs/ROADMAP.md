@@ -51,6 +51,9 @@ external-change guard): implemented, one manual check left.
 
 ## M2 — Structural Markdown
 
+Status: In Progress — M2a (fenced code blocks) done: fences hidden, code monospace
+(`docs/images/m2a-code-block.png`). Tables and images next, as stand-in blocks.
+
 Status: Proposed
 
 - [ ] Block quotes and nested lists.

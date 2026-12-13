@@ -82,12 +82,20 @@ type Run struct {
 	Kind       markdown.Kind
 }
 
+// CodeSpan is a fenced code block's own lines, which the preview draws in a
+// monospace face between hidden fences.
+type CodeSpan struct {
+	First, Last int
+}
+
 // Result is what a frame shows: the ranges to hide, in document order, the
-// headings to style, and the runs to draw in another face.
+// headings to style, the runs to draw in another face, and the code to draw in
+// a monospace one.
 type Result struct {
 	Replacements []Replacement
 	Headings     []Heading
 	Runs         []Run
+	Code         []CodeSpan
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -100,6 +108,12 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		if n.Kind == markdown.Heading && !headings[n.Line] {
 			headings[n.Line] = true
 			res.Headings = append(res.Headings, Heading{Line: n.Line, Level: n.Level})
+		}
+		if n.Kind == markdown.CodeBlock && n.InnerEnd > n.InnerStart {
+			res.Code = append(res.Code, CodeSpan{
+				First: doc.LineOf(n.InnerStart),
+				Last:  doc.LineOf(n.InnerEnd - 1),
+			})
 		}
 		if styled(n.Kind) {
 			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})

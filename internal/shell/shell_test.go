@@ -237,3 +237,31 @@ func TestBulletTextReachesEditor(t *testing.T) {
 		}
 	}
 }
+
+// A fenced block keeps its code in the text, in a monospace face, and hides
+// the two fence lines while the caret is elsewhere.
+func TestFencedCodeBlock(t *testing.T) {
+	a := newApp(t, "# T\n\n```go\nx := 1\n```\n")
+	styles := a.State().LineStyles()
+	found := false
+	for _, s := range styles {
+		if s.Line == 3 && s.Font.Family == "monospace" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("code line is not monospace: %+v", styles)
+	}
+	hides := 0
+	for _, r := range a.State().Replacements() {
+		if r.Start >= 5 {
+			hides++
+		}
+	}
+	if hides != 2 {
+		t.Fatalf("fence replacements %+v", a.State().Replacements())
+	}
+	if got := a.Document().Buffer().String(); got != "# T\n\n```go\nx := 1\n```\n" {
+		t.Fatalf("buffer changed to %q", got)
+	}
+}

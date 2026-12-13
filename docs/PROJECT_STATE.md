@@ -14,8 +14,7 @@
 
 ## Current Status
 
-- Overall phase: **M1e implemented** — copy filters rendered text; source copy on Cmd+Shift+C
-  (ADR 0007).
+- Overall phase: **M2 started** — fenced code blocks render monospace with hidden fences (M2a).
 - Active milestone: M1 — Core Markdown editing.
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
   manual Cmd+click check); #5, #4, #3 and #1 are closed. Next: the copy-filter decision.
@@ -108,6 +107,17 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-5 save discards | done — `App.Save` calls the keeper's `Discard` |
 | AC-6 file untouched | done — `TestKeeperWritesAndClears` asserts the .md bytes stay as they were |
 | AC-7 regression | done: full suite, boundary test holds (`recovery` imports only `editor`) |
+
+## M2a — fenced code blocks (issue #7)
+
+| Check | Status |
+|---|---|
+| fenced block node with language and inner range | done (`TestCodeBlockNode`) |
+| both fences hidden, code lines named | done (`TestCodeBlockFences`) |
+| code in a monospace face, buffer unchanged | done (`TestFencedCodeBlock`) |
+| reveal when the caret is inside | done |
+| indented code untouched, no Markdown inside a fence | done |
+| screenshot | `docs/images/m2a-code-block.png` |
 
 ## M1e — copy filter (ADR 0007)
 

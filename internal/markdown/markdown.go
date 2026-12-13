@@ -33,6 +33,9 @@ const (
 	// Definition is a link reference definition's line, which the parser
 	// consumes without a block of its own.
 	Definition
+	// CodeBlock is a fenced code block, whose fences are hidden while the
+	// code itself stays in the buffer.
+	CodeBlock
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -46,6 +49,9 @@ type Node struct {
 	Kind       Kind
 	Start      int // bytes, delimiters included
 	End        int
+	InnerStart int     // a code block's first code byte, after the fence
+	InnerEnd   int     // a code block's last code byte, before the closing fence
+	Lang       string  // a code block's info string
 	Level      int     // a heading's, 1 to 6
 	Dest       string  // a link's destination, as written
 	Markers    []Range // the syntax to hide when the node is not being edited
@@ -82,6 +88,8 @@ func Parse(src string) *Doc {
 			d.bullet(p, i, b)
 			d.addItem(p, i, b)
 			d.inlines(p, i, b)
+		case parser.CodeBlock:
+			d.codeBlock(p, i, b)
 		case parser.Paragraph, parser.TableCell:
 			d.inlines(p, i, b)
 		}
@@ -326,6 +334,8 @@ func (k Kind) String() string {
 		return "bullet"
 	case Definition:
 		return "definition"
+	case CodeBlock:
+		return "codeblock"
 	}
 	return "unknown"
 }

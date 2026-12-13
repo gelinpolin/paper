@@ -169,6 +169,11 @@ func (a *App) Apply() {
 			Font: editor.Font{Size: headingSize(h.Level), Weight: 700},
 		})
 	}
+	for _, c := range res.Code {
+		for line := c.First; line <= c.Last; line++ {
+			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
+		}
+	}
 	a.st.SetLineStyles(styles)
 	a.runs = lineRuns(doc, res.Runs)
 }
