@@ -338,3 +338,18 @@ func TestSourceOnlyHTMLKeepsCommentsAndEntities(t *testing.T) {
 		t.Fatalf("the entity after svg did not decode: %+v", got)
 	}
 }
+
+// A void source-only tag does not open a source-only context: formatting after
+// a frame still hides, as it does after an img or a br.
+func TestVoidSourceOnlyHTMLTagDoesNotOpenContext(t *testing.T) {
+	const src = "a <frame src=x> <b>y</b>\n"
+	for _, n := range markdown.Parse(src).Nodes() {
+		if n.Kind == markdown.InlineHTML && n.Text == "<b>" {
+			if len(n.Markers) != 1 {
+				t.Fatalf("the b after a frame did not hide: %+v", n)
+			}
+			return
+		}
+	}
+	t.Fatal("no b tag after the frame")
+}

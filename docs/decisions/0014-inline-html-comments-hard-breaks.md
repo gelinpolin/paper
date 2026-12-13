@@ -141,6 +141,10 @@ hiding them would lose content the native UI cannot draw.
 - The source-only element context is per block. Inline HTML is a block-level
   construct in practice; an embedded element split across two paragraphs is
   malformed and each block is classified on its own.
+- HTML optional-end elements (`option`, `optgroup`, and other end tags the HTML
+  parser may infer) do not pop the source-only context: a context opened inside
+  a `<select>` can persist until a real close. This is a rare embedded-HTML
+  edge; K2b keeps the source visible rather than half-rendering it.
 - Inline `<mark>` keeps the text but has no highlight: MyGo 1.0's
   `editor.TokenStyle` has no background, so there is nothing to paint. Inline
   `<sup>` and `<sub>` keep their text but sit on the baseline: no inline

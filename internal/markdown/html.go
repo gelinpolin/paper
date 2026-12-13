@@ -63,6 +63,7 @@ var htmlVoidTags = map[string]bool{
 	"br":     true,
 	"col":    true,
 	"embed":  true,
+	"frame":  true,
 	"hr":     true,
 	"img":    true,
 	"input":  true,
