@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -41,5 +42,27 @@ func TestCopyPartialConstruct(t *testing.T) {
 	tr.Key(ui.Cmd, ui.KeyC)
 	if got := tr.Clipboard(); got != "**bo" {
 		t.Fatalf("copied %q", got)
+	}
+}
+
+// Cmd+C on a link reference definition line must not panic: the definition's
+// marker carries the line's newline, which lies outside a selection of the line
+// alone, so the line's source is copied as it is.
+func TestCopyDefinitionLine(t *testing.T) {
+	const src = "See [ref][r].\n\n[ref]: https://example.com\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+
+	start := strings.Index(src, "[ref]:")
+	a.State().Select(start, start+len("[ref]: https://example.com"))
+	tr.Key(ui.Cmd, ui.KeyC)
+	if got := tr.Clipboard(); got != "[ref]: https://example.com" {
+		t.Fatalf("Cmd+C copied %q", got)
+	}
+	if got := a.Status(); got != "Copied" {
+		t.Fatalf("status %q", got)
 	}
 }

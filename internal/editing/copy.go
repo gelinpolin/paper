@@ -29,6 +29,9 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 			fill = "• "
 		}
 		for _, m := range n.Markers {
+			if m.Start < start || m.End > end {
+				continue // the selection cuts through this marker
+			}
 			cuts = append(cuts, cut{start: m.Start, end: m.End, text: fill})
 		}
 	}
@@ -43,6 +46,11 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 		b.WriteString(src[at:c.start])
 		b.WriteString(c.text)
 		at = c.end
+	}
+	if at > end {
+		// A marker reaching past the selection would leave the slice
+		// below backwards; keep the source instead of panicking.
+		at = end
 	}
 	b.WriteString(src[at:end])
 	return b.String()
