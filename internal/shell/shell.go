@@ -170,7 +170,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules))
 	for _, t := range res.Tables {
 		table := t
 		blocks = append(blocks, editor.Block{
@@ -178,6 +178,18 @@ func (a *App) Apply() {
 			Height:  float32(len(table.Rows))*28 + 8,
 			Label:   "Table",
 			Content: func(e ui.Element, _ editor.Block) { drawTable(e, table) },
+		})
+	}
+	for _, r := range res.Rules {
+		blocks = append(blocks, editor.Block{
+			Line:   r.Line,
+			Height: 17,
+			Label:  "Thematic break",
+			Content: func(e ui.Element, _ editor.Block) {
+				e.Style(ruleBox).Children(func() {
+					ui.Box().Style(ruleLine)
+				})
+			},
 		})
 	}
 	a.st.SetBlocks(blocks)
@@ -305,6 +317,8 @@ var (
 	tableLine = s.Of(s.Direction(s.Horizontal), s.Padding(4, 8), s.BorderWidth(0, 0, 1, 0),
 		s.BorderColor(s.Palette.Border))
 	tableCell = s.Of(s.Grow(1), s.FontSize(13))
+	ruleBox   = s.Of(s.Width(s.Fill), s.Padding(8, 0))
+	ruleLine  = s.Of(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 )
 
 // headingSize is the size of a heading's line, by level. The editor's own font

@@ -88,6 +88,11 @@ type CodeSpan struct {
 	First, Last int
 }
 
+// Rule is a thematic break drawn in place of its hidden line.
+type Rule struct {
+	Line int
+}
+
 // Result is what a frame shows: the ranges to hide, in document order, the
 // headings to style, the runs to draw in another face, and the code to draw in
 // a monospace one.
@@ -97,6 +102,7 @@ type Result struct {
 	Runs         []Run
 	Code         []CodeSpan
 	Tables       []markdown.Table
+	Rules        []Rule
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -131,10 +137,10 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				res.Tables = append(res.Tables, t)
 			}
 		}
-		text := ""
-		if n.Kind == markdown.Bullet {
-			text = "• "
+		if n.Kind == markdown.ThematicBreak {
+			res.Rules = append(res.Rules, Rule{Line: n.Line})
 		}
+		text := replacementText(n)
 		for _, m := range n.Markers {
 			res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End, Text: text})
 		}
@@ -147,6 +153,24 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		return res.Replacements[i].End < res.Replacements[j].End
 	})
 	return res
+}
+
+// replacementText is what a construct shows in place of its markers: a
+// bullet, a task's box or a quote's bar. A heading, a setext underline, a
+// fence and a table draw nothing; the callers draw them another way.
+func replacementText(n markdown.Node) string {
+	switch n.Kind {
+	case markdown.Bullet:
+		return "• "
+	case markdown.Task:
+		if n.Checked {
+			return "☑ "
+		}
+		return "☐ "
+	case markdown.Quote:
+		return "│ "
+	}
+	return ""
 }
 
 // styled reports whether a kind is drawn in a face of its own. A heading is

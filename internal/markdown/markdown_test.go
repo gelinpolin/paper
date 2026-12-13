@@ -13,16 +13,37 @@ import (
 func summary(nodes []markdown.Node) []string {
 	out := make([]string, 0, len(nodes))
 	for _, n := range nodes {
-		var b strings.Builder
-		fmt.Fprintf(&b, "%s@%d:[", n.Kind, n.Start)
-		for i, m := range n.Markers {
-			if i > 0 {
-				b.WriteString(",")
-			}
-			fmt.Fprintf(&b, "%d:%d", m.Start, m.End)
+		out = append(out, nodeSummary(n))
+	}
+	return out
+}
+
+func nodeSummary(n markdown.Node) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s@%d:[", n.Kind, n.Start)
+	for i, m := range n.Markers {
+		if i > 0 {
+			b.WriteString(",")
 		}
-		b.WriteString("]")
-		out = append(out, b.String())
+		fmt.Fprintf(&b, "%d:%d", m.Start, m.End)
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
+// summariesOf renders the nodes of one kind as "start:[marker,marker]", for
+// tests that compare a construct's exact bytes.
+func summariesOf(d *markdown.Doc, kind markdown.Kind) []string {
+	var out []string
+	for _, n := range d.Nodes() {
+		if n.Kind != kind {
+			continue
+		}
+		s := nodeSummary(n)
+		if i := strings.IndexByte(s, '@'); i >= 0 {
+			s = s[i+1:]
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -35,7 +56,7 @@ func TestMarkers(t *testing.T) {
 	}{
 		{"atx heading", "# Title", []string{"heading@0:[0:2]"}},
 		{"closing hashes", "## H2 ##", []string{"heading@0:[0:3,5:8]"}},
-		{"setext heading", "Setext\n======", []string{"heading@0:[]"}},
+		{"setext heading", "Setext\n======", []string{"heading@0:[7:13]"}},
 		{"strong stars", "**bold**", []string{"strong@0:[0:2,6:8]"}},
 		{"strong underscores", "__bold__", []string{"strong@0:[0:2,6:8]"}},
 		{"emphasis star", "_it_", []string{"emphasis@0:[0:1,3:4]"}},
@@ -44,7 +65,7 @@ func TestMarkers(t *testing.T) {
 		{"double backticks", "``a`b``", []string{"code@0:[0:2,5:7]"}},
 		{"link", "[text](https://x)", []string{"link@0:[0:1,5:17]"}},
 		{"bullet", "- item", []string{"bullet@0:[0:2]"}},
-		{"task item keeps its marker", "- [ ] item", nil},
+		{"task item", "- [ ] item", []string{"task@0:[0:6]"}},
 		{"ordered item keeps its marker", "1. item", nil},
 		{"mixed inline", "A **b** and *c*", []string{"strong@2:[2:4,5:7]", "emphasis@12:[12:13,14:15]"}},
 		{"cjk strong", "**粗体**", []string{"strong@0:[0:2,8:10]"}},

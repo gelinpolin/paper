@@ -20,7 +20,12 @@ func TestRenderedText(t *testing.T) {
 		{"link", "[x](https://a)", 0, len("[x](https://a)"), "x"},
 		{"heading", "# Title", 0, 7, "Title"},
 		{"bullet", "- a", 0, 3, "• a"},
-		{"task item keeps its syntax", "- [ ] t", 0, 7, "- [ ] t"},
+		{"task item", "- [ ] t", 0, 7, "☐ t"},
+		{"checked task item", "- [x] t", 0, 7, "☑ t"},
+		{"quote", "> q\n", 0, 4, "│ q\n"},
+		{"nested quote", "> > q\n", 0, 6, "│ │ q\n"},
+		{"setext heading", "Title\n===\n", 0, 10, "Title\n"},
+		{"thematic break", "***\n", 0, 4, ""},
 		{"partial keeps markers", "**bold**", 0, 4, "**bo"},
 		{"plain", "hello", 1, 4, "ell"},
 		{"cjk", "**粗体**", 0, 10, "粗体"},
@@ -55,7 +60,7 @@ func TestRenderedText(t *testing.T) {
 // markers are not required to end where the node does, so a selection can cut
 // through one of them.
 func TestRenderedTextNeverPanics(t *testing.T) {
-	const src = "# 标题\n\n[ref]: https://example.com\n\nA **粗体** and `code` text.\n## H2 ##\n[二]: https://example.com/二"
+	const src = "# 标题\n\n[ref]: https://example.com\n\nA **粗体** and `code` text.\n## H2 ##\n[二]: https://example.com/二\n\n> 引用\n> > 嵌套\n> - [x] 任务\n\nSetext\n---\n\n***\n"
 	doc := markdown.Parse(src)
 	for start := 0; start <= len(src); start++ {
 		for end := start; end <= len(src); end++ {
