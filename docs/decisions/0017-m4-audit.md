@@ -38,6 +38,14 @@ image line while its decode is held and asserts no block comes back;
 decode and asserts the block takes the new file's size. All three drive the
 real coalesced `Context.Post` refresh, not a direct `Apply`.
 
+`TestImageDecodeCoalescesOneRefresh` adds the coalescing evidence directly:
+three decodes finish before any posted refresh runs, and only one refresh is
+posted. The test wraps the callback `Mount` itself installed and calls it
+through, so it exercises the real wiring rather than a copy of it; the wrapper
+only observes. The pending refresh then reads a source edited after the
+decodes, and one frame draws all three pictures on their current lines. The
+per-batch `posting` guard is what makes the three decodes share the post.
+
 **Decision: keep the full rebuild.** A projection cache would need a source
 version and a precise invalidation rule to be safe; the current cost is
 measured in ADR 0016 and the correctness argument is trivial. Revisit only
@@ -76,35 +84,46 @@ HTML blocks, inline and block comments, two-space and backslash hard breaks,
 entities, inline/angle/bare/reference links, CJK, and partial selections.
 Rendered copy excludes markers; source copy stays byte-exact.
 
-Two current outcomes are **verified, not changed**:
+A table is one whole-line marker in the projection, so it needed a copy rule of
+its own. A selection that contains the **whole** table now copies its cell
+text as TSV: the header and body rows, cells separated by tabs, rows by
+newlines, each cell in the source's spelling (Markdown inside a cell stays as
+written, and CJK is copied as-is). Empty cells are empty fields, a container
+prefix (`> ` or a list marker) is not part of any cell, and rows and the final
+line use the table's own line ending, so pasting separates from what follows.
+The rule is in `editing.RenderedText` through `Doc.Tables()`, so the `editing`
+package stays UI-free and the table layout is untouched. A selection that cuts
+through the table keeps its source bytes, as before, and Cmd+Shift+C is
+byte-exact for every selection.
 
-- A table is one whole-line marker (as its projection is), so a selection that
-  contains the whole table copies no bytes in rendered mode; a selection that
-  stops inside it keeps the source. Copying cell text is a product decision
-  left for a later slice. Cmd+Shift+C always keeps the table.
-- A block image's Markdown syntax is not a marker in the parse, so rendered
-  copy keeps `![alt](dest)` rather than inventing an image for a text-only
-  clipboard.
+One outcome is **verified, not changed**: a block image's Markdown syntax is
+not a marker in the parse, so rendered copy keeps `![alt](dest)` rather than
+inventing an image for a text-only clipboard.
 
 ## 4. Accessibility
 
-The audit found two real gaps, both fixed without visual change:
+The audit found three real gaps, all fixed without visual change:
 
 1. The outline's `ui.Sidebar` tree had no accessible name. It is now
    `Label("Outline")`.
 2. Outline rows were flat tree items with level 1. MyGo's `Element.Level` is
    the hook the shell was missing, so each row now carries its heading level
    (1–6) for assistive technology.
+3. A task box's accessible name was only its action ("Done"/"Not done"), so
+   every row shared a name. It now includes the task's own text: the source
+   line after the box, trimmed, as in `Done: buy milk`; an empty task keeps
+   just `Done`/`Not done`. The checked state, the visual box, the toggle and
+   the projection are unchanged. `TestAccessibilityTasksAndImages` and
+   `TestTaskBoxesReachEditor` pin two tasks with distinct names and states.
 
 The rest of the accessible tree was already sound and is now pinned by tests:
-the status switch is a named pressed button; task boxes are named check boxes
-with their checked state; a block image is a named image using its alt text
-(or `Image`); and the editor's own find/replace bar exposes a named group,
-labelled query/replace fields, and named buttons. `TestAccessibilityOutlineTree`,
-`TestAccessibilityTasksAndImages`, and `TestAccessibilityFindBar` assert these
-names, roles, levels and states. A task box's name is its action ("Done"/"Not
-done"), not the task text; distinct rows therefore share a name. That is a
-known limit, not changed here.
+the status switch is a named pressed button; a block image is a named image
+using its alt text (or `Image`); and the editor's own find/replace bar exposes
+a named group, labelled query/replace fields, and named buttons.
+`TestAccessibilityOutlineTree` covers heading levels 1–6, including the 4–6
+levels that were previously untested; `TestAccessibilityTasksAndImages` adds
+an empty-alt image named `Image`; and `TestAccessibilityFindBar` asserts the
+find/replace names and roles.
 
 ## 5. Recovery fault injection
 
@@ -139,8 +158,6 @@ permission-denied write are manual checks.
   source until then.
 - **Cross-platform CI and the manual test matrix** (Linux/macOS/Windows,
   IME, OS clipboard, Ctrl+click, crash recovery) are not automated here.
-- A product decision on copying table cells, and richer task-box names, remain
-  open as recorded above.
 
 ## Consequences
 
@@ -148,8 +165,11 @@ permission-denied write are manual checks.
   and the `internal/boundary` test still holds.
 - No cache means each `Apply` pays the ADR 0016 cost; the async path is still
   correct because it refreshes rather than applies an old result.
-- The only production behavior changes are the two accessibility attributes;
-  clipboard and recovery behavior are unchanged and now covered by tests.
+- Production behavior changes are confined to four points: a whole-table
+  rendered copy is now TSV, task boxes are named with their text, the outline
+  tree is named, and outline rows carry their heading level. Table layout, the
+  visual box, the toggle, the projection and recovery behavior are unchanged;
+  all are covered by tests.
 
 ## Evidence
 

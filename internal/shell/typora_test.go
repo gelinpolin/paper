@@ -38,7 +38,7 @@ func TestTaskCheckboxClickTogglesSource(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	nameCheckBox(t, tr, "Not done", false)
+	nameCheckBox(t, tr, taskName(false), false)
 
 	toggle := func(label, want string, checked bool) {
 		t.Helper()
@@ -69,18 +69,18 @@ func TestTaskCheckboxClickTogglesSource(t *testing.T) {
 		nameCheckBox(t, tr, taskName(checked), checked)
 	}
 
-	toggle("Not done", "- [x] task\n", true)
+	toggle(taskName(false), "- [x] task\n", true)
 	if !a.Document().Modified() {
 		t.Fatal("a checkbox toggle left the document unmodified")
 	}
-	if _, ok := tr.Find("Not done"); ok {
+	if _, ok := tr.Find(taskName(false)); ok {
 		t.Fatal("the box still has its unchecked label")
 	}
-	toggle("Done", "- [ ] task\n", false)
+	toggle(taskName(true), "- [ ] task\n", false)
 
 	// One click is one undo step, and one frame after the keyboard's undo the
 	// box is redrawn: no stale tick or label survives.
-	if err := tr.Click("Not done"); err != nil {
+	if err := tr.Click(taskName(false)); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
@@ -89,17 +89,19 @@ func TestTaskCheckboxClickTogglesSource(t *testing.T) {
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("one Cmd+Z left %q, want %q", got, src)
 	}
-	nameCheckBox(t, tr, "Not done", false)
-	if _, ok := tr.AccessByRole(ui.RoleCheckBox, "Done"); ok {
+	nameCheckBox(t, tr, taskName(false), false)
+	if _, ok := tr.AccessByRole(ui.RoleCheckBox, taskName(true)); ok {
 		t.Fatal("the checked control survived the undo")
 	}
 }
 
+// taskName is the accessible name every task in this file has: the action and
+// the task's own text.
 func taskName(checked bool) string {
 	if checked {
-		return "Done"
+		return "Done: task"
 	}
-	return "Not done"
+	return "Not done: task"
 }
 
 // An uppercase [X] box counts as checked and toggles back to a space.
@@ -110,8 +112,8 @@ func TestTaskCheckboxUppercase(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	nameCheckBox(t, tr, "Done", true)
-	if err := tr.Click("Done"); err != nil {
+	nameCheckBox(t, tr, taskName(true), true)
+	if err := tr.Click(taskName(true)); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
@@ -129,7 +131,7 @@ func TestTaskCheckboxMarginPress(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	box, ok := tr.Find("Not done")
+	box, ok := tr.Find(taskName(false))
 	if !ok {
 		t.Fatal("no check box named Not done")
 	}
@@ -154,7 +156,7 @@ func TestTaskCheckboxAlignment(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	box, ok := tr.Find("Not done")
+	box, ok := tr.Find(taskName(false))
 	if !ok {
 		t.Fatal("no check box named Not done")
 	}
@@ -186,7 +188,7 @@ func TestTaskCheckboxFollowsEdits(t *testing.T) {
 	st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "intro\n\n"})
 	a.Apply()
 	tr.Frame()
-	if err := tr.Click("Not done"); err != nil {
+	if err := tr.Click(taskName(false)); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
@@ -203,7 +205,7 @@ func TestTaskCheckboxOrdered(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	if err := tr.Click("Not done"); err != nil {
+	if err := tr.Click(taskName(false)); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
@@ -221,7 +223,7 @@ func TestTaskCheckboxCRLF(t *testing.T) {
 	st.Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	if err := tr.Click("Not done"); err != nil {
+	if err := tr.Click(taskName(false)); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()

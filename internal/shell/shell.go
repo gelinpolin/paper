@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -404,11 +405,12 @@ func (a *App) Apply() {
 	for _, b := range res.TaskBoxes {
 		box := b
 		checked := box.Checked
+		text := taskText(doc, a.doc.Src(), box.End)
 		rs = append(rs, editor.Replacement{
 			Start: box.Start, End: box.End, Width: taskBoxWidth,
 			Interactive: true,
 			Content: func(e ui.Element, r editor.Replacement) {
-				a.drawTaskBox(e, r, checked)
+				a.drawTaskBox(e, r, checked, text)
 			},
 		})
 	}
@@ -607,13 +609,34 @@ const (
 	taskBoxSize = 14
 )
 
-// taskLabel names a task's check box: what a click should do, as Typora's
-// checkbox does and assistive technology reads.
-func taskLabel(checked bool) string {
-	if checked {
-		return "Done"
+// taskText is the task's own text: the source line after the check box,
+// trimmed. It is what a checkbox is named by, so two rows are distinguishable
+// by what they say and not only by their state.
+func taskText(doc *markdown.Doc, src string, from int) string {
+	if from < 0 || from > len(src) {
+		return ""
 	}
-	return "Not done"
+	end := doc.LineTextEnd(doc.LineOf(from))
+	if end > len(src) {
+		end = len(src)
+	}
+	if from > end {
+		return ""
+	}
+	return strings.TrimSpace(src[from:end])
+}
+
+// taskLabel names a task's check box: what a click should do and what the task
+// says, as Typora's checkbox does and assistive technology reads.
+func taskLabel(checked bool, text string) string {
+	action := "Not done"
+	if checked {
+		action = "Done"
+	}
+	if text == "" {
+		return action
+	}
+	return action + ": " + text
 }
 
 // drawTaskBox draws a task's check box as a real control: an empty outlined
@@ -621,8 +644,8 @@ func taskLabel(checked bool) string {
 // toggles, margins included, so no part of it is dead; the check box itself is
 // the named control assistive technology reads. The replacements are set anew
 // on every Apply, which builds the cell with the source's current state.
-func (a *App) drawTaskBox(e ui.Element, r editor.Replacement, checked bool) {
-	label := taskLabel(checked)
+func (a *App) drawTaskBox(e ui.Element, r editor.Replacement, checked bool, text string) {
+	label := taskLabel(checked, text)
 	box := s.Of(s.Width(taskBoxSize), s.Height(taskBoxSize), s.Radius(3),
 		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer))

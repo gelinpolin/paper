@@ -71,10 +71,10 @@ func TestTaskBoxesReachEditor(t *testing.T) {
 	}
 	// The inner control, not the 20 DIP cell, is what assistive technology
 	// names and reads: one check box per task.
-	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Not done"); !ok || info.Checked {
+	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Not done: a"); !ok || info.Checked {
 		t.Fatalf("unchecked box is read as %+v (%v)", info, ok)
 	}
-	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Done"); !ok || !info.Checked {
+	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Done: b"); !ok || !info.Checked {
 		t.Fatalf("checked box is read as %+v (%v)", info, ok)
 	}
 	a.State().Select(2, 2)
