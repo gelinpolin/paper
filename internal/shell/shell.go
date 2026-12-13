@@ -85,6 +85,7 @@ func (a *App) Mount() {
 			return struct{}{}
 		})
 	})
+	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
 	ui.Column().Style(page).Children(func() {
 		editor.View(a.st).Style(fill).Focus()

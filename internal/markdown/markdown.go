@@ -57,6 +57,7 @@ type Doc struct {
 	src   string
 	lines []int // byte offset of each line's first byte
 	nodes []Node
+	items []Item
 }
 
 // Parse reads src. It never fails: an incomplete construct is simply not a
@@ -72,6 +73,7 @@ func Parse(src string) *Doc {
 			d.inlines(p, i, b)
 		case parser.Item:
 			d.bullet(p, i, b)
+			d.addItem(p, i, b)
 			d.inlines(p, i, b)
 		case parser.Paragraph, parser.TableCell:
 			d.inlines(p, i, b)
