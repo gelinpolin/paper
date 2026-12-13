@@ -150,6 +150,49 @@ func TestQuoteBarsOnBlankAndNestedLines(t *testing.T) {
 	assertApart(t, res)
 }
 
+// Every bar of a quote inside a list item starts at the quote's leftmost
+// column, and the item's continuation lines pad the spaces before the bar to
+// the width of its marker, so all lines share one bar x and one text indent.
+func TestQuoteInListSharesOneBarColumn(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		src     string
+		repls   string
+		bars    string
+		padText string
+	}{
+		{"two spaces", "- > quote\n  > more\n", "0:2 10:12", "2:4 12:14", "• "},
+		{"three spaces", "- > quote\n   > more\n", "0:2 10:12", "2:4 12:15", "• "},
+		{"ordered", "1. > quote\n   > more\n", "11:14", "3:5 14:16", "1. "},
+		// Four spaces is a lazy continuation, not a quote prefix: its ">" is
+		// literal paragraph content, so it keeps no bar.
+		{"four-space lazy line", "- > quote\n    > more\n", "0:2", "2:4", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := projection.Build(markdown.Parse(tc.src), nil, projection.RevealSpan)
+			if got := ranges(res.Replacements); got != tc.repls {
+				t.Fatalf("replacements %q, want %q", got, tc.repls)
+			}
+			if got := bars(res.QuoteBars); got != tc.bars {
+				t.Fatalf("bars %q, want %q", got, tc.bars)
+			}
+			for _, r := range res.Replacements {
+				if r.Invisible && r.Text != tc.padText {
+					t.Fatalf("pad %+v, want text %q", r, tc.padText)
+				}
+			}
+			if tc.padText == "" {
+				for _, r := range res.Replacements {
+					if r.Invisible {
+						t.Fatalf("unexpected pad %+v", r)
+					}
+				}
+			}
+			assertApart(t, res)
+		})
+	}
+}
+
 // CJK text keeps byte ranges exact across quote levels and a task box.
 func TestQuoteAndTaskCJK(t *testing.T) {
 	const src = "> 引用\n> > 嵌套\n- [ ] 任务\n"

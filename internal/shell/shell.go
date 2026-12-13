@@ -155,7 +155,14 @@ func (a *App) Apply() {
 
 	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes))
 	for _, r := range res.Replacements {
-		rs = append(rs, editor.Replacement{Start: r.Start, End: r.End, Text: r.Text})
+		rep := editor.Replacement{Start: r.Start, End: r.End, Text: r.Text}
+		if r.Invisible {
+			// Painted in the editor's background: the text holds its width
+			// without ink. A quote is revealed whenever a selection touches
+			// it, so the pad never shows through a selection.
+			rep.Color = s.Palette.Background
+		}
+		rs = append(rs, rep)
 	}
 	// A quote prefix becomes a continuous left border, as Typora draws it: a
 	// bar fills the row, so adjacent quote lines join, and a press falls
@@ -172,10 +179,13 @@ func (a *App) Apply() {
 	// source through the editor's buffer, one undo step for one click.
 	for _, b := range res.TaskBoxes {
 		box := b
+		checked := box.Checked
 		rs = append(rs, editor.Replacement{
 			Start: box.Start, End: box.End, Width: taskBoxWidth,
-			Interactive: true, Label: taskLabel(box.Checked),
-			Content: func(e ui.Element, r editor.Replacement) { a.drawTaskBox(e, r) },
+			Interactive: true,
+			Content: func(e ui.Element, r editor.Replacement) {
+				a.drawTaskBox(e, r, checked)
+			},
 		})
 	}
 	sort.SliceStable(rs, func(i, j int) bool {
@@ -353,7 +363,8 @@ var (
 	// the border.
 	quoteBar = s.Of(s.Width(s.Fill), s.Height(s.Fill),
 		s.BorderWidth(0, 0, 0, quoteBorderWidth), s.BorderColor(s.Palette.Border))
-	taskCell  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center))
+	taskCell = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Start),
+		s.Cursor(s.CursorPointer))
 	checkMark = s.Of(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
 )
 
@@ -379,40 +390,28 @@ func taskLabel(checked bool) string {
 }
 
 // drawTaskBox draws a task's check box as a real control: an empty outlined
-// box, or one filled with the accent and a check mark. It reads the box's
-// state from the source, so a toggle redraws it without a new replacement.
-func (a *App) drawTaskBox(e ui.Element, r editor.Replacement) {
-	checked := func() bool { return a.taskChecked(r.Start) }
-	label := func() string { return taskLabel(checked()) }
-	e.Style(taskCell).Label(label).Children(func() {
-		ui.Box().Style(s.Dynamic(func() s.Attr {
-			box := s.Of(s.Width(taskBoxSize), s.Height(taskBoxSize), s.Radius(3),
-				s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
-				s.Cursor(s.CursorPointer))
-			if checked() {
-				return s.Of(box, s.Background(s.Palette.Accent))
-			}
-			return s.Of(box, s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-		})).Role(ui.RoleCheckBox).Label(label).Checked(checked).KeepFocus().
-			OnClick(func() { a.toggleTask(r.Start) }).Children(func() {
-			ui.Show(checked, func() {
-				ui.Text("✓").Style(checkMark)
-			})
-		})
-	})
-}
-
-// taskChecked reports whether the box at start is checked: the byte between
-// its brackets is the source of truth. It reads the editor's version so a
-// binding reading it follows edits, and the bytes stay inside the buffer.
-func (a *App) taskChecked(start int) bool {
-	a.st.Version()
-	buf := a.doc.Buffer()
-	if start < 0 || start+3 > buf.Len() {
-		return false
+// box, or one filled with the accent and a check mark. The whole 20 DIP cell
+// toggles, margins included, so no part of it is dead; the check box itself is
+// the named control assistive technology reads. The replacements are set anew
+// on every Apply, which builds the cell with the source's current state.
+func (a *App) drawTaskBox(e ui.Element, r editor.Replacement, checked bool) {
+	label := taskLabel(checked)
+	box := s.Of(s.Width(taskBoxSize), s.Height(taskBoxSize), s.Radius(3),
+		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer))
+	if checked {
+		box = s.Of(box, s.Background(s.Palette.Accent))
+	} else {
+		box = s.Of(box, s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	}
-	box := buf.Slice(start, start+3)
-	return box[0] == '[' && box[2] == ']' && (box[1] == 'x' || box[1] == 'X')
+	e.Style(taskCell).KeepFocus().OnClick(func() { a.toggleTask(r.Start) }).Children(func() {
+		ui.Box().Style(box).Role(ui.RoleCheckBox).Label(label).Checked(checked).
+			Children(func() {
+				if checked {
+					ui.Text("✓").Style(checkMark)
+				}
+			})
+	})
 }
 
 // toggleTask flips a task's check box in the source as one undo step, the

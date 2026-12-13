@@ -62,12 +62,20 @@ func TestTaskBoxesReachEditor(t *testing.T) {
 		t.Fatalf("second bullet prefix %+v", p)
 	}
 	if box := rs[1]; box.Start != 2 || box.End != 6 || box.Width != 20 ||
-		!box.Interactive || box.Label != "Not done" || box.Content == nil {
+		!box.Interactive || box.Label != "" || box.Content == nil {
 		t.Fatalf("unchecked box %+v", box)
 	}
 	if box := rs[3]; box.Start != 10 || box.End != 14 || box.Width != 20 ||
-		!box.Interactive || box.Label != "Done" || box.Content == nil {
+		!box.Interactive || box.Label != "" || box.Content == nil {
 		t.Fatalf("checked box %+v", box)
+	}
+	// The inner control, not the 20 DIP cell, is what assistive technology
+	// names and reads: one check box per task.
+	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Not done"); !ok || info.Checked {
+		t.Fatalf("unchecked box is read as %+v (%v)", info, ok)
+	}
+	if info, ok := tr.AccessByRole(ui.RoleCheckBox, "Done"); !ok || !info.Checked {
+		t.Fatalf("checked box is read as %+v (%v)", info, ok)
 	}
 	a.State().Select(2, 2)
 	a.Apply()

@@ -72,6 +72,10 @@ type Heading struct {
 type Replacement struct {
 	Start, End int
 	Text       string
+	// Invisible draws Text only to hold its width: the shell shows it in no
+	// colour. A quote continued inside a list item uses it to put the list
+	// marker's width before a bar on the item's continuation lines.
+	Invisible bool
 }
 
 // QuoteBar is a block quote prefix hidden from the preview and drawn as a
@@ -150,9 +154,7 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			continue
 		}
 		if n.Kind == markdown.Quote {
-			for _, m := range n.Markers {
-				res.QuoteBars = append(res.QuoteBars, QuoteBar{Start: m.Start, End: m.End})
-			}
+			res.quoteBars(doc, n)
 			continue
 		}
 		// A task draws a control in place of its box; an unordered item's
@@ -203,6 +205,89 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	res.Replacements = kept
 	res.filterDescriptors()
 	return res
+}
+
+// quoteBars appends one bar per prefix of a quote. All bars of one quote share
+// the leftmost prefix column: a line whose prefix is indented further hides
+// the extra spaces with its bar, so the bars line up. A bar on a list item's
+// continuation line also pads the spaces before it to the displayed width of
+// the item's marker, so the bullet and the continuation line put their bars at
+// the same x.
+func (res *Result) quoteBars(doc *markdown.Doc, n markdown.Node) {
+	first := doc.LineOf(n.Start)
+	canonical := -1
+	for _, m := range n.Markers {
+		line := doc.LineOf(m.Start)
+		col := m.Start - doc.LineStart(line)
+		if canonical < 0 || col < canonical {
+			canonical = col
+		}
+	}
+	pad := quotePad(doc, n, first)
+	for _, m := range n.Markers {
+		line := doc.LineOf(m.Start)
+		lineStart := doc.LineStart(line)
+		prefix := doc.Src()[lineStart:m.Start]
+		start := m.Start
+		// A prefix that is only indentation may be shortened from the left
+		// to the quote's leftmost column. A list item's marker stays as it
+		// is: its bullet replacement is a construct of its own.
+		if onlySpaces(prefix) {
+			if c := lineStart + canonical; c < start {
+				start = c
+			}
+		}
+		if line != first && pad != "" && start > lineStart &&
+			onlySpaces(doc.Src()[lineStart:start]) {
+			res.Replacements = append(res.Replacements, Replacement{
+				Start: lineStart, End: start, Text: pad, Invisible: true,
+			})
+		}
+		res.QuoteBars = append(res.QuoteBars, QuoteBar{Start: start, End: m.End})
+	}
+}
+
+// quotePad is the text that holds the width of a list item's marker before a
+// quote bar on the item's continuation lines: the item's leading spaces, its
+// marker as the preview draws it, and any spaces between the marker and the
+// quote. It is empty for a quote that does not start a list item, or starts
+// one with a check box, whose displayed width needs its own control.
+func quotePad(doc *markdown.Doc, n markdown.Node, first int) string {
+	it, ok := doc.ItemAt(first)
+	if !ok || it.Task {
+		return ""
+	}
+	lineStart := doc.LineStart(first)
+	marker := -1
+	for _, m := range n.Markers {
+		if doc.LineOf(m.Start) == first {
+			marker = m.Start
+			break
+		}
+	}
+	if marker < lineStart {
+		return ""
+	}
+	prefix := doc.Src()[lineStart:marker]
+	rel, end := it.Start-lineStart, it.ContentStart-lineStart
+	if rel < 0 || rel >= end || end > len(prefix) {
+		return ""
+	}
+	display := "• "
+	if it.Ordered {
+		display = it.Marker
+	}
+	return prefix[:rel] + display + prefix[end:]
+}
+
+// onlySpaces reports whether s holds spaces or tabs alone.
+func onlySpaces(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return true
 }
 
 // replacementText is what a construct shows in place of its markers: a
