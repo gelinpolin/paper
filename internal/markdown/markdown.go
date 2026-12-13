@@ -330,6 +330,8 @@ func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 // innermost delimiters included.
 func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 	ins := p.Inlines(i)
+	var sourceOnly []string
+	autolink := autolinkText(ins)
 	for k := 0; k < len(ins); k++ {
 		in := ins[k]
 		end := in.Next
@@ -345,11 +347,13 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 		case parser.Image:
 			node = d.image(in, ins, k, end)
 		case parser.HTML:
-			node = d.inlineHTML(in)
+			node = d.inlineHTML(in, &sourceOnly)
 		case parser.LineBreak:
 			node = d.hardBreak(in, b)
 		case parser.Text:
-			d.entities(in, b)
+			if len(sourceOnly) == 0 && !autolink[k] {
+				d.entities(in, b)
+			}
 		default:
 		}
 		if node.Kind != 0 {
@@ -358,6 +362,23 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			d.nodes = append(d.nodes, node)
 		}
 	}
+}
+
+// autolinkText marks the label inlines of an autolink. MyGo builds an
+// autolink's label from the raw URL bytes rather than decoding them, so an
+// entity in a URL must not become an Entity node: the link's destination and
+// the text the user copies have to agree with the source.
+func autolinkText(ins []parser.Inline) []bool {
+	out := make([]bool, len(ins))
+	for k, in := range ins {
+		if in.Kind != parser.Link || !in.Auto {
+			continue
+		}
+		for c := k + 1; c < in.Next && c < len(out); c++ {
+			out[c] = true
+		}
+	}
+	return out
 }
 
 func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end int) Node {

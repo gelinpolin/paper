@@ -41,9 +41,27 @@ func TestRenderedText(t *testing.T) {
 		{"source html image", `<img src="x.png">`, 0, 17, `<img src="x.png">`},
 		{"two-space hard break", "a  \nb", 0, 5, "a\nb"},
 		{"backslash hard break", "a\\\nb", 0, 4, "a\nb"},
+		{"two-space hard break in a quote", "> a  \n> b\n", 2, 6, "a\n"},
+		{"backslash hard break in a quote", "> a\\\n> b\n", 2, 5, "a\n"},
 		{"entity", "&amp;", 0, 5, "&"},
 		{"entity in strong", "**&amp;**", 0, 9, "&"},
 		{"partial entity keeps source", "&amp;", 0, 3, "&am"},
+		// An autolink label is the raw URL, not decoded text; copying it keeps
+		// the source spelling that the click destination also uses.
+		{"angle autolink entity", "<https://example.com/?a=1&amp;b=2>\n", 1, 33,
+			"https://example.com/?a=1&amp;b=2"},
+		{"angle autolink whole", "<https://example.com/?a=1&amp;b=2>\n", 0, 35,
+			"https://example.com/?a=1&amp;b=2\n"},
+		{"bare autolink entity", "https://example.com/?a=1&amp;b=2\n", 0, 33,
+			"https://example.com/?a=1&amp;b=2\n"},
+		// A source-only subtree copies as source: no tag or entity in it was
+		// hidden by the projection.
+		{"svg source", "a <svg><rect/><text>T</text></svg> b\n", 0, 37,
+			"a <svg><rect/><text>T</text></svg> b\n"},
+		{"picture source", `a <picture><source srcset="x"><img src="y"></picture> b` + "\n", 0, 56,
+			`a <picture><source srcset="x"><img src="y"></picture> b` + "\n"},
+		{"object source", `a <object><param name="x"></object> b` + "\n", 0, 38,
+			`a <object><param name="x"></object> b` + "\n"},
 		// A link reference definition's own marker carries the line's
 		// newline, so a selection of the line alone cuts through it and
 		// keeps the source. Selecting the newline too hides it with the

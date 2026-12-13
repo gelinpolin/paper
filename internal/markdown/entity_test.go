@@ -110,3 +110,31 @@ func TestEntityContexts(t *testing.T) {
 		})
 	}
 }
+
+// An autolink's label is built from the raw URL bytes, so an entity in a URL is
+// not decoded text and must not become an Entity node: the copied URL has to
+// match the source and the link's click destination.
+func TestAutolinkEntitiesStaySource(t *testing.T) {
+	for _, src := range []string{
+		"<https://example.com/?a=1&amp;b=2>\n",
+		"https://example.com/?a=1&amp;b=2\n",
+		"<https://example.com/?a=1&#38;b=2>\n",
+	} {
+		t.Run(src, func(t *testing.T) {
+			d := markdown.Parse(src)
+			if got := nodesOf(d, markdown.Entity); len(got) != 0 {
+				t.Fatalf("%q became entities: %+v", src, got)
+			}
+			if got := d.Src(); got != src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
+
+	// A decoded entity beside an autolink is still text.
+	const mixed = "A &amp; <https://example.com/?a=1&amp;b=2>\n"
+	nodes := nodesOf(markdown.Parse(mixed), markdown.Entity)
+	if len(nodes) != 1 || nodes[0].Text != "&" {
+		t.Fatalf("mixed text entities %+v, want only the text one", nodes)
+	}
+}

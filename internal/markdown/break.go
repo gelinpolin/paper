@@ -12,15 +12,34 @@ func (d *Doc) hardBreak(in parser.Inline, b *parser.Block) Node {
 	if !ok {
 		return Node{}
 	}
+	line := d.LineOf(in.Start)
+	// The parser can end the break after the next line's container prefix, as
+	// it does inside a quote. The break's own range ends after its line ending;
+	// the next line's marker belongs to the quote or list, not to this node.
+	end := d.hardBreakEnd(marker.End)
 	return Node{
 		Kind:       HardBreak,
 		Start:      min(in.Start, marker.Start),
-		End:        in.End,
+		End:        end,
 		Markers:    []Range{marker},
-		Line:       d.LineOf(in.Start),
+		Line:       line,
 		BlockStart: b.Start,
 		BlockEnd:   b.End,
 	}
+}
+
+// hardBreakEnd is the byte after the line ending that follows a break marker.
+// It consumes a CR, LF or CRLF ending itself, so the next line's container
+// prefix is never part of the break.
+func (d *Doc) hardBreakEnd(at int) int {
+	at = max(0, min(at, len(d.src)))
+	if at < len(d.src) && d.src[at] == '\r' {
+		at++
+	}
+	if at < len(d.src) && d.src[at] == '\n' {
+		at++
+	}
+	return at
 }
 
 // hardBreakMarker returns the bytes to hide for a hard break: the backslash of

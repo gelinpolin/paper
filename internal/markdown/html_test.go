@@ -122,12 +122,13 @@ func TestHTMLComments(t *testing.T) {
 		src     string
 		comment string
 		block   bool
+		prefix  bool // the block starts after a quote/list prefix
 	}{
-		{"inline", "a <!-- c --> b\n", "<!-- c -->", false},
-		{"inline with dashes after", "a <!-- x --> y --> z\n", "<!-- x -->", false},
-		{"block", "<!-- a\nb\n-->\n", "<!-- a\nb\n-->", true},
-		{"indented block", "   <!-- c -->\n", "<!-- c -->", true},
-		{"block in a quote", "> <!-- c -->\n> next\n", "<!-- c -->", true},
+		{"inline", "a <!-- c --> b\n", "<!-- c -->", false, false},
+		{"inline with dashes after", "a <!-- x --> y --> z\n", "<!-- x -->", false, false},
+		{"block", "<!-- a\nb\n-->\n", "<!-- a\nb\n-->", true, false},
+		{"indented block", "   <!-- c -->\n", "<!-- c -->", true, false},
+		{"block in a quote", "> <!-- c -->\n> next\n", "<!-- c -->", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := markdown.Parse(tc.src)
@@ -146,12 +147,17 @@ func TestHTMLComments(t *testing.T) {
 				t.Fatalf("comment block=%v, want %v", n.Block, tc.block)
 			}
 			if tc.block {
-				// A block's marker is whole lines, its indentation and line
-				// ending included, so no fragment of the comment remains.
+				// A block's marker reaches its line ending, and hides the
+				// indentation unless a list/quote prefix owns the start.
 				first := d.LineOf(n.Start)
 				last := d.LineOf(max(n.Start, n.End-1))
-				if n.Start != d.LineStart(first) || n.End != min(d.LineEnd(last)+1, len(tc.src)) {
-					t.Fatalf("block comment %+v is not whole lines", n.Markers)
+				start := d.LineStart(first)
+				if tc.prefix {
+					start = n.BlockStart
+				}
+				if n.Start != start || n.End != min(d.LineEnd(last)+1, len(tc.src)) {
+					t.Fatalf("block comment %+v hides %d..%d, want %d..%d", n.Markers, n.Start, n.End, start,
+						min(d.LineEnd(last)+1, len(tc.src)))
 				}
 			} else if len(n.Markers) != 1 || n.Markers[0] != (markdown.Range{Start: n.Start, End: n.End}) {
 				t.Fatalf("inline comment markers %+v", n.Markers)
@@ -229,5 +235,106 @@ func TestHTMLKindNames(t *testing.T) {
 	want := []string{"inline html", "html comment", "html block", "hard break", "entity"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("kind names %v, want %v", got, want)
+	}
+}
+
+// Declarations, processing instructions and CDATA sections are not formatting
+// tags. They have no element to draw, so their source stays exactly as written.
+func TestHTMLDeclarationsAndCDATAStaySource(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"processing instruction", "a <?php echo \"x\" ?> b\n"},
+		{"CDATA", "a <![CDATA[<b>]]> b\n"},
+		{"declaration", "a <!DOCTYPE html> b\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			nodes := nodesOf(d, markdown.InlineHTML)
+			if len(nodes) != 1 {
+				t.Fatalf("%d inline tags: %+v", len(nodes), nodes)
+			}
+			if len(nodes[0].Markers) != 0 {
+				t.Fatalf("%q is hidden: %+v", nodes[0].Text, nodes[0].Markers)
+			}
+			if got := d.Src(); got != tc.src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
+}
+
+// A source-only element carries a context: while it is open, every tag inside
+// it stays source, even a formatting tag that would otherwise hide. The context
+// closes with the matching end tag, so formatting after it hides again.
+func TestSourceOnlyHTMLContext(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"svg", "a <svg><rect/><text>T</text></svg> b\n"},
+		{"picture", `a <picture><source srcset="x"><img src="y"></picture> b` + "\n"},
+		{"object", `a <object><param name="x"></object> b` + "\n"},
+		{"formatting inside", "a <svg><b>x</b></svg> b\n"},
+		{"nested source-only", "a <svg><foreignObject><div>x</div></foreignObject></svg> b\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			nodes := nodesOf(d, markdown.InlineHTML)
+			if len(nodes) == 0 {
+				t.Fatal("no inline tags")
+			}
+			for _, n := range nodes {
+				if len(n.Markers) != 0 {
+					t.Fatalf("%q is hidden inside a source-only element: %+v", n.Text, n.Markers)
+				}
+			}
+			if got := d.Src(); got != tc.src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
+
+	// The context ends with its close tag: the later formatting tags hide.
+	const after = "a <svg></svg> <b>y</b>\n"
+	d := markdown.Parse(after)
+	nodes := nodesOf(d, markdown.InlineHTML)
+	if len(nodes) != 4 {
+		t.Fatalf("%d tags: %+v", len(nodes), nodes)
+	}
+	if len(nodes[0].Markers) != 0 || len(nodes[1].Markers) != 0 {
+		t.Fatalf("the svg tags hid: %+v", nodes[:2])
+	}
+	for _, n := range nodes[2:] {
+		if len(n.Markers) != 1 || n.Markers[0] != (markdown.Range{Start: n.Start, End: n.End}) {
+			t.Fatalf("the tag after the context did not hide: %q %+v", n.Text, n.Markers)
+		}
+	}
+}
+
+// A comment or an entity inside a source-only element stays source with it:
+// the raw embedded subtree is not partially rendered.
+func TestSourceOnlyHTMLKeepsCommentsAndEntities(t *testing.T) {
+	const comment = "a <svg><!-- c --></svg> b\n"
+	d := markdown.Parse(comment)
+	if got := nodesOf(d, markdown.HTMLComment); len(got) != 0 {
+		t.Fatalf("the comment became a hidden comment: %+v", got)
+	}
+	for _, n := range nodesOf(d, markdown.InlineHTML) {
+		if len(n.Markers) != 0 {
+			t.Fatalf("%q hid inside svg: %+v", n.Text, n.Markers)
+		}
+	}
+
+	const entity = "a <svg><text>&amp;</text></svg> b\n"
+	if got := nodesOf(markdown.Parse(entity), markdown.Entity); len(got) != 0 {
+		t.Fatalf("an entity in svg became a node: %+v", got)
+	}
+
+	// The context ends with the close tag: the next entity decodes again.
+	const after = "a <svg></svg> &amp; b\n"
+	if got := nodesOf(markdown.Parse(after), markdown.Entity); len(got) != 1 || got[0].Text != "&" {
+		t.Fatalf("the entity after svg did not decode: %+v", got)
 	}
 }

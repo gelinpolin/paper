@@ -57,6 +57,9 @@ func TestInlineHTMLSourceTagsStayVisible(t *testing.T) {
 		"a<hr>b\n",
 		`a<input type="text">b` + "\n",
 		"a<script>x</script>b\n",
+		`a <?php echo "x" ?> b` + "\n",
+		"a <![CDATA[<b>]]> b\n",
+		"a <!DOCTYPE html> b\n",
 	} {
 		t.Run(src, func(t *testing.T) {
 			for at := 0; at <= len(src); at++ {
@@ -66,6 +69,57 @@ func TestInlineHTMLSourceTagsStayVisible(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// While a source-only element is open, every tag inside it stays source, and
+// the context ends with the matching close tag. Embedded pictures, SVG and
+// objects are therefore never partially hidden.
+func TestSourceOnlyHTMLStaysSource(t *testing.T) {
+	for _, src := range []string{
+		"a <svg><rect/><text>T</text></svg> b\n",
+		`a <picture><source srcset="x"><img src="y"></picture> b` + "\n",
+		`a <object><param name="x"></object> b` + "\n",
+		"a <svg><b>x</b></svg> b\n",
+		"a <svg><!-- c --></svg> b\n",
+		"a <svg><text>&amp;</text></svg> b\n",
+	} {
+		t.Run(src, func(t *testing.T) {
+			for at := 0; at <= len(src); at++ {
+				res := project(src, caret(at))
+				if len(res.Replacements) != 0 {
+					t.Fatalf("caret %d hid part of a source-only element: %q", at, ranges(res.Replacements))
+				}
+			}
+		})
+	}
+
+	// A formatting tag after the closing source-only tag is ordinary syntax.
+	const after = "a <svg></svg> <b>y</b>\n"
+	if got := ranges(project(after).Replacements); got != "14:17 18:22" {
+		t.Fatalf("the tag after the context hid %q", got)
+	}
+}
+
+// An autolink's label is the raw URL. An entity in it is not decoded text, so
+// no replacement may hide it: the copied URL and the click destination keep the
+// source spelling.
+func TestAutolinkEntitiesAreNotReplaced(t *testing.T) {
+	const bare = "https://example.com/?a=1&amp;b=2\n"
+	if res := project(bare); len(res.Replacements) != 0 {
+		t.Fatalf("the bare autolink hides %q", ranges(res.Replacements))
+	}
+
+	const angle = "<https://example.com/?a=1&amp;b=2>\n"
+	res := project(angle)
+	for _, r := range res.Replacements {
+		if r.Text != "" {
+			t.Fatalf("the angle autolink replacement shows text: %+v", r)
+		}
+		entity := strings.Index(angle, "&amp;")
+		if r.Start < entity+len("&amp;") && entity < r.End {
+			t.Fatalf("replacement %+v hides the autolink entity", r)
+		}
 	}
 }
 
@@ -137,18 +191,55 @@ func TestBlockCommentBesideText(t *testing.T) {
 	}
 }
 
-// A comment block in a quote hides the whole line, prefixes included, so no
-// quote bar overlaps the hidden range; the quote's other lines keep their bar.
-func TestCommentBlockInQuoteHasNoBar(t *testing.T) {
+// A comment block in a quote hides the comment, not the quote's prefix: the bar
+// stays and the quote's other lines keep their own bars.
+func TestCommentBlockInQuoteKeepsBar(t *testing.T) {
 	const src = "> <!-- c -->\n> next\n"
 	res := project(src)
-	if got := ranges(res.Replacements); got != "0:13" {
+	if got := ranges(res.Replacements); got != "2:13" {
 		t.Fatalf("hidden %q", got)
 	}
-	if got := bars(res.QuoteBars); got != "13:15" {
-		t.Fatalf("bars %q, want only the visible quote line's", got)
+	if got := bars(res.QuoteBars); got != "0:2 13:15" {
+		t.Fatalf("bars %q, want the comment line's and the next line's", got)
 	}
 	assertApart(t, res)
+}
+
+// A comment block at the start of a list item or quote hides only the comment:
+// the bullet, task box or quote bar remains a construct of its own.
+func TestCommentBlockKeepsContainerMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		src    string
+		hidden string
+		texts  string
+		boxes  string
+		bars   string
+	}{
+		{"list", "- <!-- c -->\n", "0:2 2:13", "• |", "", ""},
+		{"task", "- [ ] <!-- c -->\n", "0:2 6:17", "|", "2:6:false", ""},
+		{"quote", "> <!-- c -->\n> next\n", "2:13", "", "", "0:2 13:15"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := project(tc.src)
+			if got := ranges(res.Replacements); got != tc.hidden {
+				t.Fatalf("hidden %q, want %q", got, tc.hidden)
+			}
+			if got := texts(res.Replacements); got != tc.texts {
+				t.Fatalf("texts %q, want %q", got, tc.texts)
+			}
+			if got := boxes(res.TaskBoxes); got != tc.boxes {
+				t.Fatalf("boxes %q, want %q", got, tc.boxes)
+			}
+			if got := bars(res.QuoteBars); got != tc.bars {
+				t.Fatalf("bars %q, want %q", got, tc.bars)
+			}
+			assertApart(t, res)
+			if got := markdown.Parse(tc.src).Src(); got != tc.src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
 }
 
 // Raw HTML blocks are source in K2b, whatever the caret does: no replacement,

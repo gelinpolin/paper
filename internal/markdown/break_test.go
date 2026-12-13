@@ -111,3 +111,39 @@ func TestHardBreakAfterEntity(t *testing.T) {
 		t.Fatalf("entities %+v", entities)
 	}
 }
+
+// The hard break's range ends after its own line ending. The parser can report
+// an end that reaches into the next line's quote prefix; that prefix belongs to
+// the quote, so a copy of the line's content still ends at the newline.
+func TestHardBreakEndsBeforeNextLinePrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		src       string
+		nodeStart int
+		nodeEnd   int
+		marker    string
+	}{
+		{"two spaces in a quote", "> a  \n> b\n", 3, 6, "  "},
+		{"backslash in a quote", "> a\\\n> b\n", 3, 5, `\`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			nodes := nodesOf(d, markdown.HardBreak)
+			if len(nodes) != 1 {
+				t.Fatalf("%d hard breaks", len(nodes))
+			}
+			n := nodes[0]
+			if n.Start != tc.nodeStart || n.End != tc.nodeEnd {
+				t.Fatalf("node %d..%d, want %d..%d", n.Start, n.End, tc.nodeStart, tc.nodeEnd)
+			}
+			m := n.Markers[0]
+			if got := tc.src[m.Start:m.End]; got != tc.marker {
+				t.Fatalf("marker %q, want %q", got, tc.marker)
+			}
+			// The next byte is the quote prefix, not part of the break.
+			if n.End >= len(tc.src) || tc.src[n.End] != '>' {
+				t.Fatalf("the break ends at %d, not before the next quote prefix", n.End)
+			}
+		})
+	}
+}

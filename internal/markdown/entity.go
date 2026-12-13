@@ -16,6 +16,13 @@ func (d *Doc) entities(in parser.Inline, b *parser.Block) {
 		return
 	}
 	raw := d.src[in.Start:in.End]
+	if in.Text == raw {
+		// The parser built this text from the raw bytes without decoding
+		// anything, as it does for an autolink's label. Scanning it would
+		// hide part of a URL the parser still uses as written, so there is
+		// nothing here that the parser decoded.
+		return
+	}
 	for i := 0; i < len(raw); i++ {
 		if raw[i] != '&' || d.escapedAt(in.Start+i) {
 			continue
