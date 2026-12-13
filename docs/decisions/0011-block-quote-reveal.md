@@ -1,6 +1,6 @@
 # ADR 0011: A Block Quote Reveals Its Prefixes Block by Block
 
-- Status: Accepted for M2 (Markdown kernel K1)
+- Status: Accepted for M2 (Markdown kernel K1); the bar is a border since the Typora-aligned pass
 - Date: 2026-12-13
 - Related: ADR 0004 (span reveal), ADR 0002 (MyGo primitives)
 
@@ -24,11 +24,15 @@ with the editor primitives already in use.
    prefix of that quote, and therefore every line's prefix. This is the block
    analogue of ADR 0004's "reveal the construct the caret touches"; the quote
    is one construct, not one construct per line.
-2. **Draw one bar per level with a replacement.** A prefix is replaced by the
-   two-character run `│ `, exactly as a bullet becomes `• `. Nested quotes
-   therefore draw one bar each, in order, because each storey owns its own
-   marker: `> > text` becomes `│ │ text`. No new editor API is introduced, and
-   the source bytes stay in the buffer.
+2. **Draw one continuous bar per level with a replacement element.** A hidden
+   prefix becomes a `projection.QuoteBar`, and the shell gives it an
+   `editor.Replacement` whose content fills the row and carries a 4 DIP left
+   border in `s.Palette.Border`. The replacement is 19 DIPs wide, so the text
+   keeps 15 DIPs of padding after the border, and a row-filling bar makes
+   adjacent quote lines join into one border without a gap. Nested quotes draw
+   one bar per level, at successive x positions, because each storey owns its
+   own prefix. No text run is drawn and no new editor API is introduced; the
+   source bytes stay in the buffer.
 3. **A line another construct hides whole gets no bar.** Fence lines, table
    lines, setext underlines, thematic breaks and definitions hide from the
    line's first byte, so the quote's prefix is already inside that marker and
@@ -39,14 +43,17 @@ with the editor primitives already in use.
 
 - The quote is source-preserving: hiding a prefix is a `SetReplacements`
   range, never an edit.
+- Copy is unchanged (ADR 0007): `RenderedText` still fills each prefix with
+  `│ `, because the clipboard is text and has no border to carry.
 - Hiding is block-level. A long quote shows all its `>` prefixes as soon as the
   caret enters any of its lines. ADR 0004's line-level rule still holds for
   headings and lists, and its span rule still holds for inline constructs.
-- The bar is a text run, not a continuous border. It is one glyph wide per
-  level, so nested bars are separated by the glyph's bearing rather than
-  joined into a rectangle, and a quote's left edge is not padded like the
-  fixture's native reference (16 px). This is the visual limit of
-  `editor.Replacement` in MyGo 1.0.
+- The bar is a continuous left border, as Typora draws a block quote: 4 DIPs
+  wide with 15 DIPs of text padding. `editor.Replacement` content is one row
+  high and can fill that row, which is what joins adjacent rows. The quote
+  text itself is not muted: `editor.Font` has no colour, so a per-line text
+  colour is not available through `SetLineStyles`; the border carries the
+  affordance instead.
 - A lazy continuation line has no `>` in the source, so it draws no bar. A
   thematic break inside a quote hides whole and shows a full-width rule block,
   which therefore has no quote bar on that row.
@@ -59,9 +66,14 @@ with the editor primitives already in use.
 - `internal/markdown/quote_test.go` — exact per-line, per-level prefixes,
   nesting, CJK, lazy and unclosed quotes, quotes around lists and fences, and
   quote-in-list indentation that does and does not form a marker.
-- `internal/projection/blocks_test.go` — block reveal, bars, and no overlap
-  between a quote's prefix and a setext underline or rule.
-- `internal/shell/blocks_test.go` — the bars reach `editor.Replacement`.
+- `internal/projection/blocks_test.go` — block reveal, one `QuoteBar` per
+  prefix, no `│ ` text run, and no overlap between a quote's prefix and a
+  setext underline, rule, table or fence.
+- `internal/shell/blocks_test.go` — the bars reach `editor.Replacement` as
+  content elements 19 DIPs wide, not as text.
+- `internal/shell/typora_test.go` — the rendered border's pixels are one
+  continuous colour across two adjacent quote lines and the blank `>` line
+  between them.
 - `internal/markdown/corpus_test.go` — section 5 of `all-features.md` is found
   and projected without changing a byte.
 - `internal/markdown/definition_test.go` — a definition inside a quote hides
