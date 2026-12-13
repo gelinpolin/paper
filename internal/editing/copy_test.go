@@ -31,6 +31,19 @@ func TestRenderedText(t *testing.T) {
 		{"partial keeps markers", "**bold**", 0, 4, "**bo"},
 		{"plain", "hello", 1, 4, "ell"},
 		{"cjk", "**粗体**", 0, 10, "粗体"},
+		// K2b: a selected tag or comment is syntax, not text, and left out
+		// of the rendered copy. A tag whose visible effect stays source
+		// copies as written, like any other text.
+		{"inline html", "<kbd>Ctrl</kbd>", 0, 15, "Ctrl"},
+		{"two inline tags", "<sup>上标</sup>", 0, 17, "上标"},
+		{"inline comment", "a <!-- c --> b", 0, 14, "a  b"},
+		{"block comment", "<!-- c -->\n", 0, 11, ""},
+		{"source html image", `<img src="x.png">`, 0, 17, `<img src="x.png">`},
+		{"two-space hard break", "a  \nb", 0, 5, "a\nb"},
+		{"backslash hard break", "a\\\nb", 0, 4, "a\nb"},
+		{"entity", "&amp;", 0, 5, "&"},
+		{"entity in strong", "**&amp;**", 0, 9, "&"},
+		{"partial entity keeps source", "&amp;", 0, 3, "&am"},
 		// A link reference definition's own marker carries the line's
 		// newline, so a selection of the line alone cuts through it and
 		// keeps the source. Selecting the newline too hides it with the
@@ -63,6 +76,28 @@ func TestRenderedText(t *testing.T) {
 // through one of them.
 func TestRenderedTextNeverPanics(t *testing.T) {
 	const src = "# 标题\n\n[ref]: https://example.com\n\nA **粗体** and `code` text.\n## H2 ##\n[二]: https://example.com/二\n\n> 引用\n> > 嵌套\n> - [x] 任务\n\nSetext\n---\n\n***\n"
+	doc := markdown.Parse(src)
+	for start := 0; start <= len(src); start++ {
+		for end := start; end <= len(src); end++ {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("RenderedText(%d, %d) panicked: %v", start, end, r)
+					}
+				}()
+				editing.RenderedText(doc, src, start, end)
+			}()
+		}
+	}
+}
+
+// The K2b nodes reach the filter too: a selection may start or end inside a
+// tag, a comment, a hard-break marker or an entity, and no pair of offsets may
+// make RenderedText panic.
+func TestRenderedTextK2bNeverPanics(t *testing.T) {
+	const src = "A <kbd>K</kbd> B <!-- c --> C\n\n" +
+		"<details>\n<summary>s</summary>\n\nX\n\n</details>\n\n" +
+		"D  \nE\\\nF &amp; &copy; **<sup>s</sup>**\n"
 	doc := markdown.Parse(src)
 	for start := 0; start <= len(src); start++ {
 		for end := start; end <= len(src); end++ {
