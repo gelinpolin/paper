@@ -37,6 +37,11 @@ type App struct {
 	mode   projection.Mode
 	status *ui.Signal[string]
 
+	// revision changes when the file's saved state does, so the filename's
+	// unsaved mark follows a save: Buffer.MarkSaved does not change the
+	// buffer version that mark otherwise reads.
+	revision *ui.Signal[uint64]
+
 	// parsed and runs are the projection's source: rebuilt by Apply, read by
 	// the command shortcuts and the tokenizer. Everything runs on the UI
 	// thread, so they need no lock.
@@ -60,6 +65,7 @@ func New(doc *document.Document) *App {
 		st:        &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
 		mode:      projection.RevealSpan,
 		status:    ui.NewSignal(""),
+		revision:  ui.NewSignal[uint64](0),
 		hint:      ui.NewSignal(""),
 		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
 	}
@@ -93,7 +99,6 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.Reload)
 	ui.Effect(func() {
 		a.st.Version()
 		a.st.Selections()
@@ -110,6 +115,7 @@ func (a *App) Mount() {
 		ui.Row().Style(statusRow).Children(func() {
 			ui.Text(func() string {
 				a.st.Version()
+				a.revision.Get()
 				name := a.doc.Path()
 				if name == "" {
 					name = "Untitled"
@@ -223,26 +229,15 @@ func (a *App) Save() {
 		a.status.Set("Save failed: " + err.Error())
 		return
 	}
+	a.bumpRevision()
 	a.status.Set("Saved")
 	if a.onSaved != nil {
 		a.onSaved()
 	}
 }
 
-// Reload reads the file again, refusing when the buffer has unsaved edits,
-// which reloading would discard.
-func (a *App) Reload() {
-	if a.doc.Modified() {
-		a.status.Set("Reload refused: the document has unsaved changes")
-		return
-	}
-	if err := a.doc.Reload(); err != nil {
-		a.status.Set("Reload failed: " + err.Error())
-		return
-	}
-	a.Apply()
-	a.status.Set("Reloaded")
-}
+// bumpRevision tells the filename that the saved state changed.
+func (a *App) bumpRevision() { a.revision.Set(a.revision.Get() + 1) }
 
 // openLink opens the link under the byte offset, for Cmd+click and F12. Only
 // addresses a browser or mail client takes are opened; a relative path or an
@@ -255,14 +250,12 @@ func (a *App) openLink(offset int) {
 	a.openURL(dest)
 }
 
-// openURL hands an address to the system, and says so in the status bar.
+// openURL hands an address to the system. It says nothing in the status bar:
+// opening a link is an action, not a command result worth leaving behind.
 func (a *App) openURL(dest string) {
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
-		a.status.Set("Opening " + url)
-		return
 	}
-	a.status.Set("Not opened: " + dest)
 }
 
 // linkAt returns the destination of the link at the offset.

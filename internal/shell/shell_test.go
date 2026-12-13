@@ -183,44 +183,6 @@ func TestSaveRefusesWhenFileChanged(t *testing.T) {
 	}
 }
 
-// Reload rereads the file when the buffer has no edits, and refuses when it
-// does, rather than discarding them.
-func TestReload(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "note.md")
-	if err := os.WriteFile(path, []byte("first"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	doc, err := document.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := shell.New(doc)
-	render(a)
-	a.Apply()
-	render(a)
-
-	if err := os.WriteFile(path, []byte("second"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a.Reload()
-	if got := a.Document().Src(); got != "second" {
-		t.Fatalf("reloaded %q", got)
-	}
-	if got := a.Status(); got != "Reloaded" {
-		t.Fatalf("status %q", got)
-	}
-
-	a.Document().Buffer().Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
-	a.Reload()
-	if got := a.Document().Src(); got != "xsecond" {
-		t.Fatalf("a refused reload replaced the text with %q", got)
-	}
-	if got := a.Status(); !strings.Contains(got, "refused") {
-		t.Fatalf("status %q", got)
-	}
-}
-
 // The bullet reaches the editor as drawn text, not as a hidden range.
 func TestBulletTextReachesEditor(t *testing.T) {
 	a := newApp(t, "- one\n- two\n")
@@ -278,5 +240,43 @@ func TestTableRendersAsBlock(t *testing.T) {
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("buffer changed to %q", got)
+	}
+}
+
+// The filename marks an unsaved document, and a successful save drops the
+// mark. Buffer.MarkSaved does not change the version the mark would otherwise
+// follow, so the filename also reads the app's save revision.
+func TestFilenameDropsUnsavedMarkAfterSave(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(path, []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := shell.New(doc)
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+	if tr.HasText("note.md •") {
+		t.Fatalf("a clean document is marked modified: %q", tr.Texts())
+	}
+
+	a.Document().Replace(0, 0, "x")
+	tr.Frame()
+	if !tr.HasText("note.md •") {
+		t.Fatalf("the filename does not mark the edit: %q", tr.Texts())
+	}
+
+	a.Save()
+	tr.Frame()
+	if tr.HasText("note.md •") {
+		t.Fatalf("the filename still marks a saved document: %q", tr.Texts())
+	}
+	if !tr.HasText("note.md") {
+		t.Fatalf("the filename is not shown: %q", tr.Texts())
 	}
 }

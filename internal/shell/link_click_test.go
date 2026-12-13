@@ -34,9 +34,6 @@ func TestCtrlClickOpensLink(t *testing.T) {
 	if len(got) != 1 || got[0] != "https://example.com" {
 		t.Fatalf("opened %q", got)
 	}
-	if st := a.Status(); !strings.Contains(st, "Opening") {
-		t.Fatalf("status %q; the click must say what it did", st)
-	}
 }
 
 // Every link of the fixture the owner tests with opens when clicked, so a
