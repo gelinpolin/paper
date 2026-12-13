@@ -151,6 +151,13 @@ func TestOutlineMarkerShapes(t *testing.T) {
 		{"## <b>bold</b> and <i>it</i>\n", "bold and it"},
 		{"## a <!-- note --> b\n", "a b"},
 		{"## [**bold** label](u) and ![alt **x**](img)\n", "bold label and alt x"},
+		{"## https://ex.com\n", "https://ex.com"},
+		{"## See https://ex.com\n", "See https://ex.com"},
+		{"## www.ex.com\n", "www.ex.com"},
+		{"## me@example.com\n", "me@example.com"},
+		{"## https://ex.com and https://y.org\n", "https://ex.com and https://y.org"},
+		{"## <https://ex.com>\n", "https://ex.com"},
+		{"## <me@example.com>\n", "me@example.com"},
 		{"## **bold _inside_**\n", "bold inside"},
 		{"##\n", ""},
 	}

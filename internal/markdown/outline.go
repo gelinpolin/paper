@@ -94,12 +94,10 @@ func (d *Doc) label(start, end int) string {
 			// around it stays.
 			edits = append(edits, edit{n.Start, n.End, ""})
 		case Link:
-			if len(n.Markers) == 0 {
-				// Not expected for a link with content: drop the whole
-				// construct rather than leak its destination into a label.
-				edits = append(edits, edit{n.Start, n.End, ""})
-				continue
-			}
+			// A link with markers hides its brackets and destination. A
+			// bare URL, www address or mail address is a link the parser
+			// found without any markers: the source bytes are the visible
+			// label already, so it has nothing to mask.
 			for _, m := range n.Markers {
 				edits = append(edits, edit{m.Start, m.End, ""})
 			}

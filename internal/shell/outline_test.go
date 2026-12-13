@@ -650,3 +650,55 @@ func TestOutlineRowsKeepContent(t *testing.T) {
 		}
 	}
 }
+
+// A bare URL, www address or mail address is a link with no markers: the
+// source bytes are its visible label, so the row keeps them.
+func TestOutlineBareLinksKeepSource(t *testing.T) {
+	const src = "## https://ex.com\n\n## See https://ex.com\n\n## www.ex.com\n\n## me@example.com\n\n## https://ex.com and https://y.org\n\n## <https://ex.com>\n"
+	_, tr := outlineApp(t, src)
+	for _, want := range []string{
+		"https://ex.com",
+		"See https://ex.com",
+		"www.ex.com",
+		"me@example.com",
+		"https://ex.com and https://y.org",
+	} {
+		if !tr.HasText(want) {
+			t.Fatalf("no row %q: %q", want, tr.Texts())
+		}
+	}
+}
+
+// Hiding the outline while the sidebar has the keyboard from browsing returns
+// the keyboard to the editor, so typing still reaches the document.
+func TestOutlineHideReturnsKeyboard(t *testing.T) {
+	const src = "# Top\n\n## Second\n\nbody\n"
+	a, tr := outlineApp(t, src)
+	st := a.State()
+	st.Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	if err := tr.Focus("Top"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Key(0, ui.KeyDown)
+	tr.Frame()
+	if st.Focused() {
+		t.Fatal("browsing the outline took the keyboard to the editor")
+	}
+
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyO)
+	tr.Frame()
+	if a.OutlineVisible() {
+		t.Fatal("Cmd+Shift+O did not hide the outline")
+	}
+	if !st.Focused() {
+		t.Fatal("hiding the outline stranded the keyboard")
+	}
+	tr.Type("x")
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), src+"x"; got != want {
+		t.Fatalf("typing after hiding wrote %q, want %q", got, want)
+	}
+}

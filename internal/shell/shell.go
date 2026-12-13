@@ -335,6 +335,11 @@ func (a *App) ToggleOutline() {
 	if !visible {
 		a.outlineChosen.Set("")
 		a.outlinePressed = ""
+		// The switch can be pressed while the sidebar has the keyboard
+		// from browsing: hiding it must not strand typing in a gone pane.
+		if a.mounted {
+			a.editor.Focus()
+		}
 	}
 }
 

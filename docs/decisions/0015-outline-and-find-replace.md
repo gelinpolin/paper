@@ -43,7 +43,10 @@ a sidebar or make a heading label clickable.
    contribute their delimiter ranges; a link its brackets and destination,
    with its label kept; an image its whole range, replaced by the parser's
    decoded `Alt`; an inline HTML tag its tag; and an entity the character it
-   decodes to. A byte the parser did not mark as syntax is content and stays,
+   decodes to. A bare URL, `www` address or mail address is a link the parser
+   found with no markers at all: its source bytes are its visible label, so
+   nothing is masked and the URL stays in the row. An angle autolink keeps the
+   same rule with markers on its `<` and `>`. A byte the parser did not mark as syntax is content and stays,
    so `<b>` inside a code span is the label `<b>` while a `<b>` tag disappears,
    and `a < b > c`, `a_b`, `2 * 3 * 4`, `my_var` and a lone `*` are unchanged.
    `~~strike~~` stays source: strikethrough is not among the parser extensions
@@ -62,7 +65,9 @@ a sidebar or make a heading label clickable.
    the editor keeps 680 DIPs. Every status text is `SingleLine`, so it elides
    instead of wrapping, and the switch is `NoShrink`: at 600×500 the row stays
    one line with a long path and hint, and at 360×320 the switch stays inside
-   the window while the texts give way to it.
+   the window while the texts give way to it. At very narrow widths the
+   filename and the `Ln`/`Col` text elide to zero and only the switch remains;
+   the row never overlaps its own controls.
    `TestOutlineStatusRowSurvivesNarrowWindow` covers both sizes.
 
 3. **Each heading is one `ui.SidebarItem`, indented by level.** The item's ID is
@@ -110,7 +115,10 @@ a sidebar or make a heading label clickable.
    across launches — the app has no settings store yet, and inventing one is out
    of M2's scope. Hiding the outline clears the chosen ID; opening it again and
    clicking the same heading is therefore a fresh choice that scrolls, while
-   the repeat-click limit below still applies within one showing.
+   the repeat-click limit below still applies within one showing. Hiding also
+   gives the keyboard back to the editor when the sidebar had it from browsing,
+   so a Cmd+Shift+O while tabbing through the list does not strand typing in a
+   gone pane.
 
 7. **Find and replace are the editor's own bar, with one portability shortcut.**
    The app does not build a second find bar. Cmd+F and the bar's own query,
@@ -191,8 +199,8 @@ a sidebar or make a heading label clickable.
   and the exact marker shapes the review names: `<b>` in a code span, `a < b > c`,
   `a_b [x](u_v_w)`, `2 * 3 * 4`, `my_var and your_var`, a lone `*`, an inline
   HTML tag, a decoded entity, a resolved and an unresolved reference, a link
-  and an image label with nested markers, strikethrough left as source, and an
-  empty heading.
+  and an image label with nested markers, bare URLs/`www`/mail links and their
+  angle forms, strikethrough left as source, and an empty heading.
 - `internal/shell/outline_test.go` — labels and indentation for ATX/setext/CJK,
   the empty note and the empty-heading fallback, click scrolls the heading to
   the editor's top and keeps selection/source/projection unchanged, the row
@@ -200,10 +208,11 @@ a sidebar or make a heading label clickable.
   keyboard browsing keeps the sidebar focused, the Cmd+Shift+O and status-bar
   toggles, the state surviving frames and edits, one-frame updates after text,
   addition, setext/ATX and removal, the pinned repeat-click limit and the fresh
-  choice after a toggle, the 220 DIP pane with its right border beside an editor
-  that fills the rest and a status row under it, the single-line status row at
-  600×500 and 360×320 with the switch still inside the window, no source writes,
-  and the PAPER_SCREENSHOT render.
+  choice after a toggle, the bare-link labels, hiding the outline while the
+  sidebar has the keyboard returning it to the editor, the 220 DIP pane with its
+  right border beside an editor that fills the rest and a status row under it,
+  the single-line status row at 600×500 and 360×320 with the switch still inside
+  the window, no source writes, and the PAPER_SCREENSHOT render.
 - `internal/shell/find_test.go` — Cmd+F opens the bar with the word at the
   caret seeded, the count follows a typed query, the source does not change,
   Escape closes and refocuses the editor; Cmd+Alt+F opens replace, typing the
