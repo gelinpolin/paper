@@ -72,9 +72,9 @@ type Heading struct {
 type Replacement struct {
 	Start, End int
 	Text       string
-	// Invisible draws Text only to hold its width: the shell shows it in no
-	// colour. A quote continued inside a list item uses it to put the list
-	// marker's width before a bar on the item's continuation lines.
+	// Invisible draws Text only to hold its width: the shell paints it in the
+	// window background. A quote continued inside a list item uses it to put
+	// the list marker's width before a bar on the item's continuation lines.
 	Invisible bool
 }
 
