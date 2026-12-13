@@ -53,11 +53,12 @@ and merged. Only the manual crash-recovery check remains for #9.
 ## M2 — Structural Markdown
 
 Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
-(tables, `docs/images/m2b-table.png`) and Markdown kernel K1 (quotes, nested lists, task items,
-setext headings, thematic breaks) are done. K2 (inline/media: images, HTML, hard breaks) next.
+(tables, `docs/images/m2b-table.png`), Markdown kernel K1 (quotes, nested lists, task items,
+setext headings, thematic breaks) and the Typora-aligned quote/task pass
+(`docs/images/typora-quote-task.png`) are done. K2 (inline/media: images, HTML, hard breaks) next.
 
 - [x] Block quotes and nested lists (K1).
-- [x] Task lists (K1; check boxes render, toggling is later).
+- [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
 - [x] Fenced code blocks and language labels (M2a).
 - [ ] Images and relative assets (K2/M2c next).
 - [x] Tables (M2b).
@@ -83,6 +84,22 @@ Status: Proposed
 - [ ] Accessibility and keyboard polish.
 - [ ] Recovery and fault-injection testing.
 - [ ] Cross-platform CI and manual test matrix.
+
+## Deferred — MyGo visual gaps (owner-marked 2026-12-14, not blocking K2)
+
+These are the two remaining differences from Typora. Both need a MyGo change, not an app-level
+workaround; the app-side behavior and tests are already in place.
+
+- **Soft-wrap quote indent.** MyGo 1.0's `wrapIndent` reads leading spaces of the displayed text;
+  a replacement displays an object character, so wrapped quote rows start at the bar's column (or
+  the line's left for an indented quote) and the border is painted only on the source line's first
+  row. Fix: let `wrapIndent` account for replacement widths (or expose a wrap-indent API). Pinned by
+  `TestSoftWrappedQuoteBorderPinsMyGoLimit`; ADR 0011.
+- **Quote text color.** MyGo's `editor.Font`/`LineStyle` has no color and tokens have no custom
+  color; Typora's muted `#777` quote text is therefore not reproducible without a MyGo color API.
+  ADR 0011.
+
+Revisit when pinning a newer MyGo, taking a fork, or upstreaming the two changes.
 
 ## Current execution rule
 

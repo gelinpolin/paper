@@ -10,20 +10,18 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after the Typora-aligned quote/task pass on
-  `feat/typora-quote-task`.
+- Last verified: 2026-12-14, after the Typora-aligned quote/task pass merged as `324b901`.
 
 ## Current Status
 
-- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b) and the first Markdown
-  kernel slice K1 (quotes, nested lists, task items, setext headings, thematic breaks) are merged;
-  images and the inline/media kernel are next.
+- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b), the first Markdown kernel
+  slice K1 and the Typora-aligned quote/task pass are merged; images and the inline/media kernel
+  (K2) are next.
 - Active milestone: M1 closed out; M2 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
-- Active branch: `feat/typora-quote-task` (unmerged; quote border, interactive task check box,
-  quote-in-list alignment); `main` holds K1, and the `fix/issue-9-recovery-race`,
-  `fix/issue-2-minimal` and `feat/markdown-kernel-1` branches are merged.
+- Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
+  `feat/markdown-kernel-1` and `feat/typora-quote-task` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -234,12 +232,15 @@ unchanged). Close #9 after the latter passes.
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
   only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
   no direct test.
-- **Markdown kernel K1 limits** (non-blocking): quote text cannot be muted; soft-wrapped quote
-  lines break the border after the first row (MyGo `wrapIndent` limit, pinned by test); lazy lines
-  and rules inside quotes have no bar; a four-space `>` line inside a list item is literal content;
-  a quote in a task item has no continuation pad; a definition on a list item's first line is not
-  detected; an item whose first block is a fence/table loses its bullet/box to the whole-line
-  marker.
+- **Deferred MyGo visual gaps** (owner-marked 2026-12-14, not blocking K2): (1) a soft-wrapped
+  quote line paints the border only on the source line's first row, because MyGo's `wrapIndent`
+  ignores replacement widths; (2) quote text cannot be muted `#777`, because `editor.Font` /
+  `LineStyle` carry no color. Both need a MyGo change/fork; see ROADMAP "Deferred" and ADR 0011;
+  pinned by `TestSoftWrappedQuoteBorderPinsMyGoLimit`.
+- **Markdown kernel K1 limits** (non-blocking): lazy lines and rules inside quotes have no bar; a
+  four-space `>` line inside a list item is literal content; a quote in a task item has no
+  continuation pad; a definition on a list item's first line is not detected; an item whose first
+  block is a fence/table loses its bullet/box to the whole-line marker.
 - Images are parsed but not projected; they stay source until K2/M2c.
 
 ## Last Session Handoff

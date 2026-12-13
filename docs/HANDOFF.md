@@ -9,7 +9,7 @@
 - Agent role: Developer subagent; Typora-aligned quote and task rendering pass, after the lead's
   review requested changes
 - Workspace / repository path: `/tmp/paper-typora-quote-task` (isolated worktree)
-- Branch: `feat/typora-quote-task`, based on `main` `562ab7f`
+- Branch: `main` (the `feat/typora-quote-task` branch merged as `324b901`, based on `562ab7f`)
 - Related Issue / PR: no GitHub issue; the owner's request and the lead's review are the contract
 
 ## Outcome
@@ -70,12 +70,14 @@
 
 ## Working Tree
 
-- `git status --short --branch`: clean on `feat/typora-quote-task` after the docs commit.
-- Pushed: no; merged: no. The lead's checkout and `all-features.md` were not touched.
+- `git status --short --branch`: `## main` plus the owner's pre-existing `M all-features.md`.
+- Pushed: yes (`324b901`); merged: yes. The owner's `all-features.md` edit was preserved.
 - Untracked files: none.
 
 ## Decisions and Risks
 
+- **Deferred MyGo visual gaps** (owner-marked 2026-12-14, not blocking K2): soft-wrap quote indent
+  and quote text color; both need a MyGo change/fork, recorded in ROADMAP and ADR 0011.
 - ADR 0011: the bar is a continuous border; bars share one column; list continuations use an
   inkless pad; soft-wrapped quote rows are the remaining Typora gap; a four-space list line is
   literal content.
@@ -91,13 +93,14 @@
 
 ## Exact Next Action
 
-Lead review of `feat/typora-quote-task` at its head. If approved, merge the branch into `main`; do
-not push or merge without the lead's instruction. The next feature is kernel K2 (images, HTML,
-hard breaks), then M2 find/replace and outline.
+Kernel K2 (inline/media): project images (`![alt](src)`), add the image block (relative path
+resolved against the document directory, decoded off the main thread and cached by path), then
+HTML block/inline and hard breaks; extend the `all-features.md` corpus. After K2, M2 find/replace
+and outline.
 
 ## Work Lock
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `feat/typora-quote-task` (released after this handoff)
+- Branch/worktree: `main` (released after this handoff)
 - Lock released? Yes (free)
