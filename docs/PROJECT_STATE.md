@@ -14,11 +14,10 @@
 
 ## Current Status
 
-- Overall phase: **M1b implemented** — drawn bullets, ordered markers untouched, task items left
-  alone.
+- Overall phase: **M1c implemented** — list continuation on Enter, indentation on Tab.
 - Active milestone: M1 — Core Markdown editing.
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
-  manual Cmd+click check); #3 is closed, #1 is closed.
+  manual Cmd+click check); #4, #3 and #1 are closed. Next: M1d crash recovery.
 - Active branch: `main`.
 - Working tree: clean; `main` is pushed to GitHub.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -97,10 +96,24 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-5 regression | done: build, vet, gofmt, full suite |
 | AC-6 screenshot | done, `docs/images/m1b-lists.png` |
 
+## Acceptance status for issue #4 (M1c)
+
+| AC | Status |
+|---|---|
+| AC-1 item query | done (`markdown.ItemAt`, `TestItemAt`) |
+| AC-2 Enter continues | done (`TestContinueItem`, `TestEnterContinuesList`): bullets, `1.`/`2)` with increment, CJK, nesting |
+| AC-3 empty item ends the list | done (`TestEndItem`, `TestEnterOnEmptyItemEndsList`) |
+| AC-4 Enter untouched elsewhere | done (`TestEnterLeavesOtherLines`) |
+| AC-5 Tab/Shift+Tab | done (`TestIndentItem`, `TestTabIndentsAndOutdents`); never below the margin |
+| AC-6 one undo step | done (`TestListCommandIsOneUndoStep`) |
+| AC-7 regression / IME | suite, build, vet, gofmt clean; IME composition with Enter is unverified until a manual check |
+
 ## Next Action
 
-Have a human Cmd+click a link to close #2, then plan M1c: list continuation on Enter/Tab,
-crash recovery, and the copy-filter decision.
+Start M1d (crash recovery) from the research in `docs/handoffs/`/this session: a sidecar under
+`App.Path(PathUserData)`, written 1 s after the last change and at most every 5 s, restored only
+when the file's stamp still matches, deleted after a successful save. Also have a human Cmd+click a
+link to close #2.
 
 ## Blockers / Unknowns
 

@@ -42,7 +42,9 @@ external-change guard): implemented, one manual check left.
 - [x] Links open on Cmd+click for http/https/mailto; lookup and scheme filter tested, the click
       itself pending a manual check.
 - [x] Ordered lists keep their markers, bullets drawn as `•`, task items left alone until M2
-      (issue #3). List continuation on Enter/Tab is still open.
+      (issue #3).
+- [x] List continuation on Enter (bullet/ordered/nested, empty item ends the list) and indentation
+      on Tab/Shift+Tab (issue #4).
 - [x] Source mapping and robust selection behavior (byte offsets, hidden-marker stepping).
 - [ ] Basic save (done), external modification warning (done) and recovery baseline (not started).
 
