@@ -26,15 +26,21 @@ func (d *Doc) task(p *parser.Document, i int, b *parser.Block) {
 	if content <= b.Start || content > lineEnd {
 		content = lineEnd
 	}
+	// The box starts at the "[" of the parser's task marker, whether or not
+	// the bullet before it is part of what hides.
+	rel := strings.IndexByte(d.src[b.Start:content], '[')
+	if rel < 0 {
+		return
+	}
+	box := b.Start + rel
+	if content <= box+3 {
+		return
+	}
 	// An unordered item's marker includes its bullet; an ordered item keeps
 	// its number, which already renders as written, so only the box hides.
 	start := b.Start
 	if b.Ordered {
-		rel := strings.IndexByte(d.src[b.Start:content], '[')
-		if rel < 0 {
-			return
-		}
-		start += rel
+		start = box
 	}
 	if content <= start {
 		return
@@ -45,6 +51,8 @@ func (d *Doc) task(p *parser.Document, i int, b *parser.Block) {
 		End:        b.End,
 		Checked:    b.Task == parser.Checked,
 		Markers:    []Range{{Start: start, End: content}},
+		BoxStart:   box,
+		BoxEnd:     content,
 		Line:       line,
 		BlockStart: b.Start,
 		BlockEnd:   b.End,

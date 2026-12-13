@@ -74,11 +74,17 @@ func TestDefinitionInsideQuote(t *testing.T) {
 		t.Fatalf("definition %+v", def)
 	}
 	res := projection.Build(d, nil, projection.RevealSpan)
-	if got := hiddenRanges(res.Replacements); got != "0:10 10:12 12:13 14:15" {
+	if got := hiddenRanges(res.Replacements); got != "0:10 12:13 14:15" {
 		t.Fatalf("hidden %q", got)
 	}
-	if res.Replacements[0].Text != "" || res.Replacements[1].Text != "│ " {
+	if res.Replacements[0].Text != "" {
 		t.Fatalf("replacements %+v", res.Replacements)
+	}
+	// The definition hides its whole line, prefix included, so the quote bar
+	// is drawn only on the second line, where it does not overlap the hidden
+	// definition.
+	if len(res.QuoteBars) != 1 || res.QuoteBars[0] != (projection.QuoteBar{Start: 10, End: 12}) {
+		t.Fatalf("quote bars %+v", res.QuoteBars)
 	}
 	// The caret on the definition brings its source back.
 	shown := projection.Build(d, []projection.Selection{{Anchor: 3, Head: 3}}, projection.RevealSpan)

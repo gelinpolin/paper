@@ -19,8 +19,8 @@ func blockApp(t *testing.T, src string) (*shell.App, *ui.Tester) {
 	return a, tr
 }
 
-// The quote prefixes reach the editor as drawn bars, one per level, with the
-// source untouched.
+// The quote prefixes reach the editor as bar elements, one per level, with the
+// source untouched and no text run in their place.
 func TestQuoteBarsReachEditor(t *testing.T) {
 	const src = "> one\n> > two\n\nx\n"
 	a, tr := blockApp(t, src)
@@ -32,8 +32,8 @@ func TestQuoteBarsReachEditor(t *testing.T) {
 		t.Fatalf("%d replacements: %+v", len(rs), rs)
 	}
 	for _, r := range rs {
-		if r.Text != "│ " {
-			t.Fatalf("replacement %+v is no bar", r)
+		if r.Text != "" || r.Content == nil || r.Width != 19 || r.Interactive {
+			t.Fatalf("replacement %+v is not a 19 DIP bar", r)
 		}
 	}
 	if got := a.Document().Buffer().String(); got != src {
@@ -41,8 +41,8 @@ func TestQuoteBarsReachEditor(t *testing.T) {
 	}
 }
 
-// A task item draws its box in place of the source marker, and the caret in
-// the item brings the source back.
+// A task item draws its box as an interactive element in place of the source
+// marker, and the caret in the item brings the source back.
 func TestTaskBoxesReachEditor(t *testing.T) {
 	const src = "- [ ] a\n- [x] b\n"
 	a, tr := blockApp(t, src)
@@ -50,13 +50,29 @@ func TestTaskBoxesReachEditor(t *testing.T) {
 	a.Apply()
 	tr.Frame()
 	rs := a.State().Replacements()
-	if len(rs) != 2 || rs[0].Text != "☐ " || rs[1].Text != "☑ " {
+	if len(rs) != 4 {
 		t.Fatalf("replacements %+v", rs)
+	}
+	// The unordered bullets hide with empty text; the boxes are interactive
+	// elements, 20 DIPs wide, named by what a click does.
+	if p := rs[0]; p.Start != 0 || p.End != 2 || p.Text != "" || p.Content != nil {
+		t.Fatalf("first bullet prefix %+v", p)
+	}
+	if p := rs[2]; p.Start != 8 || p.End != 10 || p.Text != "" || p.Content != nil {
+		t.Fatalf("second bullet prefix %+v", p)
+	}
+	if box := rs[1]; box.Start != 2 || box.End != 6 || box.Width != 20 ||
+		!box.Interactive || box.Label != "Not done" || box.Content == nil {
+		t.Fatalf("unchecked box %+v", box)
+	}
+	if box := rs[3]; box.Start != 10 || box.End != 14 || box.Width != 20 ||
+		!box.Interactive || box.Label != "Done" || box.Content == nil {
+		t.Fatalf("checked box %+v", box)
 	}
 	a.State().Select(2, 2)
 	a.Apply()
 	tr.Frame()
-	if rs := a.State().Replacements(); len(rs) != 1 || rs[0].Start != 8 {
+	if rs := a.State().Replacements(); len(rs) != 2 || rs[0].Start != 8 || rs[1].Start != 10 {
 		t.Fatalf("caret in the first item left %+v", rs)
 	}
 	if got := a.Document().Buffer().String(); got != src {

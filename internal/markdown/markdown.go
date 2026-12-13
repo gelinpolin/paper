@@ -66,8 +66,13 @@ type Node struct {
 	Checked    bool    // a task item's box is checked
 	Setext     bool    // a heading's underline is one of its Markers
 	Markers    []Range // the syntax to hide when the node is not being edited
-	Line       int     // the line Start is on, from 0
-	BlockStart int     // the block holding the node
+	// BoxStart and BoxEnd are a task's check box, "[ ]" or "[x]", with the
+	// space after it up to the item's content. Markers still spans the whole
+	// marker, bullet included, for reveal and copy.
+	BoxStart   int
+	BoxEnd     int
+	Line       int // the line Start is on, from 0
+	BlockStart int // the block holding the node
 	BlockEnd   int
 }
 
