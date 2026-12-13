@@ -135,6 +135,12 @@ func TestKeeperWritesAndClears(t *testing.T) {
 		_, _, ok := s.Load(key)
 		return !ok
 	}, "the copy to be cleared once the buffer is saved")
+
+	// Clearing the copy never writes the user's file: its bytes are still
+	// the ones on disk, not the recovered draft.
+	if got, err := os.ReadFile(path); err != nil || string(got) != "saved" {
+		t.Fatalf("file after clearing the copy %q %v", got, err)
+	}
 }
 
 func waitFor(t *testing.T, ok func() bool, what string) {

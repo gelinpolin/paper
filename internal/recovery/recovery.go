@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -135,9 +136,16 @@ func Restore(s *Store, key string, buf *editor.Buffer, path string) bool {
 	return true
 }
 
+// copyStore is the part of Store the keeper needs. Tests interpose on it to
+// hold a write open while Discard runs; nothing else uses it.
+type copyStore interface {
+	Save(key string, text []byte, e Entry) error
+	Remove(key string) error
+}
+
 // Keeper writes a copy while the buffer holds unsaved edits.
 type Keeper struct {
-	store *Store
+	store copyStore
 	key   string
 	buf   *editor.Buffer
 	path  string
@@ -145,13 +153,30 @@ type Keeper struct {
 	tick, quiet, maxWait time.Duration
 	onError              func(error)
 
-	stop, done     chan struct{}
+	// mu guards wrote and writtenVersion, and the write/remove sequence. A
+	// Discard therefore waits for an in-flight write and never races it.
+	mu             sync.Mutex
 	wrote          bool
 	writtenVersion uint64
+
+	stop, done chan struct{}
+	// life guards started and stopped; stopOnce and doneOnce make Stop safe
+	// to call more than once and before Start.
+	life     sync.Mutex
+	started  bool
+	stopped  bool
+	stopOnce sync.Once
+	doneOnce sync.Once
 }
 
 // NewKeeper writes a copy of buf, whose file is path, into store under key.
 func NewKeeper(store *Store, key string, buf *editor.Buffer, path string) *Keeper {
+	return newKeeper(store, key, buf, path)
+}
+
+// newKeeper is NewKeeper with only the store operations the keeper uses, so a
+// test can interpose on them.
+func newKeeper(store copyStore, key string, buf *editor.Buffer, path string) *Keeper {
 	return &Keeper{
 		store: store, key: key, buf: buf, path: path,
 		tick: 200 * time.Millisecond, quiet: time.Second, maxWait: 5 * time.Second,
@@ -159,26 +184,54 @@ func NewKeeper(store *Store, key string, buf *editor.Buffer, path string) *Keepe
 	}
 }
 
-// OnError reports a failed write, for a status line.
-func (k *Keeper) OnError(fn func(error)) { k.onError = fn }
+// OnError sets what reports a failed write, for a status line. Set it before
+// Start. The callback runs on the keeper goroutine; a caller that touches UI
+// state must marshal to the main thread (main.go uses Window.Update).
+func (k *Keeper) OnError(fn func(error)) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.onError = fn
+}
 
-// Start runs the keeper until Stop.
-func (k *Keeper) Start() { go k.run() }
+// Start runs the keeper until Stop. A second Start, or a Start after Stop,
+// does nothing.
+func (k *Keeper) Start() {
+	k.life.Lock()
+	if k.started || k.stopped {
+		k.life.Unlock()
+		return
+	}
+	k.started = true
+	k.life.Unlock()
+	go k.run()
+}
 
-// Stop ends the keeper and waits for it.
+// Stop ends the keeper and waits for it to return, so no write happens after
+// Stop returns. It is safe to call more than once, concurrently, and before
+// Start.
 func (k *Keeper) Stop() {
-	select {
-	case <-k.stop:
-	default:
-		close(k.stop)
+	k.life.Lock()
+	k.stopped = true
+	started := k.started
+	k.life.Unlock()
+
+	k.stopOnce.Do(func() { close(k.stop) })
+	if !started {
+		// No keeper goroutine will close done.
+		k.doneOnce.Do(func() { close(k.done) })
 	}
 	<-k.done
 }
 
-// Discard deletes the copy, as a save does.
+// Discard deletes the copy, as a successful save does. It waits for an
+// in-flight write to finish and stops the keeper from writing the saved
+// version again.
 func (k *Keeper) Discard() {
-	k.store.Remove(k.key)
-	k.wrote = false
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.store.Remove(k.key); err == nil {
+		k.wrote = false
+	}
 	k.writtenVersion = k.buf.Version()
 }
 
@@ -197,40 +250,62 @@ func (k *Keeper) run() {
 			if v != lastVersion {
 				lastVersion, lastChange = v, now
 			}
-			if !k.buf.Modified() {
-				if k.wrote {
-					k.store.Remove(k.key)
-					k.wrote = false
-				}
-				continue
-			}
-			if v == k.writtenVersion {
-				continue
-			}
-			if now.Sub(lastChange) < k.quiet && now.Sub(lastWrite) < k.maxWait {
-				continue
-			}
-			var b bytes.Buffer
-			if _, err := k.buf.Snapshot().WriteTo(&b); err != nil {
+			k.mu.Lock()
+			err := k.updateCopy(now, lastChange, &lastWrite)
+			k.mu.Unlock()
+			if err != nil {
 				k.report(err)
-				continue
 			}
-			st := StampOf(k.path)
-			if !st.Exists {
-				continue
-			}
-			entry := Entry{Path: k.path, Size: st.Size, Mod: st.Mod, SavedAt: now.UnixNano()}
-			if err := k.store.Save(k.key, b.Bytes(), entry); err != nil {
-				k.report(err)
-				continue
-			}
-			k.writtenVersion, k.wrote, lastWrite = v, true, now
 		}
 	}
 }
 
+// updateCopy writes or clears the copy when this tick calls for it. The keeper's
+// mutex is held for the whole decision and the write, so a concurrent Discard
+// either finishes before the write starts or waits for it to finish; the
+// version is read under the same lock, so a saved version is never rewritten.
+func (k *Keeper) updateCopy(now time.Time, lastChange time.Time, lastWrite *time.Time) error {
+	v := k.buf.Version()
+	if !k.buf.Modified() {
+		if !k.wrote {
+			return nil
+		}
+		if err := k.store.Remove(k.key); err != nil {
+			return err
+		}
+		k.wrote = false
+		return nil
+	}
+	if v == k.writtenVersion {
+		return nil
+	}
+	if now.Sub(lastChange) < k.quiet && now.Sub(*lastWrite) < k.maxWait {
+		return nil
+	}
+	snap := k.buf.Snapshot()
+	var b bytes.Buffer
+	if _, err := snap.WriteTo(&b); err != nil {
+		return err
+	}
+	st := StampOf(k.path)
+	if !st.Exists {
+		return nil
+	}
+	entry := Entry{Path: k.path, Size: st.Size, Mod: st.Mod, SavedAt: now.UnixNano()}
+	if err := k.store.Save(k.key, b.Bytes(), entry); err != nil {
+		return err
+	}
+	// Record the version of the text actually written, in case an edit
+	// landed between the checks above and the snapshot.
+	k.writtenVersion, k.wrote, *lastWrite = snap.Version(), true, now
+	return nil
+}
+
 func (k *Keeper) report(err error) {
-	if k.onError != nil {
-		k.onError(err)
+	k.mu.Lock()
+	fn := k.onError
+	k.mu.Unlock()
+	if fn != nil {
+		fn(err)
 	}
 }

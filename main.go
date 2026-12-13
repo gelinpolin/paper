@@ -25,13 +25,13 @@ func main() {
 	app := shell.New(doc)
 	var keeper *recovery.Keeper
 	mygo.App.WhenReady(func() {
-		keeper = startRecovery(app, doc)
-		mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:   title(doc),
 			Width:   900,
 			Height:  700,
 			Content: ui.View(app.Mount),
 		})
+		keeper = startRecovery(app, doc, win)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -44,7 +44,9 @@ func main() {
 // startRecovery restores the copy of unsaved edits a previous run left, when
 // the file is still the one it was made from, and starts writing a new copy
 // while the buffer is dirty. It returns nil when there is nothing to recover.
-func startRecovery(app *shell.App, doc *document.Document) *recovery.Keeper {
+// The keeper's error callback runs on the keeper goroutine, so it reaches the
+// status line through win.Update.
+func startRecovery(app *shell.App, doc *document.Document, win *mygo.Window) *recovery.Keeper {
 	path := doc.Path()
 	if path == "" {
 		return nil
@@ -67,7 +69,9 @@ func startRecovery(app *shell.App, doc *document.Document) *recovery.Keeper {
 		app.SetStatus("Restored unsaved changes")
 	}
 	k := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	k.OnError(func(err error) { app.SetStatus("Recovery failed: " + err.Error()) })
+	k.OnError(func(err error) {
+		win.Update(func() { app.SetStatus("Recovery failed: " + err.Error()) })
+	})
 	k.Start()
 	app.SetOnSaved(k.Discard)
 	return k
