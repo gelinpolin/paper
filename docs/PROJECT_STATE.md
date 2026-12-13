@@ -10,16 +10,16 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-13, M0 implementation session.
+- Last verified: 2026-12-13, after the #9 and #2 review fixes.
 
 ## Current Status
 
 - Overall phase: **M2 in progress** — code blocks (M2a) and tables (M2b) render; images next (M2c).
-- Active milestone: M1 — Core Markdown editing.
-- Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
-  manual Cmd+click check); #5, #4, #3 and #1 are closed. Next: the copy-filter decision.
-- Active branch: `main`.
-- Working tree: clean; `main` is pushed to GitHub.
+- Active milestone: M1 closed out; M2 in progress.
+- Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
+  manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
+- Active branch: `main`; the `fix/issue-9-recovery-race` and `fix/issue-2-minimal` branches are merged.
+- Working tree: clean; the built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
 
 ## What exists
@@ -76,14 +76,27 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 
 | AC | Status |
 |---|---|
-| AC-1 runs in source bytes | done (`TestRuns`, `TestRunsDoNotDependOnReveal`) |
+| AC-1 runs in source bytes | done (`TestRuns`, `TestRunsDoNotDependOnReveal`, `TestTokenEndSurvivesHiddenMarkers`) |
 | AC-2 language + pure tokenizer | done (`TestTokenRuns`, `TestLineRuns`) |
 | AC-3 bold/italic/code faces | done, screenshot `docs/images/m1a-faces.png` |
 | AC-4 faces steady across reveal | done (`TestRunsDoNotDependOnReveal`) |
-| AC-5 links | done — inline, titled, reference, autolink, mail and bare-URL links all open; definitions are hidden (ADR 0010) (`TestSection10LinksOpen` clicks section 10 of `all-features.md` through `ui.Tester`); the word-level definition highlight is off; holding Ctrl over a link fills the link's bytes and the status bar names it (ADR 0008, ADR 0009) |
-| AC-6 external change guard | done (table tests in `internal/document`) |
-| AC-7 status + reload | done (`TestSaveRefusesWhenFileChanged`, `TestReload`) |
+| AC-5 links | done — inline, titled, reference, autolink, mail and bare-URL links all open; definitions are hidden (ADR 0010) (`TestSection10LinksOpen`); the word-level definition highlight is off; Ctrl+hover fills the link and names it. Review also found and fixed a Cmd+C panic on a definition line (`TestCopyDefinitionLine`, `TestRenderedTextNeverPanics`) |
+| AC-6 external change guard | done (table test in `internal/document`); `CanSave` refuses a changed file and never overwrites it |
+| AC-7 status + reload | **scope reduced by the owner**: the Ctrl+Shift+R shortcut and the "Opening …" status were removed. The save-refusal status remains; the reload half of this AC is waived. |
 | AC-8 regression | done: build, vet, gofmt, all tests clean; no new direct dependency |
+
+## Fix for issue #9 (recovery keeper data race)
+
+| Check | Status |
+|---|---|
+| race on `wrote`/`writtenVersion` | fixed with one mutex covering the state and the save/remove sequence (`TestKeeperDiscardRace`) |
+| Discard vs in-flight write | fixed; `Discard` waits and no sidecar survives (`TestDiscardWaitsForInflightWrite`) |
+| Stop lifecycle | fixed; safe before Start, repeated, concurrent, and waits for a write (`TestStopBeforeStart`, `TestStopWaitsForInflightWrite`, `TestConcurrentStops`) |
+| keeper error path | `OnError` documented as keeper-goroutine; `main.go` marshals through `Window.Update` |
+| regression | build, vet, gofmt, full suite and `go test -race ./...` clean; no new dependency |
+
+Not verified by hand: the crash-recovery check (kill the app with unsaved edits, reopen) and the
+real OS Ctrl+click / reload paths. Unit and integration tests cover the code paths.
 
 ## Acceptance status for issue #3 (M1b)
 
@@ -156,19 +169,27 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Decide the copy filter (M1): whether Cmd+C copies rendered text or source bytes, recorded in ADR
-0004's follow-up. Also have a human Cmd+click a link to close #2, and a manual crash-recovery pass
-(kill the app with unsaved edits, reopen).
+M2c, images: a `ui.Image` in an `editor.Block` under the line that names the picture, with the
+`![alt](src)` bytes hidden while the caret is elsewhere. Resolve a relative path against the
+document's directory, decode off the main thread, and cache by path so scrolling does not
+re-decode.
+
+Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
+pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
+unchanged). Close #9 after the latter passes.
 
 ## Blockers / Unknowns
 
 - **CJK IME is verified by a human only.** No automated test can drive a system IME; the
   editor's own composition behaviour is covered upstream (`TestCodeEditorComposition`).
-- **Copy keeps Markdown markers**; M1 must decide whether to filter them (ADR 0004).
+- **Reload has no UI shortcut.** The owner asked for Ctrl+Shift+R to be removed, together with the
+  "Opening …" status after Ctrl+click. An external change plus local edits therefore has no in-app
+  resolution; the buffer and the .md are left alone. Revisit if a conflict dialog is wanted.
 - **Beta pin**: `v1.0.0-beta.12` is a beta with near-daily releases; the shell boundary keeps a
   bump to `v1.0.0` cheap. Re-check for the final release before M1.
-- Trailing ATX hashes are hidden (`## H2 ##`), but closing hashes inside a heading's own block
-  are not styled differently — cosmetic, M1.
+- **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
+  only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
+  no direct test.
 - Images are parsed but not projected; they stay source (M2).
 
 ## Last Session Handoff

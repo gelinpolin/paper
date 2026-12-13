@@ -1,6 +1,8 @@
 # M1a — Inline Runs, Links, and External-Change Guard
 
-- Status: **Approved 2026-12-13; tracked as [gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2).**
+- Status: **Closed 2026-12-13** after the review fixes merged. The owner removed the Ctrl+Shift+R
+  shortcut and the "Opening …" status, so AC-7's reload half is waived; the save-refusal status
+  remains. See `docs/PROJECT_STATE.md` for the final acceptance notes.
 - Milestone: M1
 - Type: feature slice
 - Related: ADR 0001, ADR 0003, ADR 0004, M0 issue #1

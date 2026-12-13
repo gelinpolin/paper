@@ -32,9 +32,9 @@ model, and the two open interaction decisions are written down.
 
 ## M1 — Core Markdown editing
 
-Status: In Progress — first slice tracked as
-[gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2) (inline runs, links,
-external-change guard): implemented, one manual check left.
+Status: Done — [gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2) closed after its
+review fixes; the M1d recovery race ([#9](https://github.com/gelinpolin/paper/issues/9)) is fixed
+and merged. Only the manual crash-recovery check remains for #9.
 
 - [x] Paragraphs and headings (headings styled by line, paragraphs plain).
 - [x] Bold, italic and inline code rendered as faces (ADR 0005). Strike is **not** expressible
@@ -47,7 +47,8 @@ external-change guard): implemented, one manual check left.
 - [x] List continuation on Enter comes from the editor itself; paper only names its language
       "Markdown" (ADR 0006). Tab/Shift+Tab move an item by two spaces (issue #4).
 - [x] Source mapping and robust selection behavior (byte offsets, hidden-marker stepping).
-- [x] Basic save, external modification warning, and a crash-recovery sidecar (issue #5).
+- [x] Basic save, external modification warning, and a crash-recovery sidecar (issue #5); the
+      keeper's Save race is fixed (issue #9).
 
 ## M2 — Structural Markdown
 
@@ -55,13 +56,11 @@ Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png
 (tables, `docs/images/m2b-table.png`) done. Images next: a block under the image line, since a
 replacement's content is one row high.
 
-Status: Proposed
-
 - [ ] Block quotes and nested lists.
 - [ ] Task lists.
-- [ ] Fenced code blocks and language labels.
-- [ ] Images and relative assets.
-- [ ] Tables.
+- [x] Fenced code blocks and language labels (M2a).
+- [ ] Images and relative assets (M2c next).
+- [x] Tables (M2b).
 - [ ] Find/replace and outline.
 
 ## M3 — Parser and performance
