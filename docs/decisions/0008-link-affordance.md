@@ -1,0 +1,42 @@
+# ADR 0008: The Link Affordance Is the Link's, Not a Word's
+
+- Status: Accepted for M1
+- Date: 2026-12-13
+- Related: ADR 0007, issue #2
+
+## Context
+
+The owner reported that holding Ctrl and moving over text highlights **one word**, whether or not it
+is a link, Chinese included, and that clicking seems to do nothing.
+
+That highlight is MyGo's *definition link*: `ui/editor/input.go` `linkAt` calls `wordAt` and returns
+the word under the pointer whenever `Cmd` (Ctrl here) is held and an `OnDefinition` is installed. It
+means "go to the definition of this word", in a code editor. In a prose editor it reads as "this
+word is a link", which is false for every word of prose, and it hides the fact that the whole link
+is clickable.
+
+## Decision
+
+1. Set `State.NoDefinitionLink`, turning the word highlight off.
+2. Install `State.OnHover`: where the pointer rests on a **link**, show its destination in the
+   editor's tooltip, with "Ctrl+click to open" below it. Where it rests on anything else, show
+   nothing.
+3. Keep `OnDefinition` for the click: a Ctrl+click anywhere inside a link's source range opens it,
+   because `markdown.LinkAt` tests the node's range rather than a word.
+4. The click also reports its result in the status bar (`Opening <url>` / `Not opened: …`), so a
+   desktop that does not surface the browser is distinguishable from a click that did nothing.
+
+## Consequences
+
+- No highlight for plain words, in any script.
+- The affordance appears after the tooltip delay (600 ms by default), and only over links.
+- The tooltip is a tooltip, not a hand cursor; MyGo exposes no per-position cursor for the editor.
+- Removing the word highlight does not affect the click path: `clickGoesToDefinition` checks
+  `NoDefinitionClick`, not `NoDefinitionLink`.
+
+## Evidence
+
+- `internal/shell/hover_test.go`: `ui.Tester` moves the pointer over a link, advances past the
+  delay, and finds both the destination and the hint.
+- `internal/shell/link_click_test.go`: Ctrl+click opens the link, over every link of
+  `all-features.md`.

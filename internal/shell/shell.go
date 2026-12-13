@@ -96,6 +96,8 @@ func (a *App) Mount() {
 	})
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
+	a.st.OnHover = a.showLinkHover
+	a.st.NoDefinitionLink = true
 	ui.Column().Style(page).Children(func() {
 		editor.View(a.st).Style(fill).Focus()
 		ui.Row().Style(statusRow).Children(func() {
@@ -218,10 +220,7 @@ func (a *App) Reload() {
 // addresses a browser or mail client takes are opened; a relative path or an
 // anchor is left alone in M1.
 func (a *App) openLink(offset int) {
-	if a.parsed == nil {
-		return
-	}
-	dest, ok := a.parsed.LinkAt(offset)
+	dest, ok := a.linkAt(offset)
 	if !ok {
 		return
 	}
@@ -231,6 +230,27 @@ func (a *App) openLink(offset int) {
 		return
 	}
 	a.status.Set("Not opened: " + dest)
+}
+
+// showLinkHover shows a link's destination where the pointer rests, so the
+// affordance is the link's, not a word's: the editor's own definition link
+// underlines the word under the pointer, which reads as a link in plain prose.
+func (a *App) showLinkHover(req editor.HoverRequest) {
+	dest, ok := a.linkAt(req.Offset)
+	if !ok {
+		return
+	}
+	a.st.ShowHover(req.Offset, req.Offset+1, dest, func() {
+		ui.Text("Ctrl+click to open").Style(small)
+	})
+}
+
+// linkAt returns the destination of the link at the offset.
+func (a *App) linkAt(offset int) (string, bool) {
+	if a.parsed == nil {
+		return "", false
+	}
+	return a.parsed.LinkAt(offset)
 }
 
 // openableURL reports whether an address is one to hand to the system: a web
