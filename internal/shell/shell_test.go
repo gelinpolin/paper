@@ -265,3 +265,18 @@ func TestFencedCodeBlock(t *testing.T) {
 		t.Fatalf("buffer changed to %q", got)
 	}
 }
+
+// A table becomes one block in place of its lines, and the source stays.
+func TestTableRendersAsBlock(t *testing.T) {
+	src := "| a | b |\n|---|---|\n| 1 | 2 |\n\nx\n"
+	a := newApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	blocks := a.State().Blocks()
+	if len(blocks) != 1 || blocks[0].Line != 0 {
+		t.Fatalf("blocks %+v", blocks)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("buffer changed to %q", got)
+	}
+}

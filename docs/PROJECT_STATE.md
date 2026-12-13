@@ -14,7 +14,7 @@
 
 ## Current Status
 
-- Overall phase: **M2 started** — fenced code blocks render monospace with hidden fences (M2a).
+- Overall phase: **M2 in progress** — code blocks (M2a) and tables (M2b) render; images next (M2c).
 - Active milestone: M1 — Core Markdown editing.
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
   manual Cmd+click check); #5, #4, #3 and #1 are closed. Next: the copy-filter decision.
@@ -107,6 +107,16 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-5 save discards | done — `App.Save` calls the keeper's `Discard` |
 | AC-6 file untouched | done — `TestKeeperWritesAndClears` asserts the .md bytes stay as they were |
 | AC-7 regression | done: full suite, boundary test holds (`recovery` imports only `editor`) |
+
+## M2b — tables (issue #8)
+
+| Check | Status |
+|---|---|
+| table recorded with rows, header, aligns | done (`TestTableNode`) |
+| whole block hidden, grid returned | done (`TestTableHidesAndReveals`) |
+| one block per table, buffer unchanged | done (`TestTableRendersAsBlock`) |
+| height matches the drawn rows | measured 89 DIP at a 92 estimate after dropping the cells' `Width(0)` |
+| screenshot | `docs/images/m2b-table.png` |
 
 ## M2a — fenced code blocks (issue #7)
 

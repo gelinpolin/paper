@@ -105,16 +105,6 @@ func (a *App) Mount() {
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
-	// Read the highlight here so a change redraws, and give the editor the
-	// link's bytes to fill while Cmd is held over it.
-	if r := a.hoverLink.Get(); r.End > r.Start {
-		a.st.TextBackgrounds = []editor.TextBackground{{
-			Start: r.Start, End: r.End,
-			Color: s.Palette.Accent.Alpha(0.18),
-		}}
-	} else {
-		a.st.TextBackgrounds = nil
-	}
 	ui.Column().Style(page).Children(func() {
 		editor.View(a.st).Style(fill).Focus()
 		ui.Row().Style(statusRow).Children(func() {
@@ -174,6 +164,17 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
+	blocks := make([]editor.Block, 0, len(res.Tables))
+	for _, t := range res.Tables {
+		table := t
+		blocks = append(blocks, editor.Block{
+			Line:    table.First,
+			Height:  float32(len(table.Rows))*28 + 8,
+			Label:   "Table",
+			Content: func(e ui.Element, _ editor.Block) { drawTable(e, table) },
+		})
+	}
+	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	a.runs = lineRuns(doc, res.Runs)
 }
@@ -285,6 +286,33 @@ func openableURL(dest string) (string, bool) {
 	}
 	return "", false
 }
+
+// drawTable shows a table's grid in place of its source lines: a header row
+// in bold, then one row per line, columns of equal share.
+func drawTable(e ui.Element, t markdown.Table) {
+	e.Style(s.Padding(6, 0)).Children(func() {
+		ui.Column().Style(tableBox).Children(func() {
+			for i, row := range t.Rows {
+				ui.Row().Style(tableLine).Children(func() {
+					for _, cell := range row {
+						style := tableCell
+						if i == 0 && t.Header {
+							style = s.Of(style, s.FontWeight(s.Bold))
+						}
+						ui.Text(cell).Style(style)
+					}
+				})
+			}
+		})
+	})
+}
+
+var (
+	tableBox  = s.Of(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6))
+	tableLine = s.Of(s.Direction(s.Horizontal), s.Padding(4, 8), s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(s.Palette.Border))
+	tableCell = s.Of(s.Grow(1), s.FontSize(13))
+)
 
 // headingSize is the size of a heading's line, by level. The editor's own font
 // is 13 DIPs, so a first-level heading is a little over twice that.

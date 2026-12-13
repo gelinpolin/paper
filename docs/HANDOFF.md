@@ -40,6 +40,9 @@
     design (`input.go` `linkAt` uses `wordAt`); a click anywhere in the link's source range still
     opens the whole destination, because `markdown.LinkAt` tests the node's range.
   - Link affordance (ADR 0008, revised): the editor's word-level definition highlight is disabled; holding Ctrl over a link fills the whole link (pixel-tested), and the status bar names it. The hover popup was dropped: it does not follow the pointer. Link reference definitions are hidden as blocks (ADR 0010).
+  - M2b: a GFM table hides its lines and shows a bordered grid in their place, built from the
+    parser's rows; a caret inside brings the source back (issue #8). Cell `Width(0)` was the
+    measurement trap: it made a three-row block measure 265 DIP instead of 89.
   - M2a: fenced code blocks keep their code in the buffer, hide both fence lines and draw the code
     in a monospace family (issue #7). The research for the rest of M2 is in this handoff's next
     action: tables need a stand-in block (`SetBlocks`), images attach to a block under their line.
@@ -102,12 +105,10 @@
 
 ## Exact Next Action
 
-M2b, tables, as a stand-in block: the research found no line-range hiding and no per-line grid, so a
-table must be an empty `Replacement` over the whole block plus `SetBlocks` with a `Content` that
-draws the grid (a nested `markdown.View` of the table's own source), re-set on every version, and
-re-shown as source as soon as a caret enters the block. Known risks from the research: every click
-inside a stand-in maps to the replacement's `Start`; block height must be estimated; content is
-rebuilt when scrolled into view, so cache parsing.
+M2c, images: a `ui.Image` in an `editor.Block` under the line that names the picture, with the
+`![alt](src)` bytes hidden while the caret is elsewhere. Resolve a relative path against the
+document's directory, decode off the main thread, and cache by path so scrolling does not re-decode.
+Keep the block height close to the picture's aspect ratio to avoid measure thrash.
 
 ## Work Lock
 

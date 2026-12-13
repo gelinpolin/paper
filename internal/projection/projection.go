@@ -96,6 +96,7 @@ type Result struct {
 	Headings     []Heading
 	Runs         []Run
 	Code         []CodeSpan
+	Tables       []markdown.Table
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -104,6 +105,10 @@ type Result struct {
 func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	var res Result
 	headings := make(map[int]bool)
+	tables := make(map[int]markdown.Table)
+	for _, t := range doc.Tables() {
+		tables[t.Start] = t
+	}
 	for _, n := range doc.Nodes() {
 		if n.Kind == markdown.Heading && !headings[n.Line] {
 			headings[n.Line] = true
@@ -120,6 +125,11 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		}
 		if revealed(doc, n, sels, mode) {
 			continue
+		}
+		if n.Kind == markdown.TableBlock {
+			if t, ok := tables[n.Start]; ok {
+				res.Tables = append(res.Tables, t)
+			}
 		}
 		text := ""
 		if n.Kind == markdown.Bullet {

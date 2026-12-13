@@ -36,6 +36,8 @@ const (
 	// CodeBlock is a fenced code block, whose fences are hidden while the
 	// code itself stays in the buffer.
 	CodeBlock
+	// TableBlock is a GFM table, shown as a grid in place of its source.
+	TableBlock
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -67,6 +69,7 @@ type Doc struct {
 	lines  []int // byte offset of each line's first byte
 	nodes  []Node
 	items  []Item
+	tables []Table
 	blocks []Range // every block of the parse except the root, for definition detection
 }
 
@@ -90,6 +93,8 @@ func Parse(src string) *Doc {
 			d.inlines(p, i, b)
 		case parser.CodeBlock:
 			d.codeBlock(p, i, b)
+		case parser.Table:
+			d.table(p, i, b)
 		case parser.Paragraph, parser.TableCell:
 			d.inlines(p, i, b)
 		}
@@ -336,6 +341,8 @@ func (k Kind) String() string {
 		return "definition"
 	case CodeBlock:
 		return "codeblock"
+	case TableBlock:
+		return "table"
 	}
 	return "unknown"
 }
