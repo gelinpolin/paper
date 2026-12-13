@@ -20,7 +20,7 @@
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
   manual Cmd+click check); #3 is closed, #1 is closed.
 - Active branch: `main`.
-- Working tree: implementation committed; see `docs/HANDOFF.md`.
+- Working tree: clean; `main` is pushed to GitHub.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
 
 ## What exists

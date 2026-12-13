@@ -54,7 +54,8 @@
 ## Working Tree
 
 - `git status --short --branch` after the session commit: `## main`, clean.
-- Committed: the tip of `main`; not pushed.
+- Pushed: `main` → `https://github.com/gelinpolin/paper.git` (the remote's own `Initial
+  commit`, which held only `LICENSE`, was merged first; the two histories were unrelated).
 - Untracked files: none.
 - Preserved: nothing outside the repository was touched; the fixture and binaries are in `/tmp`.
 
