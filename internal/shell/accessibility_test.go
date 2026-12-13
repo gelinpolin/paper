@@ -101,6 +101,32 @@ func TestAccessibilityTasksAndImages(t *testing.T) {
 	}
 }
 
+// A task whose text is only Unicode space keeps the bare action as its name:
+// the text is trimmed, and the checked state still distinguishes the rows.
+func TestAccessibilityTaskNameWithoutText(t *testing.T) {
+	const src = "- [ ] \u00a0\n- [x] \u2003\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+
+	for _, want := range []struct {
+		label   string
+		checked bool
+	}{{"Not done", false}, {"Done", true}} {
+		info, ok := tr.AccessByRole(ui.RoleCheckBox, want.label)
+		if !ok {
+			t.Fatalf("no check box named %q", want.label)
+		}
+		if info.Checked != want.checked {
+			t.Fatalf("check box %q is checked=%v, want %v", want.label, info.Checked, want.checked)
+		}
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("reading the tree changed the source to %q", got)
+	}
+}
+
 // The editor's own find and replace bar exposes the roles and names a screen
 // reader needs: a named group, labelled fields and named buttons. The app adds
 // no second bar.

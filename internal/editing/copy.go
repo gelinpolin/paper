@@ -83,26 +83,18 @@ func renderedFill(doc *markdown.Doc, src string, n markdown.Node) string {
 }
 
 // tableText is a whole table's cell text as TSV: one line per row, cells
-// separated by tabs, each cell as the source writes it. Rows use the table's
-// own line ending, and the last one stays, so a whole-block copy separates
-// from what follows as the source does. A table the parse did not record
-// falls back to no text.
+// separated by tabs, each cell as the source writes it. Every row uses the
+// table's own first line ending, so a CRLF or CR table stays consistent even
+// when it ends at the end of the source, and the last line ending stays when
+// the table has one. A table the parse did not record falls back to no text.
 func tableText(doc *markdown.Doc, src string, n markdown.Node) string {
 	for _, t := range doc.Tables() {
 		if t.Start != n.BlockStart {
 			continue
 		}
-		ending := ""
-		if n.End > n.Start && src[n.End-1] == '\n' {
-			if n.End-2 >= n.Start && src[n.End-2] == '\r' {
-				ending = "\r\n"
-			} else {
-				ending = "\n"
-			}
-		}
-		separator := ending
+		separator := tableLineEnding(doc, src, t.First)
 		if separator == "" {
-			// A table with no final newline still separates its rows.
+			// A table with no recorded line ending still separates its rows.
 			separator = "\n"
 		}
 		var b strings.Builder
@@ -112,8 +104,27 @@ func tableText(doc *markdown.Doc, src string, n markdown.Node) string {
 			}
 			b.WriteString(strings.Join(row, "\t"))
 		}
-		b.WriteString(ending)
+		b.WriteString(tableLineEnding(doc, src, t.Last))
 		return b.String()
+	}
+	return ""
+}
+
+// tableLineEnding is the line ending after line: CRLF, LF, CR, or none at the
+// end of the source.
+func tableLineEnding(doc *markdown.Doc, src string, line int) string {
+	end := doc.LineEnd(line)
+	if end >= len(src) {
+		return ""
+	}
+	switch src[end] {
+	case '\n':
+		if end > doc.LineStart(line) && src[end-1] == '\r' {
+			return "\r\n"
+		}
+		return "\n"
+	case '\r':
+		return "\r"
 	}
 	return ""
 }

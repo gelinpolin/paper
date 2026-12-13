@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,10 +37,19 @@ func (g *decodeGate) decode(data []byte) (*ui.Bitmap, error) {
 
 func (g *decodeGate) open() { g.once.Do(func() { close(g.release) }) }
 
-// signalledPost wraps the refresh Mount installed with a signal, so a test
-// waits for the refresh instead of guessing a frame count. It calls the real
-// callback through: tests exercise the window's own wiring, not a copy of it.
-func signalledPost(t *testing.T, a *App) <-chan struct{} {
+// refreshSignals observes the refresh Mount installed: first is closed when
+// the callback is first called, and calls counts every call. A channel alone
+// cannot count, because a duplicate post would overwrite a buffered signal and
+// look like one.
+type refreshSignals struct {
+	first <-chan struct{}
+	calls *atomic.Int64
+}
+
+// signalledPost wraps the refresh Mount installed with a signal and a counter.
+// It calls the real callback through: tests exercise the window's own wiring,
+// not a copy of it.
+func signalledPost(t *testing.T, a *App) refreshSignals {
 	t.Helper()
 	a.images.mu.Lock()
 	real := a.images.post
@@ -47,15 +57,23 @@ func signalledPost(t *testing.T, a *App) <-chan struct{} {
 	if real == nil {
 		t.Fatal("Mount installed no refresh post")
 	}
-	done := make(chan struct{}, 1)
+	first := make(chan struct{})
+	var once sync.Once
+	calls := new(atomic.Int64)
 	a.images.setPost(func() {
+		calls.Add(1)
 		real()
-		select {
-		case done <- struct{}{}:
-		default:
-		}
+		once.Do(func() { close(first) })
 	})
-	return done
+	return refreshSignals{first: first, calls: calls}
+}
+
+// refreshPending reports whether a posted refresh is waiting, read under the
+// loader's lock so the check races nothing.
+func refreshPending(a *App) bool {
+	a.images.mu.Lock()
+	defer a.images.mu.Unlock()
+	return a.images.posting
 }
 
 // A decode that lands after the image line moved must refresh the latest
@@ -101,7 +119,7 @@ func TestImageDecodeFollowsMovedLine(t *testing.T) {
 	gate.open()
 	a.WaitImages()
 	select {
-	case <-posted:
+	case <-posted.first:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the finished decode never posted its refresh")
 	}
@@ -159,7 +177,7 @@ func TestImageDecodeDoesNotResurrectDeletedLine(t *testing.T) {
 	gate.open()
 	a.WaitImages()
 	select {
-	case <-posted:
+	case <-posted.first:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the finished decode never posted its refresh")
 	}
@@ -209,7 +227,7 @@ func TestImageDecodeUsesLatestDestination(t *testing.T) {
 	gate.open()
 	a.WaitImages()
 	select {
-	case <-posted:
+	case <-posted.first:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the finished decode never posted its refresh")
 	}
@@ -282,16 +300,17 @@ func TestImageDecodeCoalescesOneRefresh(t *testing.T) {
 	a.WaitImages()
 
 	select {
-	case <-posted:
+	case <-posted.first:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the finished decodes never posted a refresh")
 	}
-	select {
-	case <-posted:
-		t.Fatal("a second refresh was posted for the same batch")
-	default:
+	// Every decode has landed and the refresh is still pending. One call is
+	// the coalescing proof: remove the loader's posting guard and each decode
+	// calls the callback, so this reads 3 and the test fails.
+	if got := posted.calls.Load(); got != 1 {
+		t.Fatalf("the batch posted %d refreshes, want 1 (one per decode when the coalescing guard is missing)", got)
 	}
-	if !a.images.posting {
+	if !refreshPending(a) {
 		t.Fatal("no refresh is pending after the decodes")
 	}
 

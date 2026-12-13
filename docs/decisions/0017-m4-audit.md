@@ -39,12 +39,14 @@ decode and asserts the block takes the new file's size. All three drive the
 real coalesced `Context.Post` refresh, not a direct `Apply`.
 
 `TestImageDecodeCoalescesOneRefresh` adds the coalescing evidence directly:
-three decodes finish before any posted refresh runs, and only one refresh is
-posted. The test wraps the callback `Mount` itself installed and calls it
-through, so it exercises the real wiring rather than a copy of it; the wrapper
-only observes. The pending refresh then reads a source edited after the
-decodes, and one frame draws all three pictures on their current lines. The
-per-batch `posting` guard is what makes the three decodes share the post.
+three decodes finish before any posted refresh runs, and the real callback is
+called exactly once. The test wraps the callback `Mount` itself installed and
+calls it through, so it exercises the real wiring rather than a copy of it; the
+wrapper only counts and signals. A counter, not a channel, is the evidence: a
+channel can absorb a duplicate and still look like one call, while the counter
+reads 3 if the per-batch `posting` guard is removed, so the assertion fails
+against that regression. The pending refresh then reads a source edited after
+the decodes, and one frame draws all three pictures on their current lines.
 
 **Decision: keep the full rebuild.** A projection cache would need a source
 version and a precise invalidation rule to be safe; the current cost is
@@ -89,12 +91,14 @@ its own. A selection that contains the **whole** table now copies its cell
 text as TSV: the header and body rows, cells separated by tabs, rows by
 newlines, each cell in the source's spelling (Markdown inside a cell stays as
 written, and CJK is copied as-is). Empty cells are empty fields, a container
-prefix (`> ` or a list marker) is not part of any cell, and rows and the final
-line use the table's own line ending, so pasting separates from what follows.
-The rule is in `editing.RenderedText` through `Doc.Tables()`, so the `editing`
-package stays UI-free and the table layout is untouched. A selection that cuts
-through the table keeps its source bytes, as before, and Cmd+Shift+C is
-byte-exact for every selection.
+prefix (`> ` or a list marker) is not part of any cell, and every row uses the
+table's own first line ending, so CRLF and CR tables stay consistent; the final
+line ending stays when the table has one, so pasting separates from what
+follows. A CRLF or CR table at the end of the source keeps its separator and
+drops only the absent final newline. The rule is in `editing.RenderedText`
+through `Doc.Tables()`, so the `editing` package stays UI-free and the table
+layout is untouched. A selection that cuts through the table keeps its source
+bytes, as before, and Cmd+Shift+C is byte-exact for every selection.
 
 One outcome is **verified, not changed**: a block image's Markdown syntax is
 not a marker in the parse, so rendered copy keeps `![alt](dest)` rather than
@@ -113,8 +117,10 @@ The audit found three real gaps, all fixed without visual change:
    every row shared a name. It now includes the task's own text: the source
    line after the box, trimmed, as in `Done: buy milk`; an empty task keeps
    just `Done`/`Not done`. The checked state, the visual box, the toggle and
-   the projection are unchanged. `TestAccessibilityTasksAndImages` and
-   `TestTaskBoxesReachEditor` pin two tasks with distinct names and states.
+   the projection are unchanged. `TestAccessibilityTasksAndImages`,
+   `TestTaskBoxesReachEditor`, and `TestAccessibilityTaskNameWithoutText` (a
+   task whose text is only U+00A0 or U+2003) pin the names and states, and
+   `TestTaskLabelWithoutText` pins the bare fallback.
 
 The rest of the accessible tree was already sound and is now pinned by tests:
 the status switch is a named pressed button; a block image is a named image
@@ -176,5 +182,6 @@ permission-denied write are manual checks.
 - `internal/shell/images_async_test.go`
 - `internal/shell/rich_copy_test.go`, `internal/editing/copy_test.go`
 - `internal/shell/accessibility_test.go`, `internal/shell/outline_test.go`
+- `internal/shell/task_internal_test.go`
 - `internal/recovery/fault_test.go`, `main_test.go`
 - ADR 0016 for the measured full-rebuild cost; ADR 0013 for image limits.
