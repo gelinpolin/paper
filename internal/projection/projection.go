@@ -67,6 +67,13 @@ type Heading struct {
 	Line, Level int
 }
 
+// Replacement is a range of source hidden from the preview, and the text drawn
+// in its place: a bullet's dot, or nothing for a delimiter.
+type Replacement struct {
+	Start, End int
+	Text       string
+}
+
 // Run is a span of source text drawn in a face of its own: bold, italic or
 // code. Its ranges are source bytes, delimiters included, so the editor can map
 // them onto the text it shows once markers are hidden.
@@ -78,9 +85,9 @@ type Run struct {
 // Result is what a frame shows: the ranges to hide, in document order, the
 // headings to style, and the runs to draw in another face.
 type Result struct {
-	Hidden   []markdown.Range
-	Headings []Heading
-	Runs     []Run
+	Replacements []Replacement
+	Headings     []Heading
+	Runs         []Run
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -100,14 +107,20 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		if revealed(doc, n, sels, mode) {
 			continue
 		}
-		res.Hidden = append(res.Hidden, n.Markers...)
+		text := ""
+		if n.Kind == markdown.Bullet {
+			text = "• "
+		}
+		for _, m := range n.Markers {
+			res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End, Text: text})
+		}
 	}
 	res.Runs = resolveRuns(res.Runs)
-	sort.SliceStable(res.Hidden, func(i, j int) bool {
-		if res.Hidden[i].Start != res.Hidden[j].Start {
-			return res.Hidden[i].Start < res.Hidden[j].Start
+	sort.SliceStable(res.Replacements, func(i, j int) bool {
+		if res.Replacements[i].Start != res.Replacements[j].Start {
+			return res.Replacements[i].Start < res.Replacements[j].Start
 		}
-		return res.Hidden[i].End < res.Hidden[j].End
+		return res.Replacements[i].End < res.Replacements[j].End
 	})
 	return res
 }

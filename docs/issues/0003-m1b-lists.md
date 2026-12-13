@@ -1,6 +1,6 @@
 # M1b — Lists: Drawn Bullets, Ordered Markers, Task Items Left Alone
 
-- Status: **Draft for approval — not created on GitHub.**
+- Status: **Approved 2026-12-13; tracked as [gelinpolin/paper#3](https://github.com/gelinpolin/paper/issues/3).**
 - Milestone: M1
 - Type: feature slice (small)
 - Related: ADR 0004 (reveal), issue #2

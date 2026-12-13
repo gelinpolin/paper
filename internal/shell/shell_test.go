@@ -218,3 +218,20 @@ func TestReload(t *testing.T) {
 		t.Fatalf("status %q", got)
 	}
 }
+
+// The bullet reaches the editor as drawn text, not as a hidden range.
+func TestBulletTextReachesEditor(t *testing.T) {
+	a := newApp(t, "- one\n- two\n")
+	st := a.State()
+	st.Select(len("- one\n- two\n"), len("- one\n- two\n"))
+	a.Apply()
+	rs := st.Replacements()
+	if len(rs) != 2 {
+		t.Fatalf("%d replacements", len(rs))
+	}
+	for _, r := range rs {
+		if r.Text != "• " {
+			t.Fatalf("replacement %+v, want a bullet", r)
+		}
+	}
+}

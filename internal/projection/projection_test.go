@@ -10,7 +10,7 @@ import (
 	"github.com/gelinpolin/paper/internal/projection"
 )
 
-func ranges(rs []markdown.Range) string {
+func ranges(rs []projection.Replacement) string {
 	parts := make([]string, 0, len(rs))
 	for _, r := range rs {
 		parts = append(parts, fmt.Sprintf("%d:%d", r.Start, r.End))
@@ -27,7 +27,7 @@ func TestHidesEveryMarkerWhenNoCaret(t *testing.T) {
 	end := len(fixture)
 	res := projection.Build(d, []projection.Selection{{Anchor: end, Head: end}}, projection.RevealSpan)
 	want := "0:2 11:13 17:19 24:25 27:28 33:34 38:39 44:45 49:53"
-	if got := ranges(res.Hidden); got != want {
+	if got := ranges(res.Replacements); got != want {
 		t.Fatalf("hidden %q, want %q", got, want)
 	}
 }
@@ -48,7 +48,7 @@ func TestRevealModes(t *testing.T) {
 		{projection.RevealBlock, ""},
 	} {
 		t.Run(tc.mode.String(), func(t *testing.T) {
-			if got := ranges(projection.Build(d, sels, tc.mode).Hidden); got != tc.want {
+			if got := ranges(projection.Build(d, sels, tc.mode).Replacements); got != tc.want {
 				t.Fatalf("hidden %q, want %q", got, tc.want)
 			}
 		})
@@ -61,13 +61,13 @@ func TestRevealIsInclusiveAtEdges(t *testing.T) {
 	d := markdown.Parse("**a**")
 	for _, caret := range []int{0, 5} {
 		res := projection.Build(d, []projection.Selection{{Anchor: caret, Head: caret}}, projection.RevealSpan)
-		if len(res.Hidden) != 0 {
-			t.Fatalf("caret %d hid %q", caret, ranges(res.Hidden))
+		if len(res.Replacements) != 0 {
+			t.Fatalf("caret %d hid %q", caret, ranges(res.Replacements))
 		}
 	}
 	// Past the construct, and its markers hide again.
 	res := projection.Build(d, []projection.Selection{{Anchor: 6, Head: 6}}, projection.RevealSpan)
-	if got := ranges(res.Hidden); got != "0:2 3:5" {
+	if got := ranges(res.Replacements); got != "0:2 3:5" {
 		t.Fatalf("caret past the construct hid %q", got)
 	}
 }
@@ -132,7 +132,36 @@ func TestRunsDoNotDependOnReveal(t *testing.T) {
 	if !reflect.DeepEqual(hidden.Runs, shown.Runs) {
 		t.Fatalf("runs changed with the caret: %+v %+v", hidden.Runs, shown.Runs)
 	}
-	if len(hidden.Hidden) == len(shown.Hidden) {
-		t.Fatalf("the caret did not reveal anything: %+v", shown.Hidden)
+	if len(hidden.Replacements) == len(shown.Replacements) {
+		t.Fatalf("the caret did not reveal anything: %+v", shown.Replacements)
 	}
+}
+
+// A plain item's marker becomes a bullet; a task item and an ordered item keep
+// their source, so nothing is hidden that M1 cannot draw.
+func TestBullets(t *testing.T) {
+	const src = "- one\n- [ ] task\n1. ordered\n"
+	res := projection.Build(markdown.Parse(src), nil, projection.RevealSpan)
+	if len(res.Replacements) != 1 {
+		t.Fatalf("replacements %+v", res.Replacements)
+	}
+	r := res.Replacements[0]
+	if r.Start != 0 || r.End != 2 || r.Text != "• " {
+		t.Fatalf("bullet %+v", r)
+	}
+}
+
+// With the caret on one item's line that item's bullet goes, and the other
+// item's stays hidden.
+func TestBulletReveals(t *testing.T) {
+	d := markdown.Parse("- one\n- two\n")
+	on := func(caret, hidden int) {
+		t.Helper()
+		res := projection.Build(d, []projection.Selection{{Anchor: caret, Head: caret}}, projection.RevealSpan)
+		if len(res.Replacements) != 1 || res.Replacements[0].Start != hidden {
+			t.Fatalf("caret %d left %+v; want the bullet at %d hidden", caret, res.Replacements, hidden)
+		}
+	}
+	on(0, 6) // line 0 revealed, line 1 hidden
+	on(6, 0) // line 1 revealed, line 0 hidden
 }

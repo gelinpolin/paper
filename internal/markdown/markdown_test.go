@@ -44,6 +44,8 @@ func TestMarkers(t *testing.T) {
 		{"double backticks", "``a`b``", []string{"code@0:[0:2,5:7]"}},
 		{"link", "[text](https://x)", []string{"link@0:[0:1,5:17]"}},
 		{"bullet", "- item", []string{"bullet@0:[0:2]"}},
+		{"task item keeps its marker", "- [ ] item", nil},
+		{"ordered item keeps its marker", "1. item", nil},
 		{"mixed inline", "A **b** and *c*", []string{"strong@2:[2:4,5:7]", "emphasis@12:[12:13,14:15]"}},
 		{"cjk strong", "**粗体**", []string{"strong@0:[0:2,8:10]"}},
 		{"cjk heading", "# 标题", []string{"heading@0:[0:2]"}},

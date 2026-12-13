@@ -122,9 +122,9 @@ func (a *App) Apply() {
 	}
 	res := projection.Build(doc, selections, a.mode)
 
-	rs := make([]editor.Replacement, 0, len(res.Hidden))
-	for _, h := range res.Hidden {
-		rs = append(rs, editor.Replacement{Start: h.Start, End: h.End})
+	rs := make([]editor.Replacement, 0, len(res.Replacements))
+	for _, r := range res.Replacements {
+		rs = append(rs, editor.Replacement{Start: r.Start, End: r.End, Text: r.Text})
 	}
 	a.st.SetReplacements(rs)
 

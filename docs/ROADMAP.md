@@ -41,7 +41,8 @@ external-change guard): implemented, one manual check left.
       in this MyGo generation: `TokenStyle` has no strikethrough, so `~~x~~` stays source.
 - [x] Links open on Cmd+click for http/https/mailto; lookup and scheme filter tested, the click
       itself pending a manual check.
-- [ ] Ordered lists, and bullets drawn rather than hidden.
+- [x] Ordered lists keep their markers, bullets drawn as `•`, task items left alone until M2
+      (issue #3). List continuation on Enter/Tab is still open.
 - [x] Source mapping and robust selection behavior (byte offsets, hidden-marker stepping).
 - [ ] Basic save (done), external modification warning (done) and recovery baseline (not started).
 

@@ -6,11 +6,11 @@
 ## Session
 
 - Date/time: 2026-12-13 (Asia/Shanghai), continued after an interrupted visual check
-- Agent role: Developer, implementing issue #2 (M1a)
+- Agent role: Developer, implementing issue #2 (M1a) and issue #3 (M1b)
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
-- Related Issue / PR: [gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2); #1 (M0)
-  is closed
+- Related Issue / PR: [#2](https://github.com/gelinpolin/paper/issues/2) (open for its manual
+  click check); [#3](https://github.com/gelinpolin/paper/issues/3) and #1 are closed
 
 ## Outcome
 
@@ -24,6 +24,8 @@
     `CanSave` refuses a file that changed or was removed, `Save` leaves it untouched, and
     `Cmd+Shift+R` reloads through `Buffer.Reset` when the buffer has no unsaved edits.
   - Screenshot evidence in `docs/images/m1a-faces.png`.
+  - M1b: a plain item's marker draws `• ` (with its space), an ordered item keeps `1.`, and a task
+    item keeps `- [ ]` until M2 draws a check box. Screenshot `docs/images/m1b-lists.png`.
 - Partially completed: AC-5's actual Cmd+click (needs a browser and a human).
 - Not started: the rest of M1 — ordered lists, drawn bullets, recovery, copy filter.
 
@@ -35,7 +37,8 @@
   - `internal/document/document.go` (+ test): file state, `CanSave`, `Reload`
   - `internal/shell/shell.go` (+ `token_test.go`, `shell_test.go`): language, highlighter,
     link opening, reload, status
-  - `docs/decisions/0005-inline-faces.md` (new), `docs/images/m1a-faces.png` (new)
+  - `docs/decisions/0005-inline-faces.md` (new), `docs/images/m1a-faces.png` (new),
+    `docs/images/m1b-lists.png` (new)
   - `docs/ARCHITECTURE.md`, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands run (results):
   - `go build ./...` → clean
@@ -71,8 +74,8 @@
 
 ## Exact Next Action
 
-Cmd+click a `[text](https://…)` link in `go run . some.md`, confirm a browser opens, then close #2
-and plan the rest of M1: ordered lists, drawn bullets, recovery, and the copy filter decision.
+Cmd+click a `[text](https://…)` link in `go run . some.md` to close #2, then plan M1c: list
+continuation on Enter/Tab, crash recovery, and the copy-filter decision.
 
 ## Work Lock
 

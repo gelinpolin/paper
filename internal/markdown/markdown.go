@@ -153,9 +153,10 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 	d.nodes = append(d.nodes, n)
 }
 
-// bullet records the marker of an item, up to its first block.
+// bullet records the marker of an item, up to its first block. A task item
+// keeps its marker: M1 has no check box to draw in its place.
 func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
-	if b.Start >= len(d.src) {
+	if b.Task != parser.NoTask || b.Start >= len(d.src) {
 		return
 	}
 	switch d.src[b.Start] {

@@ -14,10 +14,11 @@
 
 ## Current Status
 
-- Overall phase: **M1a implemented** — inline faces, link opening, external-change guard.
+- Overall phase: **M1b implemented** — drawn bullets, ordered markers untouched, task items left
+  alone.
 - Active milestone: M1 — Core Markdown editing.
-- Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open; 7 of 8
-  acceptance criteria verified; AC-5's Cmd+click needs a manual check). #1 is closed.
+- Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
+  manual Cmd+click check); #3 is closed, #1 is closed.
 - Active branch: `main`.
 - Working tree: implementation committed; see `docs/HANDOFF.md`.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -85,10 +86,21 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-7 status + reload | done (`TestSaveRefusesWhenFileChanged`, `TestReload`) |
 | AC-8 regression | done: build, vet, gofmt, all tests clean; no new direct dependency |
 
+## Acceptance status for issue #3 (M1b)
+
+| AC | Status |
+|---|---|
+| AC-1 drawn bullet, task item untouched | done (`TestBullets`, `TestBulletTextReachesEditor`) |
+| AC-2 ordered markers untouched | done (`TestMarkers` ordered case, `TestBullets`) |
+| AC-3 reveal | done (`TestBulletReveals`) |
+| AC-4 buffer unchanged by a shorter text | done (projection never edits; `TestApplyRebuildsFromSource`) |
+| AC-5 regression | done: build, vet, gofmt, full suite |
+| AC-6 screenshot | done, `docs/images/m1b-lists.png` |
+
 ## Next Action
 
-Have a human run `go run . some.md`, Cmd+click a `[text](https://…)` link, and confirm a browser
-opens (AC-5); then close #2 and plan the rest of M1 (ordered lists, recovery, copy filter).
+Have a human Cmd+click a link to close #2, then plan M1c: list continuation on Enter/Tab,
+crash recovery, and the copy-filter decision.
 
 ## Blockers / Unknowns
 
