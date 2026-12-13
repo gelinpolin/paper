@@ -78,14 +78,13 @@ func TestTaskCheckboxClickTogglesSource(t *testing.T) {
 	}
 	toggle("Done", "- [ ] task\n", false)
 
-	// One click is one undo step, and the keyboard's undo redraws the box:
-	// no stale tick or label survives.
+	// One click is one undo step, and one frame after the keyboard's undo the
+	// box is redrawn: no stale tick or label survives.
 	if err := tr.Click("Not done"); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
 	tr.Key(ui.Cmd, ui.KeyZ)
-	tr.Frame()
 	tr.Frame()
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("one Cmd+Z left %q, want %q", got, src)
