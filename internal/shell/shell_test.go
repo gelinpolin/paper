@@ -140,12 +140,14 @@ func TestApplyRebuildsFromSource(t *testing.T) {
 // Copy takes the source bytes, markers included: a replacement hides text
 // without removing it from the buffer. ADR 0004 records the decision this
 // leaves open for M1, when copied text may need to lose its markers.
-func TestCopyCarriesSourceMarkers(t *testing.T) {
+// The buffer's selection is source, markers included; what Copy puts on the
+// clipboard is decided in ADR 0007 and covered by TestCopyFiltered.
+func TestSelectionHoldsSource(t *testing.T) {
 	a := newApp(t, "A **bold** word.\n")
 	st := a.State()
 	st.Select(2, 10)
 	if got := st.SelectedText(); got != "**bold**" {
-		t.Fatalf("copied %q", got)
+		t.Fatalf("selection %q", got)
 	}
 }
 

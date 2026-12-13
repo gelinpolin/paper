@@ -6,11 +6,11 @@
 ## Session
 
 - Date/time: 2026-12-13 (Asia/Shanghai), continued after an interrupted visual check
-- Agent role: Developer, implementing issues #2 (M1a), #3 (M1b), #4 (M1c) and #5 (M1d)
+- Agent role: Developer, implementing issues #2 (M1a), #3 (M1b), #4 (M1c), #5 (M1d) and #6 (M1e)
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
-- Related Issue / PR: [#2](https://github.com/gelinpolin/paper/issues/2) (open for its manual
-  click check); #5, #4, #3 and #1 are closed
+- Related Issue / PR: [#2](https://github.com/gelinpolin/paper/issues/2) (open for its retry with
+  the status line); #6, #5, #4, #3 and #1 are closed
 
 ## Outcome
 
@@ -39,6 +39,10 @@
     confirmed in the status bar ("Opening <url>"). MyGo's Ctrl+hover underline is word-based by
     design (`input.go` `linkAt` uses `wordAt`); a click anywhere in the link's source range still
     opens the whole destination, because `markdown.LinkAt` tests the node's range.
+  - M1e: Cmd+C copies the selection as the preview shows it (constructs wholly inside lose their
+    markers, a bullet becomes `• `), Cmd+Shift+C copies source, the edit menu's Copy follows, and an
+    empty selection still copies whole lines. ADR 0007; limits: cut stays source, multi-cursor copy
+    takes only the primary selection.
 - Completed: the link click path, proven by an integration test over the owner's fixture.
 - Not started: the rest of M1 — ordered lists, drawn bullets, recovery, copy filter.
 
@@ -94,9 +98,8 @@
 
 ## Exact Next Action
 
-Decide the copy filter (ADR 0004's open question): Cmd+C copying rendered text or source bytes.
-Then the manual checks outstanding: Cmd+click a link (#2), and a crash-recovery pass (edit, kill
-the app, reopen).
+Start M2 (structural Markdown): code blocks, tables and images as blocks with stand-ins. The
+outstanding manual check is the link click retry on #2 with the new status line.
 
 ## Work Lock
 

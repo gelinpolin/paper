@@ -14,8 +14,8 @@
 
 ## Current Status
 
-- Overall phase: **M1d implemented** — crash-recovery sidecar; Enter continuation is the
-  editor's (ADR 0006).
+- Overall phase: **M1e implemented** — copy filters rendered text; source copy on Cmd+Shift+C
+  (ADR 0007).
 - Active milestone: M1 — Core Markdown editing.
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
   manual Cmd+click check); #5, #4, #3 and #1 are closed. Next: the copy-filter decision.
@@ -108,6 +108,16 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-5 save discards | done — `App.Save` calls the keeper's `Discard` |
 | AC-6 file untouched | done — `TestKeeperWritesAndClears` asserts the .md bytes stay as they were |
 | AC-7 regression | done: full suite, boundary test holds (`recovery` imports only `editor`) |
+
+## M1e — copy filter (ADR 0007)
+
+| Check | Status |
+|---|---|
+| Cmd+C copies rendered text | done (`TestCopyFiltered`): `**bold**` → `bold` |
+| Partial selection keeps syntax | done (`TestCopyPartialConstruct`): `**bo` |
+| Cmd+Shift+C copies source | done (`TestCopyFiltered`) |
+| Menu Copy follows | done through the `InputCommand` path (same function) |
+| Cut unchanged | source in M1, recorded in ADR 0007 |
 
 Not verified by hand: the launch wiring (`startRecovery` in `main.go`) — it needs a real crash or a
 manually planted copy; unit tests cover the store, the keeper and restore.
