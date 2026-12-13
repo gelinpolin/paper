@@ -39,6 +39,45 @@ func TestTokenRuns(t *testing.T) {
 	}
 }
 
+// AC-1: the projection hides a strong's delimiters, and the token fed by its
+// run still ends at the construct's source end, so the editor's face covers
+// exactly the text it shows.
+func TestTokenEndSurvivesHiddenMarkers(t *testing.T) {
+	const src = "A **bold** word."
+	doc := markdown.Parse(src)
+	res := projection.Build(doc, nil, projection.RevealSpan)
+
+	hidden := make(map[int]bool)
+	for _, r := range res.Replacements {
+		if r.Text == "" {
+			hidden[r.Start] = true
+		}
+	}
+	if !hidden[2] || !hidden[8] {
+		t.Fatalf("the strong's delimiters are not hidden: %+v", res.Replacements)
+	}
+
+	perLine := lineRuns(doc, res.Runs)
+	if len(perLine) != 1 || len(perLine[0]) != 1 {
+		t.Fatalf("runs %+v", perLine)
+	}
+	const constructEnd = 10 // "A **bold**" ends at byte 10: the strong's source end
+	if r := perLine[0][0]; r.Start != 2 || r.End != constructEnd {
+		t.Fatalf("run %+v, want source bytes 2..%d", r, constructEnd)
+	}
+
+	tokens := tokenRuns(nil, src, perLine[0])
+	end := -1
+	for _, tok := range tokens {
+		if tok.Kind == editor.TokenStrong {
+			end = tok.End
+		}
+	}
+	if end != constructEnd {
+		t.Fatalf("tokens %+v, want a strong token ending at %d", tokens, constructEnd)
+	}
+}
+
 // A run that crosses a line becomes one run per line, counted from the line's
 // first byte, which is what a token of a line counts from.
 func TestLineRuns(t *testing.T) {
