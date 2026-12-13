@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
@@ -21,7 +23,9 @@ func main() {
 		log.Fatal(err)
 	}
 	app := shell.New(doc)
+	var keeper *recovery.Keeper
 	mygo.App.WhenReady(func() {
+		keeper = startRecovery(app, doc)
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:   title(doc),
 			Width:   900,
@@ -32,6 +36,41 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+	if keeper != nil {
+		keeper.Stop()
+	}
+}
+
+// startRecovery restores the copy of unsaved edits a previous run left, when
+// the file is still the one it was made from, and starts writing a new copy
+// while the buffer is dirty. It returns nil when there is nothing to recover.
+func startRecovery(app *shell.App, doc *document.Document) *recovery.Keeper {
+	path := doc.Path()
+	if path == "" {
+		return nil
+	}
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		app.SetStatus("Recovery unavailable: " + err.Error())
+		return nil
+	}
+	store, err := recovery.New(filepath.Join(dir, "recovery"))
+	if err != nil {
+		app.SetStatus("Recovery unavailable: " + err.Error())
+		return nil
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	key := recovery.Key(path)
+	if recovery.Restore(store, key, doc.Buffer(), path) {
+		app.SetStatus("Restored unsaved changes")
+	}
+	k := recovery.NewKeeper(store, key, doc.Buffer(), path)
+	k.OnError(func(err error) { app.SetStatus("Recovery failed: " + err.Error()) })
+	k.Start()
+	app.SetOnSaved(k.Discard)
+	return k
 }
 
 func open(args []string) (*document.Document, error) {

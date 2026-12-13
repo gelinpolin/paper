@@ -18,61 +18,9 @@ func inputApp(t *testing.T, src string) *App {
 }
 
 var (
-	enter    = editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyEnter}
 	tab      = editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyTab}
 	shiftTab = editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyTab, Mods: ui.Shift}
 )
-
-func TestEnterContinuesList(t *testing.T) {
-	a := inputApp(t, "- a")
-	a.State().Select(3, 3)
-	if !a.onInput(enter) {
-		t.Fatal("Enter was not taken")
-	}
-	if got := a.Document().Buffer().String(); got != "- a\n- " {
-		t.Fatalf("buffer %q", got)
-	}
-	if p := a.State().CursorPos(); p.Line != 1 || p.Col != 2 {
-		t.Fatalf("caret at %+v", p)
-	}
-}
-
-func TestEnterOnEmptyItemEndsList(t *testing.T) {
-	a := inputApp(t, "- ")
-	a.State().Select(2, 2)
-	if !a.onInput(enter) {
-		t.Fatal("Enter was not taken")
-	}
-	if got := a.Document().Buffer().String(); got != "" {
-		t.Fatalf("buffer %q", got)
-	}
-	if p := a.State().CursorPos(); p.Line != 0 || p.Col != 0 {
-		t.Fatalf("caret at %+v", p)
-	}
-}
-
-func TestEnterLeavesOtherLines(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		src  string
-		sel  editor.Selection
-	}{
-		{"paragraph", "hello", editor.Selection{Anchor: 5, Head: 5}},
-		{"selection in item", "- a", editor.Selection{Anchor: 2, Head: 3}},
-		{"before the marker", "- a", editor.Selection{Anchor: 0, Head: 0}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := inputApp(t, tc.src)
-			a.State().SetSelections(tc.sel)
-			if a.onInput(enter) {
-				t.Fatal("Enter was taken")
-			}
-			if got := a.Document().Buffer().String(); got != tc.src {
-				t.Fatalf("buffer %q", got)
-			}
-		})
-	}
-}
 
 func TestTabIndentsAndOutdents(t *testing.T) {
 	a := inputApp(t, "- a")
@@ -106,19 +54,53 @@ func TestTabLeavesParagraphs(t *testing.T) {
 	}
 }
 
-func TestListCommandIsOneUndoStep(t *testing.T) {
+// The editor's Markdown newline already continues lists, clears an empty item
+// and increments numbers. The app does not reimplement it: it installs a
+// language named "Markdown", which is what that path checks.
+func TestEditorContinuesLists(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		src   string
+		caret int
+		want  string
+		line  int
+		col   int
+	}{
+		{"bullet", "- a", 3, "- a\n- ", 1, 2},
+		{"ordered", "1. a", 4, "1. a\n2. ", 1, 3},
+		{"parenthesis", "2) a", 4, "2) a\n3) ", 1, 3},
+		{"nested", "  - a", 5, "  - a\n  - ", 1, 4},
+		{"cjk", "- 中", 5, "- 中\n- ", 1, 2},
+		{"empty ends the list", "- ", 2, "", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := inputApp(t, tc.src)
+			a.State().Select(tc.caret, tc.caret)
+			a.State().Run(editor.Newline)
+			if got := a.Document().Buffer().String(); got != tc.want {
+				t.Fatalf("buffer %q, want %q", got, tc.want)
+			}
+			if p := a.State().CursorPos(); p.Line != tc.line || p.Col != tc.col {
+				t.Fatalf("caret %+v, want line %d col %d", p, tc.line, tc.col)
+			}
+		})
+	}
+}
+
+func TestLanguageIsNamedMarkdown(t *testing.T) {
+	a := inputApp(t, "x")
+	if lang := a.Document().Buffer().Language(); lang == nil || lang.Name != "Markdown" {
+		t.Fatalf("language %+v; the editor's list continuation checks the name", lang)
+	}
+}
+
+func TestContinuationIsOneUndoStep(t *testing.T) {
 	a := inputApp(t, "- a")
 	a.State().Select(3, 3)
-	a.onInput(enter)
+	a.State().Run(editor.Newline)
 	buf := a.Document().Buffer()
-	if !buf.CanUndo() {
-		t.Fatal("no undo step")
-	}
 	buf.Undo()
 	if got := buf.String(); got != "- a" {
 		t.Fatalf("one undo left %q", got)
-	}
-	if buf.CanUndo() {
-		t.Fatal("more than one undo step")
 	}
 }

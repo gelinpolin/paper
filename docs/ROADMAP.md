@@ -43,10 +43,10 @@ external-change guard): implemented, one manual check left.
       itself pending a manual check.
 - [x] Ordered lists keep their markers, bullets drawn as `•`, task items left alone until M2
       (issue #3).
-- [x] List continuation on Enter (bullet/ordered/nested, empty item ends the list) and indentation
-      on Tab/Shift+Tab (issue #4).
+- [x] List continuation on Enter comes from the editor itself; paper only names its language
+      "Markdown" (ADR 0006). Tab/Shift+Tab move an item by two spaces (issue #4).
 - [x] Source mapping and robust selection behavior (byte offsets, hidden-marker stepping).
-- [ ] Basic save (done), external modification warning (done) and recovery baseline (not started).
+- [x] Basic save, external modification warning, and a crash-recovery sidecar (issue #5).
 
 ## M2 — Structural Markdown
 

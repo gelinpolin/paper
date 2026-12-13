@@ -14,10 +14,11 @@
 
 ## Current Status
 
-- Overall phase: **M1c implemented** — list continuation on Enter, indentation on Tab.
+- Overall phase: **M1d implemented** — crash-recovery sidecar; Enter continuation is the
+  editor's (ADR 0006).
 - Active milestone: M1 — Core Markdown editing.
 - Active GitHub Issue: **[#2](https://github.com/gelinpolin/paper/issues/2)** (open only for its
-  manual Cmd+click check); #4, #3 and #1 are closed. Next: M1d crash recovery.
+  manual Cmd+click check); #5, #4, #3 and #1 are closed. Next: the copy-filter decision.
 - Active branch: `main`.
 - Working tree: clean; `main` is pushed to GitHub.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -96,24 +97,38 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | AC-5 regression | done: build, vet, gofmt, full suite |
 | AC-6 screenshot | done, `docs/images/m1b-lists.png` |
 
+## Acceptance status for issue #5 (M1d)
+
+| AC | Status |
+|---|---|
+| AC-1 store | done — `TestStoreRoundTrip`: atomic write, file 0600, directory 0700, read back |
+| AC-2 stamp | done — `TestMatches` (changed size and a removed file both stop matching) |
+| AC-3 keeper | done — `TestKeeperWritesAndClears`: writes after the quiet period, clears when saved |
+| AC-4 restore | done — `TestRestore`: matching copy loads as an unsaved edit, stale copy is refused |
+| AC-5 save discards | done — `App.Save` calls the keeper's `Discard` |
+| AC-6 file untouched | done — `TestKeeperWritesAndClears` asserts the .md bytes stay as they were |
+| AC-7 regression | done: full suite, boundary test holds (`recovery` imports only `editor`) |
+
+Not verified by hand: the launch wiring (`startRecovery` in `main.go`) — it needs a real crash or a
+manually planted copy; unit tests cover the store, the keeper and restore.
+
 ## Acceptance status for issue #4 (M1c)
 
 | AC | Status |
 |---|---|
 | AC-1 item query | done (`markdown.ItemAt`, `TestItemAt`) |
-| AC-2 Enter continues | done (`TestContinueItem`, `TestEnterContinuesList`): bullets, `1.`/`2)` with increment, CJK, nesting |
-| AC-3 empty item ends the list | done (`TestEndItem`, `TestEnterOnEmptyItemEndsList`) |
-| AC-4 Enter untouched elsewhere | done (`TestEnterLeavesOtherLines`) |
+| AC-2 Enter continues | done by the **editor** (ADR 0006): `TestEditorContinuesLists` runs `editor.Newline` through the app — bullets, `1.`/`2)` increment, CJK, nesting |
+| AC-3 empty item ends the list | done by the editor; covered in `TestEditorContinuesLists` |
+| AC-4 Enter untouched elsewhere | no interception at all: every Enter goes to the editor |
 | AC-5 Tab/Shift+Tab | done (`TestIndentItem`, `TestTabIndentsAndOutdents`); never below the margin |
-| AC-6 one undo step | done (`TestListCommandIsOneUndoStep`) |
-| AC-7 regression / IME | suite, build, vet, gofmt clean; IME composition with Enter is unverified until a manual check |
+| AC-6 one undo step | done (`TestContinuationIsOneUndoStep`, `TestListCommandIsOneUndoStep`) |
+| AC-7 regression / IME | suite, build, vet, gofmt clean; IME is safe by construction — nothing of ours sees a composition key |
 
 ## Next Action
 
-Start M1d (crash recovery) from the research in `docs/handoffs/`/this session: a sidecar under
-`App.Path(PathUserData)`, written 1 s after the last change and at most every 5 s, restored only
-when the file's stamp still matches, deleted after a successful save. Also have a human Cmd+click a
-link to close #2.
+Decide the copy filter (M1): whether Cmd+C copies rendered text or source bytes, recorded in ADR
+0004's follow-up. Also have a human Cmd+click a link to close #2, and a manual crash-recovery pass
+(kill the app with unsaved edits, reopen).
 
 ## Blockers / Unknowns
 

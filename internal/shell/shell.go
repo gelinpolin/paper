@@ -42,6 +42,9 @@ type App struct {
 	// thread, so they need no lock.
 	parsed *markdown.Doc
 	runs   [][]projection.Run
+
+	// onSaved runs after a successful save, for the recovery copy to discard.
+	onSaved func()
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -69,6 +72,12 @@ func (a *App) Document() *document.Document { return a.doc }
 
 // Status returns the message the status bar shows.
 func (a *App) Status() string { return a.status.Get() }
+
+// SetStatus shows a message in the status bar.
+func (a *App) SetStatus(msg string) { a.status.Set(msg) }
+
+// SetOnSaved sets what runs after a successful save.
+func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 
 // Mount builds the window's view. It runs once: the editor is a retained
 // element, and the projection is an effect that runs again when the text or
@@ -185,6 +194,9 @@ func (a *App) Save() {
 		return
 	}
 	a.status.Set("Saved")
+	if a.onSaved != nil {
+		a.onSaved()
+	}
 }
 
 // Reload reads the file again, refusing when the buffer has unsaved edits,

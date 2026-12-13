@@ -6,11 +6,11 @@
 ## Session
 
 - Date/time: 2026-12-13 (Asia/Shanghai), continued after an interrupted visual check
-- Agent role: Developer, implementing issues #2 (M1a), #3 (M1b) and #4 (M1c)
+- Agent role: Developer, implementing issues #2 (M1a), #3 (M1b), #4 (M1c) and #5 (M1d)
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
 - Related Issue / PR: [#2](https://github.com/gelinpolin/paper/issues/2) (open for its manual
-  click check); #4, #3 and #1 are closed
+  click check); #5, #4, #3 and #1 are closed
 
 ## Outcome
 
@@ -26,10 +26,14 @@
   - Screenshot evidence in `docs/images/m1a-faces.png`.
   - M1b: a plain item's marker draws `• ` (with its space), an ordered item keeps `1.`, and a task
     item keeps `- [ ]` until M2 draws a check box. Screenshot `docs/images/m1b-lists.png`.
-  - M1c: Enter on an item starts the next item (bullet, `1.`/`2)` with increment, nesting and
-    indentation kept); Enter on an empty item ends the list; Tab/Shift+Tab indent and outdent by
-    two spaces; each is one undo step. Enter elsewhere, a selection, and non-item lines pass to the
-    editor untouched.
+  - M1c: Enter continuation turned out to be **the editor's** `markdownNewline`, which runs because
+    the app's language is named "Markdown". The duplicate code (ContinueItem, EndItem) was removed
+    and the behavior is pinned by tests that run `editor.Newline` through the app (ADR 0006).
+    Tab/Shift+Tab indentation of an item stays ours: the editor's Tab inserts at the caret instead.
+  - M1d: a recovery sidecar under `mygo.App.Path(mygo.PathUserData)/recovery`, written by a keeper
+    goroutine 1 s after the last edit and at most every 5 s, restored at launch only when the file's
+    size and mtime still match, and discarded after a successful save. The .md is never written by
+    recovery.
 - Partially completed: AC-5's actual Cmd+click (needs a browser and a human).
 - Not started: the rest of M1 — ordered lists, drawn bullets, recovery, copy filter.
 
@@ -38,14 +42,16 @@
 - Files changed:
   - `internal/markdown/markdown.go` (+ test): link destination on the node, `LinkAt`
   - `internal/markdown/item.go` (+ test): `ItemAt` — marker, indentation, content start, emptiness
-  - `internal/editing/list.go` (+ test): `ContinueItem`, `EndItem`, `IndentItem`
-  - `internal/shell/input.go` (+ test): `OnInput` for Enter and Tab on a list item
+  - `internal/editing/list.go` (+ test): `IndentItem` (Enter continuation was removed)
+  - `internal/shell/input.go` (+ test): `OnInput`, Tab only, on an item's line
+  - `internal/recovery/recovery.go` (+ test): store, stamp, restore, keeper
+  - `main.go`: recovery startup, restore before the window, keeper stopped after `Run`
   - `internal/projection/projection.go` (+ test): runs, nested-run resolution
   - `internal/document/document.go` (+ test): file state, `CanSave`, `Reload`
   - `internal/shell/shell.go` (+ `token_test.go`, `shell_test.go`): language, highlighter,
     link opening, reload, status
-  - `docs/decisions/0005-inline-faces.md` (new), `docs/images/m1a-faces.png` (new),
-    `docs/images/m1b-lists.png` (new)
+  - `docs/decisions/0005-inline-faces.md`, `docs/decisions/0006-list-continuation.md` (new),
+    `docs/images/m1a-faces.png`, `docs/images/m1b-lists.png` (new)
   - `docs/ARCHITECTURE.md`, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands run (results):
   - `go build ./...` → clean
@@ -82,12 +88,9 @@
 
 ## Exact Next Action
 
-Start M1d, the crash-recovery baseline. The research (this session) recommends an app-owned sidecar
-under `App.Path(PathUserData)` — directory 0700, files 0600, a stamp of the original's size and
-mtime — written 1 s after the last change and at most every 5 s, restored only when the original's
-stamp still matches, and deleted after a successful save. MyGo's own `Documents[T]` autosave is
-*not* adopted: it writes the user's .md itself and would displace paper's atomic save. The manual
-Cmd+click for #2 is still outstanding.
+Decide the copy filter (ADR 0004's open question): Cmd+C copying rendered text or source bytes.
+Then the manual checks outstanding: Cmd+click a link (#2), and a crash-recovery pass (edit, kill
+the app, reopen).
 
 ## Work Lock
 

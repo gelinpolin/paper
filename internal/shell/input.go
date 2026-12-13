@@ -7,47 +7,20 @@ import (
 	"github.com/gelinpolin/paper/internal/editing"
 )
 
-// onInput takes Enter and Tab on a list item's line, and leaves every other
-// input to the editor: a paragraph's Enter, a selection's Tab, IME input and
-// pointer events all pass through untouched.
+// onInput takes Tab on a list item's line, so the item moves instead of a tab
+// being typed at the caret. Enter is left to the editor, whose Markdown newline
+// already continues lists and clears an empty item, and so is every other key.
 func (a *App) onInput(ev editor.InputEvent) bool {
-	if ev.Kind != editor.InputKeyDown {
+	if ev.Kind != editor.InputKeyDown || ev.Key != ui.KeyTab {
 		return false
 	}
-	switch ev.Key {
-	case ui.KeyEnter:
-		if ev.Mods == 0 {
-			return a.continueList()
-		}
-	case ui.KeyTab:
-		switch ev.Mods {
-		case 0:
-			return a.indentList(1)
-		case ui.Shift:
-			return a.indentList(-1)
-		}
+	switch ev.Mods {
+	case 0:
+		return a.indentList(1)
+	case ui.Shift:
+		return a.indentList(-1)
 	}
 	return false
-}
-
-// continueList starts the next item when the caret is in a list item with no
-// selection, and ends the list when the item is empty. It reports whether it
-// took the key.
-func (a *App) continueList() bool {
-	sel := a.st.Selection()
-	if !sel.Empty() || a.parsed == nil {
-		return false
-	}
-	it, ok := a.parsed.ItemAt(a.st.CursorPos().Line)
-	if !ok || sel.Head < it.ContentStart {
-		return false
-	}
-	if it.Empty {
-		a.st.SetSelections(editing.EndItem(a.doc.Buffer(), it))
-		return true
-	}
-	a.st.SetSelections(editing.ContinueItem(a.doc.Buffer(), sel, it))
-	return true
 }
 
 // indentList moves the item's line one level in or out, when the caret is on
