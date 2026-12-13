@@ -10,18 +10,18 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after the Typora-aligned quote/task pass merged as `324b901`.
+- Last verified: 2026-12-14, after Markdown kernel K2a (block images) merged as `777d208`.
 
 ## Current Status
 
 - Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b), the first Markdown kernel
-  slice K1 and the Typora-aligned quote/task pass are merged; images and the inline/media kernel
-  (K2) are next.
+  slice K1, the Typora-aligned quote/task pass and kernel K2a (block images) are merged; K2b
+  (HTML block/inline and hard breaks) is next.
 - Active milestone: M1 closed out; M2 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
-  `feat/markdown-kernel-1` and `feat/typora-quote-task` branches are merged.
+  `feat/markdown-kernel-1`, `feat/typora-quote-task` and `feat/k2-images` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -135,6 +135,29 @@ copy/reveal/definition and quote/task rules. Screenshots (headless `ui.Tester`):
 `docs/images/markdown-kernel-k1.png` (pre-Typora K1, text bars and glyphs) and
 `docs/images/typora-quote-task.png` (the border and real check boxes).
 
+## Markdown kernel K2a — block images
+
+Status: merged 2026-12-14 (`777d208`); reviewed (code approved; the review items were an ADR
+addendum and a reproducible screenshot).
+
+| Check | Status |
+|---|---|
+| image node | exact range, decoded alt, destination and title; no MyGo type escapes (`internal/markdown/image.go`) |
+| block candidate | one-line paragraph with only one image, or one link wrapping only that image; leading spaces allowed; inline/multi-line/quote/list/heading/table images stay source |
+| projection | hidden whole line plus `projection.Image`; line-granular reveal; source unchanged; no overlap with rules/tables/quotes/tasks |
+| resolution | relative to the document directory; absolute paths; `data:` base64; local PNG/JPEG/GIF; missing/unreadable/remote/no-doc-path placeholders with alt; no network |
+| loader | one worker off the UI thread, cache by resolved identity, one coalesced `Context.Post` refresh, failures cached; no frame reads/decodes; closed on window cleanup |
+| render | centered `ui.Image` at bitmap size, max 640 DIPs, aspect preserved, 96 DIP placeholder, non-interactive so a click reveals the source line |
+| tests | generated PNG/JPEG/data/missing/CJK, off-UI blocking decoder, decode-once cache, aspect/symmetry pixels, reveal/click-through, CRLF/last-line, screenshot |
+| docs | ADR 0013, this snapshot, `docs/images/k2-image.png` |
+
+Limits: an image title is not shown (the fixture's hover-title is K2b); a picture wider than a
+narrow window is clipped, not re-fit; inline images mixed with text remain source; reference-style
+images are promoted like inline ones; percent-encoded local paths are not decoded; the cache is
+process-lifetime and keyed by destination (an overwritten file needs a restart); a linked image's
+destination is recorded but clicking the picture does not open it; very large images decode at full
+size. See ADR 0013.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -207,10 +230,8 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Markdown kernel K2, inline/media: project images (`![alt](src)`, parsed but not projected), HTML
-blocks/inline, hard breaks and the remaining inline gaps; add the image block (a `ui.Image` under
-the image line, relative path resolved against the document directory, decoded off the main thread
-and cached by path). Keep the same source-first contract and `all-features.md` corpus. After K2,
+Markdown kernel K2b: HTML block/inline and hard breaks (two trailing spaces or `\`), then the
+remaining inline gaps; keep the same source-first contract and `all-features.md` corpus. After K2b,
 finish M2's find/replace and outline.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
@@ -241,7 +262,10 @@ unchanged). Close #9 after the latter passes.
   four-space `>` line inside a list item is literal content; a quote in a task item has no
   continuation pad; a definition on a list item's first line is not detected; an item whose first
   block is a fence/table loses its bullet/box to the whole-line marker.
-- Images are parsed but not projected; they stay source until K2/M2c.
+- **K2a image limits** (non-blocking): no title tooltip; narrow windows clip a wide picture instead
+  of re-fitting; inline images mixed with text and images in quotes/lists/headings/tables stay
+  source; reference-style images are promoted; percent-encoded paths are not decoded; the cache is
+  process-lifetime/destination-keyed; a linked picture does not open its link; full-size decode.
 
 ## Last Session Handoff
 

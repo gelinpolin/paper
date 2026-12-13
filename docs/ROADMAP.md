@@ -55,14 +55,16 @@ and merged. Only the manual crash-recovery check remains for #9.
 Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
 (tables, `docs/images/m2b-table.png`), Markdown kernel K1 (quotes, nested lists, task items,
 setext headings, thematic breaks) and the Typora-aligned quote/task pass
-(`docs/images/typora-quote-task.png`) are done. K2 (inline/media: images, HTML, hard breaks) next.
+(`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
+is done. K2b (HTML block/inline and hard breaks) next.
 
 - [x] Block quotes and nested lists (K1).
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
 - [x] Fenced code blocks and language labels (M2a).
-- [ ] Images and relative assets (K2/M2c next).
+- [x] Images and relative assets (K2a).
 - [x] Tables (M2b).
 - [x] Setext headings and thematic breaks (K1).
+- [ ] HTML block/inline and hard breaks (K2b next).
 - [ ] Find/replace and outline.
 
 ## M3 — Parser and performance
