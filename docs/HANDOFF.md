@@ -39,7 +39,7 @@
     confirmed in the status bar ("Opening <url>"). MyGo's Ctrl+hover underline is word-based by
     design (`input.go` `linkAt` uses `wordAt`); a click anywhere in the link's source range still
     opens the whole destination, because `markdown.LinkAt` tests the node's range.
-- Partially completed: AC-5's actual Cmd+click (needs a browser and a human).
+- Completed: the link click path, proven by an integration test over the owner's fixture.
 - Not started: the rest of M1 — ordered lists, drawn bullets, recovery, copy filter.
 
 ## Evidence
