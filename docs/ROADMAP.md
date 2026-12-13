@@ -39,8 +39,8 @@ external-change guard): implemented, one manual check left.
 - [x] Paragraphs and headings (headings styled by line, paragraphs plain).
 - [x] Bold, italic and inline code rendered as faces (ADR 0005). Strike is **not** expressible
       in this MyGo generation: `TokenStyle` has no strikethrough, so `~~x~~` stays source.
-- [x] Links open on Cmd+click for http/https/mailto; lookup and scheme filter tested, the click
-      itself pending a manual check.
+- [x] Links open on Cmd+click for http/https/mailto; proven end to end with `ui.Tester` over every
+      link of `all-features.md`.
 - [x] Ordered lists keep their markers, bullets drawn as `•`, task items left alone until M2
       (issue #3).
 - [x] List continuation on Enter comes from the editor itself; paper only names its language

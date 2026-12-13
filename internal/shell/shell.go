@@ -227,6 +227,7 @@ func (a *App) openLink(offset int) {
 	}
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
+		a.status.Set("Opening " + url)
 		return
 	}
 	a.status.Set("Not opened: " + dest)

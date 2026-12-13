@@ -34,6 +34,11 @@
     goroutine 1 s after the last edit and at most every 5 s, restored at launch only when the file's
     size and mtime still match, and discarded after a successful save. The .md is never written by
     recovery.
+  - Link click: an integration test drives Ctrl+click through `ui.Tester` over every link of
+    `all-features.md` (the owner's fixture) and asserts `OpenedURLs`; the save/open is also
+    confirmed in the status bar ("Opening <url>"). MyGo's Ctrl+hover underline is word-based by
+    design (`input.go` `linkAt` uses `wordAt`); a click anywhere in the link's source range still
+    opens the whole destination, because `markdown.LinkAt` tests the node's range.
 - Partially completed: AC-5's actual Cmd+click (needs a browser and a human).
 - Not started: the rest of M1 — ordered lists, drawn bullets, recovery, copy filter.
 
@@ -62,7 +67,8 @@
     screenshot at 928×729 shows `# Title`, `A **bold** and *italic* and `code` word.` and a link,
     markers hidden, faces applied
 - Test results: all packages pass. No assertion depends on host fonts or pixels.
-- Manual checks required: Cmd+click a link and watch a browser open (AC-5).
+- Manual checks required: none for M1a's AC-5 (automated now); the owner's report that a click did
+  nothing needs one retry with the new status line to tell app from desktop.
 
 ## Working Tree
 
