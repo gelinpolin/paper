@@ -74,6 +74,11 @@ func (d *Document) Bytes() []byte {
 	if _, err := d.buf.WriteTo(&b); err != nil {
 		return nil
 	}
+	if b.Len() == 0 {
+		// nil is Save's "could not read the buffer", and an empty
+		// document is not that.
+		return []byte{}
+	}
 	return b.Bytes()
 }
 
