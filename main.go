@@ -33,12 +33,33 @@ func main() {
 		})
 		keeper = startRecovery(app, doc, win)
 	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
-	}
+	err = mygo.App.Run()
 	if keeper != nil {
 		keeper.Stop()
 	}
+	if err != nil {
+		// An abnormal exit keeps the recovery copy: nothing was saved, and
+		// the next launch should offer it back.
+		log.Fatal(err)
+	}
+	if err := finish(doc, keeper); err != nil {
+		log.Printf("not saved on exit: %v", err)
+	}
+}
+
+// finish saves a clean exit's unsaved edits, so the file and the window agree,
+// then drops the recovery copy. If the save is refused, the copy stays for the
+// next launch; the .md is never written over another writer's change.
+func finish(doc *document.Document, keeper *recovery.Keeper) error {
+	if doc.Modified() {
+		if err := doc.Save(); err != nil {
+			return err
+		}
+	}
+	if keeper != nil {
+		keeper.Discard()
+	}
+	return nil
 }
 
 // startRecovery restores the copy of unsaved edits a previous run left, when

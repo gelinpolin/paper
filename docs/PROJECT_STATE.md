@@ -96,7 +96,9 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 | regression | build, vet, gofmt, full suite and `go test -race ./...` clean; no new dependency |
 
 Not verified by hand: the crash-recovery check (kill the app with unsaved edits, reopen) and the
-real OS Ctrl+click / reload paths. Unit and integration tests cover the code paths.
+real OS Ctrl+click path. Unit and integration tests cover the code paths. A normal close now saves
+the edits instead of leaving a recovery copy; the owner's 2026-12-13 test found the old behavior
+(reopen showed the cache while the file was unchanged) and `finish` is the fix.
 
 ## Acceptance status for issue #3 (M1b)
 
@@ -120,6 +122,7 @@ real OS Ctrl+click / reload paths. Unit and integration tests cover the code pat
 | AC-5 save discards | done — `App.Save` calls the keeper's `Discard` |
 | AC-6 file untouched | done — `TestKeeperWritesAndClears` asserts the .md bytes stay as they were |
 | AC-7 regression | done: full suite, boundary test holds (`recovery` imports only `editor`) |
+| clean exit | done — `finish` saves unsaved edits on a normal close and drops the copy; a crash keeps it (`TestFinishSavesAndDiscardsOnCleanExit`, `TestFinishKeepsCopyWhenSaveIsRefused`) |
 
 ## M2b — tables (issue #8)
 
@@ -185,6 +188,9 @@ unchanged). Close #9 after the latter passes.
 - **Reload has no UI shortcut.** The owner asked for Ctrl+Shift+R to be removed, together with the
   "Opening …" status after Ctrl+click. An external change plus local edits therefore has no in-app
   resolution; the buffer and the .md are left alone. Revisit if a conflict dialog is wanted.
+- **A clean exit saves; a crash recovers.** `finish` writes unsaved edits when the window closes
+  normally and then drops the recovery copy. If the save is refused because the file changed
+  underneath, the copy stays for the next launch. There is no close prompt yet.
 - **Beta pin**: `v1.0.0-beta.12` is a beta with near-daily releases; the shell boundary keeps a
   bump to `v1.0.0` cheap. Re-check for the final release before M1.
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is

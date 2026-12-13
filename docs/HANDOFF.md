@@ -33,6 +33,9 @@
   - The owner reviewed the UX and asked for the link-open status and the Ctrl+Shift+R shortcut to be
     removed. They are gone, together with the two-step reload confirmation and its guards. The
     save-refusal status remains; AC-7's reload half is waived.
+  - Normal close now writes unsaved edits to the file and drops the recovery copy (`finish` in
+    `main.go`); only an abnormal exit leaves the copy for the next launch. This fixes the owner's
+    test where reopening showed an unsaved cache while the file was unchanged.
 - Not started: M2c images.
 
 ## Evidence
@@ -47,6 +50,7 @@
   - `internal/document/document.go` (+ tests; empty save and the external-change table)
   - `internal/shell/shell.go`, `input.go` (+ tests; silent link opening, save revision, binary
     cleanup, link tests)
+  - `main.go`, `main_test.go` (clean-exit save; a crash still keeps the recovery copy)
   - `.gitignore` (`/paper`), removed the tracked `paper` binary
   - `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands run (results):
@@ -77,7 +81,8 @@
 - The `paper` binary is no longer tracked; rebuild it with `go build -o paper .`.
 - Known limitations: `Stop` must not be called from `OnError` (documented only); `internal/boundary`
   does not include `recovery`; quiet/maxWait are not directly tested; AC-6's unmodified-`CanSave`
-  wording remains a spec clarification.
+  wording remains a spec clarification. A close save refused by an external change keeps the copy
+  but offers no prompt on the next launch.
 - Risks: the MyGo pin is a beta; recovery's manual crash path is not exercised by tests.
 
 ## Exact Next Action
