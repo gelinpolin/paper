@@ -98,10 +98,50 @@ func TestCorpusAllFeatures(t *testing.T) {
 		if r.Start < 0 || r.End > len(src) || r.Start >= r.End {
 			t.Fatalf("replacement %+v outside the source", r)
 		}
+		switch r.Text {
+		case "│ ", "☐ ", "☑ ":
+			t.Fatalf("replacement %+v is still a glyph, not a control or border", r)
+		}
 	}
 	for i := 1; i < len(res.Replacements); i++ {
 		if res.Replacements[i].Start < res.Replacements[i-1].End {
 			t.Fatalf("replacements %d and %d overlap", i-1, i)
+		}
+	}
+	if len(res.QuoteBars) == 0 {
+		t.Fatal("section 5's quotes project no bars")
+	}
+	if len(res.TaskBoxes) == 0 {
+		t.Fatal("section 4's tasks project no boxes")
+	}
+	for _, b := range res.QuoteBars {
+		if b.Start < 0 || b.End > len(src) || b.Start >= b.End {
+			t.Fatalf("quote bar %+v outside the source", b)
+		}
+	}
+	for _, b := range res.TaskBoxes {
+		if b.Start < 0 || b.End > len(src) || b.Start+3 > b.End {
+			t.Fatalf("task box %+v outside the source", b)
+		}
+		if box := src[b.Start:b.End]; box[0] != '[' || box[2] != ']' {
+			t.Fatalf("task box bytes %q", box)
+		}
+	}
+	spans := make([]markdown.Range, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes))
+	for _, r := range res.Replacements {
+		spans = append(spans, markdown.Range{Start: r.Start, End: r.End})
+	}
+	for _, b := range res.QuoteBars {
+		spans = append(spans, markdown.Range{Start: b.Start, End: b.End})
+	}
+	for _, b := range res.TaskBoxes {
+		spans = append(spans, markdown.Range{Start: b.Start, End: b.End})
+	}
+	for i := 0; i < len(spans); i++ {
+		for j := i + 1; j < len(spans); j++ {
+			if spans[i].Start < spans[j].End && spans[j].Start < spans[i].End {
+				t.Fatalf("projected spans %+v and %+v overlap", spans[i], spans[j])
+			}
 		}
 	}
 	for _, rule := range res.Rules {

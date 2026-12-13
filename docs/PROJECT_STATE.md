@@ -10,7 +10,8 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-13, after Markdown kernel K1 merged.
+- Last verified: 2026-12-14, after the Typora-aligned quote/task pass on
+  `feat/typora-quote-task`.
 
 ## Current Status
 
@@ -20,8 +21,9 @@
 - Active milestone: M1 closed out; M2 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
-- Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal` and
-  `feat/markdown-kernel-1` branches are merged.
+- Active branch: `feat/typora-quote-task` (unmerged; quote border, interactive task check box,
+  quote-in-list alignment); `main` holds K1, and the `fix/issue-9-recovery-race`,
+  `fix/issue-2-minimal` and `feat/markdown-kernel-1` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -110,9 +112,9 @@ Status: merged 2026-12-13 (`1f3cd79`); reviewed (Approve).
 
 | Check | Status |
 |---|---|
-| block quotes | `Quote` nodes with exact `>` prefixes; hidden outside, revealed for the quote block; `│ ` per nesting level (ADR 0011) |
+| block quotes | `Quote` nodes with exact `>` prefixes; hidden outside, revealed for the quote block; a continuous 4 DIP left border per nesting level (ADR 0011); all lines of one quote share the bar x, list-item continuations included |
 | nested lists | unordered nesting keeps bullets; ordered numbers stay source; indentation preserved |
-| task items | `☐ `/`☑ ` in place of the box; `[X]`, nested, CRLF; ordered tasks keep `1.` and replace only the box; no toggling yet |
+| task items | a real interactive 14×14 check box in a 20 DIP cell; clicking the cell toggles `[ ]`/`[x]` in the source as one undo step, `[X]` counts as checked; ordered tasks keep `1.` and replace only the box (ADR 0012) |
 | setext headings | underline hidden/revealed, heading style kept; distinct from `---` rules |
 | thematic breaks | `***`/`---`/`___` become a 17 DIP rule block; source hides/reveals |
 | CRLF | `LineTextEnd` treats a trailing `\r` as line ending for setext, tasks, ATX closing hashes and definitions |
@@ -120,12 +122,20 @@ Status: merged 2026-12-13 (`1f3cd79`); reviewed (Approve).
 | corpus | `all-features.md` parses/projects; constructs found; markers in source; no overlap; bytes unchanged |
 | regression | full suite and `go test -race ./...` clean; no new dependency; boundary holds |
 
-Visual limits: quote bars are text `│ ` per level rather than a continuous left border; lazy
-continuation lines and a rule inside a quote have no bar; task boxes are glyphs with no toggle;
-the rule block is 17 DIP. A definition on a list item's first line (`- [a]: /x`) is not detected;
-a fence/table as an item's first block loses that item's bullet/box because the whole-line marker
-wins (documented behavior). ADR 0007/0010/0011 were updated with the copy/reveal/definition rules.
-Screenshot (headless `ui.Tester`): `docs/images/markdown-kernel-k1.png`.
+Visual limits: quote text is not muted (`editor.Font` has no colour); a soft-wrapped quote line
+paints its border on the source line's first row only, because MyGo 1.0's `wrapIndent` reads
+leading spaces of the displayed text and a replacement displays an object character (pinned by
+`TestSoftWrappedQuoteBorderPinsMyGoLimit`, ADR 0011). A column-0 quote's wrapped rows start at the
+bar's column; an indented or list quote's wrapped rows start at the line's left, inside the
+border. Lazy continuation lines, and a four-space line inside a list item whose `>` is literal
+content, have no bar; a rule inside a quote has none either. A quote starting a task item is not
+width-padded on its continuation lines (its bar is 20 DIPs off, the check-box cell's width). The
+rule block is 17 DIP. A definition on a list item's first line
+(`- [a]: /x`) is not detected; a fence/table as an item's first block loses that item's bullet/box
+because the whole-line marker wins (documented behavior). ADR 0007/0010/0011/0012 record the
+copy/reveal/definition and quote/task rules. Screenshots (headless `ui.Tester`):
+`docs/images/markdown-kernel-k1.png` (pre-Typora K1, text bars and glyphs) and
+`docs/images/typora-quote-task.png` (the border and real check boxes).
 
 ## Acceptance status for issue #3 (M1b)
 
@@ -224,9 +234,11 @@ unchanged). Close #9 after the latter passes.
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
   only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
   no direct test.
-- **Markdown kernel K1 limits** (non-blocking): quote bars are text runs; lazy lines and rules
-  inside quotes have no bar; task boxes do not toggle; a definition on a list item's first line is
-  not detected; an item whose first block is a fence/table loses its bullet/box to the whole-line
+- **Markdown kernel K1 limits** (non-blocking): quote text cannot be muted; soft-wrapped quote
+  lines break the border after the first row (MyGo `wrapIndent` limit, pinned by test); lazy lines
+  and rules inside quotes have no bar; a four-space `>` line inside a list item is literal content;
+  a quote in a task item has no continuation pad; a definition on a list item's first line is not
+  detected; an item whose first block is a fence/table loses its bullet/box to the whole-line
   marker.
 - Images are parsed but not projected; they stay source until K2/M2c.
 

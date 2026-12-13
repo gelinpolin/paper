@@ -74,18 +74,28 @@ func TestMixedLineEndings(t *testing.T) {
 }
 
 // The projection reads CRLF constructs like LF ones: boxes, bars and the rule
-// still replace the source markers.
+// still replace the source markers, and none of them overlap.
 func TestCRLFProjection(t *testing.T) {
 	tasks := projection.Build(markdown.Parse("- [ ] task\r\n- [x] done\r\n"), nil, projection.RevealSpan)
-	if got := hiddenRanges(tasks.Replacements); got != "0:6 12:18" {
+	if got := hiddenRanges(tasks.Replacements); got != "0:2 12:14" {
 		t.Fatalf("tasks hidden %q", got)
 	}
-	if tasks.Replacements[0].Text != "☐ " || tasks.Replacements[1].Text != "☑ " {
-		t.Fatalf("task boxes %+v", tasks.Replacements)
+	if len(tasks.TaskBoxes) != 2 || tasks.TaskBoxes[0].Start != 2 || tasks.TaskBoxes[0].End != 6 ||
+		tasks.TaskBoxes[0].Checked || tasks.TaskBoxes[1].Start != 14 || !tasks.TaskBoxes[1].Checked {
+		t.Fatalf("task boxes %+v", tasks.TaskBoxes)
+	}
+	for _, r := range tasks.Replacements {
+		if r.Text != "" {
+			t.Fatalf("replacement %+v is text, not an empty bullet prefix", r)
+		}
 	}
 	quote := projection.Build(markdown.Parse("> a\r\n> > b\r\n"), nil, projection.RevealSpan)
-	if got := hiddenRanges(quote.Replacements); got != "0:2 5:7 7:9" {
-		t.Fatalf("quote hidden %q", got)
+	if len(quote.Replacements) != 0 {
+		t.Fatalf("quote hid text %q", hiddenRanges(quote.Replacements))
+	}
+	if len(quote.QuoteBars) != 3 || quote.QuoteBars[0].Start != 0 ||
+		quote.QuoteBars[1].Start != 5 || quote.QuoteBars[2].Start != 7 {
+		t.Fatalf("quote bars %+v", quote.QuoteBars)
 	}
 	rule := projection.Build(markdown.Parse("***\r\n"), nil, projection.RevealSpan)
 	if got := hiddenRanges(rule.Replacements); got != "0:5" {

@@ -137,8 +137,9 @@ func TestRunsDoNotDependOnReveal(t *testing.T) {
 	}
 }
 
-// A plain item's marker becomes a bullet, a task item's a box; an ordered
-// item's number is already what the preview shows, so it keeps its source.
+// A plain item's marker becomes a bullet; a task item hides its bullet with an
+// empty replacement and draws its box at the item's start. An ordered item's
+// number is already what the preview shows, so it keeps its source.
 func TestBullets(t *testing.T) {
 	const src = "- one\n- [ ] task\n1. ordered\n"
 	res := projection.Build(markdown.Parse(src), nil, projection.RevealSpan)
@@ -149,8 +150,11 @@ func TestBullets(t *testing.T) {
 	if bullet.Start != 0 || bullet.End != 2 || bullet.Text != "• " {
 		t.Fatalf("bullet %+v", bullet)
 	}
-	if task.Start != 6 || task.End != 12 || task.Text != "☐ " {
-		t.Fatalf("task %+v", task)
+	if task.Start != 6 || task.End != 8 || task.Text != "" {
+		t.Fatalf("task bullet prefix %+v", task)
+	}
+	if len(res.TaskBoxes) != 1 || res.TaskBoxes[0] != (projection.TaskBox{Start: 8, End: 12}) {
+		t.Fatalf("task boxes %+v", res.TaskBoxes)
 	}
 }
 

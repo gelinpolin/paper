@@ -72,6 +72,25 @@ type Heading struct {
 type Replacement struct {
 	Start, End int
 	Text       string
+	// Invisible draws Text only to hold its width: the shell paints it in the
+	// window background. A quote continued inside a list item uses it to put
+	// the list marker's width before a bar on the item's continuation lines.
+	Invisible bool
+}
+
+// QuoteBar is a block quote prefix hidden from the preview and drawn as a
+// continuous left border. One bar is emitted per source prefix, so a nested
+// quote draws one bar per level.
+type QuoteBar struct {
+	Start, End int
+}
+
+// TaskBox is a task item's check box hidden from the preview and drawn as an
+// interactive control. Checked is the state the source gives it; the source
+// byte between the brackets is what a click toggles.
+type TaskBox struct {
+	Start, End int
+	Checked    bool
 }
 
 // Run is a span of source text drawn in a face of its own: bold, italic or
@@ -98,6 +117,8 @@ type Rule struct {
 // a monospace one.
 type Result struct {
 	Replacements []Replacement
+	QuoteBars    []QuoteBar
+	TaskBoxes    []TaskBox
 	Headings     []Heading
 	Runs         []Run
 	Code         []CodeSpan
@@ -130,6 +151,23 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})
 		}
 		if revealed(doc, n, sels, mode) {
+			continue
+		}
+		if n.Kind == markdown.Quote {
+			res.quoteBars(doc, n)
+			continue
+		}
+		// A task draws a control in place of its box; an unordered item's
+		// bullet before the box hides with an empty replacement, so the box
+		// starts where the item's content does. An ordered item keeps its
+		// number, which already renders as written.
+		if n.Kind == markdown.Task && n.BoxEnd > n.BoxStart {
+			if n.Start < n.BoxStart {
+				res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.BoxStart})
+			}
+			res.TaskBoxes = append(res.TaskBoxes, TaskBox{
+				Start: n.BoxStart, End: n.BoxEnd, Checked: n.Checked,
+			})
 			continue
 		}
 		if n.Kind == markdown.TableBlock {
@@ -165,25 +203,154 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		kept = append(kept, r)
 	}
 	res.Replacements = kept
+	res.filterDescriptors()
 	return res
 }
 
+// quoteBars appends one bar per prefix of a quote. All bars of one quote share
+// the leftmost prefix column: a line whose prefix is indented further hides
+// the extra spaces with its bar, so the bars line up. A bar on a list item's
+// continuation line also pads the spaces before it to the displayed width of
+// the item's marker, so the bullet and the continuation line put their bars at
+// the same x.
+func (res *Result) quoteBars(doc *markdown.Doc, n markdown.Node) {
+	first := doc.LineOf(n.Start)
+	canonical := -1
+	for _, m := range n.Markers {
+		line := doc.LineOf(m.Start)
+		col := m.Start - doc.LineStart(line)
+		if canonical < 0 || col < canonical {
+			canonical = col
+		}
+	}
+	pad := quotePad(doc, n, first)
+	for _, m := range n.Markers {
+		line := doc.LineOf(m.Start)
+		lineStart := doc.LineStart(line)
+		prefix := doc.Src()[lineStart:m.Start]
+		start := m.Start
+		// A prefix that is only indentation may be shortened from the left
+		// to the quote's leftmost column. A list item's marker stays as it
+		// is: its bullet replacement is a construct of its own.
+		if onlySpaces(prefix) {
+			if c := lineStart + canonical; c < start {
+				start = c
+			}
+		}
+		if line != first && pad != "" && start > lineStart &&
+			onlySpaces(doc.Src()[lineStart:start]) {
+			res.Replacements = append(res.Replacements, Replacement{
+				Start: lineStart, End: start, Text: pad, Invisible: true,
+			})
+		}
+		res.QuoteBars = append(res.QuoteBars, QuoteBar{Start: start, End: m.End})
+	}
+}
+
+// quotePad is the text that holds the width of a list item's marker before a
+// quote bar on the item's continuation lines: the item's leading spaces, its
+// marker as the preview draws it, and any spaces between the marker and the
+// quote. It is empty for a quote that does not start a list item, or starts
+// one with a check box, whose displayed width needs its own control.
+func quotePad(doc *markdown.Doc, n markdown.Node, first int) string {
+	it, ok := doc.ItemAt(first)
+	if !ok || it.Task {
+		return ""
+	}
+	lineStart := doc.LineStart(first)
+	marker := -1
+	for _, m := range n.Markers {
+		if doc.LineOf(m.Start) == first {
+			marker = m.Start
+			break
+		}
+	}
+	if marker < lineStart {
+		return ""
+	}
+	prefix := doc.Src()[lineStart:marker]
+	rel, end := it.Start-lineStart, it.ContentStart-lineStart
+	if rel < 0 || rel >= end || end > len(prefix) {
+		return ""
+	}
+	display := "• "
+	if it.Ordered {
+		display = it.Marker
+	}
+	return prefix[:rel] + display + prefix[end:]
+}
+
+// onlySpaces reports whether s holds spaces or tabs alone.
+func onlySpaces(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
 // replacementText is what a construct shows in place of its markers: a
-// bullet, a task's box or a quote's bar. A heading, a setext underline, a
-// fence and a table draw nothing; the callers draw them another way.
+// bullet's dot. A heading, a setext underline, a fence, a table, a task's box
+// and a quote's bar draw nothing here; the shell draws those another way.
 func replacementText(n markdown.Node) string {
 	switch n.Kind {
 	case markdown.Bullet:
 		return "• "
-	case markdown.Task:
-		if n.Checked {
-			return "☑ "
-		}
-		return "☐ "
-	case markdown.Quote:
-		return "│ "
 	}
 	return ""
+}
+
+// filterDescriptors drops the quote bars and task boxes that overlap a text
+// replacement or one another, so a construct that hides a whole line, as a
+// rule, a table, a fence, a setext underline or a definition does, still wins
+// and the editor never receives two entries for the same bytes.
+func (res *Result) filterDescriptors() {
+	if len(res.QuoteBars) == 0 && len(res.TaskBoxes) == 0 {
+		return
+	}
+	type descriptor struct {
+		start, end int
+		bar, box   int // the index in QuoteBars or TaskBoxes, -1 for the other
+	}
+	ds := make([]descriptor, 0, len(res.QuoteBars)+len(res.TaskBoxes))
+	for i, b := range res.QuoteBars {
+		ds = append(ds, descriptor{start: b.Start, end: b.End, bar: i, box: -1})
+	}
+	for i, b := range res.TaskBoxes {
+		ds = append(ds, descriptor{start: b.Start, end: b.End, bar: -1, box: i})
+	}
+	sort.SliceStable(ds, func(i, j int) bool {
+		if ds[i].start != ds[j].start {
+			return ds[i].start < ds[j].start
+		}
+		return ds[i].end > ds[j].end
+	})
+	bars := make([]QuoteBar, 0, len(res.QuoteBars))
+	boxes := make([]TaskBox, 0, len(res.TaskBoxes))
+	keptEnd := -1
+	for _, d := range ds {
+		if d.start >= d.end || d.start < keptEnd {
+			continue
+		}
+		if overlapsReplacement(res.Replacements, d.start, d.end) {
+			continue
+		}
+		keptEnd = d.end
+		if d.bar >= 0 {
+			bars = append(bars, res.QuoteBars[d.bar])
+		} else {
+			boxes = append(boxes, res.TaskBoxes[d.box])
+		}
+	}
+	res.QuoteBars, res.TaskBoxes = bars, boxes
+}
+
+// overlapsReplacement reports whether start..end meets any text replacement.
+// The replacements are sorted and do not overlap one another.
+func overlapsReplacement(rs []Replacement, start, end int) bool {
+	i := sort.Search(len(rs), func(i int) bool { return rs[i].End > start })
+	return i < len(rs) && rs[i].Start < end
 }
 
 // styled reports whether a kind is drawn in a face of its own. A heading is

@@ -2,6 +2,7 @@ package markdown_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gelinpolin/paper/internal/markdown"
@@ -43,6 +44,14 @@ func TestTaskMarkers(t *testing.T) {
 			}
 			if got := tc.src[n.Markers[0].Start:n.Markers[0].End]; got != tc.marker {
 				t.Fatalf("marker %q, want %q", got, tc.marker)
+			}
+			// The box is the marker without an unordered item's bullet.
+			boxRel := strings.IndexByte(tc.marker, '[')
+			if n.BoxStart != n.Markers[0].Start+boxRel || n.BoxEnd != n.Markers[0].End {
+				t.Fatalf("box %d..%d, marker %+v", n.BoxStart, n.BoxEnd, n.Markers[0])
+			}
+			if box := tc.src[n.BoxStart:n.BoxEnd]; box[0] != '[' || box[2] != ']' {
+				t.Fatalf("box bytes %q", box)
 			}
 			if n.Start != n.Markers[0].Start || n.End <= n.Markers[0].End {
 				t.Fatalf("task range %d..%d, marker %+v", n.Start, n.End, n.Markers[0])
