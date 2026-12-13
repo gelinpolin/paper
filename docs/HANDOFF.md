@@ -5,9 +5,9 @@
 
 ## Session
 
-- Date/time: 2026-12-14 04:40 (Asia/Shanghai)
-- Agent role: Lead orchestration; Developer and Reviewer subagents for M2's outline/find/replace
-  slice; the lead merged after three review rounds
+- Date/time: 2026-12-14 05:20 (Asia/Shanghai)
+- Agent role: Lead orchestration; Developer and Reviewer subagents for the M3 fuzz/performance
+  slice; the lead applied the lone-CR definition follow-up before merging
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
 - Related Issue / PR: no new GitHub issue; #2 is closed and #9 remains open only for its manual
@@ -15,57 +15,55 @@
 
 ## Outcome
 
-- Completed **M2's final slice**:
-  - Outline sidebar (220 DIP, surface, right border) listing ATX/setext/CJK headings with level
-    indentation and an empty state; hidden by default, status switch + Cmd+Shift+O.
-  - Labels come from the parsed heading nodes: syntax marker ranges masked, image alt, entities
-    decoded, bare URLs/emails kept; no source writes.
-  - Click scrolls the heading to the top, highlights it, keeps the caret/selection/buffer/modified
-    state and focuses the editor; keyboard browsing keeps the sidebar focused; hiding returns the
-    keyboard; same-frame updates after edits.
-  - The editor's built-in find/replace bar is verified: Cmd+F/Cmd+Alt+F (Ctrl+H fallback), query and
-    matches, one replace and Replace All as one undo, Escape closes/refocuses.
-  - Screenshot `docs/images/m2-outline.png`; ADR 0015.
-- Review rounds: label masking (byte-count heuristic deleted real text), markerless bare links
-  (deleted), hide-focus edge; final Approve.
+- Merged **M3 correctness/fuzz/performance**:
+  - `FuzzParse`/`FuzzProjection`, seed tests over the corpus and awkward constructs, reproducible
+    crashers in `testdata`, invariant checks for source, ranges, lines, replacement order/overlap
+    and descriptors, all reveal modes.
+  - Five real bugs fixed: setext/ATX misclassification (`#a\n-`), empty-quote End (`>`), lone-CR
+    line indexing (`>\r\r>0`), quadratic definition detection, quadratic projection runs. The
+    review independently reproduced the fixes and found projections byte-identical on the corpus
+    and generated documents.
+  - Performance: 1 MB Parse ~42.8 ms (from ~0.6–1 s), Build ~9.25 ms (from ~0.1 s); benchmarks and
+    a deterministic 1 MB invariant test; incremental parsing measured and deferred in ADR 0016.
+  - Follow-up fix: a lone-CR definition line ending now hides; ADR 0016 numbers softened and the
+    multi-line definition/nested-empty-quote limits recorded.
 
 ## Evidence
 
 - Commits merged into `main`:
-  - `7c739ff` feat: add the outline sidebar and the find/replace check
-  - `cfa2c4f` fix: address the M2 outline review
-  - `0a59409` fix: keep bare links in the outline and return the keyboard on hide
-  - `1f47b3d` Merge branch `feat/m2-outline`
-- Files: `internal/markdown/outline.go` + test, `internal/shell/shell.go`,
-  `outline_test.go`, `find_test.go`, `docs/decisions/0015-outline-and-find-replace.md`,
-  `docs/images/m2-outline.png`.
-- Commands: gofmt clean; build; vet; `go test -count=1 ./...` all 8 packages ok; `-race` all ok;
-  new tests `-count=5` ok; screenshot reproducible; no `main.go`/`recovery`/`go.mod`/fixture changes.
+  - `438d9c8` test: add M3 fuzz/property tests, benchmarks and performance fixes
+  - `d8f6289` fix: hide a lone-CR definition line ending; correct the M3 notes
+  - `524b889` Merge branch `feat/m3-fuzz`
+- Files: `internal/markdown/{fuzz_test,fuzz_regression_test,bench_test}.go`,
+  `internal/projection/{fuzz_test,fuzz_regression_test,bench_test,large_test,runs_internal_test}.go`,
+  `internal/markdowntest/`, production fixes in `markdown/definition/item/quote/markdown.go` and
+  `projection/projection.go`, `docs/decisions/0016-parser-tests-and-performance.md`.
+- Commands: gofmt/build/vet clean; `go test -count=1 ./...` all 9 packages ok; `-race` all ok;
+  fuzz 10–40 s PASS; 1 MB invariant test ~0.2 s; benchmarks recorded in ADR 0016; no
+  main.go/recovery/all-features/go.mod changes.
 
 ## Working Tree
 
 - `git status --short --branch`: `## main` plus the owner's `M all-features.md` (the `asdasdas`
   line; backup at `/tmp/owner-all-features.patch`, preserved and not committed).
-- Pushed: yes (`1f47b3d`).
+- Pushed: yes (`524b889`).
 - Untracked files: none; `paper` is ignored.
 
 ## Decisions and Risks
 
-- ADR 0015: outline derivation/labels, scroll/selection, default hidden, toggle, find/replace, and
-  the limits (repeat-click equal-signal guard, line-keyed rows, session-only visibility, flat
-  accessibility, hide-focus with the find bar open, narrow status elision).
-- **Deferred MyGo visual gaps** (owner-marked 2026-12-14, not blocking): soft-wrap quote indent and
-  quote text color; both need a MyGo change/fork, recorded in ROADMAP and ADR 0011.
-- **K2 limits** remain as recorded in ADRs 0013/0014 (no image title, narrow clipping, raw HTML
-  blocks, no HTML images, no mark highlight).
-- Risk: preserve the owner's uncommitted `all-features.md`; verify it after every merge.
+- ADR 0016: fuzz/property strategy, seeds/invariants, benchmark method/numbers, five bugs,
+  incremental-parsing decision (full parse stays; revisit after cache/version guard), limits.
+- M3 limits: Parse ~86 MB/1 MB allocation; multi-line reference definitions hide only the first
+  line; nested empty quotes can leave the outer bar in span mode; fuzz is not a conformance oracle.
+- **Deferred MyGo visual gaps** remain (soft-wrap quote indent, quote text color; ADR 0011).
+- Risk: preserve the owner's uncommitted `all-features.md`; verify after every merge.
 
 ## Exact Next Action
 
-M3: correctness corpus and fuzz/property tests, incremental-parsing evaluation with a conservative
-fallback, projection/layout cache invalidation, and large-document benchmarks. Then audit the
-remaining M4 items (math/Mermaid, accessibility depth, CI) and either implement or explicitly defer
-them.
+Finish M3 with the projection/layout cache and stale-async audit: there is no projection/layout
+cache today, and the image loader's cache/posts are keyed and refresh the latest state — verify
+both with tests or document why no cache is right. Then audit M4: implement or explicitly defer
+math/Mermaid, rich clipboard, accessibility depth, recovery fault injection and cross-platform CI.
 
 ## Work Lock
 

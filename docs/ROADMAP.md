@@ -73,11 +73,11 @@ by design.
 
 Status: In Progress — correctness/fuzz and benchmarking next.
 
-- [ ] Correctness corpus and fuzz/property tests.
-- [ ] Incremental parsing with conservative fallback.
-- [ ] Projection and layout cache invalidation.
-- [ ] Large-document profiling and benchmarks.
-- [ ] Stale async-result rejection.
+- [x] Correctness corpus and fuzz/property tests.
+- [ ] Incremental parsing with conservative fallback (deferred; ADR 0016).
+- [ ] Projection and layout cache invalidation (audit next).
+- [x] Large-document profiling and benchmarks.
+- [ ] Stale async-result rejection (audit next).
 
 ## M4 — Advanced features and polish
 

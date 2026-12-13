@@ -10,19 +10,19 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after M2's outline/find/replace slice merged as `1f47b3d`.
+- Last verified: 2026-12-14, after the M3 correctness/fuzz/performance slice merged as `524b889`.
 
 ## Current Status
 
-- Overall phase: **M2 complete** — code blocks (M2a), tables (M2b), K1, the Typora-aligned
-  quote/task pass, K2a/K2b and the outline/find/replace slice are merged; M3 (parser correctness,
-  performance, incremental evaluation) is next.
-- Active milestone: M1/M2 closed out; M3 next.
+- Overall phase: **M3 in progress** — M1/M2 and the M3 correctness/fuzz/performance slice are
+  merged; the remaining M3 work is the projection/layout cache and stale-async audit, plus the
+  M4 advanced items (math/Mermaid, clipboard, accessibility, recovery fault injection, CI).
+- Active milestone: M1/M2 closed out; M3 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
-  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html` and
-  `feat/m2-outline` branches are merged.
+  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html`,
+  `feat/m2-outline` and `feat/m3-fuzz` branches are merged.
 - Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
   The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
@@ -201,6 +201,26 @@ choice; visibility is session-only; rows are visually indented but flat for assi
 hiding while the find bar is open focuses the editor (the next keys edit the document); at very
 narrow widths the filename/Ln/Col elide to zero and only the switch remains. See ADR 0015.
 
+## M3 — correctness, fuzz and performance
+
+Status: merged 2026-12-14 (`524b889`); reviewed (Approve; the reviewer independently reproduced the
+five fixes and the projection digests).
+
+| Check | Status |
+|---|---|
+| fuzz/property | `FuzzParse`/`FuzzProjection` plus seed tests and `testdata` crashers; source, ranges, lines, replacement order/non-overlap, descriptors, all reveal modes |
+| corpus/seeds | `all-features.md`, rules/setext/fences/tables/quotes/tasks/images/HTML/comments/hard breaks/entities/links/autolinks/CJK/CRLF/CR/NUL/invalid UTF-8/unclosed |
+| bugs fixed | setext/ATX classification, empty-quote End, lone-CR line model, lone-CR definition line ending, quadratic definitions and projection runs |
+| performance | 1 MB Parse 42.8 ms / 86.6 MB / 128,938 allocs; Build 9.25 ms / 15.6 MB / 219 allocs; roughly 14–22× parse and 10–13× build faster than the base |
+| large document | deterministic 1 MB parse+project invariant test, no wall-clock assertion |
+| incremental | measured and **deferred** (ADR 0016); full parse stays until cache/version-guard work |
+| docs | ADR 0016 with method, numbers, bugs, limits and revisit conditions |
+
+Limits: fuzz caps 512 KB parse / 64 KB projection (1 MB covered once); fuzz checks paper invariants,
+not CommonMark conformance (MyGo owns the grammar); the generator is synthetic; Parse still
+allocates ~86 MB per 1 MB document; multi-line reference definitions hide only their first line;
+nested empty quotes can leave the outer bar in span mode; benchmark numbers are machine-specific.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -273,9 +293,11 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-M3: correctness corpus and fuzz/property tests, an incremental-parsing evaluation with a
-conservative fallback, projection/layout cache invalidation, and large-document benchmarks. Keep
-the source-first contract and the `all-features.md` corpus.
+Finish M3 with the projection/layout cache and stale-async audit: there is currently no projection
+or layout cache to invalidate, and the image loader's cache/posts are keyed and refresh the latest
+state — verify both with tests or document why no cache is the right design. Then audit M4:
+implement or explicitly defer math/Mermaid, rich clipboard, accessibility depth, recovery fault
+injection and cross-platform CI. Keep the source-first contract and the `all-features.md` corpus.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
 pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
@@ -316,6 +338,10 @@ unchanged). Close #9 after the latter passes.
 - **M2 outline limits** (non-blocking): repeat-click within one showing does not scroll; line-keyed
   selection after structural edits; session-only visibility; flat accessibility rows; hiding while
   the find bar is open moves focus to the editor; very narrow widths elide the status texts.
+- **M3 parser/performance limits** (non-blocking): Parse allocates ~86 MB per 1 MB; incremental
+  parsing is deferred until the cache/version guard; multi-line reference definitions hide only
+  their first line; nested empty quotes can leave the outer bar in span mode; fuzz is not a
+  conformance oracle; benchmarks are machine-specific.
 
 ## Last Session Handoff
 
