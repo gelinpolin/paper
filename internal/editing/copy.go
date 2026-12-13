@@ -8,9 +8,10 @@ import (
 )
 
 // RenderedText returns the part of src between start and end as the preview
-// shows it: a construct wholly inside the range loses its markers, and a list
-// item's marker becomes its bullet. A construct the range cuts through keeps
-// its syntax, so a partial selection is copied as it is.
+// shows it: a construct wholly inside the range loses its markers, a list
+// item's marker becomes its bullet or check box, and a quote's prefix becomes
+// its bar. A construct the range cuts through keeps its syntax, so a partial
+// selection is copied as it is.
 func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 	if start >= end || start < 0 || end > len(src) {
 		return ""
@@ -24,10 +25,7 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 		if n.Start < start || n.End > end {
 			continue // the selection cuts through the construct
 		}
-		fill := ""
-		if n.Kind == markdown.Bullet {
-			fill = "• "
-		}
+		fill := renderedFill(n)
 		for _, m := range n.Markers {
 			if m.Start < start || m.End > end {
 				continue // the selection cuts through this marker
@@ -35,7 +33,14 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 			cuts = append(cuts, cut{start: m.Start, end: m.End, text: fill})
 		}
 	}
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i].start < cuts[j].start })
+	sort.Slice(cuts, func(i, j int) bool {
+		if cuts[i].start != cuts[j].start {
+			return cuts[i].start < cuts[j].start
+		}
+		// A whole-line marker wins over the item marker it contains, as the
+		// projection's replacements do.
+		return cuts[i].end > cuts[j].end
+	})
 
 	var b strings.Builder
 	at := start
@@ -54,4 +59,21 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 	}
 	b.WriteString(src[at:end])
 	return b.String()
+}
+
+// renderedFill is the text that stands in for a construct's markers when the
+// rendered document is copied.
+func renderedFill(n markdown.Node) string {
+	switch n.Kind {
+	case markdown.Bullet:
+		return "• "
+	case markdown.Task:
+		if n.Checked {
+			return "☑ "
+		}
+		return "☐ "
+	case markdown.Quote:
+		return "│ "
+	}
+	return ""
 }

@@ -1,0 +1,140 @@
+package markdown
+
+import "github.com/egoist/mygo/ui/markdown/parser"
+
+// quoteBlock is one quote of the parse while its line prefixes are scanned.
+// node is its index in Doc.nodes, which is filled after every block is known.
+type quoteBlock struct {
+	node       int
+	start, end int
+	depth      int // quote ancestors holding it
+}
+
+// quote records a block quote. Its markers are the ">" prefixes of the lines
+// it covers, one per line and nesting level, including the optional space
+// after each ">"; they are filled by quoteMarkers once the whole parse is
+// known, so a line another construct hides whole gets no prefix.
+func (d *Doc) quote(p *parser.Document, i int, b *parser.Block) {
+	depth := 0
+	for parent := b.Parent; parent >= 0; parent = p.Block(parent).Parent {
+		if p.Block(parent).Kind == parser.Quote {
+			depth++
+		}
+	}
+	index := len(d.nodes)
+	d.nodes = append(d.nodes, Node{
+		Kind:       Quote,
+		Start:      b.Start,
+		End:        b.End,
+		Line:       d.LineOf(b.Start),
+		BlockStart: b.Start,
+		BlockEnd:   b.End,
+	})
+	d.quotes = append(d.quotes, quoteBlock{node: index, start: b.Start, end: b.End, depth: depth})
+}
+
+// quoteMarkers fills each quote's markers. A line another node hides whole,
+// as a fence line, a table or a thematic break, gets none: its prefix is
+// already inside the hidden range.
+func (d *Doc) quoteMarkers() {
+	if len(d.quotes) == 0 {
+		return
+	}
+	hidden := d.hiddenLines()
+	for _, q := range d.quotes {
+		first := d.LineOf(q.start)
+		last := d.LineOf(max(q.start, q.end-1))
+		prefix := q.start - d.LineStart(first)
+		for line := first; line <= last && line < len(hidden); line++ {
+			if hidden[line] {
+				continue
+			}
+			start, end := d.LineStart(line), d.LineEnd(line)
+			prefixes := quotePrefixes(d.src[start:end])
+			var marker Range
+			found := false
+			if q.depth < len(prefixes) {
+				marker, found = prefixes[q.depth], true
+			}
+			// A quote inside a list item starts after the item's marker,
+			// which quotePrefixes does not read; the first line's offset is
+			// the same on the item's continuation lines.
+			if !found && prefix > 0 && start+prefix < end && d.src[start+prefix] == '>' {
+				marker, found = markerAt(d.src[start:end], prefix), true
+			}
+			if !found {
+				continue
+			}
+			if line == first {
+				// Settle the first marker on the quote's own start, should
+				// the nesting have moved it within the prefix.
+				for _, p := range prefixes {
+					if start+p.Start == q.start {
+						marker = p
+						break
+					}
+				}
+			}
+			at := d.nodes[q.node]
+			at.Markers = append(at.Markers, Range{Start: start + marker.Start, End: start + marker.End})
+			d.nodes[q.node] = at
+		}
+	}
+}
+
+// hiddenLines reports the lines whose bytes a node's marker covers whole,
+// their newline included.
+func (d *Doc) hiddenLines() []bool {
+	hidden := make([]bool, len(d.lines))
+	for _, n := range d.nodes {
+		if n.Kind == Quote {
+			continue
+		}
+		for _, m := range n.Markers {
+			first := d.LineOf(m.Start)
+			last := d.LineOf(max(m.Start, m.End-1))
+			for line := first; line <= last && line < len(hidden); line++ {
+				start := d.LineStart(line)
+				end := min(d.LineEnd(line)+1, len(d.src))
+				if m.Start <= start && m.End >= end {
+					hidden[line] = true
+				}
+			}
+		}
+	}
+	return hidden
+}
+
+// quotePrefixes reads a line's block quote prefixes from its start: up to
+// three spaces, then ">", then one optional space or tab, repeated for each
+// level. Content that is not another prefix ends the run, so a nested list or
+// an indented code block cannot be mistaken for a deeper quote.
+func quotePrefixes(line string) []Range {
+	var out []Range
+	at := 0
+	for {
+		i := at
+		for spaces := 0; spaces < 3 && i < len(line) && (line[i] == ' ' || line[i] == '\t'); spaces++ {
+			i++
+		}
+		if i >= len(line) || line[i] != '>' {
+			return out
+		}
+		end := i + 1
+		if end < len(line) && (line[end] == ' ' || line[end] == '\t') {
+			end++
+		}
+		out = append(out, Range{Start: i, End: end})
+		at = end
+	}
+}
+
+// markerAt reads one quote marker at offset at of a line, optional space
+// included.
+func markerAt(line string, at int) Range {
+	end := at + 1
+	if end < len(line) && (line[end] == ' ' || line[end] == '\t') {
+		end++
+	}
+	return Range{Start: at, End: end}
+}

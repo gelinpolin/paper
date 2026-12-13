@@ -54,3 +54,54 @@ func TestDefinitionInsideFence(t *testing.T) {
 		}
 	}
 }
+
+// A definition inside a quote is still a definition: the parser consumes it
+// and emits no leaf block for the line, so the ">" prefixes must be stripped
+// before its shape is checked. Its whole line hides, including the prefixes.
+func TestDefinitionInsideQuote(t *testing.T) {
+	const src = "> [a]: /x\n> [a]\n"
+	d := markdown.Parse(src)
+	var def *markdown.Node
+	for i := range d.Nodes() {
+		if d.Nodes()[i].Kind == markdown.Definition {
+			def = &d.Nodes()[i]
+		}
+	}
+	if def == nil {
+		t.Fatal("the definition inside the quote is not a node")
+	}
+	if def.Start != 0 || def.End != 9 || def.Markers[0] != (markdown.Range{Start: 0, End: 10}) {
+		t.Fatalf("definition %+v", def)
+	}
+	res := projection.Build(d, nil, projection.RevealSpan)
+	if got := hiddenRanges(res.Replacements); got != "0:10 10:12 12:13 14:15" {
+		t.Fatalf("hidden %q", got)
+	}
+	if res.Replacements[0].Text != "" || res.Replacements[1].Text != "│ " {
+		t.Fatalf("replacements %+v", res.Replacements)
+	}
+	// The caret on the definition brings its source back.
+	shown := projection.Build(d, []projection.Selection{{Anchor: 3, Head: 3}}, projection.RevealSpan)
+	for _, r := range shown.Replacements {
+		if r.Start == 0 {
+			t.Fatalf("caret on the definition left %+v", r)
+		}
+	}
+}
+
+func TestDefinitionInsideNestedQuote(t *testing.T) {
+	const src = ">> [a]: /x\n> [a]\n"
+	d := markdown.Parse(src)
+	var def *markdown.Node
+	for i := range d.Nodes() {
+		if d.Nodes()[i].Kind == markdown.Definition {
+			def = &d.Nodes()[i]
+		}
+	}
+	if def == nil {
+		t.Fatal("no definition")
+	}
+	if def.Markers[0] != (markdown.Range{Start: 0, End: 11}) {
+		t.Fatalf("marker %+v", def.Markers[0])
+	}
+}

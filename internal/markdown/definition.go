@@ -9,7 +9,7 @@ func (d *Doc) definitions() {
 	}
 	fence := byte(0)
 	for line := 0; line < len(d.lines); line++ {
-		start, end := d.LineStart(line), d.LineEnd(line)
+		start, end := d.LineStart(line), d.LineTextEnd(line)
 		text := d.src[start:end]
 		if f := fenceMarker(text); f != 0 {
 			if fence == 0 {
@@ -19,10 +19,18 @@ func (d *Doc) definitions() {
 			}
 			continue
 		}
-		if fence != 0 || d.covered(start) || !looksDefined(text) {
+		// A definition inside a quote starts after its ">" prefixes. The
+		// parser consumes it into its reference table and emits no leaf
+		// block for the line, so the prefixes are what keeps it from
+		// looking like a definition in the first place.
+		content := start
+		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
+			content = start + prefixes[len(prefixes)-1].End
+		}
+		if fence != 0 || d.covered(content) || !looksDefined(d.src[content:end]) {
 			continue
 		}
-		blockEnd := end
+		blockEnd := d.LineEnd(line)
 		if blockEnd < len(d.src) && d.src[blockEnd] == '\n' {
 			blockEnd++
 		}
@@ -38,7 +46,7 @@ func (d *Doc) definitions() {
 	}
 }
 
-// covered reports whether a block of the parse holds the byte offset.
+// covered reports whether a leaf block of the parse holds the byte offset.
 func (d *Doc) covered(off int) bool {
 	for _, b := range d.blocks {
 		if off >= b.Start && off < b.End {

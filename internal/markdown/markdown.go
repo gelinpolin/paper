@@ -38,6 +38,13 @@ const (
 	CodeBlock
 	// TableBlock is a GFM table, shown as a grid in place of its source.
 	TableBlock
+	// Quote is a block quote. Its Markers are the ">" prefixes of the
+	// quote's lines, one per line and nesting level.
+	Quote
+	// Task is a task list item's marker, "- [ ] " or "- [x] ".
+	Task
+	// ThematicBreak is a line of three or more "*", "-" or "_".
+	ThematicBreak
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -56,6 +63,8 @@ type Node struct {
 	Lang       string  // a code block's info string
 	Level      int     // a heading's, 1 to 6
 	Dest       string  // a link's destination, as written
+	Checked    bool    // a task item's box is checked
+	Setext     bool    // a heading's underline is one of its Markers
 	Markers    []Range // the syntax to hide when the node is not being edited
 	Line       int     // the line Start is on, from 0
 	BlockStart int     // the block holding the node
@@ -70,7 +79,8 @@ type Doc struct {
 	nodes  []Node
 	items  []Item
 	tables []Table
-	blocks []Range // every block of the parse except the root, for definition detection
+	blocks []Range // every leaf block of the parse, for definition detection
+	quotes []quoteBlock
 }
 
 // Parse reads src. It never fails: an incomplete construct is simply not a
@@ -81,14 +91,25 @@ func Parse(src string) *Doc {
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
 		if b.Kind != parser.Root {
-			d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
+			switch b.Kind {
+			case parser.Quote, parser.List, parser.Item:
+				// Containers cover their children but do not make a
+				// definition line parsed content; a leaf block does.
+			default:
+				d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
+			}
 		}
 		switch b.Kind {
 		case parser.Heading:
 			d.heading(p, i, b)
 			d.inlines(p, i, b)
+		case parser.Quote:
+			d.quote(p, i, b)
+		case parser.ThematicBreak:
+			d.thematicBreak(b)
 		case parser.Item:
 			d.bullet(p, i, b)
+			d.task(p, i, b)
 			d.addItem(p, i, b)
 			d.inlines(p, i, b)
 		case parser.CodeBlock:
@@ -100,6 +121,7 @@ func Parse(src string) *Doc {
 		}
 	}
 	d.definitions()
+	d.quoteMarkers()
 	return d
 }
 
@@ -140,6 +162,17 @@ func (d *Doc) LineEnd(line int) int {
 	return d.lines[line+1] - 1
 }
 
+// LineTextEnd returns where a line's text ends, before its line ending. A CR
+// before the newline is part of a CRLF line ending, not text, so CRLF and LF
+// sources read alike.
+func (d *Doc) LineTextEnd(line int) int {
+	end := d.LineEnd(line)
+	if end > d.LineStart(line) && d.src[end-1] == '\r' {
+		return end - 1
+	}
+	return end
+}
+
 func lineStarts(src string) []int {
 	starts := []int{0}
 	for i := 0; i < len(src); i++ {
@@ -150,12 +183,13 @@ func lineStarts(src string) []int {
 	return starts
 }
 
-// heading records an ATX heading's "#" prefix and its closing "#"s, and a
-// setext heading, which has neither.
+// heading records an ATX heading's "#" prefix and its closing "#"s, or a
+// setext heading's underline line.
 func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 	n := Node{Kind: Heading, Start: b.Start, End: b.End, Level: b.Level,
 		Line: d.LineOf(b.Start), BlockStart: b.Start, BlockEnd: b.End}
-	if b.Start < len(d.src) && d.src[b.Start] == '#' {
+	atx := b.Start < len(d.src) && d.src[b.Start] == '#'
+	if atx {
 		hashes := 0
 		for b.Start+hashes < len(d.src) && d.src[b.Start+hashes] == '#' {
 			hashes++
@@ -167,17 +201,60 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 		n.Markers = append(n.Markers, Range{Start: b.Start, End: end})
 	}
 	// A closing run of "#"s, as in "## Title ##", is not part of the block.
-	if restStart := b.End; restStart < len(d.src) {
-		rest := d.src[restStart:d.LineEnd(n.Line)]
+	if restStart := b.End; atx && restStart < len(d.src) {
+		rest := d.src[restStart:d.LineTextEnd(n.Line)]
 		if strings.Contains(rest, "#") && strings.TrimSpace(rest) != "" && strings.Trim(rest, " \t#") == "" {
 			n.Markers = append(n.Markers, Range{Start: restStart, End: restStart + len(rest)})
 		}
 	}
+	if !atx {
+		d.setext(&n, b)
+	}
 	d.nodes = append(d.nodes, n)
 }
 
+// setext hides the underline of a setext heading, the line after the heading's
+// text. The line is hidden whole, its newline included, so the preview shows
+// the heading text alone; a container prefix before it hides with it, and the
+// quote projection therefore leaves no bar on that line.
+func (d *Doc) setext(n *Node, b *parser.Block) {
+	line := d.LineOf(b.End) + 1
+	if line >= len(d.lines) {
+		return
+	}
+	start, end := d.LineStart(line), d.LineTextEnd(line)
+	// The underline sits after the heading's container prefix, the same
+	// bytes that precede the heading's own text, as in "> Title\n> ---".
+	prefix := b.Start - d.LineStart(d.LineOf(b.Start))
+	if prefix < 0 || start+prefix > end || !setextUnderline(d.src[start+prefix:end]) {
+		return
+	}
+	n.Setext = true
+	n.Markers = append(n.Markers, Range{Start: start, End: min(d.LineEnd(line)+1, len(d.src))})
+	// A selection on the underline counts as being in the heading block.
+	n.End = end
+	n.BlockEnd = end
+}
+
+// setextUnderline reports whether a line is a setext heading's underline: one
+// or more "=" or "-", and nothing else but spaces, tabs or a trailing CR.
+func setextUnderline(line string) bool {
+	line = strings.Trim(line, "\r \t")
+	if line == "" || (line[0] != '=' && line[0] != '-') {
+		return false
+	}
+	for i := 1; i < len(line); i++ {
+		if line[i] != line[0] {
+			return false
+		}
+	}
+	return true
+}
+
 // bullet records the marker of an item, up to its first block. A task item
-// keeps its marker: M1 has no check box to draw in its place.
+// draws a check box instead, so it gets a Task node rather than a bullet; an
+// item that looks like a task but is not one yet, as "- [ ]" at the end of the
+// source, keeps its source rather than becoming a bullet.
 func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 	if b.Task != parser.NoTask || b.Start >= len(d.src) {
 		return
@@ -195,6 +272,9 @@ func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 		break
 	}
 	if end <= b.Start {
+		return
+	}
+	if taskMarker(d.src, end, d.LineTextEnd(d.LineOf(b.Start))) {
 		return
 	}
 	d.nodes = append(d.nodes, Node{Kind: Bullet, Start: b.Start, End: b.End,
@@ -343,6 +423,12 @@ func (k Kind) String() string {
 		return "codeblock"
 	case TableBlock:
 		return "table"
+	case Quote:
+		return "quote"
+	case Task:
+		return "task"
+	case ThematicBreak:
+		return "thematic break"
 	}
 	return "unknown"
 }

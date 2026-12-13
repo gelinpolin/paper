@@ -17,9 +17,11 @@ before the editor's Copy command runs.
 ## Decision
 
 1. **Cmd+C copies rendered text**: a construct wholly inside the selection loses its markers
-   (strong, emphasis, code, link destination, heading prefix, trailing hashes) and a list item's
-   marker becomes `• `. A construct the selection cuts through keeps its syntax, so a partial
-   selection is copied byte for byte.
+   (strong, emphasis, code, link destination, heading prefix, trailing hashes, quote prefixes,
+   setext underlines and thematic-break lines). A bullet becomes `• `, a task box becomes `☐ `
+   or `☑ `, and a quote prefix becomes `│ `. An ordered item's number stays as written, as in
+   the preview. A construct the selection cuts through keeps its syntax, so a partial selection
+   is copied byte for byte.
 2. **Cmd+Shift+C copies the source bytes**, for pasting into another Markdown file.
 3. The edit menu's Copy does the same as Cmd+C, through the `InputCommand` path.
 4. **Cut (Cmd+X) is unchanged and copies source** in M1, and is documented as such: cutting must
@@ -34,9 +36,14 @@ before the editor's Copy command runs.
   `State.Selection()`, not `Selections()`. Recorded as a limitation.
 - The filter works on the parsed document, not on the projection, so the clipboard does not depend
   on where the caret is: markers are filtered by containment in the selection.
+- A setext underline or thematic-break line is a whole-line marker. A selection that includes the
+  line and its newline copies no bytes from it; a selection that stops before the newline cuts
+  through the marker and keeps the source, like a definition line.
 
 ## Evidence
 
 - `internal/editing/copy_test.go` (`TestRenderedText`): strong, emphasis, code, link, heading,
-  bullet, task item (kept), partial selection, CJK.
-- `internal/shell/copy_test.go`: Cmd+C → `bold`, Cmd+Shift+C → `**bold**`, partial → `**bo`.
+  bullet, task (`☐`/`☑`), quote and nested quote bars, setext and rule lines, partial selection,
+  CJK.
+- `internal/shell/copy_test.go`: Cmd+C → `bold`, Cmd+Shift+C → `**bold**`, partial → `**bo`,
+  task and quote selections through the real app.
