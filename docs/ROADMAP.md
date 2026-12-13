@@ -52,15 +52,16 @@ and merged. Only the manual crash-recovery check remains for #9.
 
 ## M2 — Structural Markdown
 
-Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png`) and M2b
-(tables, `docs/images/m2b-table.png`) done. Images next: a block under the image line, since a
-replacement's content is one row high.
+Status: In Progress — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
+(tables, `docs/images/m2b-table.png`) and Markdown kernel K1 (quotes, nested lists, task items,
+setext headings, thematic breaks) are done. K2 (inline/media: images, HTML, hard breaks) next.
 
-- [ ] Block quotes and nested lists.
-- [ ] Task lists.
+- [x] Block quotes and nested lists (K1).
+- [x] Task lists (K1; check boxes render, toggling is later).
 - [x] Fenced code blocks and language labels (M2a).
-- [ ] Images and relative assets (M2c next).
+- [ ] Images and relative assets (K2/M2c next).
 - [x] Tables (M2b).
+- [x] Setext headings and thematic breaks (K1).
 - [ ] Find/replace and outline.
 
 ## M3 — Parser and performance

@@ -10,16 +10,20 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-13, after the #9 and #2 review fixes.
+- Last verified: 2026-12-13, after Markdown kernel K1 merged.
 
 ## Current Status
 
-- Overall phase: **M2 in progress** — code blocks (M2a) and tables (M2b) render; images next (M2c).
+- Overall phase: **M2 in progress** — code blocks (M2a), tables (M2b) and the first Markdown
+  kernel slice K1 (quotes, nested lists, task items, setext headings, thematic breaks) are merged;
+  images and the inline/media kernel are next.
 - Active milestone: M1 closed out; M2 in progress.
 - Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
   manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
-- Active branch: `main`; the `fix/issue-9-recovery-race` and `fix/issue-2-minimal` branches are merged.
-- Working tree: clean; the built `paper` binary is ignored, not tracked.
+- Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal` and
+  `feat/markdown-kernel-1` branches are merged.
+- Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
+  The built `paper` binary is ignored, not tracked.
 - Current work owner: none. `docs/WORK_LOCK.md` is free.
 
 ## What exists
@@ -100,6 +104,28 @@ real OS Ctrl+click path. Unit and integration tests cover the code paths. A norm
 the edits instead of leaving a recovery copy; the owner's 2026-12-13 test found the old behavior
 (reopen showed the cache while the file was unchanged) and `finish` is the fix.
 
+## Markdown kernel K1 — block structure
+
+Status: merged 2026-12-13 (`1f3cd79`); reviewed (Approve).
+
+| Check | Status |
+|---|---|
+| block quotes | `Quote` nodes with exact `>` prefixes; hidden outside, revealed for the quote block; `│ ` per nesting level (ADR 0011) |
+| nested lists | unordered nesting keeps bullets; ordered numbers stay source; indentation preserved |
+| task items | `☐ `/`☑ ` in place of the box; `[X]`, nested, CRLF; ordered tasks keep `1.` and replace only the box; no toggling yet |
+| setext headings | underline hidden/revealed, heading style kept; distinct from `---` rules |
+| thematic breaks | `***`/`---`/`___` become a 17 DIP rule block; source hides/reveals |
+| CRLF | `LineTextEnd` treats a trailing `\r` as line ending for setext, tasks, ATX closing hashes and definitions |
+| overlap | whole-line markers win over contained bullet/task/quote markers (`- ***`, `- [ ] ***`, `> ***`) |
+| corpus | `all-features.md` parses/projects; constructs found; markers in source; no overlap; bytes unchanged |
+| regression | full suite and `go test -race ./...` clean; no new dependency; boundary holds |
+
+Visual limits: quote bars are text `│ ` per level rather than a continuous left border; lazy
+continuation lines and a rule inside a quote have no bar; task boxes are glyphs with no toggle;
+the rule block is 17 DIP. A definition on a list item's first line (`- [a]: /x`) is not detected;
+a fence/table as an item's first block loses that item's bullet/box because the whole-line marker
+wins (documented behavior). ADR 0007/0010/0011 were updated with the copy/reveal/definition rules.
+
 ## Acceptance status for issue #3 (M1b)
 
 | AC | Status |
@@ -172,10 +198,11 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-M2c, images: a `ui.Image` in an `editor.Block` under the line that names the picture, with the
-`![alt](src)` bytes hidden while the caret is elsewhere. Resolve a relative path against the
-document's directory, decode off the main thread, and cache by path so scrolling does not
-re-decode.
+Markdown kernel K2, inline/media: project images (`![alt](src)`, parsed but not projected), HTML
+blocks/inline, hard breaks and the remaining inline gaps; add the image block (a `ui.Image` under
+the image line, relative path resolved against the document directory, decoded off the main thread
+and cached by path). Keep the same source-first contract and `all-features.md` corpus. After K2,
+finish M2's find/replace and outline.
 
 Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
 pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
@@ -196,7 +223,11 @@ unchanged). Close #9 after the latter passes.
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
   only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
   no direct test.
-- Images are parsed but not projected; they stay source (M2).
+- **Markdown kernel K1 limits** (non-blocking): quote bars are text runs; lazy lines and rules
+  inside quotes have no bar; task boxes do not toggle; a definition on a list item's first line is
+  not detected; an item whose first block is a fence/table loses its bullet/box to the whole-line
+  marker.
+- Images are parsed but not projected; they stay source until K2/M2c.
 
 ## Last Session Handoff
 

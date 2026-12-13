@@ -5,93 +5,86 @@
 
 ## Session
 
-- Date/time: 2026-12-13 20:45 (Asia/Shanghai)
-- Agent role: Lead/architect orchestration; Developer and Reviewer subagents did the code and
-  review in isolated worktrees
+- Date/time: 2026-12-13 23:05 (Asia/Shanghai)
+- Agent role: Lead/architect orchestration; Developer and Reviewer subagents implemented and
+  reviewed Markdown kernel K1 in an isolated worktree
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
-- Related Issue / PR: [#9](https://github.com/gelinpolin/paper/issues/9) (fix merged; open only for
-  the manual crash-recovery check); [#2](https://github.com/gelinpolin/paper/issues/2) (closed after
-  the review fixes)
+- Related Issue / PR: no new GitHub issue; the owner chose the kernel scope in chat. #2 is closed;
+  #9 remains open only for its manual crash-recovery check.
 
 ## Outcome
 
 - Completed:
-  - **#9**: fixed the recovery keeper data race and lifecycle. One mutex now covers
-    `wrote`/`writtenVersion` and the whole Snapshot → StampOf → Save/Remove sequence; `Discard`
-    waits for an in-flight write and cannot be raced by the keeper; `Stop` is safe before Start,
-    repeatedly and concurrently; the keeper error reaches the status line through
-    `Window.Update`; the window is created before recovery starts. The race was reproduced red on
-    `9bb289e` (`Discard recovery.go:182` vs `run :207`) and is green after the fix. Reviewer
-    verdict: **Approve**.
-  - **#2**: closed after the review fixes. The review found a Cmd+C panic on a link reference
-    definition line (and a heading selected before its closing hashes), an empty-file save failure,
-    a hidden "Opening …" status, a stale unsaved `•`, a tracked 20 MB `paper` binary, and an
-    external-change path with no way forward. Fixed: copy only hides markers wholly inside the
-    selection; empty files save; the filename reads a save revision; the binary is untracked and
-    ignored; action statuses are no longer masked by the hover hint.
-  - The owner reviewed the UX and asked for the link-open status and the Ctrl+Shift+R shortcut to be
-    removed. They are gone, together with the two-step reload confirmation and its guards. The
-    save-refusal status remains; AC-7's reload half is waived.
-  - Normal close now writes unsaved edits to the file and drops the recovery copy (`finish` in
-    `main.go`); only an abnormal exit leaves the copy for the next launch. This fixes the owner's
-    test where reopening showed an unsaved cache while the file was unchanged.
-- Not started: M2c images.
+  - **Markdown kernel K1 (block structure)**: quotes, nested lists, task items, setext headings
+    and thematic breaks are parsed into the local `markdown` nodes and projected without touching
+    the source.
+  - Quotes hide their `>` prefixes outside and draw `│ ` per nesting level; reveal is block-level
+    (ADR 0011). Nested unordered lists keep bullets and indentation; ordered markers stay source.
+  - Task items draw `☐`/`☑`; ordered tasks keep their number (`1. ☐ x`); no toggling yet. Setext
+    underlines hide/reveal while the heading style stays. Thematic breaks become a 17 DIP rule
+    block.
+  - CRLF is treated as a line ending for setext, tasks, ATX closing hashes and definitions; a
+    whole-line marker wins over a bullet/task/quote marker on the same line, so `- ***`,
+    `- [ ] ***` and `> ***` render one rule with no leftover source.
+  - The corpus test reads `all-features.md`, checks the constructs, marker bounds, no overlapping
+    replacements and an unchanged source.
+  - Review verdict after the fix round: **Approve**.
+- Not started: kernel K2 (images, HTML, hard breaks), then M2 find/replace and outline.
 
 ## Evidence
 
-- Branches merged into `main`:
-  - `fix/issue-9-recovery-race` @ `eba6ce9`
-  - `fix/issue-2-minimal` @ `ebbe576` (merged as `e369e12`)
+- Commit `1f3cd79` merges `feat/markdown-kernel-1`; its commits are `39bb74b` (implementation and
+  tests), `4a94d4a` (ADR 0011) and `c9ab5aa` (CRLF, overlap, ordered tasks, definitions).
 - Files changed:
-  - `internal/recovery/recovery.go` (+ `keeper_test.go`, `recovery_race_test.go`, `recovery_test.go`)
-  - `main.go` (window before recovery; `Window.Update` for the keeper error)
-  - `internal/editing/copy.go` (+ tests; marker bounds and no-panic regression)
-  - `internal/document/document.go` (+ tests; empty save and the external-change table)
-  - `internal/shell/shell.go`, `input.go` (+ tests; silent link opening, save revision, binary
-    cleanup, link tests)
-  - `main.go`, `main_test.go` (clean-exit save; a crash still keeps the recovery copy)
-  - `.gitignore` (`/paper`), removed the tracked `paper` binary
+  - `internal/markdown/markdown.go`, `quote.go`, `task.go`, `rule.go`, `definition.go`
+  - `internal/projection/projection.go`
+  - `internal/shell/shell.go` (rule blocks)
+  - `internal/editing/copy.go` (task/quote fills, whole-line copy)
+  - tests: `quote_test.go`, `task_test.go`, `setext_test.go`, `rule_test.go`, `list_test.go`,
+    `crlf_test.go`, `corpus_test.go`, `definition_test.go`, `projection/blocks_test.go`,
+    `shell/blocks_test.go`, `shell/copy_test.go`, updated copy tests
+  - ADR 0007 (copy), ADR 0010 (definitions), ADR 0011 (block quote reveal)
   - `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`
 - Commands run (results):
   - `gofmt -l .` → clean
   - `go build ./...` → clean
   - `go vet ./...` → clean
-  - `go test ./...` → all 7 packages ok
-  - `go test -race ./...` → all 7 packages ok
-  - The two branches were also merged in a throwaway worktree before landing; the same commands
-    passed there.
-- Test results: all packages pass; no assertion depends on host fonts or pixels. The race test is
-  red on `9bb289e` and green after the fix.
+  - `go test -count=1 ./...` → all 8 packages ok (including the owner's local `all-features.md`
+    edit)
+  - `go test -race -count=1 ./...` → all 8 packages ok
+  - The K1 worktree also passed `-count=5` on the new tests and a headless `ui.Tester` render
+    (`/tmp/k1-review2.png`).
+- Test results: all packages pass; no assertion depends on host fonts or pixels. The owner's
+  uncommitted `all-features.md` edit was preserved.
 
 ## Working Tree
 
-- `git status --short --branch` after the merge: `## main` (clean); the built `paper` binary is
-  ignored and untracked.
-- Pushed: not yet; `main` is ahead of the remote by the two merged branches.
-- Untracked files: none (the `paper` binary is ignored).
-- Preserved: the owner's local `paper` binary was backed up and restored after the tracked copy was
-  removed; nothing outside the repository was touched.
+- `git status --short --branch` after the merge: `## main` plus `M all-features.md` (the owner's
+  local edit; not touched).
+- Pushed: pending; `main` is ahead of the remote by the K1 merge and the docs commit.
+- Untracked files: none; `paper` is ignored.
+- Preserved: the owner's `all-features.md` edit.
 
 ## Decisions and Risks
 
-- The owner removed the reload shortcut and the link-open status from the #2 scope. The absence of a
-  reload command means an external change plus local edits has no in-app resolution; the buffer and
-  the `.md` are left alone. Record this if a conflict dialog is later requested.
-- The `paper` binary is no longer tracked; rebuild it with `go build -o paper .`.
-- Known limitations: `Stop` must not be called from `OnError` (documented only); `internal/boundary`
-  does not include `recovery`; quiet/maxWait are not directly tested; AC-6's unmodified-`CanSave`
-  wording remains a spec clarification. A close save refused by an external change keeps the copy
-  but offers no prompt on the next launch.
-- Risks: the MyGo pin is a beta; recovery's manual crash path is not exercised by tests.
+- New decision: ADR 0011 — block quote reveal is block-level, and the quote bar is a `│ ` text run,
+  not a continuous border.
+- ADR 0007 now records the rendered copy for tasks, quotes and hidden setext/rule lines; ADR 0010
+  records definitions inside quotes.
+- Known limitations: lazy quote lines and rules inside quotes have no bar; task boxes are glyphs
+  and do not toggle; a definition on a list item's first line is not detected; a fence/table as an
+  item's first block loses that item's bullet/box because the whole-line marker wins.
+- Risks: the overlap filter drops contained replacements by design; the corpus and projection tests
+  pin the current behavior.
 
 ## Exact Next Action
 
-Two human checks: (1) run the app on a file, make unsaved edits, wait >1 s, `kill -9`, reopen, and
-confirm "Restored unsaved changes" plus an unchanged `.md` — then close #9; (2) Ctrl+click a real
-link in the window. After that, start M2c images: a `ui.Image` in an `editor.Block` under the line
-that names the picture, with `![alt](src)` hidden while the caret is elsewhere; resolve relative
-paths against the document directory, decode off the main thread, and cache by path.
+Kernel K2, inline/media: project images (`![alt](src)` is parsed but not projected), HTML
+blocks/inline, hard breaks and the remaining inline gaps; add the image block (a `ui.Image` under
+the image line, relative path resolved against the document directory, decoded off the main thread
+and cached by path). Keep the source-first contract and extend the `all-features.md` corpus. Then
+return to M2's find/replace and outline.
 
 ## Work Lock
 
