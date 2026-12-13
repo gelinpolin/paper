@@ -46,6 +46,18 @@ func TestCorpusAllFeatures(t *testing.T) {
 	if counts[markdown.ThematicBreak] < 3 {
 		t.Fatalf("%d thematic breaks, want at least 3: %v", counts[markdown.ThematicBreak], counts)
 	}
+	if counts[markdown.InlineHTML] < 10 {
+		t.Fatalf("%d inline HTML tags, want at least 10: %v", counts[markdown.InlineHTML], counts)
+	}
+	if counts[markdown.HTMLComment] < 1 {
+		t.Fatalf("%d HTML comments, want at least 1: %v", counts[markdown.HTMLComment], counts)
+	}
+	if counts[markdown.HTMLBlock] < 3 {
+		t.Fatalf("%d raw HTML blocks, want at least 3: %v", counts[markdown.HTMLBlock], counts)
+	}
+	if counts[markdown.HardBreak] < 1 {
+		t.Fatalf("%d hard breaks, want at least 1: %v", counts[markdown.HardBreak], counts)
+	}
 
 	var setext1, setext2, unchecked, checked, section5, section6 bool
 	section6At := strings.Index(src, "## 6. 分隔线")
@@ -84,6 +96,59 @@ func TestCorpusAllFeatures(t *testing.T) {
 		"section 4 unchecked task": unchecked,
 		"section 4 checked task":   checked,
 		"section 6 rule":           section6,
+	} {
+		if !ok {
+			t.Fatalf("%s is missing from the fixture", name)
+		}
+	}
+
+	// Section 11 is the K2b corpus: every inline tag form, one comment block
+	// and the raw blocks that stay source. Section 2 holds the two-space hard
+	// break. The markers must cover exactly those bytes, and a raw block must
+	// have none at all.
+	section11 := strings.Index(src, "## 11. HTML")
+	section12 := strings.Index(src, "## 12. 特殊字符与转义")
+	section2 := strings.Index(src, "## 2. 段落与换行")
+	section3 := strings.Index(src, "## 3. 行内样式")
+	if section2 < 0 || section3 < 0 || section11 < 0 || section12 < 0 {
+		t.Fatal("the fixture's section boundaries are missing")
+	}
+	tags := make(map[string]int)
+	var commentBlock, rawBlock, hardBreak bool
+	for _, n := range d.Nodes() {
+		switch n.Kind {
+		case markdown.InlineHTML:
+			if n.Start >= section11 && n.End <= section12 {
+				tags[n.Text]++
+				if len(n.Markers) != 1 || n.Markers[0] != (markdown.Range{Start: n.Start, End: n.End}) {
+					t.Fatalf("section 11 tag %q is not hidden as one range: %+v", n.Text, n.Markers)
+				}
+			}
+		case markdown.HTMLComment:
+			if n.Start >= section11 && n.End <= section12 {
+				commentBlock = n.Block && len(n.Markers) == 1
+			}
+		case markdown.HTMLBlock:
+			if n.Start >= section11 && n.End <= section12 {
+				rawBlock = len(n.Markers) == 0
+			}
+		case markdown.HardBreak:
+			if n.Start >= section2 && n.End <= section3 {
+				m := n.Markers[0]
+				hardBreak = src[m.Start:m.End] == "  "
+			}
+		}
+	}
+	for _, tag := range []string{"<kbd>", "</kbd>", `<abbr title="HyperText Markup Language">`, "</abbr>",
+		"<sup>", "</sup>", "<sub>", "</sub>", "<mark>", "</mark>"} {
+		if tags[tag] == 0 {
+			t.Fatalf("section 11 is missing %q: %v", tag, tags)
+		}
+	}
+	for name, ok := range map[string]bool{
+		"section 11 comment block":  commentBlock,
+		"section 11 raw HTML block": rawBlock,
+		"section 2 hard break":      hardBreak,
 	} {
 		if !ok {
 			t.Fatalf("%s is missing from the fixture", name)
@@ -154,7 +219,9 @@ func TestCorpusAllFeatures(t *testing.T) {
 	// caret in it must stay correct and must not panic.
 	for _, n := range d.Nodes() {
 		switch n.Kind {
-		case markdown.Quote, markdown.Task, markdown.ThematicBreak, markdown.Heading:
+		case markdown.Quote, markdown.Task, markdown.ThematicBreak, markdown.Heading,
+			markdown.InlineHTML, markdown.HTMLComment, markdown.HTMLBlock,
+			markdown.HardBreak, markdown.Entity:
 			caret := n.Start
 			projection.Build(d, []projection.Selection{{Anchor: caret, Head: caret}}, projection.RevealSpan)
 		}

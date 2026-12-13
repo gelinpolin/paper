@@ -1,0 +1,234 @@
+package markdown
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+// htmlSourceTags are tags whose visible effect the preview cannot draw: an
+// image, a line break, a control or embedded media. Hiding one of them would
+// leave nothing where the source shows something, so both its opening and its
+// closing tag stay source. Every other inline tag is syntax around text and
+// hides while it is not being edited.
+var htmlSourceTags = map[string]bool{
+	"applet":   true,
+	"area":     true,
+	"audio":    true,
+	"base":     true,
+	"br":       true,
+	"button":   true,
+	"canvas":   true,
+	"col":      true,
+	"datalist": true,
+	"embed":    true,
+	"frame":    true,
+	"frameset": true,
+	"hr":       true,
+	"iframe":   true,
+	"img":      true,
+	"input":    true,
+	"link":     true,
+	"map":      true,
+	"math":     true,
+	"meta":     true,
+	"meter":    true,
+	"noscript": true,
+	"object":   true,
+	"optgroup": true,
+	"option":   true,
+	"output":   true,
+	"param":    true,
+	"picture":  true,
+	"progress": true,
+	"script":   true,
+	"select":   true,
+	"slot":     true,
+	"source":   true,
+	"style":    true,
+	"svg":      true,
+	"template": true,
+	"textarea": true,
+	"title":    true,
+	"track":    true,
+	"video":    true,
+	"wbr":      true,
+}
+
+// htmlVoidTags are the HTML elements with no closing tag. They never push the
+// source-only context, even when they are one of htmlSourceTags.
+var htmlVoidTags = map[string]bool{
+	"area":   true,
+	"base":   true,
+	"br":     true,
+	"col":    true,
+	"embed":  true,
+	"frame":  true,
+	"hr":     true,
+	"img":    true,
+	"input":  true,
+	"link":   true,
+	"meta":   true,
+	"param":  true,
+	"source": true,
+	"track":  true,
+	"wbr":    true,
+}
+
+// inlineHTML records one raw HTML inline. A comment is its own kind and always
+// hides exactly its bytes; a tag hides whole unless it is one whose visible
+// effect this editor cannot draw, in which case its source stays as written.
+// sourceOnly is the stack of open source-only elements in this block: while it
+// is not empty every tag and comment stays source, so an SVG, picture or
+// object keeps its whole embedded subtree.
+func (d *Doc) inlineHTML(in parser.Inline, sourceOnly *[]string) Node {
+	n := Node{Kind: InlineHTML, Start: in.Start, End: in.End, Text: in.Text}
+	if len(*sourceOnly) > 0 || isHTMLEmbedded(in.Text) {
+		d.updateSourceOnly(in.Text, sourceOnly)
+		return n
+	}
+	if isHTMLComment(in.Text) {
+		n.Kind = HTMLComment
+		n.Markers = []Range{{Start: in.Start, End: in.End}}
+		return n
+	}
+	if !htmlTagStaysSource(in.Text) {
+		n.Markers = []Range{{Start: in.Start, End: in.End}}
+	}
+	return n
+}
+
+// htmlBlock records a raw HTML block. K2b has no HTML renderer, so the block
+// stays source. The one exception is a block that is nothing but a comment:
+// that is metadata, not visible content, and its lines hide whole.
+func (d *Doc) htmlBlock(p *parser.Document, i int, b *parser.Block) {
+	first := d.LineOf(b.Start)
+	last := d.LineOf(max(b.Start, b.End-1))
+	text := p.Lines(i)
+	if strings.HasPrefix(strings.TrimLeft(text, " \t"), "<!--") {
+		start := d.blockCommentStart(first, b.Start)
+		end := min(d.LineEnd(last)+1, len(d.src))
+		d.nodes = append(d.nodes, Node{
+			Kind:       HTMLComment,
+			Block:      true,
+			Start:      start,
+			End:        end,
+			Text:       text,
+			Markers:    []Range{{Start: start, End: end}},
+			Line:       first,
+			BlockStart: b.Start,
+			BlockEnd:   b.End,
+		})
+		return
+	}
+	d.nodes = append(d.nodes, Node{
+		Kind:       HTMLBlock,
+		Start:      b.Start,
+		End:        b.End,
+		Text:       text,
+		Line:       first,
+		BlockStart: b.Start,
+		BlockEnd:   b.End,
+	})
+}
+
+// blockCommentStart is where a comment block's hide begins. It covers the
+// line's indentation, but never a list item's bullet or a quote's prefix: those
+// are constructs of their own and keep their marker or bar. When the parser
+// starts the block after such a prefix, the block's own start is the first byte
+// the comment owns.
+func (d *Doc) blockCommentStart(line, blockStart int) int {
+	start := d.LineStart(line)
+	if blockStart <= start {
+		return start
+	}
+	if _, ok := d.ItemAt(line); ok {
+		return blockStart
+	}
+	if prefixes := quotePrefixes(d.src[start:d.LineEnd(line)]); len(prefixes) > 0 {
+		return blockStart
+	}
+	return start
+}
+
+// isHTMLComment reports whether a raw inline's literal is a comment.
+func isHTMLComment(text string) bool {
+	return strings.HasPrefix(text, "<!--")
+}
+
+// htmlTagStaysSource reports whether an inline tag's source must stay visible.
+// A comment is handled before this. A declaration, a processing instruction or
+// a CDATA section has no tag name of its own; it stays source rather than
+// being mistaken for formatting syntax.
+func htmlTagStaysSource(tag string) bool {
+	name, _, _, ok := htmlTagParts(tag)
+	if !ok {
+		return true
+	}
+	return htmlSourceTags[name]
+}
+
+// isHTMLEmbedded reports whether a tag opens or closes an element whose whole
+// content must stay source.
+func isHTMLEmbedded(tag string) bool {
+	name, ok := htmlTagName(tag)
+	return ok && htmlSourceTags[name]
+}
+
+// updateSourceOnly maintains the source-only element stack: an opening
+// source-only element that has a closing tag pushes, and a closing tag of the
+// element on top pops. A non-source tag inside the stack is left alone, so the
+// stack stays matched to the source-only elements that opened it.
+func (d *Doc) updateSourceOnly(tag string, stack *[]string) {
+	name, closing, selfClosing, ok := htmlTagParts(tag)
+	if !ok || !htmlSourceTags[name] {
+		return
+	}
+	if closing {
+		if n := len(*stack); n > 0 && (*stack)[n-1] == name {
+			*stack = (*stack)[:n-1]
+		}
+		return
+	}
+	if selfClosing || htmlVoidTags[name] {
+		return
+	}
+	*stack = append(*stack, name)
+}
+
+// htmlTagName reads the name of a raw open or close tag, lowercased.
+func htmlTagName(tag string) (string, bool) {
+	name, _, _, ok := htmlTagParts(tag)
+	return name, ok
+}
+
+// htmlTagParts reads a raw tag's name, whether it closes and whether it closes
+// itself. It reports false for a comment, declaration, processing instruction
+// or CDATA section, which have no element name.
+func htmlTagParts(tag string) (name string, closing, selfClosing, ok bool) {
+	if len(tag) < 3 || tag[0] != '<' {
+		return "", false, false, false
+	}
+	i := 1
+	if tag[i] == '/' {
+		closing = true
+		i++
+	}
+	if i >= len(tag) || !isHTMLNameStart(tag[i]) {
+		return "", false, false, false
+	}
+	j := i
+	for j < len(tag) && isHTMLNameByte(tag[j]) {
+		j++
+	}
+	selfClosing = strings.HasSuffix(strings.TrimSpace(tag), "/>")
+	return strings.ToLower(tag[i:j]), closing, selfClosing, true
+}
+
+func isHTMLNameStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func isHTMLNameByte(c byte) bool {
+	return isHTMLNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == ':'
+}

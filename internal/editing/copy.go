@@ -74,6 +74,8 @@ func renderedFill(n markdown.Node) string {
 		return "☐ "
 	case markdown.Quote:
 		return "│ "
+	case markdown.Entity:
+		return n.Text
 	}
 	return ""
 }

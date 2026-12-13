@@ -48,6 +48,25 @@ const (
 	// Image is ![alt](destination "title"). K2a records it as source: only
 	// an image alone in its paragraph is drawn as a block.
 	Image
+	// InlineHTML is a raw HTML tag inside a paragraph, heading or table cell.
+	// Its Text is the tag literal; its Markers hide the tag while it is not
+	// being edited. A tag whose visible effect the preview cannot draw, as an
+	// image or a line break, carries no marker and stays source.
+	InlineHTML
+	// HTMLComment is an HTML comment, inline or a block of lines of its own.
+	// Block tells the two apart for reveal; a block comment's marker hides its
+	// lines, an inline one's marker hides exactly the comment's bytes.
+	HTMLComment
+	// HTMLBlock is raw HTML on lines of its own. K2b has no HTML renderer, so
+	// it stays source and carries no marker.
+	HTMLBlock
+	// HardBreak is a hard line break: two or more trailing spaces or a
+	// backslash. Its one marker is those spaces or that backslash, never the
+	// newline that makes the break.
+	HardBreak
+	// Entity is an HTML character reference such as &amp;. Text is the
+	// character it stands for; its marker is the source spelling.
+	Entity
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -64,12 +83,14 @@ type Node struct {
 	InnerStart int     // a code block's first code byte, after the fence
 	InnerEnd   int     // a code block's last code byte, before the closing fence
 	Lang       string  // a code block's info string
+	Text       string  // an HTML tag or comment's literal, an entity's decoded text
 	Level      int     // a heading's, 1 to 6
 	Dest       string  // a link's destination, as written
 	Alt        string  // an image's alt text, decoded
 	Title      string  // an image's title, decoded
 	Checked    bool    // a task item's box is checked
 	Setext     bool    // a heading's underline is one of its Markers
+	Block      bool    // an HTMLComment covers whole lines of its own
 	Markers    []Range // the syntax to hide when the node is not being edited
 	// LinkStart and LinkEnd span the one link wrapping an image that is the
 	// link's only content, and LinkDest its destination: [![alt](src)](url).
@@ -139,6 +160,8 @@ func Parse(src string) *Doc {
 			d.blockImage(p, i, b)
 		case parser.TableCell:
 			d.inlines(p, i, b)
+		case parser.HTMLBlock:
+			d.htmlBlock(p, i, b)
 		}
 	}
 	d.definitions()
@@ -307,6 +330,8 @@ func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 // innermost delimiters included.
 func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 	ins := p.Inlines(i)
+	var sourceOnly []string
+	autolink := autolinkText(ins)
 	for k := 0; k < len(ins); k++ {
 		in := ins[k]
 		end := in.Next
@@ -321,6 +346,14 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			node = d.code(in)
 		case parser.Image:
 			node = d.image(in, ins, k, end)
+		case parser.HTML:
+			node = d.inlineHTML(in, &sourceOnly)
+		case parser.LineBreak:
+			node = d.hardBreak(in, b)
+		case parser.Text:
+			if len(sourceOnly) == 0 && !autolink[k] {
+				d.entities(in, b)
+			}
 		default:
 		}
 		if node.Kind != 0 {
@@ -329,6 +362,23 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			d.nodes = append(d.nodes, node)
 		}
 	}
+}
+
+// autolinkText marks the label inlines of an autolink. MyGo builds an
+// autolink's label from the raw URL bytes rather than decoding them, so an
+// entity in a URL must not become an Entity node: the link's destination and
+// the text the user copies have to agree with the source.
+func autolinkText(ins []parser.Inline) []bool {
+	out := make([]bool, len(ins))
+	for k, in := range ins {
+		if in.Kind != parser.Link || !in.Auto {
+			continue
+		}
+		for c := k + 1; c < in.Next && c < len(out); c++ {
+			out[c] = true
+		}
+	}
+	return out
 }
 
 func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end int) Node {
@@ -454,6 +504,16 @@ func (k Kind) String() string {
 		return "thematic break"
 	case Image:
 		return "image"
+	case InlineHTML:
+		return "inline html"
+	case HTMLComment:
+		return "html comment"
+	case HTMLBlock:
+		return "html block"
+	case HardBreak:
+		return "hard break"
+	case Entity:
+		return "entity"
 	}
 	return "unknown"
 }

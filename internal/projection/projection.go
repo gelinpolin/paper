@@ -178,6 +178,31 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			})
 			continue
 		}
+		if n.Kind == markdown.HardBreak {
+			// A hard break is a line construct: the two spaces or the
+			// backslash show while the caret is on that line, and hide
+			// otherwise. The newline stays, so the break itself is untouched.
+			if lineRevealed(doc, n.Line, sels) {
+				continue
+			}
+			for _, m := range n.Markers {
+				res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End})
+			}
+			continue
+		}
+		if n.Kind == markdown.HTMLComment && n.Block {
+			// A comment block is metadata, not content: its lines hide whole
+			// while the caret is outside it. A caret on any of its lines
+			// reveals the source, as a block image does.
+			first, last := doc.LineOf(n.Start), doc.LineOf(max(n.Start, n.End-1))
+			if linesRevealed(doc, first, last, sels) {
+				continue
+			}
+			for _, m := range n.Markers {
+				res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End})
+			}
+			continue
+		}
 		if styled(n.Kind) {
 			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})
 		}
@@ -328,6 +353,8 @@ func replacementText(n markdown.Node) string {
 	switch n.Kind {
 	case markdown.Bullet:
 		return "• "
+	case markdown.Entity:
+		return n.Text
 	}
 	return ""
 }
@@ -460,6 +487,22 @@ func revealed(doc *markdown.Doc, n markdown.Node, sels []Selection, mode Mode) b
 func lineRevealed(doc *markdown.Doc, line int, sels []Selection) bool {
 	for _, s := range sels {
 		if line >= doc.LineOf(s.Start()) && line <= doc.LineOf(s.End()) {
+			return true
+		}
+	}
+	return false
+}
+
+// linesRevealed reports whether a selection touches any line from first to
+// last, boundaries included. A comment block hides whole lines, so its reveal
+// is line-granular like a block image's.
+func linesRevealed(doc *markdown.Doc, first, last int, sels []Selection) bool {
+	if last < first {
+		return false
+	}
+	start, end := doc.LineStart(first), doc.LineEnd(last)
+	for _, s := range sels {
+		if s.Start() <= end && s.End() >= start {
 			return true
 		}
 	}
