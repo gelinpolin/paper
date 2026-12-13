@@ -47,18 +47,21 @@ type App struct {
 	onSaved func()
 
 	// hint is the destination of the link under the pointer, shown while the
-	// pointer is on it.
-	hint *ui.Signal[string]
+	// pointer is on it, and hoverLink the link's bytes, filled while Cmd is
+	// held over it.
+	hint      *ui.Signal[string]
+	hoverLink *ui.Signal[markdown.Range]
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
 func New(doc *document.Document) *App {
 	a := &App{
-		doc:    doc,
-		st:     &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
-		mode:   projection.RevealSpan,
-		status: ui.NewSignal(""),
-		hint:   ui.NewSignal(""),
+		doc:       doc,
+		st:        &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
+		mode:      projection.RevealSpan,
+		status:    ui.NewSignal(""),
+		hint:      ui.NewSignal(""),
+		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -103,6 +106,16 @@ func (a *App) Mount() {
 	a.st.OnDefinition = a.openLink
 	a.st.OnHover = a.showLinkHover
 	a.st.NoDefinitionLink = true
+	// Read the highlight here so a change redraws, and give the editor the
+	// link's bytes to fill while Cmd is held over it.
+	if r := a.hoverLink.Get(); r.End > r.Start {
+		a.st.TextBackgrounds = []editor.TextBackground{{
+			Start: r.Start, End: r.End,
+			Color: s.Palette.Accent.Alpha(0.18),
+		}}
+	} else {
+		a.st.TextBackgrounds = nil
+	}
 	ui.Column().Style(page).Children(func() {
 		editor.View(a.st).Style(fill).Focus()
 		ui.Row().Style(statusRow).Children(func() {

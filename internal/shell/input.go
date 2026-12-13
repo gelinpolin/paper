@@ -1,10 +1,12 @@
 package shell
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/editing"
+	"github.com/gelinpolin/paper/internal/markdown"
 )
 
 // onInput takes Tab on a list item's line, so the item moves instead of a tab
@@ -50,9 +52,44 @@ func (a *App) hover(ev editor.InputEvent) {
 	dest, ok := a.linkAtPoint(ev.X, ev.Y)
 	if !ok {
 		a.hint.Set("")
+		a.highlight(markdown.Range{})
 		return
 	}
 	a.hint.Set(dest)
+	if ev.Mods&ui.Cmd == 0 {
+		a.highlight(markdown.Range{})
+		return
+	}
+	off, ok := a.st.OffsetAt(ui.Point{X: ev.X, Y: ev.Y})
+	if !ok || a.parsed == nil {
+		a.highlight(markdown.Range{})
+		return
+	}
+	r, _, ok := a.parsed.LinkRangeAt(off)
+	if !ok {
+		a.highlight(markdown.Range{})
+		return
+	}
+	a.highlight(r)
+}
+
+// highlight fills the link's bytes while Cmd is held over it, and clears the
+// fill when the pointer leaves it or the key is let go. The editor reads the
+// fill from the state, so the state is refreshed to show it now.
+func (a *App) highlight(r markdown.Range) {
+	if r == a.hoverLink.Get() {
+		return
+	}
+	a.hoverLink.Set(r)
+	if r.End > r.Start {
+		a.st.TextBackgrounds = []editor.TextBackground{{
+			Start: r.Start, End: r.End,
+			Color: s.Palette.Accent.Alpha(0.18),
+		}}
+	} else {
+		a.st.TextBackgrounds = nil
+	}
+	a.st.Refresh()
 }
 
 // clickLink opens the link under a Ctrl+click. It takes the press so the same

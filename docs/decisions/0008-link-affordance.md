@@ -21,7 +21,11 @@ is clickable.
 2. Install `State.OnHover`: where the pointer rests on a **link**, show its destination in the
    editor's tooltip, with "Ctrl+click to open" below it. Where it rests on anything else, show
    nothing.
-3. Keep `OnDefinition` for the click: a Ctrl+click anywhere inside a link's source range opens it,
+3. While `Cmd` is held over a link, fill the **link's bytes** with a light tint
+   (`State.TextBackgrounds`, the accent at 18%), so the whole link is highlighted rather than one
+   word. Moving off it or letting the key go clears the fill. The editor reads the fill from the
+   state, so the app calls `State.Refresh` after changing it.
+4. Keep `OnDefinition` for the click: a Ctrl+click anywhere inside a link's source range opens it,
    because `markdown.LinkAt` tests the node's range rather than a word.
 4. The click also reports its result in the status bar (`Opening <url>` / `Not opened: …`), so a
    desktop that does not surface the browser is distinguishable from a click that did nothing.
@@ -37,6 +41,8 @@ is clickable.
 ## Evidence
 
 - `internal/shell/hover_test.go`: `ui.Tester` moves the pointer over a link, advances past the
-  delay, and finds both the destination and the hint.
+  delay, and finds both the destination and the hint; `TestCtrlHoverHighlightsTheLink` checks the
+  filled range; `TestCtrlHoverPaints` compares the link's pixels before, during and after the
+  highlight.
 - `internal/shell/link_click_test.go`: Ctrl+click opens the link, over every link of
   `all-features.md`.

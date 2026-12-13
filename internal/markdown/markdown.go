@@ -247,17 +247,27 @@ func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end i
 // LinkAt returns the destination of the innermost link holding the byte
 // offset, or false when no link does.
 func (d *Doc) LinkAt(offset int) (string, bool) {
+	_, dest, ok := d.LinkRangeAt(offset)
+	return dest, ok
+}
+
+// LinkRangeAt returns the span of the innermost link holding the byte offset,
+// its bytes as the source writes them, and its destination.
+func (d *Doc) LinkRangeAt(offset int) (Range, string, bool) {
 	best := -1
-	dest := ""
 	for i, n := range d.nodes {
 		if n.Kind != Link || offset < n.Start || offset >= n.End {
 			continue
 		}
 		if best < 0 || n.End-n.Start < d.nodes[best].End-d.nodes[best].Start {
-			best, dest = i, n.Dest
+			best = i
 		}
 	}
-	return dest, best >= 0
+	if best < 0 {
+		return Range{}, "", false
+	}
+	n := d.nodes[best]
+	return Range{Start: n.Start, End: n.End}, n.Dest, true
 }
 
 // code records a code span's backticks, which the parser reports without

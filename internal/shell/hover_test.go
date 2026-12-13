@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"image"
 	"strings"
 	"testing"
 	"time"
@@ -64,4 +65,86 @@ func TestHoverNamesTheLinkInStatus(t *testing.T) {
 	if tr.HasText("https://example.com") {
 		t.Fatal("the status bar still names the link over plain text")
 	}
+}
+
+// Holding Ctrl over a link fills the link's bytes, so the whole link is
+// highlighted rather than one word, and letting go or leaving it clears them.
+func TestCtrlHoverHighlightsTheLink(t *testing.T) {
+	const src = "A [link](https://example.com) here."
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+
+	idx := strings.Index(src, "[link]") // the link's first byte
+	rect, ok := a.State().Rect(idx)
+	if !ok {
+		t.Fatal("no rect for the link")
+	}
+	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+
+	tr.HoldModifiers(ui.Ctrl)
+	tr.MoveTo(p)
+	tr.Frame()
+	got := a.State().TextBackgrounds
+	wantEnd := idx + len("[link](https://example.com)")
+	if len(got) != 1 || got[0].Start != idx || got[0].End != wantEnd {
+		t.Fatalf("highlight %+v", got)
+	}
+
+	tr.HoldModifiers(0)
+	tr.MoveTo(p)
+	tr.Frame()
+	if got := a.State().TextBackgrounds; len(got) != 0 {
+		t.Fatalf("highlight without Ctrl %+v", got)
+	}
+}
+
+// The highlight is painted, not just held in the state: the link's pixels
+// change while Ctrl is held over it, and change back after.
+func TestCtrlHoverPaints(t *testing.T) {
+	const src = "A [link](https://example.com) here."
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+
+	idx := strings.Index(src, "[link]")
+	rect, ok := a.State().Rect(idx)
+	if !ok {
+		t.Fatal("no rect for the link")
+	}
+	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	before := tr.Image()
+
+	tr.HoldModifiers(ui.Ctrl)
+	tr.MoveTo(p)
+	tr.Frame()
+	after := tr.Image()
+
+	if !differs(before, after, rect) {
+		t.Fatal("holding Ctrl over a link painted nothing")
+	}
+
+	tr.HoldModifiers(0)
+	tr.MoveTo(p)
+	tr.Frame()
+	back := tr.Image()
+	if differs(before, back, rect) {
+		t.Fatal("letting go of Ctrl left the link painted")
+	}
+}
+
+// differs reports whether the pixels of r differ between two frames.
+func differs(a, b *image.RGBA, r ui.Rect) bool {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return true
+			}
+		}
+	}
+	return false
 }
