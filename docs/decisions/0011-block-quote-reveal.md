@@ -33,6 +33,13 @@ with the editor primitives already in use.
    one bar per level, at successive x positions, because each storey owns its
    own prefix. No text run is drawn and no new editor API is introduced; the
    source bytes stay in the buffer.
+   Every bar of one quote starts at that quote's leftmost prefix column: a
+   more-indented line hides the extra spaces under its bar, so all its lines
+   share the bar's x. A quote that starts a list item pads the spaces before
+   its bar on the item's continuation lines with an inkless text replacement
+   of the item marker's displayed width (`projection.Replacement.Invisible`),
+   so the bullet's wider glyphs and the continuation spaces put the bar at
+   the same x and the text at the same indent.
 3. **A line another construct hides whole gets no bar.** Fence lines, table
    lines, setext underlines, thematic breaks and definitions hide from the
    line's first byte, so the quote's prefix is already inside that marker and
@@ -56,10 +63,24 @@ with the editor primitives already in use.
   affordance instead.
 - A lazy continuation line has no `>` in the source, so it draws no bar. A
   thematic break inside a quote hides whole and shows a full-width rule block,
-  which therefore has no quote bar on that row.
-- A quote inside a list item is supported by the first line's prefix offset;
-  quotes nested in containers with changing indentation may miss a bar, and
-  the source remains correct regardless.
+  which therefore has no quote bar on that row. A line indented four spaces
+  inside a list item is a lazy continuation in MyGo's parse: its `>` is
+  paragraph text, not a quote prefix, and it keeps no bar rather than hiding
+  content. The projection test pins this case.
+- A quote inside a list item shares one bar x across its lines, for unordered
+  and ordered items and for continuations indented by two or three spaces; the
+  inkless pad is painted in the window background and only exists while the
+  quote is hidden, so it never shows through a selection. A quote starting a
+  task item is not padded, because the task's check box has a width of its
+  own; its bar may be a few DIPs off on continuation lines.
+- **Soft-wrapped quote lines are the remaining Typora gap.** `editor.Replacement`
+  content is one row high, and MyGo 1.0's `wrapIndent` reads the leading spaces
+  of the displayed text. A replacement displays one object character, not
+  spaces, so wrapped rows start at the bar's column and the border is painted
+  on the source line's first row only. There is no public API that drives the
+  indent from a replacement's width; fixing it needs a MyGo change, not a
+  projection or shell workaround. `TestSoftWrappedQuoteBorderPinsMyGoLimit`
+  pins the current rows so a future MyGo fix fails loudly.
 
 ## Evidence
 
@@ -67,13 +88,16 @@ with the editor primitives already in use.
   nesting, CJK, lazy and unclosed quotes, quotes around lists and fences, and
   quote-in-list indentation that does and does not form a marker.
 - `internal/projection/blocks_test.go` — block reveal, one `QuoteBar` per
-  prefix, no `│ ` text run, and no overlap between a quote's prefix and a
-  setext underline, rule, table or fence.
+  prefix, no `│ ` text run, the one-column rule and inkless continuation pad
+  for quotes in lists, the four-space lazy line, and no overlap between a
+  quote's prefix and a setext underline, rule, table or fence.
 - `internal/shell/blocks_test.go` — the bars reach `editor.Replacement` as
   content elements 19 DIPs wide, not as text.
 - `internal/shell/typora_test.go` — the rendered border's pixels are one
   continuous colour across two adjacent quote lines and the blank `>` line
-  between them.
+  between them; list quotes with two- and three-space continuations share a
+  bar x and a text indent with no second bullet; nested and quoted-task rows
+  stay continuous; the soft-wrap limit is pinned.
 - `internal/markdown/corpus_test.go` — section 5 of `all-features.md` is found
   and projected without changing a byte.
 - `internal/markdown/definition_test.go` — a definition inside a quote hides
