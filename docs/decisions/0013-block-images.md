@@ -107,6 +107,23 @@ when the picture (not just a marker) is replaced.
   the block to take the press (`Interactive`), which would make the source line
   unclickable, and K2a adds no new UX for it. Opening links stays the Ctrl+click
   path on the source text (ADR 0008).
+- The image title is parsed and carried, but K2a never shows it: the corpus's
+  hover-title line (`all-features.md` section 9) stays unmet until K2b adds a
+  title affordance.
+- A picture wider than the editor column is **clipped, not scaled**: the block
+  caps a picture at 640 DIPs and does not re-fit to a narrower window. The
+  common window is wider than 640 DIPs; a narrow window crops the right edge
+  (and a 640-wide picture inside a 300-DIP window keeps its height, so it is
+  cut, not letterboxed). Width-aware re-fit is K2b.
+- Reference-style images (`![alt][ref]` with `[ref]: pic.png`) are promoted to
+  blocks like inline ones; the parser resolves the destination, and K2a does
+  not distinguish the two source forms.
+- Percent-encoded local destinations are not decoded in K2a: `pics%20one.png`
+  resolves to a file literally named `pics%20one.png` and placeholders unless
+  that file exists. Typora decodes `%20`; K2b can add `url.PathUnescape`.
+- The loader's target cache is keyed by the destination and assumes one
+  document per `App`; the app currently opens one document, but a future
+  Open/Save-As must key by the document path too.
 - A paragraph that is only an image and sits under a quote prefix is not a
   block: hiding its line would leave the quote's bar behind and K2a has no
   quote-image layout. It stays source, as does an image inside emphasis.

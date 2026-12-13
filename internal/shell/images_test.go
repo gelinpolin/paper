@@ -399,7 +399,16 @@ func TestBlockImageScreenshot(t *testing.T) {
 	if os.Getenv("PAPER_SCREENSHOT") != "1" {
 		t.Skip("set PAPER_SCREENSHOT=1 to write docs/images/k2-image.png")
 	}
-	dir := t.TempDir()
+	// A stable directory keeps the status bar's path in the committed PNG
+	// reproducible; a t.TempDir() path would change every run.
+	dir := filepath.Join(os.TempDir(), "paper-k2-image")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	writePNG(t, dir, "landscape.png", 400, 200, color.RGBA{58, 122, 180, 255})
 	writePNG(t, dir, "portrait.png", 140, 280, color.RGBA{196, 118, 62, 255})
 	const src = "# Images\n\n" +
