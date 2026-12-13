@@ -14,6 +14,8 @@ import (
 // through a construct keeps its syntax in both modes.
 func TestCopyRenderedAndSourceAcrossConstructs(t *testing.T) {
 	const table = "| a | b |\n|---|---|\n| c | d |\n"
+	const quotedTable = "> | a | b |\n> |---|---|\n> | c | d |\n"
+	const cjkTable = "| 标题 | **粗体** |\n|---|---|\n| 值 | `code` |\n"
 	for _, tc := range []struct {
 		name       string
 		src        string
@@ -28,11 +30,14 @@ func TestCopyRenderedAndSourceAcrossConstructs(t *testing.T) {
 		{"quote", "> q\n> > q2\n", 0, 11, "│ q\n│ │ q2\n"},
 		{"task list", "- [ ] t\n- [x] d\n", 0, 16, "☐ t\n☑ d\n"},
 		{"thematic break", "***\n", 0, 4, ""},
-		// A table is one whole-line marker, as ADR 0016 records for the
-		// projection: its rendered copy drops the hidden source, like a
-		// thematic break. Copying its cells is a product decision left open;
-		// Cmd+Shift+C keeps the source.
-		{"table", table, 0, len(table), ""},
+		// A table is one whole-line marker in the projection, so its rendered
+		// copy is its cells as TSV: header and body rows, tabs between cells,
+		// newlines between rows, the source spelling of each cell.
+		{"table", table, 0, len(table), "a\tb\nc\td\n"},
+		{"table at eof without a newline", table[:len(table)-1], 0, len(table) - 1, "a\tb\nc\td"},
+		{"table in a quote", quotedTable, 0, len(quotedTable), "a\tb\nc\td\n"},
+		{"table with cjk and inline markup", cjkTable, 0, len(cjkTable), "标题\t**粗体**\n值\t`code`\n"},
+		{"table with empty cells", "| a |  |\n|---|---|\n|  | b |\n", 0, 28, "a\t\n\tb\n"},
 		{"partial table keeps source", table, 0, 5, "| a |"},
 		{"fenced code keeps its code", "```go\nx := 1\n```\n", 0, 17, "x := 1\n"},
 		// A block image's syntax is not a marker in the parse, so the

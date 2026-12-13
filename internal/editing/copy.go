@@ -9,9 +9,9 @@ import (
 
 // RenderedText returns the part of src between start and end as the preview
 // shows it: a construct wholly inside the range loses its markers, a list
-// item's marker becomes its bullet or check box, and a quote's prefix becomes
-// its bar. A construct the range cuts through keeps its syntax, so a partial
-// selection is copied as it is.
+// item's marker becomes its bullet or check box, a quote's prefix becomes its
+// bar, and a table becomes its cell text. A construct the range cuts through
+// keeps its syntax, so a partial selection is copied as it is.
 func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 	if start >= end || start < 0 || end > len(src) {
 		return ""
@@ -25,7 +25,7 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 		if n.Start < start || n.End > end {
 			continue // the selection cuts through the construct
 		}
-		fill := renderedFill(n)
+		fill := renderedFill(doc, src, n)
 		for _, m := range n.Markers {
 			if m.Start < start || m.End > end {
 				continue // the selection cuts through this marker
@@ -63,7 +63,7 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 
 // renderedFill is the text that stands in for a construct's markers when the
 // rendered document is copied.
-func renderedFill(n markdown.Node) string {
+func renderedFill(doc *markdown.Doc, src string, n markdown.Node) string {
 	switch n.Kind {
 	case markdown.Bullet:
 		return "• "
@@ -76,6 +76,55 @@ func renderedFill(n markdown.Node) string {
 		return "│ "
 	case markdown.Entity:
 		return n.Text
+	case markdown.TableBlock:
+		return tableText(doc, src, n)
+	}
+	return ""
+}
+
+// tableText is a whole table's cell text as TSV: one line per row, cells
+// separated by tabs, each cell as the source writes it. Every row uses the
+// table's own first line ending, so a CRLF or CR table stays consistent even
+// when it ends at the end of the source, and the last line ending stays when
+// the table has one. A table the parse did not record falls back to no text.
+func tableText(doc *markdown.Doc, src string, n markdown.Node) string {
+	for _, t := range doc.Tables() {
+		if t.Start != n.BlockStart {
+			continue
+		}
+		separator := tableLineEnding(doc, src, t.First)
+		if separator == "" {
+			// A table with no recorded line ending still separates its rows.
+			separator = "\n"
+		}
+		var b strings.Builder
+		for i, row := range t.Rows {
+			if i > 0 {
+				b.WriteString(separator)
+			}
+			b.WriteString(strings.Join(row, "\t"))
+		}
+		b.WriteString(tableLineEnding(doc, src, t.Last))
+		return b.String()
+	}
+	return ""
+}
+
+// tableLineEnding is the line ending after line: CRLF, LF, CR, or none at the
+// end of the source.
+func tableLineEnding(doc *markdown.Doc, src string, line int) string {
+	end := doc.LineEnd(line)
+	if end >= len(src) {
+		return ""
+	}
+	switch src[end] {
+	case '\n':
+		if end > doc.LineStart(line) && src[end-1] == '\r' {
+			return "\r\n"
+		}
+		return "\n"
+	case '\r':
+		return "\r"
 	}
 	return ""
 }

@@ -12,7 +12,7 @@ import (
 // chosen row is Selectable and Selected, and the status switch is a pressed
 // button.
 func TestAccessibilityOutlineTree(t *testing.T) {
-	const src = "# One\n\n## Two\n\n### Three\n\nbody\n"
+	const src = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n\nbody\n"
 	_, tr := outlineApp(t, src)
 
 	tree, ok := tr.AccessByRole(ui.RoleTree, "Outline")
@@ -25,7 +25,7 @@ func TestAccessibilityOutlineTree(t *testing.T) {
 	for _, want := range []struct {
 		label string
 		level int
-	}{{"One", 1}, {"Two", 2}, {"Three", 3}} {
+	}{{"One", 1}, {"Two", 2}, {"Three", 3}, {"Four", 4}, {"Five", 5}, {"Six", 6}} {
 		info, ok := tr.AccessByRole(ui.RoleTreeItem, want.label)
 		if !ok {
 			t.Fatalf("no tree item %q", want.label)
@@ -62,16 +62,17 @@ func TestAccessibilityOutlineTree(t *testing.T) {
 	}
 }
 
-// A task box is a named check box with its checked state, and an image block
-// is named by its alt text.
+// A task box is a named check box with its checked state and the task's own
+// text, and an image block is named by its alt text, or "Image" when it has
+// none.
 func TestAccessibilityTasksAndImages(t *testing.T) {
-	const src = "- [ ] todo\n- [x] done\n\n![diagram](missing.png)\n"
+	const src = "- [ ] todo\n- [x] done\n\n![diagram](missing.png)\n\n![](missing.png)\n"
 	a, tr := imageApp(t, filepath.Join(t.TempDir(), "note.md"), src)
 
 	for _, want := range []struct {
 		label   string
 		checked bool
-	}{{"Not done", false}, {"Done", true}} {
+	}{{"Not done: todo", false}, {"Done: done", true}} {
 		info, ok := tr.AccessByRole(ui.RoleCheckBox, want.label)
 		if !ok {
 			t.Fatalf("no check box %q", want.label)
@@ -87,6 +88,39 @@ func TestAccessibilityTasksAndImages(t *testing.T) {
 	}
 	if image.Bounds.W == 0 || image.Bounds.H == 0 {
 		t.Fatalf("the image block has no bounds: %+v", image.Bounds)
+	}
+	unnamed, ok := tr.AccessByRole(ui.RoleImage, "Image")
+	if !ok {
+		t.Fatal("an image block with an empty alt has no fallback name")
+	}
+	if unnamed.Bounds.W == 0 || unnamed.Bounds.H == 0 {
+		t.Fatalf("the unnamed image block has no bounds: %+v", unnamed.Bounds)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("reading the tree changed the source to %q", got)
+	}
+}
+
+// A task whose text is only Unicode space keeps the bare action as its name:
+// the text is trimmed, and the checked state still distinguishes the rows.
+func TestAccessibilityTaskNameWithoutText(t *testing.T) {
+	const src = "- [ ] \u00a0\n- [x] \u2003\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+
+	for _, want := range []struct {
+		label   string
+		checked bool
+	}{{"Not done", false}, {"Done", true}} {
+		info, ok := tr.AccessByRole(ui.RoleCheckBox, want.label)
+		if !ok {
+			t.Fatalf("no check box named %q", want.label)
+		}
+		if info.Checked != want.checked {
+			t.Fatalf("check box %q is checked=%v, want %v", want.label, info.Checked, want.checked)
+		}
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("reading the tree changed the source to %q", got)

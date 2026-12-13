@@ -90,12 +90,14 @@ func TestRenderedText(t *testing.T) {
 }
 
 // The filter across every construct the app ships: a whole selection loses the
-// construct's markers, and a selection that cuts one keeps the source bytes.
-// A table is one whole-line marker, so its rendered copy drops the hidden
-// source; copying its cells is a product decision not made here. A block
-// image's Markdown is not a marker, so it stays in the rendered copy.
+// construct's markers, and a selection that cuts one keeps the source bytes. A
+// table is one whole-line marker in the projection, so its rendered copy is
+// its cells as TSV rather than the hidden source. A block image's Markdown is
+// not a marker, so it stays in the rendered copy.
 func TestRenderedTextShippedConstructs(t *testing.T) {
 	const table = "| a | b |\n|---|---|\n| c | d |\n"
+	const quoted = "> | a | b |\n> |---|---|\n> | c | d |\n"
+	const listed = "- | a | b |\n  |---|---|\n  | c | d |\n"
 	for _, tc := range []struct {
 		name       string
 		src        string
@@ -110,7 +112,22 @@ func TestRenderedTextShippedConstructs(t *testing.T) {
 		{"quote", "> q\n> > q2\n", 0, 11, "│ q\n│ │ q2\n"},
 		{"task list", "- [ ] t\n- [x] d\n", 0, 16, "☐ t\n☑ d\n"},
 		{"thematic break", "***\n", 0, 4, ""},
-		{"table", table, 0, len(table), ""},
+		{"table", table, 0, len(table), "a\tb\nc\td\n"},
+		{"table at eof without a newline", table[:len(table)-1], 0, len(table) - 1, "a\tb\nc\td"},
+		{"table with only a header row", "| a | b |\n|---|---|\n", 0, 20, "a\tb\n"},
+		{"table in a quote keeps its cells", quoted, 0, len(quoted), "a\tb\nc\td\n"},
+		{"table in a list keeps its cells", listed, 0, len(listed), "a\tb\nc\td\n"},
+		{"table with cjk and inline markup", "| 标题 | **粗体** |\n|---|---|\n| 值 | `code` |\n",
+			0, len("| 标题 | **粗体** |\n|---|---|\n| 值 | `code` |\n"), "标题\t**粗体**\n值\t`code`\n"},
+		{"table with empty cells", "| a |  |\n|---|---|\n|  | b |\n", 0, 28, "a\t\n\tb\n"},
+		{"table with crlf keeps its line ending", "| a | b |\r\n|---|---|\r\n| c | d |\r\n",
+			0, len("| a | b |\r\n|---|---|\r\n| c | d |\r\n"), "a\tb\r\nc\td\r\n"},
+		{"table with crlf at eof keeps its separator", "| a | b |\r\n|---|---|\r\n| c | d |",
+			0, len("| a | b |\r\n|---|---|\r\n| c | d |"), "a\tb\r\nc\td"},
+		{"table with cr keeps its line ending", "| a | b |\r|---|---|\r| c | d |\r",
+			0, len("| a | b |\r|---|---|\r| c | d |\r"), "a\tb\rc\td\r"},
+		{"table with cr at eof keeps its separator", "| a | b |\r|---|---|\r| c | d |",
+			0, len("| a | b |\r|---|---|\r| c | d |"), "a\tb\rc\td"},
 		{"partial table keeps source", table, 0, 5, "| a |"},
 		{"fenced code keeps its code", "```go\nx := 1\n```\n", 0, 17, "x := 1\n"},
 		{"block image keeps its source", "![alt](pic.png)\n", 0, 16, "![alt](pic.png)\n"},
