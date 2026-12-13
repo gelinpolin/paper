@@ -104,7 +104,6 @@ func (a *App) Mount() {
 	})
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
-	a.st.OnHover = a.showLinkHover
 	a.st.NoDefinitionLink = true
 	// Read the highlight here so a change redraws, and give the editor the
 	// link's bytes to fill while Cmd is held over it.
@@ -258,19 +257,6 @@ func (a *App) openURL(dest string) {
 		return
 	}
 	a.status.Set("Not opened: " + dest)
-}
-
-// showLinkHover shows a link's destination where the pointer rests, so the
-// affordance is the link's, not a word's: the editor's own definition link
-// underlines the word under the pointer, which reads as a link in plain prose.
-func (a *App) showLinkHover(req editor.HoverRequest) {
-	dest, ok := a.linkAt(req.Offset)
-	if !ok {
-		return
-	}
-	a.st.ShowHover(req.Offset, req.Offset+1, dest, func() {
-		ui.Text("Ctrl+click to open").Style(small)
-	})
 }
 
 // linkAt returns the destination of the link at the offset.

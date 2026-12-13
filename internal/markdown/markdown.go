@@ -30,6 +30,9 @@ const (
 	Link
 	// Bullet is the marker of an unordered list item, such as "- ".
 	Bullet
+	// Definition is a link reference definition's line, which the parser
+	// consumes without a block of its own.
+	Definition
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -54,10 +57,11 @@ type Node struct {
 // Doc is Markdown parsed into nodes, with the line index a projection needs to
 // reveal what the caret is on.
 type Doc struct {
-	src   string
-	lines []int // byte offset of each line's first byte
-	nodes []Node
-	items []Item
+	src    string
+	lines  []int // byte offset of each line's first byte
+	nodes  []Node
+	items  []Item
+	blocks []Range // every block of the parse except the root, for definition detection
 }
 
 // Parse reads src. It never fails: an incomplete construct is simply not a
@@ -67,6 +71,9 @@ func Parse(src string) *Doc {
 	p := parser.Parse(src)
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
+		if b.Kind != parser.Root {
+			d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
+		}
 		switch b.Kind {
 		case parser.Heading:
 			d.heading(p, i, b)
@@ -79,6 +86,7 @@ func Parse(src string) *Doc {
 			d.inlines(p, i, b)
 		}
 	}
+	d.definitions()
 	return d
 }
 
@@ -316,6 +324,8 @@ func (k Kind) String() string {
 		return "link"
 	case Bullet:
 		return "bullet"
+	case Definition:
+		return "definition"
 	}
 	return "unknown"
 }

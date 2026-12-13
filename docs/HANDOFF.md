@@ -39,7 +39,7 @@
     confirmed in the status bar ("Opening <url>"). MyGo's Ctrl+hover underline is word-based by
     design (`input.go` `linkAt` uses `wordAt`); a click anywhere in the link's source range still
     opens the whole destination, because `markdown.LinkAt` tests the node's range.
-  - Link affordance (ADR 0008): the editor's word-level definition highlight is disabled; a link shows its destination and a hint on hover; Ctrl+click still opens it.
+  - Link affordance (ADR 0008, revised): the editor's word-level definition highlight is disabled; holding Ctrl over a link fills the whole link (pixel-tested), and the status bar names it. The hover popup was dropped: it does not follow the pointer. Link reference definitions are hidden as blocks (ADR 0010).
   - M1e: Cmd+C copies the selection as the preview shows it (constructs wholly inside lose their
     markers, a bullet becomes `• `), Cmd+Shift+C copies source, the edit menu's Copy follows, and an
     empty selection still copies whole lines. ADR 0007; limits: cut stays source, multi-cursor copy
