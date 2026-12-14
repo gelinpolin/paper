@@ -35,6 +35,10 @@ const flowSource = `flowchart TD
   B -- Yes --> C[OK]
   B -- No --> D[End]`
 
+const cjkFlowSource = `flowchart LR
+  用户[用户] -->|提交| 网关[API 网关]
+  网关 --> 数据库[(数据库)]`
+
 type diagramFixture struct {
 	name     string
 	source   string
@@ -47,6 +51,7 @@ var diagramFixtures = []diagramFixture{
 		name:     "flowchart",
 		source:   flowSource,
 		wantKind: "flowchart",
+		wantText: "Start",
 	},
 	{
 		name: "sequence",
@@ -54,6 +59,7 @@ var diagramFixtures = []diagramFixture{
   Alice->>John: Hello John, how are you?
   John-->>Alice: Great!`,
 		wantKind: "sequence",
+		wantText: "Hello John",
 	},
 	{
 		name: "class",
@@ -66,6 +72,7 @@ var diagramFixtures = []diagramFixture{
     +swim()
   }`,
 		wantKind: "class",
+		wantText: "Animal",
 	},
 	{
 		name: "state",
@@ -76,6 +83,7 @@ var diagramFixtures = []diagramFixture{
   Moving --> Crash
   Crash --> [*]`,
 		wantKind: "state",
+		wantText: "Still",
 	},
 	{
 		name: "er",
@@ -84,6 +92,7 @@ var diagramFixtures = []diagramFixture{
   ORDER ||--|{ LINE-ITEM : contains
   CUSTOMER }|..|{ DELIVERY-ADDRESS : uses`,
 		wantKind: "er",
+		wantText: "CUSTOMER",
 	},
 	{
 		name: "pie",
@@ -92,6 +101,7 @@ var diagramFixtures = []diagramFixture{
   "Cats" : 85
   "Rats" : 15`,
 		wantKind: "pie",
+		wantText: "Dogs",
 	},
 	{
 		name: "gantt",
@@ -102,6 +112,7 @@ var diagramFixtures = []diagramFixture{
   A task :a1, 2024-01-01, 30d
   Another task :after a1, 20d`,
 		wantKind: "gantt",
+		wantText: "A task",
 	},
 	{
 		name: "mindmap",
@@ -112,6 +123,7 @@ var diagramFixtures = []diagramFixture{
       Popularisation
     Research`,
 		wantKind: "mindmap",
+		wantText: "Origins",
 	},
 	{
 		name: "journey",
@@ -123,17 +135,19 @@ var diagramFixtures = []diagramFixture{
   section Work
     Do work: 1: Me, Cat`,
 		wantKind: "journey",
+		wantText: "My working day",
 	},
 	{
 		name: "gitGraph",
 		source: `gitGraph
-  commit
+  commit id: "initial"
   branch develop
   checkout develop
-  commit
+  commit id: "feature"
   checkout main
   merge develop`,
 		wantKind: "gitGraph",
+		wantText: "initial",
 	},
 	{
 		name: "timeline",
@@ -143,6 +157,7 @@ var diagramFixtures = []diagramFixture{
   2004 : Facebook
   2006 : Twitter`,
 		wantKind: "timeline",
+		wantText: "LinkedIn",
 	},
 	{
 		name: "quadrant",
@@ -157,12 +172,11 @@ var diagramFixtures = []diagramFixture{
   Campaign A: [0.3, 0.6]
   Campaign B: [0.45, 0.23]`,
 		wantKind: "quadrantChart",
+		wantText: "Campaign A",
 	},
 	{
-		name: "CJK flowchart",
-		source: `flowchart LR
-  用户[用户] -->|提交| 网关[API 网关]
-  网关 --> 数据库[(数据库)]`,
+		name:     "CJK flowchart",
+		source:   cjkFlowSource,
 		wantKind: "flowchart",
 		wantText: "用户",
 	},
@@ -186,13 +200,19 @@ func TestRenderDiagramFamilies(t *testing.T) {
 }
 
 func TestCJKFlowchartMeasurements(t *testing.T) {
-	result := renderOK(t, Request{Source: diagramFixtures[len(diagramFixtures)-1].source})
+	result := renderOK(t, Request{Source: cjkFlowSource})
 	if result.Width <= 0 || result.Height <= 0 {
 		t.Fatalf("dimensions = %vx%v", result.Width, result.Height)
 	}
 	// Pele's default measurement must handle CJK without a font dependency.
 	if result.Width < 100 {
 		t.Errorf("CJK flowchart width = %v, unexpectedly narrow", result.Width)
+	}
+	svg := string(result.Data)
+	for _, label := range []string{"用户", "API 网关", "数据库"} {
+		if !strings.Contains(svg, label) {
+			t.Errorf("CJK flowchart output is missing label %q", label)
+		}
 	}
 }
 
@@ -359,7 +379,9 @@ func TestCanceledContext(t *testing.T) {
 
 // TestTimeoutAndRecovery forces a watchdog interrupt with a graph that takes
 // far longer than the timeout, then proves the next render recreates the
-// runtime instead of reusing the interrupted one.
+// runtime instead of reusing the interrupted one. It also gives the reload path
+// a tiny budget: bundle evaluation after a discard is covered by the same
+// watchdog and must fail as a timeout, not succeed after a full reload.
 func TestTimeoutAndRecovery(t *testing.T) {
 	large := largeFlowchart(1000)
 	start := time.Now()
@@ -379,10 +401,275 @@ func TestTimeoutAndRecovery(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Errorf("timeout render took %v, watchdog did not interrupt promptly", elapsed)
 	}
+	if runtimeLive(testEngine) {
+		t.Fatal("runtime is still live after a timeout")
+	}
+
+	// Use the large source again so the call cannot slip through even on a
+	// host where the tiny load budget is met; the render phase would time out
+	// too. The elapsed bound proves no bundle recompilation occurred.
+	start = time.Now()
+	_, err = testEngine.Render(context.Background(), Request{
+		Source: large,
+		Limits: Limits{Timeout: time.Millisecond},
+	})
+	reloadElapsed := time.Since(start)
+	if !errors.As(err, &renderErr) || renderErr.Code != CodeTimeout {
+		t.Fatalf("post-timeout tiny-budget error = %v, want timeout", err)
+	}
+	if reloadElapsed > 100*time.Millisecond {
+		t.Errorf("post-timeout tiny-budget render took %v; it recompiled the bundle instead of using the cached program", reloadElapsed)
+	}
+	if runtimeLive(testEngine) {
+		t.Fatal("runtime is still live after a reload timeout")
+	}
 
 	result := renderOK(t, Request{Source: flowSource})
 	if result.Kind != "flowchart" {
 		t.Errorf("recovery render Kind = %q, want flowchart", result.Kind)
+	}
+	if !runtimeLive(testEngine) {
+		t.Fatal("runtime was not recreated by the recovery render")
+	}
+}
+
+// TestContextCancellationDuringRender cancels while Pele is running rather than
+// before the call starts.
+func TestContextCancellationDuringRender(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := testEngine.Render(ctx, Request{Source: largeFlowchart(1000)})
+	elapsed := time.Since(start)
+
+	var renderErr *RenderError
+	if !errors.As(err, &renderErr) {
+		t.Fatalf("error = %v (%T), want *RenderError", err, err)
+	}
+	if renderErr.Code != CodeTimeout {
+		t.Fatalf("Code = %q, want %q", renderErr.Code, CodeTimeout)
+	}
+	if elapsed > 2*time.Second {
+		t.Errorf("canceled render took %v, watchdog did not interrupt promptly", elapsed)
+	}
+	if runtimeLive(testEngine) {
+		t.Fatal("runtime is still live after cancellation")
+	}
+
+	result := renderOK(t, Request{Source: flowSource})
+	if result.Kind != "flowchart" {
+		t.Errorf("recovery Kind = %q, want flowchart", result.Kind)
+	}
+}
+
+func TestHostileInput(t *testing.T) {
+	sources := []struct {
+		name   string
+		source string
+	}{
+		{
+			name: "script and img labels",
+			source: `flowchart LR
+  A["<script>alert(1)</script>"] --> B["<img src=x onload=alert(1)>"]`,
+		},
+		{
+			name: "foreignObject label",
+			source: `flowchart LR
+  A["<foreignObject><body>hi</body></foreignObject>"] --> B`,
+		},
+		{
+			name: "image href label",
+			source: `flowchart LR
+  A["<image href='https://evil.test/x.png'>"] --> B`,
+		},
+		{
+			name: "javascript click",
+			source: `flowchart LR
+  A[Click] --> B
+  click A "javascript:alert(1)"`,
+		},
+		{
+			name: "href click",
+			source: `flowchart LR
+  A[Text] --> B
+  click A href "https://evil.test/"`,
+		},
+		{
+			name: "url label",
+			source: `flowchart LR
+  A["url(https://evil.test/x.svg)"] --> B`,
+		},
+		{
+			name: "javascript label",
+			source: `flowchart LR
+  A["javascript:alert(1)"] --> B`,
+		},
+		{
+			name: "onload label",
+			source: `flowchart LR
+  A["<img onload=alert(1) src=x>"] --> B`,
+		},
+		{
+			name: "themeCSS injection",
+			source: `%%{init: {"themeCSS": ".x{background:url(https://evil.test/x)}"}}%%
+flowchart LR
+  A --> B`,
+		},
+		{
+			name: "classDef url injection",
+			source: `flowchart LR
+  A --> B
+  classDef evil fill:url(https://evil.test/x.svg),stroke:red
+  class A evil`,
+		},
+		{
+			name: "style url injection",
+			source: `flowchart LR
+  A --> B
+  style A fill:url(https://evil.test/x.svg),stroke:red`,
+		},
+		{
+			name: "anchor label",
+			source: `flowchart LR
+  A["<a href='https://evil.test'>x</a>"] --> B`,
+		},
+	}
+
+	for _, test := range sources {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := testEngine.Render(context.Background(), Request{Source: test.source})
+			if err != nil {
+				var renderErr *RenderError
+				if !errors.As(err, &renderErr) {
+					t.Fatalf("error = %v (%T), want *RenderError", err, err)
+				}
+				// A rejected hostile source is safe: no SVG was produced.
+				return
+			}
+			assertSafeSVG(t, result.Data)
+
+			lower := strings.ToLower(string(result.Data))
+			for _, marker := range []string{
+				"<script", "<foreignobject", "<image", "<iframe", "<object", "<embed",
+			} {
+				if strings.Contains(lower, marker) {
+					t.Errorf("SVG contains executable element %q", marker)
+				}
+			}
+		})
+	}
+}
+
+func TestMaxWidth(t *testing.T) {
+	var gantt diagramFixture
+	for _, fixture := range diagramFixtures {
+		if fixture.name == "gantt" {
+			gantt = fixture
+			break
+		}
+	}
+	if gantt.source == "" {
+		t.Fatal("gantt fixture not found")
+	}
+
+	defaultWidth := renderOK(t, Request{Source: gantt.source})
+	if defaultWidth.Width > float32(effectiveMaxWidth(0)+1) {
+		t.Errorf("default gantt width = %v, want <= %d", defaultWidth.Width, effectiveMaxWidth(0))
+	}
+
+	narrow := renderOK(t, Request{Source: gantt.source, MaxWidth: 400})
+	if narrow.Width > 400 {
+		t.Errorf("narrow gantt width = %v, want <= 400", narrow.Width)
+	}
+	if narrow.Width >= defaultWidth.Width {
+		t.Errorf("MaxWidth 400 did not narrow the diagram: %v >= %v", narrow.Width, defaultWidth.Width)
+	}
+
+	negative := renderOK(t, Request{Source: gantt.source, MaxWidth: -1})
+	if negative.Width != defaultWidth.Width {
+		t.Errorf("negative MaxWidth width = %v, want default %v", negative.Width, defaultWidth.Width)
+	}
+}
+
+func TestFormatString(t *testing.T) {
+	tests := []struct {
+		format Format
+		want   string
+	}{
+		{SVG, "svg"},
+		{PNG, "png"},
+		{Format(9), "Format(9)"},
+	}
+	for _, test := range tests {
+		if got := test.format.String(); got != test.want {
+			t.Errorf("Format(%d).String() = %q, want %q", test.format, got, test.want)
+		}
+	}
+}
+
+func TestNilContext(t *testing.T) {
+	result, err := testEngine.Render(nil, Request{Source: flowSource})
+	if err != nil {
+		t.Fatalf("Render(nil): %v", err)
+	}
+	if result.Kind != "flowchart" {
+		t.Errorf("Kind = %q, want flowchart", result.Kind)
+	}
+}
+
+func TestUnknownFormat(t *testing.T) {
+	_, err := testEngine.Render(context.Background(), Request{
+		Source: flowSource,
+		Format: Format(99),
+	})
+	var renderErr *RenderError
+	if !errors.As(err, &renderErr) {
+		t.Fatalf("error = %v (%T), want *RenderError", err, err)
+	}
+	if renderErr.Code != CodeUnsupportedFormat {
+		t.Errorf("Code = %q, want %q", renderErr.Code, CodeUnsupportedFormat)
+	}
+}
+
+func TestRenderErrorString(t *testing.T) {
+	tests := []struct {
+		err  *RenderError
+		want string
+	}{
+		{&RenderError{Code: CodeSyntax, Line: 2, Column: 6, Message: "invalid Mermaid syntax"}, "mermaid: syntax at 2:6: invalid Mermaid syntax"},
+		{&RenderError{Code: CodeSyntax, Line: 2, Message: "invalid Mermaid syntax"}, "mermaid: syntax at line 2: invalid Mermaid syntax"},
+		{&RenderError{Code: CodeInternal}, "mermaid: internal: render failed"},
+	}
+	for _, test := range tests {
+		if got := test.err.Error(); got != test.want {
+			t.Errorf("Error() = %q, want %q", got, test.want)
+		}
+	}
+	var nilErr *RenderError
+	if got := nilErr.Error(); got != "<nil>" {
+		t.Errorf("nil Error() = %q, want <nil>", got)
+	}
+}
+
+func TestMergeLimitsDefaults(t *testing.T) {
+	got := mergeLimits(defaultLimits, Limits{
+		MaxSourceBytes: -1,
+		MaxEdges:       -1,
+		MaxOutputBytes: -1,
+		MaxPixels:      -1,
+		Timeout:        -1,
+	})
+	if got != defaultLimits {
+		t.Errorf("negative limits = %+v, want defaults %+v", got, defaultLimits)
+	}
+
+	got = mergeLimits(defaultLimits, Limits{MaxSourceBytes: 8, MaxEdges: 3})
+	if got.MaxSourceBytes != 8 || got.MaxEdges != 3 {
+		t.Errorf("overrides = %+v, want source 8 and edges 3", got)
+	}
+	if got.MaxOutputBytes != defaultMaxOutputBytes || got.Timeout != defaultTimeout {
+		t.Errorf("unset fields = %+v, want defaults", got)
 	}
 }
 
@@ -491,6 +778,10 @@ func TestDescribe(t *testing.T) {
 	if got := testEngine.Describe().Kinds[0]; got == "mutated" {
 		t.Error("Describe returned a shared Kinds slice")
 	}
+	caps.Formats[0] = PNG
+	if got := testEngine.Describe().Formats[0]; got != SVG {
+		t.Error("Describe returned a shared Formats slice")
+	}
 }
 
 func TestBundleDigest(t *testing.T) {
@@ -499,6 +790,16 @@ func TestBundleDigest(t *testing.T) {
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Errorf("bundle SHA-256 = %s, want %s", got, want)
 	}
+}
+
+func runtimeLive(eng Engine) bool {
+	concrete, ok := eng.(*engine)
+	if !ok {
+		return false
+	}
+	concrete.mu.Lock()
+	defer concrete.mu.Unlock()
+	return concrete.rt != nil && concrete.render != nil
 }
 
 func renderOK(t *testing.T, req Request) Result {
@@ -526,24 +827,70 @@ func renderOK(t *testing.T, req Request) Result {
 func assertSafeSVG(t *testing.T, data []byte) {
 	t.Helper()
 	validateXML(t, data)
+	assertNoExecutableMarkup(t, data)
 
+	// Escaped label text may legitimately contain the words "script" or
+	// "javascript:"; only raw element openers are rejected.
 	lower := strings.ToLower(string(data))
-	if rest := strings.ReplaceAll(lower, "http://www.w3.org/2000/svg", ""); strings.Contains(rest, "http://") || strings.Contains(rest, "https://") {
-		t.Error("SVG contains an external http(s) reference")
-	}
-	for _, forbidden := range []string{
-		"<foreignobject",
-		"<script",
-		"<image",
-		"javascript:",
-		"xlink:",
-		" href=",
-		"url(http",
-		"url(https",
-		"@import",
+	for _, marker := range []string{
+		"<script", "<foreignobject", "<image", "<iframe", "<object", "<embed", "<style",
 	} {
-		if strings.Contains(lower, forbidden) {
-			t.Errorf("SVG contains forbidden %q", forbidden)
+		if strings.Contains(lower, marker) {
+			t.Errorf("SVG contains executable element %q", marker)
+		}
+	}
+}
+
+// assertNoExecutableMarkup walks the SVG and rejects executable or external
+// attributes and elements. Character data is ignored: escaped label text is
+// inert and is allowed to mention scripts, URLs or event names.
+func assertNoExecutableMarkup(t *testing.T, data []byte) {
+	t.Helper()
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("parse SVG: %v", err)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		name := strings.ToLower(start.Name.Local)
+		switch name {
+		case "script", "foreignobject", "image", "iframe", "object", "embed", "style":
+			t.Errorf("SVG contains <%s> element", name)
+		}
+		for _, attr := range start.Attr {
+			attrName := strings.ToLower(attr.Name.Local)
+			attrValue := strings.ToLower(attr.Value)
+			if attrName == "href" {
+				t.Errorf("<%s> has href attribute", name)
+			}
+			if strings.HasPrefix(attrName, "on") {
+				t.Errorf("<%s> has event handler attribute %q", name, attrName)
+			}
+			if attrName == "xmlns" {
+				if attrValue == "http://www.w3.org/2000/svg" {
+					continue
+				}
+				t.Errorf("<%s> has unexpected namespace %q", name, attrValue)
+			}
+			if strings.Contains(attrValue, "http://") || strings.Contains(attrValue, "https://") {
+				t.Errorf("<%s> attribute %q has an external URL", name, attrName)
+			}
+			if strings.Contains(attrValue, "javascript:") ||
+				strings.Contains(attrValue, "vbscript:") ||
+				strings.Contains(attrValue, "data:") {
+				t.Errorf("<%s> attribute %q has an executable URL", name, attrName)
+			}
+			if strings.Contains(attrValue, "url(") &&
+				(strings.Contains(attrValue, "http") || strings.Contains(attrValue, "//")) {
+				t.Errorf("<%s> attribute %q has an external url()", name, attrName)
+			}
 		}
 	}
 }

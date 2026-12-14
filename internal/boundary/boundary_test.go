@@ -6,6 +6,7 @@ package boundary_test
 import (
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func forbidden(path string) bool {
 }
 
 func TestShellOnlyImportsUI(t *testing.T) {
-	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing"} {
+	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing", "../mermaid"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -81,5 +82,77 @@ func TestParserBoundary(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The Mermaid renderer must stay independent of MyGo's UI and of the app's
+// projection/shell layers. goja is its only external runtime dependency.
+func TestMermaidImports(t *testing.T) {
+	files, err := filepath.Glob("../mermaid/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no Go files in ../mermaid")
+	}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			switch {
+			case p == "github.com/egoist/mygo", strings.HasPrefix(p, "github.com/egoist/mygo/"):
+				t.Errorf("%s imports %s; internal/mermaid must not import MyGo", path, p)
+			case p == "github.com/gelinpolin/paper/internal/projection",
+				p == "github.com/gelinpolin/paper/internal/shell":
+				t.Errorf("%s imports %s; internal/mermaid must stay below projection/shell", path, p)
+			}
+		}
+	}
+}
+
+// Only internal/mermaid may import goja. Every other package must reach the
+// renderer through the Engine contract.
+func TestGojaImportedOnlyByMermaid(t *testing.T) {
+	const goja = "github.com/dop251/goja"
+	var importer string
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "vendor", "node_modules":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) == goja {
+				importer = path
+				if filepath.Base(filepath.Dir(path)) != "mermaid" {
+					t.Errorf("%s imports goja; only internal/mermaid may", path)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if importer == "" {
+		t.Fatal("no production package imports goja; internal/mermaid should")
 	}
 }

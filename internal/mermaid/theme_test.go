@@ -67,6 +67,41 @@ func TestApplyThemeEscapesFont(t *testing.T) {
 	}
 }
 
+func TestApplyThemePreservesExistingEntities(t *testing.T) {
+	svg := `<svg style="font-family:&quot;A B&quot;"></svg>`
+	out, err := applyTheme(svg, Theme{}, "sans-serif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateXML(t, []byte(out))
+	if strings.Contains(out, "&amp;quot;") {
+		t.Errorf("existing entity was double-escaped: %s", out)
+	}
+	style := rootStyle(t, []byte(out))
+	if !strings.Contains(style, `font-family:"A B"`) {
+		t.Errorf("style = %q", style)
+	}
+}
+
+func TestApplyThemeSkipsProlog(t *testing.T) {
+	svg := `<!-- <svg fake="1"> --><?xml-stylesheet type="text/css" href="theme.css"?><svg width="5" height="5"></svg>`
+	out, err := applyTheme(svg, Theme{}, "sans-serif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateXML(t, []byte(out))
+	if !strings.Contains(out, "<!-- <svg fake=\"1\"> -->") {
+		t.Errorf("prolog comment was changed: %s", out)
+	}
+	if strings.Contains(out, `fake="1" style=`) {
+		t.Errorf("style was injected into the comment: %s", out)
+	}
+	style := rootStyle(t, []byte(out))
+	if !strings.Contains(style, "--pele-bg:#ffffff;") {
+		t.Errorf("root style = %q", style)
+	}
+}
+
 func TestApplyThemeRejectsUnusableRoot(t *testing.T) {
 	tests := []string{
 		`<html></html>`,
