@@ -9,7 +9,7 @@
 - Agent role: Developer (integration-review fixes), delegated by the lead
 - Workspace / repository path: `/home/nikki/Documents/go/paper-mermaid-preview` (worktree)
 - Branch: `feat/mermaid-preview`, from the review head `bafc6d8`; the fixes are commit `4e50895`
-  on this branch
+  plus its eviction-guard follow-up on this branch
 - Related Issue: [`docs/issues/0006-mermaid-preview.md`](issues/0006-mermaid-preview.md) /
   [#10](https://github.com/gelinpolin/paper/issues/10)
 
@@ -35,9 +35,10 @@ selected should-fix items:
 5. **Theme invalidation uses the full palette/font signature**, not only dark/font:
    `TestMermaidPaletteOnlyThemeRendersAgain` changes only the light background and gets a new
    render.
-6. **Eviction never drops a loading entry**, and entries the current projection shows are pinned,
-   so a document with more diagrams than the cache bound neither loses a pending render nor
-   churns: `TestMermaidCacheKeepsLoadingEntries`.
+6. **Eviction never drops a loading entry**, entries the current projection shows are pinned, and
+   eviction waits while a frame is asking for its diagrams, so a document with more diagrams than
+   the cache bound (the test uses 70 against 64) neither loses a pending render nor churns:
+   `TestMermaidCacheKeepsLoadingEntries`.
 7. **Loading/error cards are named groups** (`Mermaid diagram rendering`, `Mermaid diagram error`)
    instead of image-role blocks; a ready SVG keeps the editor's image role.
 8. **ADR cache identity amended**: one loader per engine, every entry records the renderer

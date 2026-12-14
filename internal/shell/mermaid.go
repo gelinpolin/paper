@@ -135,8 +135,12 @@ type diagramLoader struct {
 	renderer  string
 	newEngine func() (mermaid.Engine, error)
 
-	clock      uint64
-	frame      uint64
+	clock uint64
+	frame uint64
+	// requesting is true between beginFrame and endFrame: eviction waits so a
+	// worker finishing a render cannot drop an entry the frame has not asked
+	// for yet.
+	requesting bool
 	maxEntries int
 	maxBytes   int
 	bytes      int
@@ -247,6 +251,7 @@ func (l *diagramLoader) dropQueuedLocked(slot int) {
 func (l *diagramLoader) beginFrame() {
 	l.mu.Lock()
 	l.frame++
+	l.requesting = true
 	l.mu.Unlock()
 }
 
@@ -254,6 +259,7 @@ func (l *diagramLoader) beginFrame() {
 // still shows.
 func (l *diagramLoader) endFrame() {
 	l.mu.Lock()
+	l.requesting = false
 	l.evictLocked()
 	l.mu.Unlock()
 }
@@ -435,6 +441,9 @@ func stableDiagramError(err error) *diagramError {
 // evictLocked drops the least recently used entries past the count or memory
 // budget.
 func (l *diagramLoader) evictLocked() {
+	if l.requesting {
+		return
+	}
 	for len(l.entries) > l.maxEntries || (l.bytes > l.maxBytes && len(l.entries) > 1) {
 		var oldestKey string
 		var oldest *diagramEntry

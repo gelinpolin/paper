@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -1119,24 +1120,26 @@ func TestMermaidPaletteOnlyThemeRendersAgain(t *testing.T) {
 // then have nowhere to land: with more diagrams than cache entries, each
 // diagram's first render still completes.
 func TestMermaidCacheKeepsLoadingEntries(t *testing.T) {
-	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntext\n\n" +
-		"```mermaid\ngraph TD\nA-->C\n```\n\ntext\n\n" +
-		"```mermaid\ngraph TD\nA-->D\n```\n\ntext\n"
+	// More diagrams than the cache's entry bound, so an eviction that is not
+	// careful would drop a block whose render is still queued.
+	const count = 70
+	var src strings.Builder
+	for i := 0; i < count; i++ {
+		fmt.Fprintf(&src, "```mermaid\ngraph TD\nA%d-->B\n```\n\n", i)
+	}
 	f := &fakeDiagramEngine{}
-	a := New(document.New("t.md", src))
+	a := New(document.New("t.md", src.String()))
 	a.mermaid.setEngineFactory(func() (mermaid.Engine, error) { return f, nil })
-	a.mermaid.maxEntries = 2
-	a.mermaid.maxBytes = 1 << 30
 	tr := ui.NewTester(a.Mount, 900, 700)
 	t.Cleanup(tr.Close)
-	a.State().Select(len(src), len(src))
+	a.State().Select(len(src.String()), len(src.String()))
 	a.Apply()
 	tr.Frame()
 	// Wait without frames: no posted Apply may re-request an evicted key, so
 	// the cache state after the first round is what the assertion sees.
 	a.WaitDiagrams()
-	if calls, _, _ := f.snapshot(); calls != 3 {
-		t.Fatalf("%d renders for three blocks, want 3 (a loading entry was dropped)", calls)
+	if calls, _, _ := f.snapshot(); calls != count {
+		t.Fatalf("%d renders for %d blocks, want one each (a loading entry was dropped)", calls, count)
 	}
 	a.mermaid.mu.Lock()
 	loading := 0
@@ -1149,16 +1152,16 @@ func TestMermaidCacheKeepsLoadingEntries(t *testing.T) {
 	if loading != 0 {
 		t.Fatalf("%d entries still loading after the renders", loading)
 	}
-	// The three entries belong to the current projection, so the cache keeps
-	// them even though its count bound is 2: the next frames reuse the SVGs
-	// instead of rendering them again forever.
+	// Every entry belongs to the current projection, so the cache pins them
+	// past its count bound: the next frames reuse the SVGs instead of
+	// rendering them again forever.
 	for i := 0; i < 3; i++ {
 		tr.Frame()
 		a.WaitDiagrams()
 	}
 	tr.Frame()
-	if calls, _, _ := f.snapshot(); calls != 3 {
-		t.Fatalf("%d renders after the frames, want the first three only", calls)
+	if calls, _, _ := f.snapshot(); calls != count {
+		t.Fatalf("%d renders after the frames, want the first %d only", calls, count)
 	}
 	labels := 0
 	for _, b := range a.State().Blocks() {
@@ -1166,8 +1169,8 @@ func TestMermaidCacheKeepsLoadingEntries(t *testing.T) {
 			labels++
 		}
 	}
-	if labels != 3 {
-		t.Fatalf("%d ready diagrams in the frame, want 3: %+v", labels, a.State().Blocks())
+	if labels != count {
+		t.Fatalf("%d ready diagrams in the frame, want %d", labels, count)
 	}
 }
 
