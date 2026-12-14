@@ -244,17 +244,34 @@ func (a *App) Mount() {
 		}
 	})
 
-	// A theme switch invalidates every diagram: the renderer bakes the palette
-	// into the SVG, so Apply asks for renders under the new cache key and the
-	// blocks keep their previous height until those arrive.
-	theme := a.ctx.Theme()
-	lastDark, lastFont := theme.Dark, theme.Font
+	// The renderer bakes the palette into the SVG, so a theme or font change
+	// asks for renders under a new cache key; the blocks keep their previous
+	// height until those arrive.
+	themeKey := a.diagramThemeSignature()
 	ui.Effect(func() {
-		t := a.ctx.Theme()
-		if t.Dark == lastDark && t.Font == lastFont {
+		key := a.diagramThemeSignature()
+		if key == themeKey {
 			return
 		}
-		lastDark, lastFont = t.Dark, t.Font
+		themeKey = key
+		ui.Untrack(func() struct{} {
+			a.Apply()
+			a.editor.Relayout()
+			return struct{}{}
+		})
+	})
+
+	// The height clamp is a share of the editor's viewport, which the window
+	// resize and zoom change without touching the source. The editor's size
+	// reader updates after a frame has laid out, so the Apply below clamps
+	// with the new height, not the one before the resize.
+	editorHeight := a.editor.Size().Get().Height
+	ui.Effect(func() {
+		height := a.editor.Size().Get().Height
+		if height == editorHeight {
+			return
+		}
+		editorHeight = height
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()
@@ -435,6 +452,7 @@ func (a *App) Apply() {
 	var views []diagramView
 	if len(res.Diagrams) > 0 {
 		theme := a.diagramTheme()
+		a.mermaid.beginFrame()
 		views = make([]diagramView, len(res.Diagrams))
 		fellBack := make([]bool, len(res.Diagrams))
 		for i, d := range res.Diagrams {
@@ -446,6 +464,7 @@ func (a *App) Apply() {
 			}
 		}
 		revealFailedSources(&res, fellBack)
+		a.mermaid.endFrame()
 	}
 
 	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes))

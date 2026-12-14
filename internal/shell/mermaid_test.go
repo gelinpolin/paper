@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -269,6 +270,9 @@ func TestMermaidPlaceholderAndHeightKept(t *testing.T) {
 	if !strings.Contains(strings.Join(tr.Texts(), "\n"), "Rendering Mermaid diagram") {
 		t.Fatalf("no loading text: %q", tr.Texts())
 	}
+	if info, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram rendering"); !ok || info.Bounds.W == 0 {
+		t.Fatalf("the loading card is not a named group: %+v (%v)", info, ok)
+	}
 
 	gate1.open()
 	settle(a, tr)
@@ -325,7 +329,7 @@ func TestMermaidErrorCard(t *testing.T) {
 		t.Fatalf("a syntax error left its source showing: %+v", a.State().Replacements())
 	}
 
-	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid diagram")
+	info, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram error")
 	if !ok {
 		t.Fatal("no error card to press")
 	}
@@ -408,7 +412,7 @@ func TestMermaidHeightClamp(t *testing.T) {
 		{"small", 200, 100, 671, 200, 100},
 		{"wide", 1280, 640, 671, 640, 320},
 		{"tall", 1000, 2000, 671, 184.5, 369.05},
-		{"panel", 1000, 2000, 0, 640, 1280},
+		{"panel", 1000, 2000, 0, 640, 1280}, // unit-only: no viewport, so no clamp
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, h := diagramFit(tc.w, tc.h, tc.viewport)
@@ -654,6 +658,7 @@ func TestMermaidThemeChangeRendersAgain(t *testing.T) {
 // recently used first.
 func TestMermaidCacheEviction(t *testing.T) {
 	l := newDiagramLoader()
+	l.frame = 1
 	l.maxEntries = 2
 	l.maxBytes = 1000
 	for _, key := range []string{"a", "b", "c"} {
@@ -672,6 +677,7 @@ func TestMermaidCacheEviction(t *testing.T) {
 	}
 	// A byte budget evicts before the count is reached.
 	l = newDiagramLoader()
+	l.frame = 1
 	l.maxEntries = 10
 	l.maxBytes = 250
 	for _, key := range []string{"a", "b", "c"} {
@@ -845,9 +851,8 @@ func TestMermaidKeyboardEntry(t *testing.T) {
 	}
 }
 
-// A block whose projection says Reached=false in the editor must still take
-// its press: guarded here through the projection's own descriptor, which the
-// block's Interactive flag follows.
+// A block's Interactive flag follows the projection's Revealed state: a hidden
+// block takes the press as text, a revealed one takes it with the shield.
 func TestMermaidBlockInteractiveFollowsReveal(t *testing.T) {
 	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
@@ -956,5 +961,320 @@ func writeScreenshot(t *testing.T, tr *ui.Tester, name string) {
 	}
 	if err := os.Rename(tmp, filepath.Join(out, name)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A window resize re-fits the diagram: the 55% clamp follows the viewport, so
+// the revealed source stays reachable, and resizing back restores the height.
+func TestMermaidHeightFollowsResize(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+		return fakeDiagramResult(1000, 2000, "flowchart"), nil
+	}})
+	settle(a, tr)
+	b := a.State().Blocks()[mermaidBlock(t, a)]
+	wide := b.Height
+	viewport := float32(a.State().ViewportHeight())
+	if viewport <= 0 || !closeEnough(wide, viewport*diagramViewportFraction) {
+		t.Fatalf("900x700 block height %v, viewport %v", wide, viewport)
+	}
+
+	tr.Resize(900, 400)
+	tr.Frame()
+	tr.Frame()
+	short := a.State().Blocks()[mermaidBlock(t, a)].Height
+	shortViewport := float32(a.State().ViewportHeight())
+	if shortViewport >= viewport {
+		t.Fatalf("viewport %v after shrinking, want less than %v", shortViewport, viewport)
+	}
+	if !closeEnough(short, shortViewport*diagramViewportFraction) {
+		t.Fatalf("400-tall block height %v, want %v", short, shortViewport*diagramViewportFraction)
+	}
+	if short >= wide {
+		t.Fatalf("height %v did not shrink from %v", short, wide)
+	}
+	if short >= shortViewport {
+		t.Fatalf("the %v DIP diagram fills the %v DIP editor, leaving no room for its source", short, shortViewport)
+	}
+
+	tr.Resize(900, 700)
+	tr.Frame()
+	tr.Frame()
+	if got := a.State().Blocks()[mermaidBlock(t, a)].Height; !closeEnough(got, wide) {
+		t.Fatalf("height %v after resizing back, want %v", got, wide)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("resizing changed the source to %q", got)
+	}
+}
+
+// contextEngine is a renderer whose Render returns only when the loader's
+// context is canceled, and whose Close is observable: a shutdown that never
+// cancels would leave it blocked and the engine open.
+type contextEngine struct {
+	started  chan struct{}
+	closed   chan struct{}
+	start    sync.Once
+	closeOne sync.Once
+}
+
+func newContextEngine() *contextEngine {
+	return &contextEngine{started: make(chan struct{}), closed: make(chan struct{})}
+}
+
+func (e *contextEngine) Describe() mermaid.Capabilities {
+	return mermaid.Capabilities{Name: "context", Version: "1", Formats: []mermaid.Format{mermaid.SVG}}
+}
+
+func (e *contextEngine) Render(ctx context.Context, _ mermaid.Request) (mermaid.Result, error) {
+	e.start.Do(func() { close(e.started) })
+	<-ctx.Done()
+	return mermaid.Result{}, ctx.Err()
+}
+
+func (e *contextEngine) Close() error {
+	e.closeOne.Do(func() { close(e.closed) })
+	return nil
+}
+
+// Closing the loader cancels the in-flight render and ends the engine; it does
+// not wait for the renderer's own deadline on the UI thread.
+func TestDiagramLoaderCloseCancelsRender(t *testing.T) {
+	l := newDiagramLoader()
+	engine := newContextEngine()
+	l.setEngineFactory(func() (mermaid.Engine, error) { return engine, nil })
+	l.setPost(func() {})
+	if view := l.request("graph TD\nA-->B\n", mermaid.Theme{}, "", 0); view.status != diagramLoading {
+		t.Fatalf("first request is %+v, want loading", view)
+	}
+	select {
+	case <-engine.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the render never started")
+	}
+	l.close()
+	select {
+	case <-engine.closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the engine did not close after the loader closed")
+	}
+	if view := l.request("graph TD\nA-->B\n", mermaid.Theme{}, "", 0); view.status != diagramFailed {
+		t.Fatalf("a request after close is %+v, want failed", view)
+	}
+}
+
+// The window's cleanup reaches the loader: Tester.Close cancels the render and
+// closes the engine, so no runtime outlives its window.
+func TestMermaidEngineClosesWithWindow(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a := New(document.New("t.md", src))
+	engine := newContextEngine()
+	a.mermaid.setEngineFactory(func() (mermaid.Engine, error) { return engine, nil })
+	tr := ui.NewTester(a.Mount, 900, 700)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	select {
+	case <-engine.started:
+	case <-time.After(5 * time.Second):
+		tr.Close()
+		t.Fatal("the render never started")
+	}
+	tr.Close()
+	select {
+	case <-engine.closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing the window left the engine open")
+	}
+}
+
+// A palette-only theme change (same light/dark mode, different colors) still
+// invalidates the diagram and renders again under the new colors.
+func TestMermaidPaletteOnlyThemeRendersAgain(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	settle(a, tr)
+	if calls, _, _ := f.snapshot(); calls != 1 {
+		t.Fatalf("%d renders, want 1", calls)
+	}
+	theme := *ui.LightTheme()
+	theme.Background = s.Hex("#fafafa")
+	a.ctx.SetTheme(&theme)
+	tr.Frame()
+	settle(a, tr)
+	calls, reqs, _ := f.snapshot()
+	if calls != 2 {
+		t.Fatalf("%d renders after a palette-only change, want 2", calls)
+	}
+	if reqs[1].Theme.Dark || reqs[1].Theme.Background != "#fafafa" {
+		t.Fatalf("the second render's theme %+v, want the new light palette", reqs[1].Theme)
+	}
+	if b := a.State().Blocks()[mermaidBlock(t, a)]; b.Height != 100 {
+		t.Fatalf("height %v across the palette change, want 100", b.Height)
+	}
+}
+
+// The cache never drops a loading entry, whose queued or running render would
+// then have nowhere to land: with more diagrams than cache entries, each
+// diagram's first render still completes.
+func TestMermaidCacheKeepsLoadingEntries(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntext\n\n" +
+		"```mermaid\ngraph TD\nA-->C\n```\n\ntext\n\n" +
+		"```mermaid\ngraph TD\nA-->D\n```\n\ntext\n"
+	f := &fakeDiagramEngine{}
+	a := New(document.New("t.md", src))
+	a.mermaid.setEngineFactory(func() (mermaid.Engine, error) { return f, nil })
+	a.mermaid.maxEntries = 2
+	a.mermaid.maxBytes = 1 << 30
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	// Wait without frames: no posted Apply may re-request an evicted key, so
+	// the cache state after the first round is what the assertion sees.
+	a.WaitDiagrams()
+	if calls, _, _ := f.snapshot(); calls != 3 {
+		t.Fatalf("%d renders for three blocks, want 3 (a loading entry was dropped)", calls)
+	}
+	a.mermaid.mu.Lock()
+	loading := 0
+	for _, e := range a.mermaid.entries {
+		if e.status == diagramLoading {
+			loading++
+		}
+	}
+	a.mermaid.mu.Unlock()
+	if loading != 0 {
+		t.Fatalf("%d entries still loading after the renders", loading)
+	}
+	// The three entries belong to the current projection, so the cache keeps
+	// them even though its count bound is 2: the next frames reuse the SVGs
+	// instead of rendering them again forever.
+	for i := 0; i < 3; i++ {
+		tr.Frame()
+		a.WaitDiagrams()
+	}
+	tr.Frame()
+	if calls, _, _ := f.snapshot(); calls != 3 {
+		t.Fatalf("%d renders after the frames, want the first three only", calls)
+	}
+	labels := 0
+	for _, b := range a.State().Blocks() {
+		if b.Label == "Mermaid flowchart diagram" {
+			labels++
+		}
+	}
+	if labels != 3 {
+		t.Fatalf("%d ready diagrams in the frame, want 3: %+v", labels, a.State().Blocks())
+	}
+}
+
+// Two different Mermaid blocks in one document render separately, keep their
+// own kinds and sit on their own fence lines.
+func TestMermaidTwoDiagrams(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\nbetween\n\n```mermaid\nsequenceDiagram\nA->>B: hi\n```\n"
+	f := &fakeDiagramEngine{render: func(req mermaid.Request) (mermaid.Result, error) {
+		if strings.Contains(req.Source, "sequenceDiagram") {
+			return fakeDiagramResult(300, 120, "sequence"), nil
+		}
+		return fakeDiagramResult(200, 100, "flowchart"), nil
+	}}
+	a, tr := newDiagramApp(t, src, f)
+	settle(a, tr)
+	blocks := a.State().Blocks()
+	if len(blocks) != 2 {
+		t.Fatalf("%d blocks, want 2: %+v", len(blocks), blocks)
+	}
+	if blocks[0].Line != 0 || blocks[0].Label != "Mermaid flowchart diagram" || blocks[0].Height != 100 {
+		t.Fatalf("first block %+v", blocks[0])
+	}
+	secondFence := strings.LastIndex(src, "```mermaid")
+	line := strings.Count(src[:secondFence], "\n")
+	if blocks[1].Line != line || blocks[1].Label != "Mermaid sequence diagram" || blocks[1].Height != 120 {
+		t.Fatalf("second block %+v, want line %d", blocks[1], line)
+	}
+	if calls, _, _ := f.snapshot(); calls != 2 {
+		t.Fatalf("%d renders for two different diagrams, want 2", calls)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("source changed to %q", got)
+	}
+}
+
+// A CRLF document previews and reveals exactly like an LF one, with the line
+// endings covered by the hidden range and the source untouched.
+func TestMermaidCRLFDocument(t *testing.T) {
+	const src = "intro\r\n\r\n```mermaid\r\ngraph TD\r\nA-->B\r\n```\r\n\r\ntail\r\n"
+	// The editor's snapshot is LF (the per-line endings live beside it), so
+	// the projection's ranges address the LF view while saving keeps CRLF.
+	lf := strings.ReplaceAll(src, "\r\n", "\n")
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	a.State().Select(len(a.Document().Src()), len(a.Document().Src()))
+	a.Apply()
+	settle(a, tr)
+	b := a.State().Blocks()[mermaidBlock(t, a)]
+	if b.Height != 100 || b.Label != "Mermaid flowchart diagram" {
+		t.Fatalf("block %+v", b)
+	}
+	start := strings.Index(lf, "```mermaid")
+	end := start + len("```mermaid\ngraph TD\nA-->B\n```\n")
+	found := false
+	for _, r := range a.State().Replacements() {
+		if r.Start == start && r.End == end {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no whole-block replacement over %d..%d: %+v", start, end, a.State().Replacements())
+	}
+	inside := start + len("```mermaid\r\n")
+	a.State().Select(inside, inside)
+	a.Apply()
+	tr.Frame()
+	for _, r := range a.State().Replacements() {
+		if r.Start < end && r.End > start {
+			t.Fatalf("the revealed CRLF block is still hidden: %+v", r)
+		}
+	}
+	if got := a.Document().Src(); got != lf {
+		t.Fatalf("the snapshot changed to %q", got)
+	}
+	if got := string(a.Document().Bytes()); got != src {
+		t.Fatalf("saving no longer writes the CRLF source: %q", got)
+	}
+}
+
+// Timeout and too-large failures are cards too, with their stable sentences,
+// and they fall back to editable source because a card cannot explain them.
+func TestMermaidTimeoutAndTooLargeCards(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	for _, tc := range []struct {
+		code string
+		text string
+	}{
+		{mermaid.CodeTimeout, "Diagram took too long to render"},
+		{mermaid.CodeTooLarge, "Diagram is too large to render"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			f := &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+				return mermaid.Result{}, &mermaid.RenderError{Code: tc.code, Message: "raw renderer text"}
+			}}
+			a, tr := newDiagramApp(t, src, f)
+			settle(a, tr)
+			if b := a.State().Blocks()[mermaidBlock(t, a)]; b.Height != diagramErrorHeight {
+				t.Fatalf("height %v, want %v", b.Height, diagramErrorHeight)
+			}
+			if texts := strings.Join(tr.Texts(), "\n"); !strings.Contains(texts, tc.text) {
+				t.Fatalf("card text %q, want %q", texts, tc.text)
+			}
+			if hiddenAtStart(a) {
+				t.Fatalf("a %s failure kept its source hidden: %+v", tc.code, a.State().Replacements())
+			}
+			if got := a.Document().Buffer().String(); got != src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
 	}
 }

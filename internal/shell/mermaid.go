@@ -66,6 +66,10 @@ type diagramEntry struct {
 	renderer string // the engine's name@version that made or will make it
 	bytes    int    // the SVG bytes, for the cache's memory budget
 	used     uint64
+	// lastFrame is the projection that last asked for this entry. The cache
+	// pins the entries the current frame shows, so evicting one cannot make
+	// the frame request it again and churn renders.
+	lastFrame uint64
 }
 
 // diagramJob is one render asked of the worker.
@@ -108,8 +112,11 @@ const (
 // diagramLoader renders Mermaid blocks off the UI thread and caches the parsed
 // SVG. Frames read the cache and never wait for the engine.
 type diagramLoader struct {
-	mu      sync.Mutex
-	cond    *sync.Cond
+	mu     sync.Mutex
+	cond   *sync.Cond
+	ctx    context.Context
+	cancel context.CancelFunc
+	// entries maps a render key to its cache record.
 	entries map[string]*diagramEntry
 	queue   []diagramJob
 	// inflight counts jobs the worker is running.
@@ -129,6 +136,7 @@ type diagramLoader struct {
 	newEngine func() (mermaid.Engine, error)
 
 	clock      uint64
+	frame      uint64
 	maxEntries int
 	maxBytes   int
 	bytes      int
@@ -139,7 +147,10 @@ type diagramLoader struct {
 }
 
 func newDiagramLoader() *diagramLoader {
+	ctx, cancel := context.WithCancel(context.Background())
 	l := &diagramLoader{
+		ctx:     ctx,
+		cancel:  cancel,
 		entries: make(map[string]*diagramEntry),
 		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
@@ -178,6 +189,7 @@ func (l *diagramLoader) request(source string, theme mermaid.Theme, font string,
 	if e := l.entries[key]; e != nil {
 		if l.renderer == "" || e.renderer == "" || e.renderer == l.renderer {
 			l.touch(e)
+			e.lastFrame = l.frame
 			view := e.view
 			l.mu.Unlock()
 			return view
@@ -191,7 +203,7 @@ func (l *diagramLoader) request(source string, theme mermaid.Theme, font string,
 		l.mu.Unlock()
 		return diagramView{status: diagramFailed, err: &diagramError{Code: mermaid.CodeInternal}}
 	}
-	e := &diagramEntry{status: diagramLoading, renderer: l.renderer}
+	e := &diagramEntry{status: diagramLoading, renderer: l.renderer, lastFrame: l.frame}
 	e.view = diagramView{status: diagramLoading}
 	l.entries[key] = e
 	l.touch(e)
@@ -228,6 +240,22 @@ func (l *diagramLoader) dropQueuedLocked(slot int) {
 		kept = append(kept, job)
 	}
 	l.queue = kept
+}
+
+// beginFrame starts one projection's requests. Entries asked for before
+// endFrame are pinned: they belong to blocks the frame shows.
+func (l *diagramLoader) beginFrame() {
+	l.mu.Lock()
+	l.frame++
+	l.mu.Unlock()
+}
+
+// endFrame evicts after the projection's requests, keeping every entry it
+// still shows.
+func (l *diagramLoader) endFrame() {
+	l.mu.Lock()
+	l.evictLocked()
+	l.mu.Unlock()
 }
 
 // touch marks an entry as the most recently used.
@@ -307,7 +335,7 @@ func (l *diagramLoader) renderJob(job diagramJob) diagramView {
 	if derr != nil {
 		return diagramView{status: diagramFailed, err: derr}
 	}
-	result, err := engine.Render(context.Background(), mermaid.Request{
+	result, err := engine.Render(l.ctx, mermaid.Request{
 		Source:     job.source,
 		Theme:      job.theme,
 		FontFamily: job.font,
@@ -411,6 +439,17 @@ func (l *diagramLoader) evictLocked() {
 		var oldestKey string
 		var oldest *diagramEntry
 		for key, e := range l.entries {
+			if e.status == diagramLoading {
+				// A loading entry owns a queued or running render: dropping it
+				// would lose the result and leave its block waiting for a
+				// render nobody is doing.
+				continue
+			}
+			if e.lastFrame == l.frame {
+				// The current projection shows this diagram; evicting it would
+				// make the next frame ask for it again.
+				continue
+			}
 			if oldest == nil || e.used < oldest.used {
 				oldest, oldestKey = e, key
 			}
@@ -443,6 +482,7 @@ func (l *diagramLoader) close() {
 		return
 	}
 	l.closed = true
+	l.cancel()
 	l.queue = nil
 	for _, e := range l.entries {
 		if e.status == diagramLoading {
@@ -498,6 +538,24 @@ func hexColor(c s.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
+// diagramThemeSignature identifies the palette and font a render was drawn
+// for. The cache key carries the same parts; a signature change means every
+// parsed SVG belongs to another look and must be rendered again.
+func (a *App) diagramThemeSignature() string {
+	t := a.diagramTheme()
+	return diagramThemeKey(t) + "\x00" + t.FontFamily
+}
+
+// diagramViewportHeight is the editor's height, which the clamp budgets from.
+// The editor's laid-out size is current in the frame a resize lands; the
+// document state's viewport height is the fallback before the first layout.
+func (a *App) diagramViewportHeight() float64 {
+	if height := a.editor.Size().Get().Height; height > 0 {
+		return float64(height)
+	}
+	return a.st.ViewportHeight()
+}
+
 // diagramFit scales a rendered diagram to the text column's cap and keeps it
 // inside the viewport's height budget, preserving its aspect ratio.
 func diagramFit(width, height float32, viewport float64) (float32, float32) {
@@ -529,7 +587,7 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 	heights map[int]float32, codeHeights map[string]float32) editor.Block {
 	width, height := float32(0), float32(0)
 	if view.status == diagramReady {
-		width, height = diagramFit(view.width, view.height, a.st.ViewportHeight())
+		width, height = diagramFit(view.width, view.height, a.diagramViewportHeight())
 	}
 	label := "Mermaid diagram"
 	if view.status == diagramReady && strings.TrimSpace(view.kind) != "" {
@@ -558,12 +616,16 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 			heights[d.Line], codeHeights[d.Code] = previous, previous
 		}
 	}
-	errText, hint := "", ""
+	errText, hint, cardName := "", "", ""
 	if view.status == diagramFailed {
 		errText = diagramFailureText(view.err)
+		cardName = "Mermaid diagram error"
 		if !d.Revealed {
 			hint = "Press the diagram to edit the source"
 		}
+	}
+	if view.status == diagramLoading {
+		cardName = "Mermaid diagram rendering"
 	}
 	revealed := d.Revealed
 	return editor.Block{
@@ -573,7 +635,7 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 		Label:       label,
 		Interactive: revealed,
 		Content: func(e ui.Element, _ editor.Block) {
-			a.drawDiagram(e, view, revealed, width, height, errText, hint)
+			a.drawDiagram(e, view, revealed, width, height, errText, hint, cardName)
 		},
 	}
 }
@@ -621,7 +683,15 @@ func revealFailedSources(res *projection.Result, revealed []bool) {
 // keeps a press on the diagram from moving the caret into the fence line.
 // Content runs on every SetBlocks, so it allocates elements only: it never
 // renders or parses.
-func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool, width, height float32, errText, hint string) {
+func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
+	width, height float32, errText, hint, cardName string) {
+	// The editor names a labeled block as an image. A loading placeholder or
+	// an error card is not a picture, so its element becomes a named group;
+	// the ready SVG keeps the editor's image role, or its group role while
+	// revealed.
+	if cardName != "" {
+		e.Role(ui.RoleGroup).Label(cardName)
+	}
 	e.Style(diagramRow).Children(func() {
 		if revealed {
 			ui.Box().Style(diagramShield).OnPointer(func(ui.PointerEvent) {})

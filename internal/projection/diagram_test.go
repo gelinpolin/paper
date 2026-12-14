@@ -343,3 +343,102 @@ func itoa(n int) string {
 	}
 	return string(b[i:])
 }
+
+// When a Mermaid block inside a container is revealed, the container's own
+// markers must not be drawn over the fence: the source shows exactly as
+// written, with no quote bar, bullet replacement or check box.
+func TestRevealedDiagramSuppressesContainerMarks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"quote", "> ```mermaid\n> graph TD\n>   A-->B\n> ```\n"},
+		{"nested quote", "> > ```mermaid\n> > graph TD\n> > A-->B\n> > ```\n"},
+		{"list", "- item\n\n  ```mermaid\n  graph TD\n  A-->B\n  ```\n"},
+		{"nested list", "- outer\n  - inner\n\n    ```mermaid\n    graph TD\n    A-->B\n    ```\n"},
+		{"task", "- [ ] ```mermaid\n  graph TD\n  A-->B\n  ```\n"},
+		{"quote and list", "> - a\n>\n>   ```mermaid\n>   graph TD\n>   A-->B\n>   ```\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			var node *markdown.Node
+			for i := range d.Nodes() {
+				if d.Nodes()[i].IsMermaid() {
+					node = &d.Nodes()[i]
+					break
+				}
+			}
+			if node == nil {
+				t.Fatalf("no Mermaid block in %q", tc.src)
+			}
+			inside := node.InnerStart
+			res := projection.Build(d, at(inside), projection.RevealSpan)
+			diag := diagramFor(t, res)
+			if !diag.Revealed {
+				t.Fatalf("caret at %d does not reveal the block: %+v", inside, diag)
+			}
+			for _, r := range res.Replacements {
+				if r.Start < diag.End && r.End > diag.Start {
+					t.Fatalf("%s: a replacement over the revealed block: %+v", tc.name, r)
+				}
+			}
+			for _, b := range res.QuoteBars {
+				if b.Start < diag.End && b.End > diag.Start {
+					t.Fatalf("%s: a quote bar over the revealed block: %+v", tc.name, b)
+				}
+			}
+			for _, b := range res.TaskBoxes {
+				if b.Start < diag.End && b.End > diag.Start {
+					t.Fatalf("%s: a task box over the revealed block: %+v", tc.name, b)
+				}
+			}
+			// With nothing hiding or replacing its bytes, the block's source
+			// shows exactly as written.
+			if got, want := tc.src[diag.Start:diag.End], tc.src[diag.Start:diag.End]; got != want {
+				t.Fatalf("%s: visible block %q, want %q", tc.name, got, want)
+			}
+			if got := d.Src(); got != tc.src {
+				t.Fatalf("%s: projection changed the source to %q", tc.name, got)
+			}
+
+			// Hidden, the same block still hides whole, with no leftovers.
+			outside := projection.Build(d, at(len(tc.src)), projection.RevealSpan)
+			if outside.Diagrams[0].Revealed {
+				t.Fatalf("%s: a caret after the block revealed it", tc.name)
+			}
+			whole := false
+			for _, r := range outside.Replacements {
+				if r.Start == diag.Start && r.End == diag.End {
+					whole = true
+				}
+				if r.Start < diag.End && r.End > diag.Start &&
+					!(r.Start == diag.Start && r.End == diag.End) {
+					t.Fatalf("%s: a marker inside the hidden block: %+v", tc.name, r)
+				}
+			}
+			if !whole {
+				t.Fatalf("%s: the hidden block has no whole-range replacement: %q", tc.name, ranges(outside.Replacements))
+			}
+		})
+	}
+}
+
+// A task checkbox inside a revealed Mermaid block must not be clickable over
+// the fence: its descriptor is dropped, so a press can only reach the source.
+func TestRevealedTaskDiagramDropsCheckBox(t *testing.T) {
+	const src = "- [ ] ```mermaid\n  graph TD\n  A-->B\n  ```\n"
+	d := markdown.Parse(src)
+	var inside int
+	for _, n := range d.Nodes() {
+		if n.IsMermaid() {
+			inside = n.InnerStart
+		}
+	}
+	res := projection.Build(d, at(inside), projection.RevealSpan)
+	if len(res.TaskBoxes) != 0 {
+		t.Fatalf("task boxes over a revealed diagram: %+v", res.TaskBoxes)
+	}
+	if got, want := ranges(res.Replacements), ""; got != want {
+		t.Fatalf("replacements %q, want none inside the revealed block", got)
+	}
+}

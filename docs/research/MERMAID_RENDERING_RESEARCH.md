@@ -99,10 +99,11 @@ package proves too large.
 
 ### 4.2 goja
 
-- Pure Go ECMAScript engine, MIT, no cgo. The minified Pele bundle (713 KB) loads in ~273 ms and
-  executes `render` in 1–3 ms on the test machine.
-- A minimal Go binary embedding goja + the bundle is ~17 MB. The existing `paper` binary is ~20 MB,
-  so the expected shipped size is ~37 MB before the asset is added. This is the main cost.
+- Pure Go ECMAScript engine, MIT, no cgo. The precompiled minified Pele bundle (730 KB) costs about
+  247 ms on first engine construction and executes `render` in 1.8–2.4 ms steady-state on the test
+  machine. The bundle is compiled once per process; a post-timeout reload evaluates it in ~5 ms.
+- Linking goja + the bundle adds about 15.2 MB to the app (the app + blank import measured 35.62 MB
+  against a 20.47 MB base). This is the main cost.
 - `goja.Runtime` is not goroutine-safe. Use one worker goroutine that owns the runtime and serializes
   renders. Rendering 1–3 ms means a queue is irrelevant in practice, but serialization is required.
 - A pathological diagram can still run long inside Pele. Use `Runtime.Interrupt` from a watchdog and

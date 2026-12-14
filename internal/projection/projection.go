@@ -304,7 +304,57 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	}
 	res.Replacements = kept
 	res.filterDescriptors()
+	res.suppressRevealedDiagramMarks()
 	return res
+}
+
+// suppressRevealedDiagramMarks drops the parent constructs a revealed Mermaid
+// block contains. While the block's source shows, a quote's bar, a list
+// bullet's dot or a task's check box drawn over its fence would contradict the
+// bytes exactly as written; the projection must hand the block back untouched.
+// A hidden block needs no such pass: its whole-range replacement already
+// wins over the markers it covers.
+func (res *Result) suppressRevealedDiagramMarks() {
+	var revealed []markdown.Range
+	for _, d := range res.Diagrams {
+		if d.Revealed {
+			revealed = append(revealed, markdown.Range{Start: d.Start, End: d.End})
+		}
+	}
+	if len(revealed) == 0 {
+		return
+	}
+	kept := res.Replacements[:0]
+	for _, r := range res.Replacements {
+		if !overlapsAny(revealed, r.Start, r.End) {
+			kept = append(kept, r)
+		}
+	}
+	res.Replacements = kept
+	bars := res.QuoteBars[:0]
+	for _, b := range res.QuoteBars {
+		if !overlapsAny(revealed, b.Start, b.End) {
+			bars = append(bars, b)
+		}
+	}
+	res.QuoteBars = bars
+	boxes := res.TaskBoxes[:0]
+	for _, b := range res.TaskBoxes {
+		if !overlapsAny(revealed, b.Start, b.End) {
+			boxes = append(boxes, b)
+		}
+	}
+	res.TaskBoxes = boxes
+}
+
+// overlapsAny reports whether start..end meets any of the ranges.
+func overlapsAny(ranges []markdown.Range, start, end int) bool {
+	for _, r := range ranges {
+		if start < r.End && end > r.Start {
+			return true
+		}
+	}
+	return false
 }
 
 // diagramBlock describes a Mermaid block, and reports false when the block

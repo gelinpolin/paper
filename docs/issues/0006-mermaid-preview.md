@@ -32,7 +32,7 @@ themed, cached and replaceable. No WebView, DOM or second rich-text document is 
       failures carry a stable `RenderError` with code/line/column/message. **M5a (`d25d0f2`).**
 - [x] AC-2 Pele 1.13.0 + pinned goja render the supported fixture families to SVG; the bundle and
       licenses are vendored with the exact build command; only `internal/mermaid` imports goja
-      (`TestGojaOnlyInMermaid`).
+      (`TestGojaImportedOnlyByMermaid`).
 - [x] AC-3 `markdown`/`projection` never parse Mermaid semantics and never import `ui`, `style` or
       goja; `projection` emits a `Diagram` descriptor and hides/reveals the whole fenced block
       without touching source bytes (`internal/projection/diagram_test.go`, `internal/boundary`).
@@ -46,31 +46,69 @@ themed, cached and replaceable. No WebView, DOM or second rich-text document is 
       line/column and one-click source; renderer failure falls back to editable source, never a
       blank block. Limits cover source bytes, edges, output bytes, pixels and wall time (M5a
       limits; `TestMermaidPlaceholderAndHeightKept`, `TestMermaidErrorCard`,
-      `TestMermaidRawErrorsDoNotLeak`).
-- [x] AC-7 Theme uses the app palette through the renderer boundary; light/dark diagrams are
-      legible; Pele CSS variable names do not leak into the shell (`TestMermaidThemeChangeRendersAgain`,
-      `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-dark.png`; the real-window check
-      stays in M5d).
-- [x] AC-8 Diagram above the opening fence; source visible below it while editing; clicking the
-      diagram reaches source in one click; keyboard entry works; leaving the block returns to
-      diagram-only. Alternation was not needed: the spike measured stacking stable
-      (`TestMermaidPreviewBlock`, `TestMermaidClickReachesSource`, `TestMermaidClickShieldWhileRevealed`,
-      `TestMermaidKeyboardEntry`, `docs/research/MERMAID_BLOCK_SPIKE.md`).
-- [x] AC-9 Copy is source-exact; rendered copy keeps the fenced Mermaid source; accessibility names
-      the block; source stays ordinary editable text; no focus trap
-      (`TestCopyRenderedAndSourceAcrossConstructs` Mermaid cases, `TestMermaidPreviewBlock` label,
-      `TestMermaidClickShieldWhileRevealed`; a real screen-reader read stays in M5d).
+      `TestMermaidRawErrorsDoNotLeak`, `TestMermaidTimeoutAndTooLargeCards`). Loading and error
+      cards are named groups, not images (`TestMermaidErrorCard`).
+- [ ] **AC-7 partial.** Theme uses the app palette through the renderer boundary, a full palette or
+      font change renders again, and Pele CSS variable names do not leak into the shell
+      (`TestMermaidThemeChangeRendersAgain`, `TestMermaidPaletteOnlyThemeRendersAgain`,
+      `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-dark.png`). Remaining for M5d:
+      legibility in a real window on each platform.
+      (`TestMermaidHeightFollowsResize` proves the real resize path in the headless harness.)
+- [ ] **AC-8 partial.** Diagram above the opening fence; source visible below it while editing;
+      clicking the diagram reaches its start in one click; keyboard entry works; leaving the block
+      returns to diagram-only; a revealed container block shows its source with no parent bars,
+      bullets or check boxes (`TestMermaidPreviewBlock`, `TestMermaidClickReachesSource`,
+      `TestMermaidClickShieldWhileRevealed`, `TestMermaidKeyboardEntry`,
+      `TestRevealedDiagramSuppressesContainerMarks`, `docs/research/MERMAID_BLOCK_SPIKE.md`).
+      Remaining for M5d: the real pointer, scroll and tall-diagram behavior in a window.
+- [ ] **AC-9 partial.** Copy is source-exact; rendered copy keeps the fenced Mermaid source;
+      accessibility names the block and gives loading/error cards a group role; source stays
+      ordinary editable text; no focus trap (`TestCopyRenderedAndSourceAcrossConstructs` Mermaid
+      cases, `TestMermaidPreviewBlock`, `TestMermaidClickShieldWhileRevealed`,
+      `TestMermaidErrorCard`). Remaining for M5d: a real screen-reader read on each platform.
 - [x] AC-10 Tests cover renderer families/CJK/malformed/limits, projection ranges and reveal
-      (CRLF/CR/EOF/unclosed/nested), shell async/stale/theme/error/click/copy/a11y, and
-      `ui.ParseSVG(...).Unsupported() == nil` for every tested family
-      (`TestMermaidFamiliesParseWhole`, `internal/projection/diagram_test.go`,
+      (CRLF/CR/EOF/unclosed/nested/container, including a revealed container's parent markers),
+      shell async/stale/theme/palette-only/error/click/copy/a11y/resize/close/eviction/two
+      diagrams/CRLF, and `ui.ParseSVG(...).Unsupported() == nil` for every tested family
+      (`TestMermaidFamiliesParseWhole`, `TestRevealedDiagramSuppressesContainerMarks`,
+      `TestMermaidHeightFollowsResize`, `TestDiagramLoaderCloseCancelsRender`,
+      `TestMermaidCacheKeepsLoadingEntries`, `internal/projection/diagram_test.go`,
       `internal/shell/mermaid_test.go`). Live update is immediate and asynchronous, so a debounce
       test is replaced by the coalescing tests.
-- [x] AC-11 `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` clean; race run clean on
-      `internal/shell` and `internal/projection`; `internal/boundary` still passes.
+- [x] AC-11 `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` and
+      `go mod tidy -diff` clean; race run clean on `internal/shell`, `internal/projection` and
+      `internal/mermaid`; `internal/boundary` still passes.
 - [x] AC-12 ADR 0018, the research note and the block spike record the measurements, limitations and
       the pinned renderer baseline; `docs/PROJECT_STATE.md` and `docs/TESTING.md` carry the M5
       measurements and manual matrix.
+
+## Integration review fixes (2026-12-14)
+
+The first integration review requested changes; this branch now fixes them:
+
+1. A revealed Mermaid block suppresses the parent quote bars, list/bullet replacements and task
+   boxes inside its range, so the source shows exactly as written in a quote, nested quote, list,
+   nested list, task or quote+list container (`TestRevealedDiagramSuppressesContainerMarks`).
+2. The height clamp follows a real `Tester.Resize`: an editor-size effect re-applies and re-lays out
+   after the new layout, so a 900×700 fit becomes the 900×400 fit and back
+   (`TestMermaidHeightFollowsResize`).
+3. Loader shutdown is cancellable: `close()` cancels the render context, the worker exits and closes
+   the engine; the UI does not join a render on its thread (`TestDiagramLoaderCloseCancelsRender`,
+   `TestMermaidEngineClosesWithWindow`).
+4. Docs are aligned with `main`'s ADR 0018/research note; AC-7/8/9 are marked partial pending the
+   M5d real-window checks.
+5. Theme invalidation compares the full palette-and-font signature, not only dark/font; a
+   palette-only change renders again (`TestMermaidPaletteOnlyThemeRendersAgain`).
+6. Eviction never drops a loading entry, and entries the current projection shows are pinned, so a
+   document with more diagrams than the cache bound neither loses a pending render nor churns
+   (`TestMermaidCacheKeepsLoadingEntries`).
+7. Loading and error cards are named groups (`Mermaid diagram rendering`, `Mermaid diagram error`)
+   instead of image-role blocks; a ready SVG keeps the image role.
+8. ADR 0018 now records that the renderer name/version is part of the cache identity through the
+   one-engine loader and per-entry binding.
+
+Extra coverage from the review: two diagrams in one document, a CRLF document (LF snapshot for
+ranges, CRLF kept on save), timeout/too-large cards, and the palette-only theme change.
 
 ## Scope
 

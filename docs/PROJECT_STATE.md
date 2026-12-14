@@ -248,21 +248,22 @@ crash recovery and accessibility checks remain human.
 
 ## M5 — Mermaid preview (M5a, M5b, M5c)
 
-Status: implemented on `feat/mermaid-preview` as `e3315f3` (M5b/M5c) on top of M5a (`d25d0f2`).
-ADR 0018 and `docs/research/MERMAID_BLOCK_SPIKE.md` are the decisions and measurements.
+Status: implemented on `feat/mermaid-preview` as `e3315f3` (M5b/M5c) on top of M5a (`d25d0f2`);
+the integration-review fixes are the follow-up commit on the same branch. ADR 0018 (merged from
+`main`) and `docs/research/MERMAID_BLOCK_SPIKE.md` are the decisions and measurements.
 
 | Check | Status |
 |---|---|
-| renderer | `internal/mermaid` Pele 1.13.0/goja: `Engine` (`Describe`, `Render`, `Close`), stable `RenderError`, limits and timeouts; only this package imports goja (`TestGojaOnlyInMermaid`); all 12 tested families render and parse whole in MyGo (`TestMermaidFamiliesParseWhole`) |
-| projection | fenced `mermaid` detected by language (trim/case-insensitive, first info word); `projection.Diagram` carries line, first/last, hidden range, inner range, language, renderer input and reveal state; the whole fence hides outside and reveals exactly as written when any selection touches a block line; no source mutation; quote/list prefixes stripped for the renderer but kept in source |
+| renderer | `internal/mermaid` Pele 1.13.0/goja: `Engine` (`Describe`, `Render`, `Close`), stable `RenderError`, limits and timeouts; only this package imports goja (`TestGojaImportedOnlyByMermaid`); all 12 tested families render and parse whole in MyGo (`TestMermaidFamiliesParseWhole`) |
+| projection | fenced `mermaid` detected by language (trim/case-insensitive, first info word); `projection.Diagram` carries line, first/last, hidden range, inner range, language, renderer input and reveal state; the whole fence hides outside and reveals exactly as written when any selection touches a block line; a revealed container block suppresses its parent quote bars, bullet replacements and task boxes, so no marker is drawn over the fence; no source mutation; quote/list prefixes stripped for the renderer but kept in source |
 | EOF fallback | a closing fence that is the file's last byte with no line ending stays source-only (no diagram), because MyGo cannot hide an unterminated final line; no newline is appended |
-| block | one `editor.Block` `Above` the opening fence; a press on the hidden diagram reaches source offset 0 and reveals it; while revealed a conditional click shield (`Interactive` plus an absolute `OnPointer` child) keeps the caret out of the info string; a label `Mermaid <kind> diagram` names it for assistive technology |
-| async/cache | one lazily started worker, engine created on the worker (never the UI thread), one coalesced `Context.Post` refresh, queued renders for the same block coalesced, entries keyed by source hash + theme + font within a loader bound to one renderer name@version, parsed `*ui.SVG` cached once, LRU by 64 entries/32 MiB, theme change rerenders, stale results keyed by hash and never resurrect a moved/deleted block |
-| height | scaled to the 640 DIP cap, aspect preserved, clamped to 55% of `State.ViewportHeight`; 96 DIP placeholder before the first render; 64 DIP error card; the previous ready height is kept across an edit or theme change |
+| block | one `editor.Block` `Above` the opening fence; a press on the hidden diagram reaches the block's start (offset 0 only for a block at the document start) and reveals it; while revealed a conditional click shield (`Interactive` plus an absolute `OnPointer` child) keeps the caret out of the info string; a label `Mermaid <kind> diagram` names a ready block, and loading/error cards are named groups (`Mermaid diagram rendering`, `Mermaid diagram error`) rather than images |
+| async/cache | one lazily started worker, engine created on the worker (never the UI thread), one coalesced `Context.Post` refresh, queued renders for the same block coalesced, entries keyed by source hash + theme + font within a loader bound to one renderer name@version, parsed `*ui.SVG` cached once, LRU by 64 entries/32 MiB with the current projection's entries pinned and loading entries never dropped, theme/palette/font change rerenders, stale results keyed by hash and never resurrect a moved/deleted block; `close()` cancels the render context and the worker closes the engine without joining a render on the UI thread |
+| height | scaled to the 640 DIP cap, aspect preserved, clamped to 55% of the editor viewport; an editor-size effect re-fits after a real window resize or zoom; 96 DIP placeholder before the first render; 64 DIP error card; the previous ready height is kept across an edit, move, theme or resize until the new fit lands |
 | errors | syntax/unsupported-diagram failures show a compact card with code semantics and line/column plus a one-click source path; renderer failures (goja, unparseable or partly unsupported SVG, timeout, too large, internal) reveal the editable source below the card; raw renderer strings never reach a frame |
 | theme | the app palette crosses the `mermaid.Theme` boundary (dark flag, resolved hex colors, font); Pele CSS variable names stay inside `internal/mermaid` |
 | copy | Cmd+Shift+C is byte-exact; Cmd+C of a Mermaid block keeps the full fenced source, container prefixes included, so the diagram can be pasted elsewhere |
-| tests | projection ranges/reveal for LF, CRLF, CR, EOF-without-newline, open fence, quote/list nesting, longer fence and non-Mermaid fences; shell block/placeholder/ready/error/shield/click/height/theme/stale/cache/coalescing/copy/a11y; real renderer integration and all-family `ui.ParseSVG(...).Unsupported()`; `go test -race ./internal/shell ./internal/projection` clean |
+| tests | projection ranges/reveal for LF, CRLF, CR, EOF-without-newline, open fence, quote/list nesting (hidden and revealed, including task boxes and nested quotes), longer fence and non-Mermaid fences; shell block/placeholder/ready/error/shield/click/keyboard/height/resize/theme/palette-only/stale/cache/coalescing/eviction/close/two diagrams/CRLF/copy/a11y; real renderer integration and all-family `ui.ParseSVG(...).Unsupported()`; race clean on `internal/shell`, `internal/projection` and `internal/mermaid` |
 | evidence | `docs/images/m5-mermaid-block.png` (source hidden), `docs/images/m5-mermaid-revealed.png` (source below the diagram), `docs/images/m5-mermaid-dark.png` (dark palette), headless 900×900 |
 
 Limits: no zoom/pan/full-screen and no clickable nodes (out of scope); live update is immediate and
@@ -272,8 +273,10 @@ a narrow window letterboxes in the text column because the block height keeps th
 diagrams taller than the 55% clamp are scaled down, not scrolled inside; the quote/list prefix
 stripping is the parser's own `Lines` content, so tabs become spaces there (source is untouched);
 Pele's mindmap/timeline layout quirks are inherited; the preview cache is process-lifetime and
-bounded; the CJK IME, dark window, narrow window and large-diagram checks need a real window
-(M5d).
+bounded, except that entries the current projection shows are pinned (a document with more
+simultaneous diagrams than the bound keeps their parsed SVGs until they leave it); the CJK IME,
+dark window, narrow window, large-diagram, real pointer/scroll and screen-reader checks need a real
+window (M5d).
 
 ## Acceptance status for issue #3 (M1b)
 
