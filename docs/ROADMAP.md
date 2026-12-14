@@ -91,7 +91,7 @@ Status: Complete for the source-first native scope; math stays deferred and Merm
 
 ## M5 — Mermaid preview
 
-Status: In Progress — M5a (`d25d0f2`) and M5b/M5c are implemented on
+Status: In Progress — M5a (`d25d0f2`) and M5b/M5c (`e3315f3`) are implemented on
 `feat/mermaid-preview`, awaiting review; M5d's real-window manual checks remain. Tracked as
 [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decision in ADR 0018.
 

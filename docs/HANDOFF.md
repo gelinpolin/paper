@@ -8,7 +8,8 @@
 - Date/time: 2026-12-14 18:50 (Asia/Shanghai)
 - Agent role: Developer (M5b/M5c), delegated by the lead
 - Workspace / repository path: `/home/nikki/Documents/go/paper-mermaid-preview` (worktree)
-- Branch: `feat/mermaid-preview`, based on `0a85b4b` plus the M5a renderer commit `d25d0f2`
+- Branch: `feat/mermaid-preview`, based on `0a85b4b` plus the M5a renderer commit `d25d0f2`;
+  this session's M5b/M5c commit is `e3315f3`
 - Related Issue: [`docs/issues/0006-mermaid-preview.md`](issues/0006-mermaid-preview.md) /
   [#10](https://github.com/gelinpolin/paper/issues/10)
 
@@ -30,8 +31,8 @@
   - `editing`: rendered copy (Cmd/Ctrl+C) keeps a Mermaid block's full fenced source; source copy
     stays byte-exact.
   - `boundary`: a test that only `internal/mermaid` imports goja.
-- Tests, screenshots and docs updated; the commit is on `feat/mermaid-preview`; no push, merge or
-  PR. M5d (real-window CJK IME, dark, narrow, large-diagram and screen-reader checks) remains open.
+- Tests, screenshots and docs updated; the commit is `e3315f3` on `feat/mermaid-preview`; no push,
+  merge or PR. M5d (real-window CJK IME, dark, narrow, large-diagram and screen-reader checks) remains open.
 
 ## Evidence
 
