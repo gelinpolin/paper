@@ -34,7 +34,7 @@ model, and the two open interaction decisions are written down.
 
 Status: Done — [gelinpolin/paper#2](https://github.com/gelinpolin/paper/issues/2) closed after its
 review fixes; the M1d recovery race ([#9](https://github.com/gelinpolin/paper/issues/9)) is fixed
-and merged. Only the manual crash-recovery check remains for #9.
+and merged; #9 closed after the owner's manual crash-recovery check.
 
 - [x] Paragraphs and headings (headings styled by line, paragraphs plain).
 - [x] Bold, italic and inline code rendered as faces (ADR 0005). Strike is **not** expressible

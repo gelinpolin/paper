@@ -20,8 +20,9 @@
   the manual matrix) are merged. Math/Mermaid remain deferred by design; the real-window/manual
   checks and a full-UI CI runner are the only open items.
 - Active milestone: M1–M4 closed out; math/Mermaid deferred; manual checks remain.
-- Active GitHub Issue: **[#9](https://github.com/gelinpolin/paper/issues/9)** (open only for the
-  manual crash-recovery check); #2 is closed after its review fixes; every earlier issue is closed.
+- Active GitHub Issue: none. [#9](https://github.com/gelinpolin/paper/issues/9) was closed on
+  2026-12-14 after the owner's manual crash-recovery check passed; #2 is closed after its review
+  fixes; every earlier issue is closed.
 - Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
   `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html`,
   `feat/m2-outline`, `feat/m3-fuzz`, `feat/m4-polish` and `feat/m4-clipboard` branches are merged.
@@ -317,15 +318,13 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 The source-first native scope is complete. Remaining work is deliberately small:
 
-- Run the two human checks: a real OS Ctrl/Cmd+click and the #9 crash-recovery pass; run the
-  `docs/TESTING.md` UI matrix on Linux/macOS/Windows when the next MyGo pin or shell change lands.
+- Run the remaining `docs/TESTING.md` manual matrix on Linux/macOS/Windows when the next MyGo pin
+  or shell change lands; #9's crash-recovery check and the real OS Ctrl/Cmd+click are done.
 - Math and Mermaid stay deferred (native renderer/WebView/dependency; ADR 0017). A future goal can
   take them; the source remains editable and valid.
 - Optional: a full-UI CI runner with a display/GL stack; the pure CI matrix is in place.
 
-Two human checks remain from this session: a real OS Ctrl+click on a link (#2), and a crash-recovery
-pass for #9 (kill the app with unsaved edits, reopen, confirm the recovery copy and that the .md is
-unchanged). Close #9 after the latter passes.
+There are no open GitHub issues; #9 is closed after the owner's crash-recovery check.
 
 ## Blockers / Unknowns
 

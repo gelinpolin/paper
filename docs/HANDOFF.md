@@ -10,8 +10,8 @@
   accessibility fixes; the lead added the pure CI workflow and manual test matrix
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
 - Branch: `main`
-- Related Issue / PR: no new GitHub issue; #2 is closed and #9 remains open only for its manual
-  crash-recovery check.
+- Related Issue / PR: none open; #2 and #9 are closed (the owner passed #9's manual crash-recovery
+  check on 2026-12-14).
 
 ## Outcome
 
@@ -63,20 +63,21 @@
   math/Mermaid and full-UI CI deferred.
 - ADR 0016: full parse per Apply; incremental parsing deferred until a versioned cache/guard.
 - **Deferred MyGo visual gaps** remain (soft-wrap quote indent, quote text color; ADR 0011).
-- Manual checks: real OS Ctrl/Cmd+click, IME, OS clipboard, crash recovery (#9), accessibility and
-  the UI matrix on Linux/macOS/Windows; a full-UI CI runner is not set up.
+- Manual checks: real OS Ctrl/Cmd+click and #9's crash recovery are done; IME, OS clipboard,
+  accessibility and the wider UI matrix on Linux/macOS/Windows remain optional; a full-UI CI runner
+  is not set up.
 - Risk: preserve the owner's uncommitted `all-features.md`; verify after every merge.
 
 ## Exact Next Action
 
-The source-first native scope is complete. Run the two human checks (real Ctrl/Cmd+click and the
-#9 crash-recovery pass) and the `docs/TESTING.md` matrix on the available desktop. A future goal can
-take math/Mermaid (native renderer/dependency decision) or a full-UI CI runner; the pure CI matrix
-is already in `.github/workflows/ci.yml`.
+The source-first native scope is complete and there are no open issues. Run the remaining
+`docs/TESTING.md` matrix on the available desktop. A future goal can take math/Mermaid (native
+renderer/dependency decision) or a full-UI CI runner; the pure CI matrix is already in
+`.github/workflows/ci.yml`.
 
 ## Work Lock
 
 - Owner: none
-- Issue: #9 (manual check only)
+- Issue: none (all closed)
 - Branch/worktree: `main`
 - Lock released? Yes (free)

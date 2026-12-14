@@ -57,8 +57,9 @@ and Windows when changing the shell, MyGo pin or platform code.
 | accessibility | VoiceOver/Narrator: outline tree named with levels, task names/states, image alts, find bar fields, status Outline switch |
 | narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image clips rather than breaking layout |
 
-The crash-recovery kill and the real OS Ctrl+click are the two checks that
-remain manual by design; #9 tracks the crash check.
+The crash-recovery kill and the real OS Ctrl+click are manual by design; both
+were checked by the owner (the #9 crash check is closed). The wider matrix stays
+manual for each platform/MyGo pin.
 
 ## Known product limits
 
