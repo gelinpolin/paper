@@ -103,25 +103,36 @@ type App struct {
 	// a choice clears itself on the next frame.
 	outlinePressed string
 
-	// images reads and decodes block images off the UI thread; ctx and editor
-	// are what a finished decode posts through to refresh them.
+	// images reads and decodes block images off the UI thread; mermaid renders
+	// diagram previews there. ctx and editor are what a finished job posts
+	// through to refresh them.
 	images  *imageLoader
-	ctx     *ui.Context
-	editor  ui.Element
-	mounted bool
+	mermaid *diagramLoader
+	// diagramHeights and diagramCodeHeights are the last ready heights of the
+	// diagrams, by fence line and by code. An edit keeps the line's height and
+	// a move keeps the code's until the new render arrives, so the page does
+	// not collapse while typing or shifting.
+	diagramHeights     map[int]float32
+	diagramCodeHeights map[string]float32
+	ctx                *ui.Context
+	editor             ui.Element
+	mounted            bool
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
 func New(doc *document.Document) *App {
 	a := &App{
-		doc:       doc,
-		st:        &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
-		mode:      projection.RevealSpan,
-		status:    ui.NewSignal(""),
-		revision:  ui.NewSignal[uint64](0),
-		hint:      ui.NewSignal(""),
-		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
-		images:    newImageLoader(),
+		doc:                doc,
+		st:                 &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
+		mode:               projection.RevealSpan,
+		status:             ui.NewSignal(""),
+		revision:           ui.NewSignal[uint64](0),
+		hint:               ui.NewSignal(""),
+		hoverLink:          ui.NewSignal[markdown.Range](markdown.Range{}),
+		images:             newImageLoader(),
+		mermaid:            newDiagramLoader(),
+		diagramHeights:     map[int]float32{},
+		diagramCodeHeights: map[string]float32{},
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
@@ -162,9 +173,16 @@ func (a *App) Mount() {
 			a.refreshImages()
 		})
 	})
+	a.mermaid.setPost(func() {
+		a.ctx.Post(func() {
+			a.mermaid.refreshPosted()
+			a.refreshDiagrams()
+		})
+	})
 	ui.OnCleanup(func() {
 		a.mounted = false
 		a.images.close()
+		a.mermaid.close()
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
@@ -224,6 +242,24 @@ func (a *App) Mount() {
 		if pressed == id {
 			a.editor.Focus()
 		}
+	})
+
+	// A theme switch invalidates every diagram: the renderer bakes the palette
+	// into the SVG, so Apply asks for renders under the new cache key and the
+	// blocks keep their previous height until those arrive.
+	theme := a.ctx.Theme()
+	lastDark, lastFont := theme.Dark, theme.Font
+	ui.Effect(func() {
+		t := a.ctx.Theme()
+		if t.Dark == lastDark && t.Font == lastFont {
+			return
+		}
+		lastDark, lastFont = t.Dark, t.Font
+		ui.Untrack(func() struct{} {
+			a.Apply()
+			a.editor.Relayout()
+			return struct{}{}
+		})
 	})
 }
 
@@ -363,6 +399,21 @@ func (a *App) refreshImages() {
 	a.editor.Relayout()
 }
 
+// WaitDiagrams waits until every Mermaid render asked for so far has landed.
+// It is for tests and shutdown; the UI never waits on a render.
+func (a *App) WaitDiagrams() { a.mermaid.wait() }
+
+// refreshDiagrams redraws the editor after a render landed: Apply reads the
+// cache and hands the block's new height over, so the source below it reflows
+// in the same frame.
+func (a *App) refreshDiagrams() {
+	if !a.mounted {
+		return
+	}
+	a.Apply()
+	a.editor.Relayout()
+}
+
 // Apply recomputes the projection from the buffer and the selections and hands
 // it to the editor. It reads the buffer, never writes it.
 func (a *App) Apply() {
@@ -377,6 +428,25 @@ func (a *App) Apply() {
 		selections = append(selections, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
 	res := projection.Build(doc, selections, a.mode)
+
+	// Ask for every diagram's render before the replacements reach the editor:
+	// a renderer failure that a card cannot explain reveals its source below
+	// the card at once, so the block is editable and never blank.
+	var views []diagramView
+	if len(res.Diagrams) > 0 {
+		theme := a.diagramTheme()
+		views = make([]diagramView, len(res.Diagrams))
+		fellBack := make([]bool, len(res.Diagrams))
+		for i, d := range res.Diagrams {
+			views[i] = a.mermaid.request(d.Code, theme, theme.FontFamily, d.Line)
+			if views[i].status == diagramFailed &&
+				!diagramFailureKeepsSourceHidden(views[i].err) && !d.Revealed {
+				fellBack[i] = true
+				res.Diagrams[i].Revealed = true
+			}
+		}
+		revealFailedSources(&res, fellBack)
+	}
 
 	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes))
 	for _, r := range res.Replacements {
@@ -434,7 +504,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams))
 	for _, t := range res.Tables {
 		table := t
 		blocks = append(blocks, editor.Block{
@@ -459,6 +529,12 @@ func (a *App) Apply() {
 	for _, img := range res.Images {
 		blocks = append(blocks, a.imageBlock(img))
 	}
+	heights := make(map[int]float32, len(res.Diagrams))
+	codeHeights := make(map[string]float32, len(res.Diagrams))
+	for i, d := range res.Diagrams {
+		blocks = append(blocks, a.diagramBlock(d, views[i], heights, codeHeights))
+	}
+	a.diagramHeights, a.diagramCodeHeights = heights, codeHeights
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	a.runs = lineRuns(doc, res.Runs)

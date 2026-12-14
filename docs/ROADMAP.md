@@ -91,13 +91,19 @@ Status: Complete for the source-first native scope; math stays deferred and Merm
 
 ## M5 — Mermaid preview
 
-Status: In Progress — tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10);
-decision in ADR 0018.
+Status: In Progress — M5a (`d25d0f2`) and M5b/M5c are implemented on
+`feat/mermaid-preview`, awaiting review; M5d's real-window manual checks remain. Tracked as
+[gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decision in ADR 0018.
 
-- [ ] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests.
-- [ ] M5b — `projection.Diagram`, whole-block reveal and the native preview block.
-- [ ] M5c — async hash-keyed cache, debounce, stale-result guard and stacked live preview.
-- [ ] M5d — CJK/dark/copy/accessibility/error hardening and docs.
+- [x] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests (`d25d0f2`).
+- [x] M5b — `projection.Diagram`, whole-block reveal, the native preview block, the conditional
+      click shield and the height clamp.
+- [x] M5c — async hash-keyed cache, one worker with coalesced queued renders and one posted
+      refresh, stale-result guard, theme invalidation and the stacked live preview. Live update
+      while editing is immediate and asynchronous; no debounce is needed because the UI never
+      waits on the engine.
+- [ ] M5d — CJK/dark/copy/accessibility/error hardening in a real window and the remaining manual
+      matrix.
 
 Exit condition: a fenced `mermaid` block previews as native SVG, reveals its exact source while
 editing, survives malformed input and stale async results, and leaves the Markdown buffer

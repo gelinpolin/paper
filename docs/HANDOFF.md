@@ -5,79 +5,82 @@
 
 ## Session
 
-- Date/time: 2026-12-14 06:10 (Asia/Shanghai)
-- Agent role: Lead orchestration; Developer and Reviewer subagents for M4's audit, clipboard and
-  accessibility fixes; the lead added the pure CI workflow and manual test matrix
-- Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `main`
-- Related Issue / PR: none open; #2 and #9 are closed (the owner passed #9's manual crash-recovery
-  check on 2026-12-14).
+- Date/time: 2026-12-14 18:50 (Asia/Shanghai)
+- Agent role: Developer (M5b/M5c), delegated by the lead
+- Workspace / repository path: `/home/nikki/Documents/go/paper-mermaid-preview` (worktree)
+- Branch: `feat/mermaid-preview`, based on `0a85b4b` plus the M5a renderer commit `d25d0f2`
+- Related Issue: [`docs/issues/0006-mermaid-preview.md`](issues/0006-mermaid-preview.md) /
+  [#10](https://github.com/gelinpolin/paper/issues/10)
 
 ## Outcome
 
-- Merged **M4**:
-  - M3 cache/async audit: no projection/layout cache; the image loader's cache is keyed by the
-    resolved path/data digest and its coalesced post refreshes the latest source. Held-decode
-    moved/deleted/destination-changed and one-refresh tests.
-  - Rich clipboard: a whole table copies as TSV (header/body, tabs, rows, CRLF/CR, empty/CJK
-    cells, quote/list prefix excluded); partial selection keeps source; Cmd+Shift+C is
-    byte-exact; a block image keeps its Markdown syntax.
-  - Accessibility: outline tree named "Outline", rows carry levels 1–6; task names include their
-    source text and state; image alt; find bar fields/buttons; tests.
-  - Recovery fault injection: keeper write/clear failures, store failure, corrupt/stale copy,
-    removed-file clean-exit refusal; no sleeps or permission tricks.
-  - `.github/workflows/ci.yml` pure-package matrix (Ubuntu/macOS/Windows, Linux race) and
-    `docs/TESTING.md` full UI/manual matrix.
-- Review: M4 audit approved; clipboard fixes went through Request changes on the coalescing proof
-  and table CRLF/EOF, then Approve. The coalescing test was mutation-proven against removing the
-  posting guard.
-- Math/Mermaid remain deferred by decision (no native renderer; ADR 0017). The source stays
-  editable and valid.
+- Implemented the end-to-end Mermaid preview slice (M5b/M5c); Markdown source stays authoritative
+  and byte-identical.
+  - `markdown`: Mermaid language detection (trim/case-insensitive first info word),
+    `Node.Code` with container prefixes stripped, `Node.Open`; an open fence's last line is code,
+    not a closing fence.
+  - `projection`: `projection.Diagram` (line, first/last, hidden range, inner range, language,
+    renderer input, reveal state); the whole fence hides while no selection touches a block line
+    and reveals exactly as written; a closing fence at EOF without a newline stays source-only.
+  - `shell`: one lazily started worker, engine created off the UI thread, parsed `*ui.SVG` LRU
+    cache (source hash + theme + font, entry-bound renderer name@version), coalesced queued
+    renders and one coalesced posted refresh, stale-result guard, palette theme boundary, stacked
+    `Above` block, conditional click shield while revealed, 640-DIP width cap, 55% viewport height
+    clamp, 96-DIP placeholder, 64-DIP error card, editable-source fallback on renderer failure.
+  - `editing`: rendered copy (Cmd/Ctrl+C) keeps a Mermaid block's full fenced source; source copy
+    stays byte-exact.
+  - `boundary`: a test that only `internal/mermaid` imports goja.
+- Tests, screenshots and docs updated; the commit is on `feat/mermaid-preview`; no push, merge or
+  PR. M5d (real-window CJK IME, dark, narrow, large-diagram and screen-reader checks) remains open.
 
 ## Evidence
 
-- Commits merged into `main`:
-  - `029f07b` test: audit M4 async images, clipboard, accessibility and recovery
-  - `afa70fa` Merge branch `feat/m4-polish`
-  - `b524c1d` fix: copy whole tables as TSV and name tasks by their text
-  - `40e26e6` fix: prove refresh coalescing and keep table line endings
-  - `64ad9f8` Merge branch `feat/m4-clipboard`
-  - the lead's CI/manual docs follow in the next docs commit
-- Files: `internal/editing/copy.go` + tests, `internal/shell/{shell.go,images_async_test.go,
-  accessibility_test.go,rich_copy_test.go,task_internal_test.go}`, `internal/recovery/fault_test.go`,
-  `main_test.go`, ADR 0017, `.github/workflows/ci.yml`, `docs/TESTING.md`.
-- Commands: gofmt/build/vet clean; `go test -count=1 ./...` all 9 packages ok; `-race` all ok;
-  changed tests `-count=5`; coalescing `-race -count=20`; pure CI commands pass locally; no
-  main.go/go.mod/recovery production changes; owner fixture untouched.
+- Commands (all executed in the worktree):
+  - `gofmt -l .` — no output
+  - `go build ./...` — ok
+  - `go vet ./...` — ok
+  - `go test -count=1 ./...` — all packages ok (`mermaid` 1.3 s, `shell` 1.8 s)
+  - `go test -race -count=1 ./internal/shell ./internal/projection` — both ok (12.9 s / 6.2 s)
+  - `PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMermaidScreenshot` — ok
+- Headless evidence: `docs/images/m5-mermaid-block.png` (source hidden, CJK flowchart),
+  `docs/images/m5-mermaid-revealed.png` (source below the still-visible diagram),
+  `docs/images/m5-mermaid-dark.png` (dark palette).
+- Measured layout: window 900×700, editor viewport 671 DIP; a 200×100 SVG shows at 200×100 DIP; a
+  1000×2000 SVG fits to 184.5×369.05 DIP (55% clamp) with its aspect ratio kept; placeholder 96,
+  error card 64.
 
 ## Working Tree
 
-- `git status --short --branch`: `## main` plus the owner's `M all-features.md` (the `asdasdas`
-  line; backup at `/tmp/owner-all-features.patch`, preserved and not committed).
-- Pushed: yes (`64ad9f8`; docs/CI next).
-- Untracked files: none; `paper` is ignored.
+- `git status --short --branch`: `feat/mermaid-preview` plus the M5b/M5c commit; no unrelated
+  changes, no untracked leftovers.
+- Pushed: no. Merged: no. PR: none.
+- The owner's `all-features.md` is unchanged in this worktree.
 
 ## Decisions and Risks
 
-- ADR 0017: no cache; latest-source image refresh; TSV table copy; task names; recovery tests;
-  math/Mermaid and full-UI CI deferred.
-- ADR 0016: full parse per Apply; incremental parsing deferred until a versioned cache/guard.
-- **Deferred MyGo visual gaps** remain (soft-wrap quote indent, quote text color; ADR 0011).
-- Manual checks: real OS Ctrl/Cmd+click and #9's crash recovery are done; IME, OS clipboard,
-  accessibility and the wider UI matrix on Linux/macOS/Windows remain optional; a full-UI CI runner
-  is not set up.
-- Risk: preserve the owner's uncommitted `all-features.md`; verify after every merge.
+- ADR 0018 and `docs/research/MERMAID_BLOCK_SPIKE.md` were followed: `Above: true`, conditional
+  click shield only while revealed, height clamp, and the EOF-without-newline source-only fallback.
+- Live update is immediate and asynchronous; no debounce. The worker serializes renders, queued
+  renders for the same block coalesce to the latest source, and the UI never waits. A debounce can
+  be added in M5d only if profiling shows churn.
+- Renderer failures that a card cannot explain reveal the source below the card; syntax errors keep
+  the source one press away. Raw goja/Pele strings never reach a frame.
+- `all-features.md` contains Mermaid blocks, so mounting the whole fixture now renders diagrams;
+  `TestCtrlClickOpensEveryLinkInFixture` waits for them before measuring click geometry.
+- Risk: Pele's mindmap/timeline layout quirks are inherited; Mermaid fidelity follows Pele's
+  Mermaid 12.1.0 target. A narrow window letterboxes a wide diagram in the text column (the block height keeps the 640-DIP fit).
 
 ## Exact Next Action
 
-The source-first native scope is complete and there are no open issues. Run the remaining
-`docs/TESTING.md` matrix on the available desktop. A future goal can take math/Mermaid (native
-renderer/dependency decision) or a full-UI CI runner; the pure CI matrix is already in
-`.github/workflows/ci.yml`.
+Review the M5b/M5c commit against ADR 0018, the block spike and issue #10; then run the M5d
+real-window matrix in `docs/TESTING.md` (CJK IME in a block, dark mode, narrow window, large
+diagram, real pointer click/shield, screen-reader label). After review, merge
+`feat/mermaid-preview` into `main`; do not push from this worktree.
 
 ## Work Lock
 
-- Owner: none
-- Issue: none (all closed)
-- Branch/worktree: `main`
-- Lock released? Yes (free)
+- Owner: `mermaid-preview` (Developer subagent)
+- Issue: M5 / #10
+- Branch/worktree: `feat/mermaid-preview` / `/home/nikki/Documents/go/paper-mermaid-preview`
+- Lock released? No — the worktree is handed off with the commit; release when the next writer
+  takes over.

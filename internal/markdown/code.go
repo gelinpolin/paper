@@ -1,19 +1,41 @@
 package markdown
 
-import "github.com/egoist/mygo/ui/markdown/parser"
+import (
+	"strings"
 
-// codeBlock records a fenced code block: the two fence lines are what the
-// preview hides, and the bytes between them are the code.
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+// IsMermaidLanguage reports whether a fenced code block's info string names
+// Mermaid: the first word, trimmed and matched without case. It is the only
+// Mermaid semantics this package adds; the diagram source is never parsed
+// here, and the projection only hides or reveals the block as a whole.
+func IsMermaidLanguage(lang string) bool {
+	return strings.EqualFold(strings.TrimSpace(lang), "mermaid")
+}
+
+// IsMermaid reports whether the node is a fenced code block whose language is
+// Mermaid.
+func (n Node) IsMermaid() bool {
+	return n.Kind == CodeBlock && IsMermaidLanguage(n.Lang)
+}
+
+// codeBlock records a fenced code block: the fence lines are what the preview
+// hides, and the bytes between them are the code.
 func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 	if !b.Fenced {
 		return
 	}
 	first := d.LineOf(b.Start)
-	last := d.LineOf(max(b.Start, b.End-1))
 	openEnd := min(d.LineEnd(first)+1, len(d.src))
 	markers := []Range{{Start: d.LineStart(first), End: openEnd}}
 	innerStart, innerEnd := openEnd, b.End
-	if last > first {
+	if b.Open {
+		// An open fence has no closing line yet, so every line after the
+		// opening fence is code, the last one included: the parser's End stops
+		// at the last line's text, not at a fence.
+		innerEnd = len(d.src)
+	} else if last := d.LineOf(max(b.Start, b.End-1)); last > first {
 		closeStart := d.LineStart(last)
 		closeEnd := min(d.LineEnd(last)+1, len(d.src))
 		markers = append(markers, Range{Start: closeStart, End: closeEnd})
@@ -22,6 +44,14 @@ func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 	if innerEnd < innerStart {
 		innerEnd = innerStart
 	}
+	// A Mermaid block's code is kept with its containers' prefixes stripped,
+	// which is what the renderer takes. Other languages are not copied: the
+	// inner range is enough for their projection, and a large code block must
+	// not be duplicated on every parse.
+	code := ""
+	if IsMermaidLanguage(b.Language()) {
+		code = p.Lines(i)
+	}
 	d.nodes = append(d.nodes, Node{
 		Kind:       CodeBlock,
 		Start:      b.Start,
@@ -29,6 +59,8 @@ func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 		InnerStart: innerStart,
 		InnerEnd:   innerEnd,
 		Lang:       b.Language(),
+		Code:       code,
+		Open:       b.Open,
 		Markers:    markers,
 		Line:       first,
 		BlockStart: b.Start,

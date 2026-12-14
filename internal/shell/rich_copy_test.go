@@ -40,6 +40,12 @@ func TestCopyRenderedAndSourceAcrossConstructs(t *testing.T) {
 		{"table with empty cells", "| a |  |\n|---|---|\n|  | b |\n", 0, 28, "a\t\n\tb\n"},
 		{"partial table keeps source", table, 0, 5, "| a |"},
 		{"fenced code keeps its code", "```go\nx := 1\n```\n", 0, 17, "x := 1\n"},
+		// A Mermaid block's rendered copy keeps the whole fenced source, so the
+		// diagram can be pasted into another Mermaid-aware editor; a quote's
+		// prefix stays as written too.
+		{"mermaid block", "```mermaid\ngraph TD\nA-->B\n```\n", 0, len("```mermaid\ngraph TD\nA-->B\n```\n"), "```mermaid\ngraph TD\nA-->B\n```\n"},
+		{"mermaid block in a quote", "> ```mermaid\n> graph TD\n> ```\n", 0, len("> ```mermaid\n> graph TD\n> ```\n"), "> ```mermaid\n> graph TD\n> ```\n"},
+		{"partial mermaid keeps source", "```mermaid\ngraph TD\n```\n", 0, 15, "```mermaid\ngrap"},
 		// A block image's syntax is not a marker in the parse, so the
 		// rendered copy keeps the Markdown source rather than inventing an
 		// image for a text-only clipboard.

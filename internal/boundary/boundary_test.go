@@ -6,6 +6,7 @@ package boundary_test
 import (
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,5 +82,48 @@ func TestParserBoundary(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Only internal/mermaid may import goja: the renderer is isolated behind its
+// Engine contract, so the UI, parser and projection never see a JavaScript
+// runtime. A new dependency on goja elsewhere is a boundary break.
+func TestGojaOnlyInMermaid(t *testing.T) {
+	const goja = "github.com/dop251/goja"
+	root := filepath.Join("..", "..")
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(rel, "internal"+string(filepath.Separator)+"mermaid") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) == goja {
+				t.Errorf("%s imports goja; only internal/mermaid may", rel)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
