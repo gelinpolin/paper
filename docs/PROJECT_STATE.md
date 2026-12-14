@@ -249,7 +249,7 @@ crash recovery and accessibility checks remain human.
 ## M5 — Mermaid preview (M5a, M5b, M5c)
 
 Status: implemented on `feat/mermaid-preview` as `e3315f3` (M5b/M5c) on top of M5a (`d25d0f2`);
-the integration-review fixes are the follow-up commit on the same branch. ADR 0018 (merged from
+the integration-review fixes are `4e50895` on the same branch. ADR 0018 (merged from
 `main`) and `docs/research/MERMAID_BLOCK_SPIKE.md` are the decisions and measurements.
 
 | Check | Status |

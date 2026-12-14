@@ -8,8 +8,8 @@
 - Date/time: 2026-12-14 20:05 (Asia/Shanghai)
 - Agent role: Developer (integration-review fixes), delegated by the lead
 - Workspace / repository path: `/home/nikki/Documents/go/paper-mermaid-preview` (worktree)
-- Branch: `feat/mermaid-preview`, from the review head `bafc6d8`; the fixes are the follow-up
-  commit on this branch
+- Branch: `feat/mermaid-preview`, from the review head `bafc6d8`; the fixes are commit `4e50895`
+  on this branch
 - Related Issue: [`docs/issues/0006-mermaid-preview.md`](issues/0006-mermaid-preview.md) /
   [#10](https://github.com/gelinpolin/paper/issues/10)
 
