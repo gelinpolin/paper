@@ -62,14 +62,31 @@ var backendKinds = []string{
 
 var errWatchdogTimeout = errors.New("mermaid: render timeout")
 
+// peleProgram is the pinned bundle compiled once per process. goja programs are
+// runtime-independent, so a runtime discarded after a timeout only has to
+// evaluate ~3 ms of precompiled code instead of recompiling the 730 KB bundle.
+var (
+	peleProgramOnce sync.Once
+	peleProgram     *goja.Program
+	peleProgramErr  error
+)
+
+func compilePeleBundle() (*goja.Program, error) {
+	peleProgramOnce.Do(func() {
+		peleProgram, peleProgramErr = goja.Compile("pele.min.iife.js", peleBundle, false)
+	})
+	return peleProgram, peleProgramErr
+}
+
 // engine owns one goja runtime and serializes renders.
 type engine struct {
-	mu     sync.Mutex
-	closed bool
-	rt     *goja.Runtime
-	render goja.Callable
-	limits Limits
-	caps   Capabilities
+	mu      sync.Mutex
+	closed  bool
+	rt      *goja.Runtime
+	render  goja.Callable
+	program *goja.Program
+	limits  Limits
+	caps    Capabilities
 }
 
 // New creates an Engine and loads the embedded Pele bundle once. Startup costs
@@ -84,8 +101,14 @@ func New(opts ...Option) (Engine, error) {
 		}
 	}
 
+	program, err := compilePeleBundle()
+	if err != nil {
+		return nil, fmt.Errorf("mermaid: compile Pele %s: %w", backendVersion, err)
+	}
+
 	e := &engine{
-		limits: cfg.limits,
+		program: program,
+		limits:  cfg.limits,
 		caps: Capabilities{
 			Name:    backendName,
 			Version: backendVersion,
@@ -109,6 +132,11 @@ func (e *engine) Describe() Capabilities {
 
 // Render renders one diagram. It serializes on the engine mutex: one render at
 // a time, and a concurrent call waits rather than sharing the runtime.
+//
+// The per-render timeout and context cover bundle evaluation after a discard as
+// well as the render call itself. A watchdog is started before a runtime is
+// loaded, so a post-timeout render with a tiny budget cannot spend an unbounded
+// amount of time reloading the bundle.
 func (e *engine) Render(ctx context.Context, req Request) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -146,54 +174,58 @@ func (e *engine) Render(ctx context.Context, req Request) (Result, error) {
 		return Result{}, timeoutError()
 	}
 
-	if err := e.loadRuntimeLocked(); err != nil {
-		return Result{}, &RenderError{
-			Code:    CodeInternal,
-			Message: "renderer runtime is unavailable",
+	// A bare runtime is installed before the watchdog starts so bundle
+	// evaluation itself can be interrupted. e.render is set only after the
+	// bundle evaluates successfully.
+	rt := e.rt
+	if rt == nil {
+		rt = goja.New()
+		e.rt = rt
+		e.render = nil
+	}
+	watchdog := startWatchdog(rt, ctx, limits.Timeout)
+	stopped := false
+	defer func() {
+		// If a panic unwinds before the explicit stop, still end the
+		// watchdog goroutine; a fired watchdog means the runtime is unsafe.
+		if !stopped && watchdog.stop() {
+			e.discardRuntimeLocked()
+		}
+	}()
+
+	if e.render == nil {
+		if err := e.installBundleLocked(rt); err != nil {
+			timedOut := watchdog.stop()
+			stopped = true
+			e.discardRuntimeLocked()
+			if timedOut {
+				return Result{}, timeoutError()
+			}
+			return Result{}, internalError("renderer runtime is unavailable")
 		}
 	}
 
 	font := effectiveFont(req)
-	maxWidth := req.MaxWidth
-	if maxWidth <= 0 {
-		maxWidth = defaultMaxWidth
-	}
+	maxWidth := effectiveMaxWidth(req.MaxWidth)
 	options, err := e.optionsObject(font, maxWidth, limits)
 	if err != nil {
-		return Result{}, &RenderError{
-			Code:    CodeInternal,
-			Message: "renderer options could not be prepared",
+		timedOut := watchdog.stop()
+		stopped = true
+		e.discardRuntimeLocked()
+		if timedOut {
+			return Result{}, timeoutError()
 		}
+		return Result{}, internalError("renderer options could not be prepared")
 	}
 
-	rt := e.rt
-	watch := &renderWatch{}
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		timer := time.NewTimer(limits.Timeout)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			watch.interrupt(rt, ctx.Err())
-		case <-timer.C:
-			watch.interrupt(rt, errWatchdogTimeout)
-		case <-stop:
-		}
-	}()
-
 	value, callErr := e.render(goja.Undefined(), rt.ToValue(req.Source), options)
-	close(stop)
-	wg.Wait()
-	timedOut := watch.finish()
+	timedOut := watchdog.stop()
+	stopped = true
 
 	if timedOut {
 		// An interrupted runtime cannot be trusted for another render.
 		// Drop it; the next Render loads a fresh one lazily.
-		e.rt = nil
-		e.render = nil
+		e.discardRuntimeLocked()
 		return Result{}, timeoutError()
 	}
 	if callErr != nil {
@@ -216,18 +248,29 @@ func (e *engine) Close() error {
 	return nil
 }
 
-// loadRuntimeLocked evaluates the bundle when no runtime is live. The caller
-// must hold e.mu (or own e exclusively, as New does).
+// loadRuntimeLocked evaluates the bundle for a new Engine. Render does not use
+// this path: it installs a bare runtime first so the watchdog can cover the
+// bundle evaluation. New has no render deadline; a load failure is a
+// constructor error.
 func (e *engine) loadRuntimeLocked() error {
-	if e.rt != nil {
-		return nil
-	}
+	e.discardRuntimeLocked()
 	rt := goja.New()
-	if _, err := rt.RunString(peleBundle); err != nil {
+	e.rt = rt
+	if err := e.installBundleLocked(rt); err != nil {
+		e.discardRuntimeLocked()
+		return err
+	}
+	return nil
+}
+
+// installBundleLocked evaluates the pinned bundle in rt and resolves
+// Pele.render. The caller must hold e.mu; rt must already be e.rt.
+func (e *engine) installBundleLocked(rt *goja.Runtime) error {
+	if _, err := rt.RunProgram(e.program); err != nil {
 		return err
 	}
 	peleValue := rt.Get("Pele")
-	if peleValue == nil || isNilValue(peleValue) {
+	if isNilValue(peleValue) {
 		return errors.New("bundle did not define Pele")
 	}
 	obj, ok := peleValue.(*goja.Object)
@@ -235,16 +278,20 @@ func (e *engine) loadRuntimeLocked() error {
 		return errors.New("Pele is not an object")
 	}
 	renderValue := obj.Get("render")
-	if renderValue == nil || isNilValue(renderValue) {
+	if isNilValue(renderValue) {
 		return errors.New("Pele.render is missing")
 	}
 	render, ok := goja.AssertFunction(renderValue)
 	if !ok {
 		return errors.New("Pele.render is not callable")
 	}
-	e.rt = rt
 	e.render = render
 	return nil
+}
+
+func (e *engine) discardRuntimeLocked() {
+	e.rt = nil
+	e.render = nil
 }
 
 func (e *engine) optionsObject(font string, maxWidth int, limits Limits) (*goja.Object, error) {
@@ -347,30 +394,53 @@ func effectiveFont(req Request) string {
 	return "sans-serif"
 }
 
-// renderWatch coordinates the watchdog with the render call. done and fired
-// are guarded by mu, so an interrupt can never be delivered after the engine
-// has decided the render finished successfully.
-type renderWatch struct {
-	mu    sync.Mutex
-	done  bool
-	fired bool
+// watchdog interrupts the runtime at a deadline or context cancellation. stop
+// waits for the watchdog goroutine, so fired is complete before Render reads it.
+type watchdog struct {
+	once   sync.Once
+	mu     sync.Mutex
+	fired  bool
+	stopCh chan struct{}
+	wg     sync.WaitGroup
 }
 
-func (w *renderWatch) interrupt(rt *goja.Runtime, value any) {
+func startWatchdog(rt *goja.Runtime, ctx context.Context, timeout time.Duration) *watchdog {
+	w := &watchdog{stopCh: make(chan struct{})}
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			w.fire(rt, ctx.Err())
+		case <-timer.C:
+			w.fire(rt, errWatchdogTimeout)
+		case <-w.stopCh:
+		}
+	}()
+	return w
+}
+
+// fire records the deadline before interrupting. In the boundary case where the
+// timer and stop are ready together, the interrupt can arrive after the VM call
+// returned; Render sees fired and discards the runtime rather than reusing it.
+func (w *watchdog) fire(rt *goja.Runtime, value any) {
 	w.mu.Lock()
-	if w.done {
-		w.mu.Unlock()
-		return
-	}
 	w.fired = true
 	w.mu.Unlock()
 	rt.Interrupt(value)
 }
 
-func (w *renderWatch) finish() bool {
+// stop ends the watchdog and reports whether it interrupted the runtime. It is
+// idempotent and may be called from both an explicit path and a defer.
+func (w *watchdog) stop() bool {
+	w.once.Do(func() {
+		close(w.stopCh)
+		w.wg.Wait()
+	})
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.done = true
 	return w.fired
 }
 

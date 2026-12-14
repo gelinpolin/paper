@@ -9,7 +9,8 @@ import (
 
 // The renderer expresses its palette through CSS custom properties on the
 // root <svg> element. That naming is private to this package: callers pass a
-// Theme and never see these variable names.
+// Theme, and the API never exposes these names as values. The emitted SVG does
+// contain them, so callers treat the payload as opaque.
 
 const (
 	lightBackground = "#ffffff"
@@ -199,9 +200,9 @@ func applyTheme(svg string, theme Theme, font string) (string, error) {
 		return svg, nil
 	}
 
-	start := strings.Index(svg, "<svg")
-	if start < 0 {
-		return "", errors.New("root svg element not found")
+	start, err := rootSVGStart(svg)
+	if err != nil {
+		return "", err
 	}
 	nameEnd := start + len("<svg")
 	if nameEnd < len(svg) && !isTagSpace(svg[nameEnd]) && svg[nameEnd] != '>' && svg[nameEnd] != '/' {
@@ -331,13 +332,19 @@ func isTagSpace(c byte) bool {
 }
 
 // escapeAttribute escapes a raw CSS value for an XML attribute that uses
-// quote as its delimiter.
+// quote as its delimiter. Existing XML entities are preserved so re-injecting
+// into a style value does not double-escape "&amp;" into "&amp;amp;".
 func escapeAttribute(value string, quote byte) string {
 	var b strings.Builder
 	b.Grow(len(value))
-	for _, r := range value {
-		switch r {
+	for i := 0; i < len(value); i++ {
+		switch c := value[i]; c {
 		case '&':
+			if end := existingEntity(value, i); end > i {
+				b.WriteString(value[i:end])
+				i = end - 1
+				continue
+			}
 			b.WriteString("&amp;")
 		case '<':
 			b.WriteString("&lt;")
@@ -356,8 +363,81 @@ func escapeAttribute(value string, quote byte) string {
 		case '\n', '\r', '\t':
 			b.WriteByte(' ')
 		default:
-			b.WriteRune(r)
+			b.WriteByte(c)
 		}
 	}
 	return b.String()
+}
+
+// existingEntity returns the end offset of a known XML entity starting at i,
+// or i when the ampersand is not part of one.
+func existingEntity(value string, i int) int {
+	if i >= len(value) || value[i] != '&' {
+		return i
+	}
+	for _, name := range []string{"amp;", "lt;", "gt;", "quot;", "apos;"} {
+		if strings.HasPrefix(value[i+1:], name) {
+			return i + 1 + len(name)
+		}
+	}
+	j := i + 1
+	if j >= len(value) || value[j] != '#' {
+		return i
+	}
+	j++
+	if j < len(value) && (value[j] == 'x' || value[j] == 'X') {
+		j++
+		start := j
+		for j < len(value) && isHex(rune(value[j])) {
+			j++
+		}
+		if j > start && j < len(value) && value[j] == ';' {
+			return j + 1
+		}
+		return i
+	}
+	start := j
+	for j < len(value) && value[j] >= '0' && value[j] <= '9' {
+		j++
+	}
+	if j > start && j < len(value) && value[j] == ';' {
+		return j + 1
+	}
+	return i
+}
+
+// rootSVGStart finds the real root <svg> after optional whitespace, XML
+// comments, processing instructions and a simple declaration. It prevents a
+// future backend's prolog from being mistaken for the root element.
+func rootSVGStart(svg string) (int, error) {
+	i := 0
+	for {
+		for i < len(svg) && isTagSpace(svg[i]) {
+			i++
+		}
+		switch {
+		case strings.HasPrefix(svg[i:], "<!--"):
+			end := strings.Index(svg[i+4:], "-->")
+			if end < 0 {
+				return 0, errors.New("unterminated XML comment before root svg")
+			}
+			i += 4 + end + 3
+		case strings.HasPrefix(svg[i:], "<?"):
+			end := strings.Index(svg[i+2:], "?>")
+			if end < 0 {
+				return 0, errors.New("unterminated processing instruction before root svg")
+			}
+			i += 2 + end + 2
+		case strings.HasPrefix(svg[i:], "<!"):
+			end := strings.IndexByte(svg[i:], '>')
+			if end < 0 {
+				return 0, errors.New("unterminated declaration before root svg")
+			}
+			i += end + 1
+		case strings.HasPrefix(svg[i:], "<svg"):
+			return i, nil
+		default:
+			return 0, errors.New("root svg element not found")
+		}
+	}
 }

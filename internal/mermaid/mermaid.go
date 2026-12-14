@@ -2,14 +2,20 @@
 // DOM, network, filesystem or external process.
 //
 // The renderer is backend-neutral: an Engine accepts a Request and returns a
-// Result, and callers never see goja values, Pele types, Pele error strings or
-// Pele CSS variable names. The current backend runs a pinned Pele 1.13.0
-// bundle in a pinned goja runtime. Only this package imports goja.
+// Result. Callers do not receive goja values, Pele types or Pele error strings
+// as API values, and the Theme-to-CSS-variable mapping is private to this
+// package. The rendered SVG payload still contains backend-internal names and
+// callers must treat it as opaque. The current backend runs a pinned Pele
+// 1.13.0 bundle in a pinned goja runtime. Only this package imports goja.
 //
 // An Engine owns one goja runtime. Render calls are safe to issue from
 // multiple goroutines but are serialized by a mutex; rendering is not
 // parallel. A render that exceeds its time limit interrupts goja, discards the
 // runtime, and lazily loads a fresh one on the next call.
+//
+// Every render failure is a *RenderError. Lifecycle errors are the exceptions:
+// New returns a constructor error when the pinned bundle cannot be compiled or
+// loaded, and Render after Close returns ErrClosed.
 package mermaid
 
 import (
@@ -18,6 +24,15 @@ import (
 	"fmt"
 	"time"
 )
+
+// effectiveMaxWidth returns the layout width sent to the renderer. The default
+// matches the app shell's image column width (imageMaxWidth = 640).
+func effectiveMaxWidth(width int) int {
+	if width <= 0 {
+		return defaultMaxWidth
+	}
+	return width
+}
 
 // Format is a rendered output format.
 type Format uint8
@@ -169,7 +184,7 @@ const (
 	defaultMaxOutputBytes = 4 * 1024 * 1024
 	defaultMaxPixels      = 16_000_000
 	defaultTimeout        = 2 * time.Second
-	defaultMaxWidth       = 720
+	defaultMaxWidth       = 640
 )
 
 var defaultLimits = Limits{
