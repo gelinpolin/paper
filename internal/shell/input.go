@@ -13,6 +13,65 @@ import (
 // being typed at the caret. Enter is left to the editor, whose Markdown newline
 // already continues lists and clears an empty item, and so is every other key.
 func (a *App) onInput(ev editor.InputEvent) bool {
+	// A pointer press in the editor means the keyboard left a table cell:
+	// leave the cell so the editor's own edit path applies. Do not leave on
+	// key events: modifier key-downs (Shift, Ctrl) and chords reach the
+	// editor even while the cell field owns the keyboard, and ending the cell
+	// there makes Shift+symbol impossible.
+	if a.cell != nil {
+		switch ev.Kind {
+		case editor.InputPointerDown:
+			a.endCell(false)
+		case editor.InputKeyDown, editor.InputText, editor.InputCommand:
+			// Modifier-only key-downs can reach the editor while the cell
+			// field owns the keyboard; only an event the editor itself owns
+			// (its focus is set) leaves the cell.
+			if a.st.Focused() {
+				a.endCell(false)
+			}
+		}
+	}
+	// Do not edit hidden table bytes when the editor caret rests on a
+	// rendered table's boundary line: open the cell under it instead, and
+	// let typing go into that cell. Arrow keys from the line beside a table
+	// enter its first or last row, as a table navigation does.
+	if a.cell == nil && a.parsed != nil {
+		off := a.st.Cursor()
+		if ev.Kind == editor.InputKeyDown && ev.Mods == 0 &&
+			(ev.Key == ui.KeyUp || ev.Key == ui.KeyDown) && a.st.Selection().Empty() {
+			line := a.st.CursorPos().Line
+			for idx, t := range a.parsed.Tables() {
+				if ev.Key == ui.KeyDown && line+1 == t.First && len(t.Rows) > 0 && t.Columns() > 0 {
+					a.beginCell(tableCursor{table: idx, row: 0, col: 0})
+					return true
+				}
+				if ev.Key == ui.KeyUp && line-1 == t.Last && len(t.Rows) > 0 && t.Columns() > 0 {
+					a.beginCell(tableCursor{table: idx, row: len(t.Rows) - 1, col: 0})
+					return true
+				}
+			}
+		}
+		if cur, cellStart, ok := a.renderedTableAt(off); ok {
+			switch ev.Kind {
+			case editor.InputText:
+				a.beginCell(cur)
+				text := a.cellText.Peek()
+				if off <= cellStart {
+					text = ev.Text + text
+				} else {
+					text = text + ev.Text
+				}
+				a.cellText.Set(text)
+				return true
+			case editor.InputKeyDown:
+				switch ev.Key {
+				case ui.KeyBackspace, ui.KeyDelete, ui.KeyEnter:
+					a.beginCell(cur)
+					return true
+				}
+			}
+		}
+	}
 	switch ev.Kind {
 	case editor.InputCommand:
 		// The edit menu's Copy, as opposed to the Cmd+C key.
