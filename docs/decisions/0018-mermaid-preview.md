@@ -15,8 +15,8 @@ ADR 0017 deferred Mermaid because the pinned MyGo had no diagram renderer. The r
 - **Pele 1.13.0** produces plain SVG that MyGo parses with zero unsupported items for every tested
   diagram family, including CJK and dark colors.
 - Running Pele in **goja**, a pure-Go JavaScript engine, needs no browser, DOM, network or external
-  process. The measured cost is about 273 ms one-time load and 1–3 ms per render, plus about 17 MB
-  of binary and a 713 KB asset.
+  process. The measured cost is about 247 ms first-engine load and 1.8–2.4 ms per steady render,
+  plus about 15.2 MB of linked binary and a 730 KB asset.
 - The merman WASM alternative is not ready: 27 MB, ~5.4 s startup, and visible class/state/ER
   defects in the tested version.
 
@@ -44,7 +44,9 @@ preview is derived state and may be discarded at any time.
    `Request` carries source, theme, font family, width and limits. `Result` carries the format
    (SVG; PNG is reserved for a future raster backend), bytes, display width/height and diagram
    kind. Failures carry a stable `RenderError` with code, line, column and message. The shell must
-   not see a goja value, a Pele type, a Pele error string or a Pele CSS variable name.
+   not see a goja value, a Pele type or a Pele error string. The returned SVG bytes are opaque to
+   the shell: they contain Pele's own `--pele-*` variables and classes, but no shell code may parse
+   or depend on those names.
 
 3. **The initial backend is Pele 1.13.0 running in goja, emitting SVG.** The bundle and licenses are
    pinned and vendored with the exact build command recorded. `goja` is imported only by
@@ -57,18 +59,30 @@ preview is derived state and may be discarded at any time.
 
 5. **Rendering is asynchronous and versioned.** A worker owns the engine; results are keyed by a
    hash of the current block source. A result is applied only if the current block's hash still
-   matches. Rendering never blocks typing; typing updates a debounced preview, and a stale result
-   cannot overwrite a newer block. Source size, edge count, output bytes, pixels and wall time are
-   bounded; a timeout interrupts and discards the runtime.
+   matches. Rendering never blocks typing; queued requests coalesce to the latest source, and a
+   stale result cannot overwrite a newer block. Source size, edge count, output bytes, pixels and
+   wall time are bounded; a timeout interrupts and discards the runtime. The per-render deadline
+   also covers reloading the precompiled bundle after a discard. A call already waiting for the
+   engine mutex is not cancellable by context; it returns after the in-flight render, which is
+   bounded by the same deadline.
 
-6. **Interaction is a stacked live preview.** The diagram block sits above the opening fence. With
+6. **Interaction is a stacked live preview.** The diagram block sits `Above` the opening fence. With
    the caret outside the block, the source is hidden and the diagram remains. With the caret inside,
    the original source expands below the diagram and the preview keeps updating. Clicking the diagram
    reaches the source in one click. Loading uses a stable placeholder; invalid syntax gets a compact
    error card with the source one click away; a renderer failure falls back to editable source, never
-   a blank block. If the MyGo layout spike shows this cannot be made stable, alternation (diagram
-   outside, source inside) is the permitted fallback; it is not a return to a WebView or a second
-   document.
+   a blank block.
+
+   The MyGo block spike (ADR evidence below) measured this as stable: one block, no duplicates,
+   stable scroll anchor, exact source growth below, and measured-height survival. Three rules are
+   part of the decision: keep `Above: true` (Below splits the opening fence from its body); make the
+   block `Interactive` with a press shield only while the source is revealed (otherwise a press maps
+   into the fence's info string); and clamp the preview to a fraction of the viewport (55% in the
+   implementation) so a tall diagram cannot push the revealed source off-screen after a press, which
+   never scrolls. Alternation is reserved for the tall-block case or a future click-mapping change,
+   not the general interaction. A closing fence that is the file's final byte with no trailing
+   newline stays source-only, because MyGo cannot hide an unterminated final line and appending a
+   newline would rewrite the source.
 
 7. **No WebView, DOM, HTML editor, remote rendering service or second rich-text document is
    introduced.** Pele runs without host APIs. Diagram previews are disposable derived state;
@@ -83,7 +97,7 @@ preview is derived state and may be discarded at any time.
 ## Consequences
 
 - `go.mod` gains `github.com/dop251/goja` and its transitive dependencies; `paper` grows by roughly
-  17 MB plus a 713 KB embedded asset.
+  15.2 MB plus a 730 KB embedded asset.
 - Markdown files remain ordinary Markdown. There is no user-data migration when the renderer changes;
   only preview cache entries and visual output may differ.
 - Mermaid preview fidelity follows Pele's Mermaid 12.1.0 target, not Mermaid.js pixel-for-pixel.
@@ -92,6 +106,11 @@ preview is derived state and may be discarded at any time.
   `ui`/`style`; only `internal/mermaid` imports goja.
 - A new dependency and a JavaScript runtime require deliberate pinning, license notices and golden
   tests. A version bump is a reviewed change, not an automatic update.
+- The first `New` is synchronous (~247 ms) and must run on the worker, not the UI thread. Only 13 of
+  Pele's 33 advertised diagram kinds are covered by the initial golden corpus; the rest degrade to
+  the error/source fallback until added to the corpus.
+- Tall diagrams are scaled to 55% of the viewport; there is no inner scroll, zoom or pan in this
+  slice. A wide diagram is fitted to the 640 DIP text-column cap.
 
 ## Alternatives considered
 
@@ -103,6 +122,9 @@ preview is derived state and may be discarded at any time.
 ## Evidence
 
 - `docs/research/MERMAID_RENDERING_RESEARCH.md`
-- `internal/markdown/code.go`, `internal/projection/projection.go`, `internal/shell/images.go`
+- `docs/research/MERMAID_BLOCK_SPIKE.md` (stacked/alternation geometry, click mapping, EOF case)
+- `internal/markdown/code.go`, `internal/projection/projection.go`, `internal/shell/images.go`,
+  `internal/shell/mermaid.go`
+- `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-revealed.png`,
+  `docs/images/m5-mermaid-dark.png`
 - MyGo `v1.0.0-beta.12`: `ui/image.go`, `internal/svg/`, `ui/editor/blocks.go`
-
