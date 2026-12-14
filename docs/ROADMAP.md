@@ -81,13 +81,27 @@ Status: In Progress — correctness/fuzz and benchmarking next.
 
 ## M4 — Advanced features and polish
 
-Status: Complete for the source-first native scope; math/Mermaid deferred by decision.
+Status: Complete for the source-first native scope; math stays deferred and Mermaid moved to M5.
 
-- [ ] Math and Mermaid extensions (deferred; native renderer or dependency required; ADR 0017).
+- [ ] Math extension (deferred; native renderer required; ADR 0017). Mermaid moved to M5.
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
 - [x] Cross-platform CI and manual test matrix (pure CI matrix; `docs/TESTING.md` UI matrix).
+
+## M5 — Mermaid preview
+
+Status: In Progress — tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10);
+decision in ADR 0018.
+
+- [ ] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests.
+- [ ] M5b — `projection.Diagram`, whole-block reveal and the native preview block.
+- [ ] M5c — async hash-keyed cache, debounce, stale-result guard and stacked live preview.
+- [ ] M5d — CJK/dark/copy/accessibility/error hardening and docs.
+
+Exit condition: a fenced `mermaid` block previews as native SVG, reveals its exact source while
+editing, survives malformed input and stale async results, and leaves the Markdown buffer
+byte-identical when the document is unchanged.
 
 ## Deferred — MyGo visual gaps (owner-marked 2026-12-14, not blocking K2)
 

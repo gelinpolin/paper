@@ -10,25 +10,22 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, after the M4 audit/clipboard/accessibility/recovery slice merged as
-  `64ad9f8` and the CI/manual-test evidence was added.
+- Last verified: 2026-12-14, when M5 (Mermaid preview) was approved in ADR 0018 and work started
+  in issue #10; M4 remains complete as merged in `64ad9f8`.
 
 ## Current Status
 
-- Overall phase: **M4 complete for the source-first native scope** — M1/M2, M3 (fuzz/performance
-  and the cache/async audit) and M4 (clipboard, accessibility, recovery fault injection, pure CI and
-  the manual matrix) are merged. Math/Mermaid remain deferred by design; the real-window/manual
-  checks and a full-UI CI runner are the only open items.
-- Active milestone: M1–M4 closed out; math/Mermaid deferred; manual checks remain.
-- Active GitHub Issue: none. [#9](https://github.com/gelinpolin/paper/issues/9) was closed on
-  2026-12-14 after the owner's manual crash-recovery check passed; #2 is closed after its review
-  fixes; every earlier issue is closed.
-- Active branch: `main`; the `fix/issue-9-recovery-race`, `fix/issue-2-minimal`,
-  `feat/markdown-kernel-1`, `feat/typora-quote-task`, `feat/k2-images`, `feat/k2b-html`,
-  `feat/m2-outline`, `feat/m3-fuzz`, `feat/m4-polish` and `feat/m4-clipboard` branches are merged.
-- Working tree: one owner-owned uncommitted edit in `all-features.md` is preserved; code is clean.
-  The built `paper` binary is ignored, not tracked.
-- Current work owner: none. `docs/WORK_LOCK.md` is free.
+- Overall phase: **M4 complete; M5 Mermaid preview in progress.** M1/M2, M3 and M4 are merged.
+  Math remains deferred; the real-window/manual checks and a full-UI CI runner remain open.
+- Active milestone: M5 — Mermaid preview (`internal/mermaid` Pele/goja renderer, native SVG block,
+  async cache and stacked interaction), tracked as
+  [#10](https://github.com/gelinpolin/paper/issues/10).
+- Active GitHub Issue: [#10](https://github.com/gelinpolin/paper/issues/10). #1, #2 and #9 are
+  closed; every earlier issue is closed.
+- Active branch: `main` plus the M5 worktrees `feat/mermaid-core` and `spike/mermaid-block`.
+- Working tree: documentation-only changes on `main` (ADR 0018, the Mermaid research note and the
+  roadmap/state update). The built `paper` binary is ignored, not tracked.
+- Current work owner: two isolated M5 worktrees; `main`'s `docs/WORK_LOCK.md` is free.
 
 ## What exists
 
@@ -63,6 +60,9 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
    (ADR 0005).
 7. Canonical coordinate is the UTF-8 byte offset; the only other coordinate the app owns is the
    line index (ARCHITECTURE §4).
+8. **Mermaid preview is derived and replaceable** (ADR 0018): fenced `mermaid` blocks render through
+   `internal/mermaid` (Pele 1.13 in goja) to SVG drawn natively by MyGo; source is never rewritten;
+   the shell sees only the backend-neutral `Engine` contract.
 
 ## Acceptance status for issue #1
 
