@@ -97,7 +97,9 @@ existing authoritative buffer.
   the same projection as the main editor.
 - The active cell uses a `system-ui` 13 DIP font to match adjacent rendered cells; code token
   styling follows the editor theme. The cell's local projection and token runs are recomputed
-  on each cell edit/selection change, not globally.
+  on each cell edit/selection change, not globally. Inactive cell spans are recomputed from
+  `cellProjection` on each `Apply`; this can be cached by cell source if large tables become a
+  hotspot.
 - Mirroring the pinned editor's default context menu in `mainEditorContextMenu` is code tied to
   MyGo `v1.0.0-beta.12`; a MyGo bump should recheck the menu labels, commands and shortcuts. The
   copy filter (ADR 0007) remains on key/command paths as before; menu items use `State.Run` and
@@ -107,7 +109,8 @@ existing authoritative buffer.
 
 ## Verification
 
-- `internal/shell/table_internal_test.go`: `TestActiveCellShowsInlineProjection` (markers
+- `internal/shell/table_internal_test.go`: `TestCellSpansRenderInlineStyles` (inactive
+  cells keep bold/italic/code and entity text), `TestActiveCellShowsInlineProjection` (markers
   hidden and strong/code runs for an active bold/code cell), `TestSaveFlushesActiveCell`,
   `TestCellProjectionKeepsBlockLikeLinesInline`, `TestCellSourceSpellingRoundTrip`
   (canonical and alternate `<br>`, code spans, one/two/three backslashes before a pipe),

@@ -5,7 +5,7 @@
 
 ## Session
 
-- Date/time: 2026-12-16 00:40 (Asia/Shanghai)
+- Date/time: 2026-12-16 02:05 (Asia/Shanghai)
 - Agent role: lead (owner request); GitHub issues #11 (table interaction), #12 (modifier-key
   regression) and #13 (active cell raw Markdown) created after the owner authorized issue
   creation and autonomous workflow
@@ -65,6 +65,14 @@ and the active cell no longer shows raw Markdown.
   `\|`, `\\|`, longer backslash runs, alternate `<br>` spellings and code-span bytes are left
   byte-for-byte intact on unrelated edits. Undo/redo and Cmd+B route to the authoritative buffer.
   The screenshot shows an active cell with bold and code rendered.
+- Follow-up from owner feedback ("formatting disappears when the pointer leaves"): inactive cells
+  previously used a plain `ui.Text`, so hiding markers was not enough—bold/italic/code styling
+  vanished outside the active cell. Inactive cells now render `ui.RichText` spans from the same
+  `cellProjection` (`cellSpans`), keeping bold/italic/code/entity text rendered while leaving a
+  cell. Test: `TestCellSpansRenderInlineStyles`; screenshot refreshed. Follow-up review by
+  agent-1 approved (no blocking regression); its non-blocking note is that spans are recomputed
+  for every inactive cell on each Apply, a candidate for source-keyed caching if large tables
+  become a hotspot.
 - Independent reviewer found four blockers in the embedded-editor follow-up; all fixed:
   - active-cell pointer menu: the main editor root now dispatches a cell menu for presses inside
     the active cell (Cut/Copy/Paste/Select All act on the cell, plus table commands); a press

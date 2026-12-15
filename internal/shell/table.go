@@ -69,8 +69,10 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								continue
 							}
 							display := ""
+							var spans []ui.Span
 							if cl, ok := t.Cell(r, c); ok {
 								display = cellDisplay(a.parsed, a.doc.Src(), cl)
+								spans = cellSpans(a.doc.Src()[cl.Start:cl.End])
 							}
 							role := ui.RoleCell
 							if r == 0 && t.Header {
@@ -84,7 +86,13 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								OnClick(func() { a.beginCell(cur) }).
 								OnHover(func(in bool) { a.cellHover(cur, in) }).
 								ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) }).Children(func() {
-								ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
+								if len(spans) == 0 {
+									ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
+									return
+								}
+								ui.RichText(func() {
+									ui.Spans(spans)
+								}).Style(s.FontSize(13), s.SingleLine(true))
 							})
 						}
 					})
@@ -314,6 +322,88 @@ func (a *App) syncCellEditor(st *editor.State) {
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
+}
+
+// cellRunStyle is the style of an inline run in a rendered (inactive) cell,
+// matching the document editor's token faces.
+func cellRunStyle(kind markdown.Kind) s.Attr {
+	switch kind {
+	case markdown.Strong:
+		return s.Of(s.FontWeight(s.Bold))
+	case markdown.Emphasis:
+		return s.Of(s.Italic(true))
+	case markdown.Code:
+		return s.Of(s.Font("monospace"))
+	}
+	return s.Attr{}
+}
+
+// cellSpans renders a cell's inline Markdown as styled spans for the grid.
+// The source stays authoritative; projection replacements hide markers and
+// resolve entities, and runs style bold, italic and code content.
+func cellSpans(text string) []ui.Span {
+	rs, lines := cellProjection(text, nil)
+	var runs []projection.Run
+	if len(lines) > 0 {
+		runs = lines[0]
+	}
+	styleAt := func(pos int) s.Attr {
+		for _, run := range runs {
+			if run.Start <= pos && pos < run.End {
+				return cellRunStyle(run.Kind)
+			}
+		}
+		return s.Attr{}
+	}
+	var spans []ui.Span
+	add := func(text string, style s.Attr) {
+		if text != "" {
+			spans = append(spans, ui.Span{Text: text, Style: style})
+		}
+	}
+	emitPlain := func(start, end int) {
+		for start < end {
+			next, kind := end, markdown.Kind(0)
+			for _, run := range runs {
+				if run.End <= start {
+					continue
+				}
+				if run.Start >= end {
+					break
+				}
+				if run.Start > start {
+					next = min(next, run.Start)
+					break
+				}
+				kind = run.Kind
+				next = min(next, run.End)
+				break
+			}
+			if next <= start {
+				next = end
+			}
+			add(text[start:next], cellRunStyle(kind))
+			start = next
+		}
+	}
+	at := 0
+	for _, r := range rs {
+		if r.Start < at || r.Start > len(text) {
+			continue
+		}
+		end := min(max(r.End, r.Start), len(text))
+		if r.Start > at {
+			emitPlain(at, r.Start)
+		}
+		if r.Text != "" {
+			add(r.Text, styleAt(r.Start))
+		}
+		at = max(at, end)
+	}
+	if at < len(text) {
+		emitPlain(at, len(text))
+	}
+	return spans
 }
 
 // drawTableToolbar shows the table's commands above its header: the ones

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/document"
@@ -186,5 +187,30 @@ func TestCellProjectionHidesEscapedPipeBackslash(t *testing.T) {
 	rs, _ := cellProjection(text, []projection.Selection{{Anchor: len(text), Head: len(text)}})
 	if len(rs) != 1 || rs[0].Start != 2 || rs[0].End != 3 {
 		t.Fatalf("escaped pipe display replacements %+v", rs)
+	}
+}
+
+func TestCellSpansRenderInlineStyles(t *testing.T) {
+	spans := cellSpans("**粗体** *斜体* `code` &amp;")
+	var text strings.Builder
+	var bold, italic, code bool
+	for _, sp := range spans {
+		text.WriteString(sp.Text)
+		r := style.Resolve(sp.Style)
+		if r.FontWeight() == style.Bold {
+			bold = true
+		}
+		if r.Italic() {
+			italic = true
+		}
+		if r.Font() == "monospace" {
+			code = true
+		}
+	}
+	if got := text.String(); got != "粗体 斜体 code &" {
+		t.Fatalf("cell spans text %q", got)
+	}
+	if !bold || !italic || !code {
+		t.Fatalf("inline faces missing: bold=%v italic=%v code=%v spans=%+v", bold, italic, code, spans)
 	}
 }
