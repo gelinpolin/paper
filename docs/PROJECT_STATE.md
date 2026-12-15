@@ -10,9 +10,10 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-15, when Typora-like interactive table editing and the modifier-key
-  regression fix were completed on `feat/table-interaction` (ADR 0019, issues #11/#12); M4 remains
-  complete as merged in `64ad9f8` and M5 stays in its separate worktrees.
+- Last verified: 2026-12-16, after active table cells switched to an embedded projected MyGo
+  editor so inline Markdown renders while editing and the follow-up menu/source-spelling review
+  blockers were fixed (ADR 0019/0020, issues #11/#12/#13); M4 remains complete as merged in
+  `64ad9f8` and M5 stays in its separate worktrees.
 
 ## Current Status
 
@@ -22,15 +23,18 @@
   async cache and stacked interaction), tracked as
   [#10](https://github.com/gelinpolin/paper/issues/10).
 - Active GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (Mermaid),
-  [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables) and
-  [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression). #1, #2 and
+  [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
+  [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
+  [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown). #1, #2 and
   #9 are closed; every earlier issue is closed.
 - Active branch: `feat/table-interaction` (interactive tables), plus the M5 worktrees
   `feat/mermaid-core`, `spike/mermaid-block` and `feat/mermaid-preview`.
-- Working tree: committed table-interaction changes on `feat/table-interaction` (`markdown/table.go`,
-  `editing/table.go`, `projection/projection.go`, `shell/{shell.go,input.go,table.go}` and tests),
-  plus the ADR/state/handoff/fixture/screenshot docs. The built `paper` binary is ignored.
-- Current work owner: none; `docs/WORK_LOCK.md` is free. The M5 worktrees are separate and untouched.
+- Working tree: table-interaction and active-cell rendering changes on `feat/table-interaction`
+  (`markdown/table.go`, `editing/table.go`, `projection/projection.go`,
+  `shell/{shell.go,input.go,table.go}` and tests), plus the ADR 0019/0020, state/handoff,
+  fixture and screenshot docs. The built `paper` binary is ignored.
+- Current work owner: none; `docs/WORK_LOCK.md` is free. The M5 worktrees are separate and
+  untouched.
 
 ## What exists
 
@@ -285,22 +289,23 @@ crash recovery and accessibility checks remain human.
 
 ## Table interaction (owner request, 2026-12-15)
 
-Status: implemented on `feat/table-interaction` (uncommitted); ADR 0019.
+Status: implemented on `feat/table-interaction`; ADR 0019, active-cell editor in ADR 0020 (issue #13).
 
 | Check | Status |
 |---|---|
 | click a cell edits it in place | done; block stays installed, grid not replaced by source (`TestTableClickKeepsGridAndEditsOneCell`, `TestTableAtDocumentStartGridAndTypingEntersCell`) |
-| cell source sync | active field's signal writes the cell's UTF-8 byte range through `document.Replace`; `|` escaped as `\|`, line breaks as `<br>`; tested CJK and pipe (`TestTableCellSanitizesPipeAndCJK`) |
-| inactive cells | inline Markdown rendered (bold/code/links), escaped pipe shown as pipe; active cell shows its raw Markdown source (`TestTableRendersInlineMarkdownInInactiveCells`) |
+| cell source sync | embedded cell editor writes its text to the cell's UTF-8 byte range through `document.Replace`; `|` escaped as `\|`, line breaks as `<br>`; tested CJK and pipe (`TestTableCellSanitizesPipeAndCJK`) |
+| inline rendering | inactive cells use `editing.RenderedText`; the active cell is an embedded MyGo editor with the same inline projection, hiding markers and styling bold/italic/code (`TestTableRendersInlineMarkdownInInactiveCells`, `TestActiveCellShowsInlineProjection`, ADR 0020) |
 | keyboard | Tab/Shift+Tab; Tab on last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; Escape returns to the editor; Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z use the buffer and resync the field |
 | toolbar / menu | toolbar above table: Add row, Add column, Delete row, Delete column; right-click via editor context menu: insert row above/below, column left/right, delete row/column/table, alignment submenu; alignment rewrites only the delimiter row and renders via `TextAlign` |
 | boundary / keyboard entry | table boundary caret keeps the grid; typing at a rendered boundary opens the cell; Up/Down from the adjacent line enters the first/last row; a selection strictly inside still reveals source |
 | modifier keys / focus | Shift/Ctrl (and their modified keys) stay in the focused cell; only Escape, a pointer press, switching cells, or an editor key event after focus escaped leave it (`TestTableModifierKeysStayInCell`, `TestTableFocusLeavesToOutlineEndsCell`, issue #12) |
-| shortcuts / paste / save | Cmd/Ctrl+B edits the cell field, not the hidden editor selection; pasted line breaks become `<br>`; Save flushes the field first (`TestTableBoldShortcutEditsCellNotEditor`, `TestTablePasteNewlinesBecomeBreaks`, `TestSaveFlushesActiveCell`) |
+| shortcuts / paste / save | Cmd/Ctrl+B edits the cell, not the hidden editor selection; pasted line breaks become `<br>`; Save flushes the field first; platform Edit commands and cell-menu Cut/Copy/Paste/Select All sync immediately (`TestTableBoldShortcutEditsCellNotEditor`, `TestTablePasteNewlinesBecomeBreaks`, `TestTablePlatformEditCommandsSyncCell`, `TestSaveFlushesActiveCell`) |
+| menus / spelling | active-cell pointer menu acts on the cell; a press outside ends the cell with document focus and the document menu, keeping an other-cell hover target; untouched `\|`/`\\|` runs, alternate `<br>` spellings and code-span bytes survive edits (`TestTableActiveCellContextMenuActsOnCell`, `TestTableRightClickOutsideActiveCellUsesDocumentMenu`, `TestTableRightClickAnotherCellKeepsTableMenu`, `TestCellSourceSpellingRoundTrip`, `TestActiveCellKeepsSourceSpelling`) |
 | end boundary / stale menus | typing at a table end without a trailing newline edits the last cell; an old hover no longer offers table commands on plain text after table deletion (`TestTableEndBoundaryTypingUsesLastCell`, `TestTableStaleHoverDoesNotOfferTableMenuOnText`) |
 | source edits | multiple edits in one `Buffer.Transact`; generated rows preserve header prefix/outer pipes; deleting a table takes its trailing blank separator |
-| tests | editing, markdown, projection and shell tests as listed above; `go test ./... -count=1`, `-race`; screenshot `docs/images/table-interaction.png` |
-| limits | active cell shows raw Markdown markers (not span reveal per cell); no drag reorder/resize, multi-cell selection deletion, or inner table scrolling; toolbar is always visible (no hover-only handles) |
+| tests | editing, markdown, projection and shell tests as listed above; `go test ./... -count=1`, `-race`; screenshot `docs/images/table-interaction.png` (active cell shows bold + code rendered) |
+| limits | cell-local projection parses a cell in isolation (document reference definitions are not resolved while editing); the main editor menu is a local mirror of pinned MyGo's default menu for active-cell dispatch; no drag reorder/resize, multi-cell selection deletion, or inner table scrolling; toolbar is always visible (no hover-only handles) |
 
 ## M2a — fenced code blocks (issue #7)
 
@@ -340,8 +345,8 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-The table-interaction branch is ready for review/commit (no GitHub issue was created; the owner
-request is the scope). Remaining work is deliberately small:
+The table-interaction branch is ready for review/commit; issues #11/#12/#13 track it. Remaining
+work is deliberately small:
 
 - Run the remaining `docs/TESTING.md` manual matrix on Linux/macOS/Windows when the next MyGo pin
   or shell change lands; #9's crash-recovery check and the real OS Ctrl/Cmd+click are done.
@@ -349,7 +354,8 @@ request is the scope). Remaining work is deliberately small:
   take them; the source remains editable and valid.
 - Optional: a full-UI CI runner with a display/GL stack; the pure CI matrix is in place.
 
-There are no open GitHub issues; #9 is closed after the owner's crash-recovery check.
+Issues #10, #11, #12 and #13 remain open for owner review; #9 is closed after the owner's
+crash-recovery check.
 
 ## Blockers / Unknowns
 
@@ -390,7 +396,8 @@ There are no open GitHub issues; #9 is closed after the owner's crash-recovery c
   parsing is deferred until the cache/version guard; multi-line reference definitions hide only
   their first line; nested empty quotes can leave the outer bar in span mode; fuzz is not a
   conformance oracle; benchmarks are machine-specific.
-- **Table interaction limits** (ADR 0019): active cell shows raw Markdown source while focused;
+- **Table interaction limits** (ADR 0019/0020): a cell's inline projection parses it in
+  isolation, so document-level reference definitions are not resolved while editing that cell;
   no drag reorder/resize, multi-cell selection deletion, or inner scrolling; the toolbar is
   always visible rather than hover-only; a main-editor selection strictly inside a table still
   reveals source as the direct-editing fallback.

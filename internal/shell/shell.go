@@ -111,16 +111,20 @@ type App struct {
 	mounted bool
 
 	// cell is the table cell being edited, nil when the rendered grid is
-	// showing alone. cellText is the field's value; every change writes the
-	// tracked source range cellStart..cellEnd through the buffer. cellSeq
-	// names the current activation so a stale key handler cannot act.
+	// showing alone. cellState is its small MyGo editor, whose inline
+	// projection hides markers and styles runs; every change writes the
+	// tracked cell source range through the buffer. cellSeq names the
+	// current activation so stale callbacks cannot act.
 	cell        *tableCursor
-	cellText    *ui.Signal[string]
+	cellState   *editor.State
+	cellRuns    [][]projection.Run
+	cellEpoch   *ui.Signal[uint64]
+	cellView    ui.Element
+	menuAt      ui.Point
 	cellStart   int
 	cellEnd     int
 	cellWritten string
 	cellSeq     uint64
-	cellInput   *ui.TextInputElement
 	// hoverCell is the table cell under the pointer, which is the target of
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
@@ -138,7 +142,7 @@ func New(doc *document.Document) *App {
 		hint:      ui.NewSignal(""),
 		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
 		images:    newImageLoader(),
-		cellText:  ui.NewSignal(""),
+		cellEpoch: ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
@@ -193,10 +197,16 @@ func (a *App) Mount() {
 	// control sits beside the hint.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, a.ToggleOutline)
 	ui.Effect(func() {
-		text := a.cellText.Get()
+		a.cellEpoch.Get()
+		st := a.cellState
+		if st == nil {
+			return
+		}
+		st.Version()
+		st.Selections()
 		ui.Untrack(func() struct{} {
-			if a.cell != nil {
-				a.cellSync(text)
+			if a.cellState == st {
+				a.syncCellEditor(st)
 			}
 			return struct{}{}
 		})
@@ -224,7 +234,6 @@ func (a *App) Mount() {
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
-	a.st.ContextMenu = a.editorContextMenu
 	ui.Column().Style(page).Children(func() {
 		ui.Row().Style(workspace).Children(func() {
 			// The outline comes and goes with the switch; the editor keeps
@@ -232,6 +241,8 @@ func (a *App) Mount() {
 			ui.Show(a.outlineVisible, a.outlineView)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
+				a.editor.ContextMenu(a.editorContextMenu)
+				a.editor.OnMenuPress(a.editorMenuPress)
 				a.editor.Focus()
 				a.mounted = true
 				a.statusBar()

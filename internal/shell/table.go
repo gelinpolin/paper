@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gelinpolin/paper/internal/editing"
 	"github.com/gelinpolin/paper/internal/markdown"
+	"github.com/gelinpolin/paper/internal/projection"
 )
 
 // tableCursor names a cell being edited: the table's index among the parsed
@@ -63,7 +65,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 							style = s.Of(style, cellAlign(t, c))
 							cur := tableCursor{table: index, row: r, col: c}
 							if active != nil && *active == cur {
-								a.drawTableCellInput(style, t, cur, seq)
+								a.drawTableCellInput(style, cur)
 								continue
 							}
 							display := ""
@@ -113,32 +115,205 @@ func cellAlign(t markdown.Table, col int) s.Attr {
 	return s.TextAlign(align)
 }
 
-// drawTableCellInput puts the active cell's one-line field in the grid. It
-// edits the cell's source range through cellText; the grid itself stays.
-func (a *App) drawTableCellInput(style s.Attr, t markdown.Table, cur tableCursor, seq uint64) {
-	in := ui.TextInputBase(a.cellText)
-	in.Element = in.Style(s.Of(style, s.Cursor(s.CursorText), s.MinHeight(0)))
-	in.Element = in.Label(fmt.Sprintf("Row %d, column %d", cur.row+1, cur.col+1))
-	in.OnTextKey(func(k ui.TextKey) bool { return a.cellKey(k, cur, seq) })
-	in.OnPaste(func(text string) bool {
-		if !strings.ContainsAny(text, "\r\n") {
-			return false
-		}
-		text = strings.ReplaceAll(text, "\r\n", "\n")
-		text = strings.ReplaceAll(text, "\r", "\n")
-		text = strings.ReplaceAll(text, "\n", "<br>")
-		a.replaceCellSelection(text)
-		return true
-	})
-	in.Element = in.ContextMenu(func(m *ui.Menu) {
-		m.EditItems()
-		m.Separator()
-		a.tableMenu(m, cur)
-	}).OnHover(func(in bool) { a.cellHover(cur, in) })
-	if a.mounted {
-		in.Focus()
+// drawTableCellInput places the active cell's small editor in the grid. The
+// editor carries the same inline projection as the document: Markdown markers
+// stay hidden outside the caret and styled runs show bold, italic and code,
+// so the cell renders while it is edited.
+func (a *App) drawTableCellInput(style s.Attr, cur tableCursor) {
+	st := a.cellState
+	if st == nil {
+		return
 	}
-	a.cellInput = in
+	view := editor.View(st)
+	view.Style(s.Of(style, s.MinHeight(0)))
+	view.OnHover(func(in bool) { a.cellHover(cur, in) })
+	a.cellView = view
+	if a.mounted {
+		view.Focus()
+	}
+}
+
+// cellFaces styles the runs of an active cell's lines, through the same token
+// pipeline the document editor uses.
+type cellFaces struct{ a *App }
+
+func (f *cellFaces) Edit(editor.Snapshot, editor.Snapshot, []editor.Change) {}
+
+func (f *cellFaces) Highlight(int, time.Duration) bool { return true }
+
+func (f *cellFaces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, bool) {
+	if i < 0 || i >= len(f.a.cellRuns) {
+		return dst[:0], true
+	}
+	return tokenRuns(dst[:0], text, f.a.cellRuns[i]), true
+}
+
+const cellPrefix = "x "
+
+func cellLineStarts(text string) []int {
+	starts := []int{0}
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+func cellLineEnd(text string, starts []int, line int) int {
+	if line+1 < len(starts) {
+		return starts[line+1] - 1
+	}
+	return len(text)
+}
+
+// cellSynthetic makes an inline-only source for a cell: every local line gets
+// a word-boundary prefix, so lines after a <br> cannot start a heading, list,
+// quote, rule, fence or table. It returns the synthetic text, local line
+// starts and synthetic line starts, for mapping offsets back.
+func cellSynthetic(text string) (string, []int, []int) {
+	starts := cellLineStarts(text)
+	synthStarts := make([]int, len(starts))
+	var b strings.Builder
+	for i, start := range starts {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		synthStarts[i] = b.Len()
+		b.WriteString(cellPrefix)
+		b.WriteString(text[start:cellLineEnd(text, starts, i)])
+	}
+	return b.String(), starts, synthStarts
+}
+
+func cellToSynth(off int, text string, starts, synthStarts []int) int {
+	off = max(0, min(off, len(text)))
+	line := sort.Search(len(starts), func(i int) bool { return starts[i] > off }) - 1
+	if line < 0 {
+		line = 0
+	}
+	end := cellLineEnd(text, starts, line)
+	if off > end {
+		off = end
+	}
+	return synthStarts[line] + len(cellPrefix) + off - starts[line]
+}
+
+func cellToLocal(off int, text string, starts, synthStarts []int) int {
+	if off <= 0 {
+		return 0
+	}
+	line := sort.Search(len(synthStarts), func(i int) bool { return synthStarts[i] > off }) - 1
+	if line < 0 {
+		line = 0
+	}
+	end := cellLineEnd(text, starts, line)
+	contentStart := synthStarts[line] + len(cellPrefix)
+	contentEnd := contentStart + end - starts[line]
+	switch {
+	case off <= contentStart:
+		return starts[line]
+	case off >= contentEnd:
+		return end
+	default:
+		return starts[line] + off - contentStart
+	}
+}
+
+// cellEscapeReplacements hides the backslash of an odd run before a pipe, so
+// a source-escaped `\|` displays as the pipe it stands for while the local
+// text keeps the source spelling. The editor's own projection does not decode
+// backslash escapes in table cells.
+func cellEscapeReplacements(text string) []editor.Replacement {
+	var out []editor.Replacement
+	for i := 0; i < len(text); i++ {
+		if text[i] != '|' {
+			continue
+		}
+		slashes := 0
+		for j := i - 1; j >= 0 && text[j] == '\\'; j-- {
+			slashes++
+		}
+		if slashes > 0 {
+			out = append(out, editor.Replacement{Start: i - 1, End: i})
+		}
+	}
+	return out
+}
+
+// cellProjection projects a cell's inline text. Every local line is prefixed
+// with a word boundary so GFM block constructs stay out of a cell even after
+// a <br> line break, while inline strong, emphasis, code, links, entities and
+// inline HTML parse as they do in a table cell. Offsets are mapped back to the
+// local text and runs are split per line.
+func cellProjection(text string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run) {
+	synth, starts, synthStarts := cellSynthetic(text)
+	doc := markdown.Parse(synth)
+	shifted := make([]projection.Selection, len(sels))
+	for i, s := range sels {
+		// A caret resting at the cell's start or end (where activation puts
+		// it) touches no inline construct: keep its markers hidden so a cell
+		// that is entirely bold or code still renders in its active editor.
+		if s.Anchor == s.Head && (s.Anchor == 0 || s.Anchor == len(text)) {
+			line := 0
+			if s.Anchor == len(text) && len(synthStarts) > 0 {
+				line = len(synthStarts) - 1
+			}
+			off := synthStarts[line] + len(cellPrefix) - 1
+			shifted[i] = projection.Selection{Anchor: off, Head: off}
+			continue
+		}
+		shifted[i] = projection.Selection{
+			Anchor: cellToSynth(s.Anchor, text, starts, synthStarts),
+			Head:   cellToSynth(s.Head, text, starts, synthStarts),
+		}
+	}
+	res := projection.Build(doc, shifted, projection.RevealSpan)
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+4)
+	for _, r := range res.Replacements {
+		start, end := cellToLocal(r.Start, text, starts, synthStarts), cellToLocal(r.End, text, starts, synthStarts)
+		if end <= start {
+			continue
+		}
+		rs = append(rs, editor.Replacement{Start: start, End: end, Text: r.Text})
+	}
+	rs = append(rs, cellEscapeReplacements(text)...)
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rs[i].Start != rs[j].Start {
+			return rs[i].Start < rs[j].Start
+		}
+		return rs[i].End > rs[j].End
+	})
+	localRuns := make([]projection.Run, 0, len(res.Runs))
+	for _, r := range res.Runs {
+		start, end := cellToLocal(r.Start, text, starts, synthStarts), cellToLocal(r.End, text, starts, synthStarts)
+		if end <= start {
+			continue
+		}
+		localRuns = append(localRuns, projection.Run{Start: start, End: end, Kind: r.Kind})
+	}
+	return rs, lineRuns(markdown.Parse(text), localRuns)
+}
+
+// syncCellEditor writes the cell editor's text to the authoritative buffer and
+// recomputes the cell's inline projection and faces. It runs on the UI thread.
+func (a *App) syncCellEditor(st *editor.State) {
+	if a.cell == nil || st == nil || st != a.cellState {
+		return
+	}
+	text := st.Buffer.String()
+	if text != a.cellWritten {
+		a.writeCellRange(text)
+	}
+	sels := st.Selections()
+	ps := make([]projection.Selection, 0, len(sels))
+	for _, sel := range sels {
+		ps = append(ps, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
+	}
+	rs, runs := cellProjection(text, ps)
+	a.cellRuns = runs
+	st.SetReplacements(rs)
+	st.Refresh()
 }
 
 // drawTableToolbar shows the table's commands above its header: the ones
@@ -181,136 +356,207 @@ func tableToolButton(base ui.Element, name, label string, enabled bool, fn func(
 	el.Children(func() { ui.Text(label).Style(s.FontSize(11)) })
 }
 
-// cellKey handles the keys that move through the table or change it before
-// the cell's field takes them. Typed text and ordinary caret keys stay in
-// the field.
-func (a *App) cellKey(k ui.TextKey, cur tableCursor, seq uint64) bool {
+// cellInput handles the keys that move through the table or change it before
+// the cell editor takes them. Typed text, IME, selection and ordinary caret
+// keys stay in the editor.
+func (a *App) cellInput(ev editor.InputEvent, cur tableCursor, seq uint64) bool {
 	if a.cell == nil || a.cellSeq != seq || *a.cell != cur {
 		return false
 	}
-	switch k.Key {
-	case ui.KeyTab:
-		if k.Mods == 0 {
-			a.tableTab(cur, 1)
-			return true
-		}
-		if k.Mods == ui.Shift {
-			a.tableTab(cur, -1)
-			return true
-		}
-	case ui.KeyEnter:
-		switch k.Mods {
-		case 0:
-			a.tableEnter(cur)
-			return true
-		case ui.Cmd:
-			a.tableOp(cur, opAddRowBelow)
-			return true
-		case ui.Shift:
-			a.insertCellBreak()
-			return true
-		}
-	case ui.KeyEscape:
-		if k.Mods == 0 {
-			a.endCell(true)
-			return true
-		}
-	case ui.KeyBackspace:
-		if k.Mods == ui.Cmd|ui.Shift || k.Mods == ui.Ctrl|ui.Shift {
-			a.tableOp(cur, opDeleteRow)
-			return true
-		}
-	case ui.KeyZ:
-		switch k.Mods {
-		case ui.Cmd:
+	switch ev.Kind {
+	case editor.InputCommand:
+		switch ev.Text {
+		case "undo":
 			a.tableUndo(false)
 			return true
-		case ui.Cmd | ui.Shift:
+		case "redo":
 			a.tableUndo(true)
 			return true
+		case "paste", "pasteAndMatchStyle":
+			return a.pasteCell()
+		case "cut":
+			return a.cutCell()
+		case "copy":
+			return a.copyCell()
+		case "selectAll":
+			a.selectAllCell()
+			return true
+		case "delete":
+			return a.deleteCell()
+		}
+	case editor.InputKeyDown:
+		switch ev.Key {
+		case ui.KeyTab:
+			switch ev.Mods {
+			case 0:
+				a.tableTab(cur, 1)
+				return true
+			case ui.Shift:
+				a.tableTab(cur, -1)
+				return true
+			}
+		case ui.KeyEnter:
+			switch ev.Mods {
+			case 0:
+				a.tableEnter(cur)
+				return true
+			case ui.Cmd:
+				a.tableOp(cur, opAddRowBelow)
+				return true
+			case ui.Shift:
+				a.insertCellBreak()
+				return true
+			}
+		case ui.KeyEscape:
+			if ev.Mods == 0 {
+				a.endCell(true)
+				return true
+			}
+		case ui.KeyBackspace:
+			if ev.Mods == ui.Cmd|ui.Shift || ev.Mods == ui.Ctrl|ui.Shift {
+				a.tableOp(cur, opDeleteRow)
+				return true
+			}
+		case ui.KeyZ:
+			switch ev.Mods {
+			case ui.Cmd:
+				a.tableUndo(false)
+				return true
+			case ui.Cmd | ui.Shift:
+				a.tableUndo(true)
+				return true
+			}
+		case ui.KeyV:
+			if ev.Mods == ui.Cmd {
+				return a.pasteCell()
+			}
 		}
 	}
 	return false
 }
 
-// insertCellBreak inserts a <br> at the active cell's caret, Typora's line
-// break in a table cell.
-func (a *App) insertCellBreak() { a.replaceCellSelection("<br>") }
-
-// cellField returns the active field's text and selection in runes,.
-func (a *App) cellField() (text string, start, end int, ok bool) {
-	if a.cell == nil || a.cellInput == nil {
-		return "", 0, 0, false
-	}
-	text = a.cellText.Peek()
-	start, end = a.cellInput.TextSelection()
-	n := len([]rune(text))
-	start, end = max(0, min(start, n)), max(0, min(end, n))
-	if end < start {
-		start, end = end, start
-	}
-	return text, start, end, true
-}
-
-// setCellField sets the field's text and restores its caret after the
-// TextInput has loaded the app-set value.
-func (a *App) setCellField(text string, start, end int) {
-	if a.cell == nil {
+// insertCellBreak inserts a line break at the active cell's caret. The editor
+// holds the local break; SanitizeCellText writes it to the source as <br>.
+func (a *App) insertCellBreak() {
+	if a.cellState == nil {
 		return
 	}
-	seq := a.cellSeq
-	a.cellText.Set(text)
-	if a.ctx == nil {
-		return
-	}
-	a.ctx.Post(func() {
-		if a.cellSeq != seq || a.cell == nil || a.cellInput == nil {
-			return
-		}
-		a.cellInput.SetTextSelection(start, end)
-	})
+	a.cellState.Insert("\n")
+	a.syncCellEditor(a.cellState)
 }
 
-// replaceCellSelection puts s in place of the active field's selection,
-// leaving the caret after it.
-func (a *App) replaceCellSelection(s string) {
-	text, start, end, ok := a.cellField()
+// pasteCell pastes plain text into the active cell, keeping a pasted line
+// break in the cell and writing it to the source as <br>.
+func (a *App) pasteCell() bool {
+	if a.cellState == nil || a.ctx == nil {
+		return false
+	}
+	text := a.ctx.Clipboard().Text()
+	if text == "" {
+		return false
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	a.cellState.Insert(text)
+	a.syncCellEditor(a.cellState)
+	return true
+}
+
+// cellSelectedText is the active cell's selected local text, if any.
+func (a *App) cellSelectedText() (string, bool) {
+	if a.cellState == nil {
+		return "", false
+	}
+	sel := a.cellState.Selection()
+	start, end := sel.Start(), sel.End()
+	if start >= end {
+		return "", false
+	}
+	return a.cellState.Buffer.Slice(start, end), true
+}
+
+// copyCell copies the cell's selected text, or the whole cell when nothing is
+// selected, without touching the main editor's selection.
+func (a *App) copyCell() bool {
+	if a.cellState == nil {
+		return false
+	}
+	text, ok := a.cellSelectedText()
 	if !ok {
+		text = a.cellState.Buffer.String()
+	}
+	if text == "" {
+		return true
+	}
+	a.ctx.Clipboard().SetText(text)
+	return true
+}
+
+// cutCell copies and removes the active cell's selection.
+func (a *App) cutCell() bool {
+	if a.cellState == nil {
+		return false
+	}
+	text, ok := a.cellSelectedText()
+	if !ok {
+		return true
+	}
+	a.ctx.Clipboard().SetText(text)
+	a.deleteCellSelection()
+	return true
+}
+
+// deleteCellSelection removes the active cell's selection and writes the
+// result to the authoritative buffer at once.
+func (a *App) deleteCellSelection() bool {
+	if a.cellState == nil {
+		return false
+	}
+	sel := a.cellState.Selection()
+	start, end := sel.Start(), sel.End()
+	if start >= end {
+		return false
+	}
+	a.cellState.Buffer.Edit(editor.Edit{Start: start, End: end, Text: ""})
+	a.cellState.Select(start, start)
+	a.syncCellEditor(a.cellState)
+	return true
+}
+
+// selectAllCell selects the active cell's local text.
+func (a *App) selectAllCell() {
+	if a.cellState == nil {
 		return
 	}
-	runes := []rune(text)
-	out := string(runes[:start]) + s + string(runes[end:])
-	pos := start + len([]rune(s))
-	a.setCellField(out, pos, pos)
+	a.cellState.SetSelections(editor.Selection{Anchor: 0, Head: a.cellState.Buffer.Len()})
+	a.syncCellEditor(a.cellState)
+}
+
+// deleteCell runs the editor's delete command on the active cell and writes
+// the result to the authoritative buffer at once.
+func (a *App) deleteCell() bool {
+	if a.cellState == nil {
+		return false
+	}
+	if a.deleteCellSelection() {
+		return true
+	}
+	a.cellState.Run(editor.Delete)
+	a.syncCellEditor(a.cellState)
+	return true
 }
 
 // toggleCellBold wraps or unwraps the active cell's selection in "**",
 // matching ToggleBold for the editor. A bare caret gets an empty pair with
-// the caret between it, as typing bold text does.
+// the caret between it.
 func (a *App) toggleCellBold() {
-	text, start, end, ok := a.cellField()
-	if !ok {
+	if a.cellState == nil {
 		return
 	}
-	runes := []rune(text)
-	if start == end {
-		out := string(runes[:start]) + "****" + string(runes[end:])
-		a.setCellField(out, start+2, start+2)
-		return
-	}
-	if start >= 2 && end+2 <= len(runes) &&
-		string(runes[start-2:start]) == "**" && string(runes[end:end+2]) == "**" {
-		out := string(runes[:start-2]) + string(runes[start:end]) + string(runes[end+2:])
-		a.setCellField(out, start-2, end-2)
-		return
-	}
-	if end-start >= 4 && string(runes[start:start+2]) == "**" && string(runes[end-2:end]) == "**" {
-		out := string(runes[:start]) + string(runes[start+2:end-2]) + string(runes[end:])
-		a.setCellField(out, start, end-4)
-		return
-	}
-	out := string(runes[:start]) + "**" + string(runes[start:end]) + "**" + string(runes[end:])
-	a.setCellField(out, start+2, end+2)
+	sel := editing.ToggleEmphasis(a.cellState.Buffer, a.cellState.Selection(), "**")
+	a.cellState.SetSelections(sel)
+	a.cellState.Refresh()
+	a.syncCellEditor(a.cellState)
 }
 
 func (a *App) cellHover(cur tableCursor, in bool) {
@@ -324,25 +570,140 @@ func (a *App) cellHover(cur tableCursor, in bool) {
 	}
 }
 
-// editorContextMenu adds the table's commands to the editor's context menu
-// when the pointer is over a cell (or a cell is active). The editor owns the
-// context menu of its content, blocks included.
+// editorMenuPress hears a secondary press inside the editor before its menu
+// opens. A press outside the active cell leaves the cell first, so the
+// document menu acts on the document selection rather than on the cell.
+func (a *App) editorMenuPress(at ui.Point) {
+	a.menuAt = at
+	if a.cell == nil || a.cellState == nil {
+		return
+	}
+	if a.cellView.Valid() && a.cellView.Bounds().Contains(at) {
+		return
+	}
+	// A secondary press outside the cell leaves it like a primary press. End
+	// with focus given back to the document editor, and keep a hovered cell
+	// target (another table cell) so its table commands survive the Apply
+	// that leaving performs.
+	active := *a.cell
+	hover, hasHover := a.hoverCell, a.hoverCellSet
+	a.endCell(true)
+	if hasHover && hover != active {
+		a.hoverCell, a.hoverCellSet = hover, true
+	}
+}
+
+// editorContextMenu is the main editor's context menu. The MyGo editor's
+// blocks are painted under its full-size overlay, so pointer right-clicks in a
+// block resolve to the main editor's menu. While a cell is active the menu is
+// therefore the cell's own editing menu: its Cut/Copy/Paste/Select All act on
+// the embedded cell editor, and the table commands target the active cell.
+// Otherwise it mirrors the editor's normal menu and appends table commands
+// when the pointer hovers a rendered cell.
 func (a *App) editorContextMenu(m *ui.Menu) {
-	var cur tableCursor
-	switch {
-	case a.hoverCellSet:
-		cur = a.hoverCell
-	case a.cell != nil:
-		cur = *a.cell
-	default:
+	if a.cell != nil && a.cellState != nil && a.cellView.Valid() && a.cellView.Bounds().Contains(a.menuAt) {
+		a.cellContextMenu(m)
 		return
 	}
-	tables := a.parsed.Tables()
-	if cur.table < 0 || cur.table >= len(tables) {
-		return
+	a.mainEditorContextMenu(m)
+	if a.hoverCellSet {
+		tables := a.parsed.Tables()
+		cur := a.hoverCell
+		if cur.table >= 0 && cur.table < len(tables) {
+			m.Separator()
+			a.tableMenu(m, cur)
+		}
 	}
+}
+
+// cellContextMenu is the context menu of the active cell. Its editing items
+// operate on the embedded cell state and sync the authoritative buffer at
+// once; the table commands target the active cell.
+func (a *App) cellContextMenu(m *ui.Menu) {
+	_, has := a.cellSelectedText()
+	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(!has).OnClick(func() { a.cutCell() })
+	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyCell() })
+	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteCell() })
 	m.Separator()
-	a.tableMenu(m, cur)
+	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
+	m.Separator()
+	a.tableMenu(m, *a.cell)
+}
+
+// mainEditorContextMenu mirrors the pinned MyGo editor's default context
+// menu. The app replaces the editor root's menu so the active-cell case above
+// can take over; the normal items keep acting on the document editor.
+func (a *App) mainEditorContextMenu(m *ui.Menu) {
+	st := a.st
+	has := false
+	for _, sel := range st.Selections() {
+		if sel.Anchor != sel.Head {
+			has = true
+			break
+		}
+	}
+	ro := st.ReadOnly
+	run := func(cmd editor.Command) func() {
+		return func() {
+			st.Run(cmd)
+			a.Apply()
+			if a.mounted {
+				a.editor.Relayout()
+			}
+		}
+	}
+	if st.OnDefinition != nil {
+		m.Item("Go to Definition").Shortcut(0, ui.KeyF12).OnClick(run(editor.GoToDefinition))
+		m.Separator()
+	}
+	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(ro).OnClick(run(editor.Cut))
+	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
+	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(run(editor.Paste))
+	m.Separator()
+	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
+	if !ro {
+		m.Item("Toggle Comment").Shortcut(ui.Cmd, ui.KeySlash).OnClick(run(editor.ToggleComment))
+	}
+	m.Submenu("Selection", func(m *ui.Menu) {
+		m.Item("Select Next Occurrence").Shortcut(ui.Cmd, ui.KeyD).OnClick(run(editor.SelectNext))
+		m.Item("Select All Occurrences").Shortcut(ui.Cmd|ui.Shift, ui.KeyL).OnClick(run(editor.SelectAllMatches))
+		m.Item("Expand Selection").OnClick(run(editor.SelectLarger))
+		m.Item("Split Into Lines").Disabled(!has).OnClick(run(editor.SplitSelectionIntoLines))
+	})
+	if !ro {
+		m.Submenu("Transform", func(m *ui.Menu) {
+			for _, it := range []struct {
+				label string
+				cmd   editor.Command
+			}{
+				{"Uppercase", editor.Uppercase}, {"Lowercase", editor.Lowercase},
+				{"Title Case", editor.TitleCase}, {"Snake Case", editor.SnakeCase},
+				{"Kebab Case", editor.KebabCase}, {"Camel Case", editor.CamelCase},
+				{"Pascal Case", editor.PascalCase},
+			} {
+				m.Item(it.label).OnClick(run(it.cmd))
+			}
+			m.Separator()
+			for _, it := range []struct {
+				label string
+				cmd   editor.Command
+			}{
+				{"Sort Lines", editor.SortLines}, {"Reverse Lines", editor.ReverseLines},
+				{"Unique Lines", editor.UniqueLines}, {"Join Lines", editor.JoinLines},
+				{"Trim Trailing Whitespace", editor.TrimTrailingWhitespace},
+			} {
+				m.Item(it.label).OnClick(run(it.cmd))
+			}
+		})
+	}
+	if !st.NoFolding {
+		m.Submenu("Folding", func(m *ui.Menu) {
+			m.Item("Fold").OnClick(run(editor.Fold))
+			m.Item("Unfold").OnClick(run(editor.Unfold))
+			m.Item("Fold All").OnClick(run(editor.FoldAll))
+			m.Item("Unfold All").OnClick(run(editor.UnfoldAll))
+		})
+	}
 }
 
 // beginCell starts editing the clicked cell: the grid stays, the cell's
@@ -387,19 +748,89 @@ func (a *App) activateCursor(cur tableCursor) {
 		a.endCell(false)
 		return
 	}
-	text := src[cell.Start:cell.End]
+	local := decodeCellText(src[cell.Start:cell.End])
 	start, end := cell.Start, cell.End
 	if start == end && start > 0 && (src[start-1] == ' ' || src[start-1] == '\t') {
 		// An empty cell's range sits at its closing pipe; typing at the
 		// middle of the padding keeps the cell's spacing balanced.
 		start, end = start-1, start-1
 	}
+	seq := a.cellSeq + 1
+	st := &editor.State{
+		Buffer:       editor.NewBuffer(local),
+		Font:         editor.Font{Family: "system-ui", Size: 13},
+		SoftWrap:     true,
+		LineNumbers:  editor.LineNumbersOff,
+		FitContent:   true,
+		NoScrollbars: true,
+		NoFolding:    true,
+		Label:        fmt.Sprintf("Row %d, column %d", cur.row+1, cur.col+1),
+	}
+	st.Buffer.SetLanguage(&editor.Language{
+		Name: "Markdown",
+		Tokenizer: editor.HighlighterFunc(func(editor.Snapshot, func()) editor.Highlighter {
+			return &cellFaces{a: a}
+		}),
+	})
+	c := cur
+	st.OnInput = func(ev editor.InputEvent) bool { return a.cellInput(ev, c, seq) }
+	st.ContextMenu = func(m *ui.Menu) {
+		m.Separator()
+		a.tableMenu(m, c)
+	}
+	st.Select(len(local), len(local))
 	a.cell = &cur
+	a.cellState = st
+	a.cellRuns = nil
 	a.cellStart, a.cellEnd = start, end
-	a.cellWritten = text
-	a.cellSeq++
-	a.cellText.Set(text)
+	a.cellWritten = local
+	a.cellSeq = seq
+	a.cellEpoch.Set(seq)
+	a.syncCellEditor(st)
 	a.Apply()
+}
+
+// decodeCellText turns the source spelling of a cell into the text its active
+// editor shows. Only a canonical <br> outside a code span becomes a local line
+// break; every other byte, including other <br> spellings, escaped pipes and
+// code-span content, keeps its source spelling so an edit elsewhere never
+// rewrites it.
+func decodeCellText(source string) string {
+	if !strings.Contains(source, "<br>") {
+		return source
+	}
+	doc := markdown.Parse(cellPrefix + source)
+	type span struct{ start, end int }
+	var code []span
+	for _, n := range doc.Nodes() {
+		if n.Kind != markdown.Code {
+			continue
+		}
+		start, end := n.Start-len(cellPrefix), n.End-len(cellPrefix)
+		start, end = max(0, start), min(len(source), end)
+		if end > start {
+			code = append(code, span{start, end})
+		}
+	}
+	inCode := func(pos int) bool {
+		for _, c := range code {
+			if pos >= c.start && pos < c.end {
+				return true
+			}
+		}
+		return false
+	}
+	var b strings.Builder
+	for i := 0; i < len(source); {
+		if strings.HasPrefix(source[i:], "<br>") && !inCode(i) {
+			b.WriteByte('\n')
+			i += len("<br>")
+			continue
+		}
+		b.WriteByte(source[i])
+		i++
+	}
+	return b.String()
 }
 
 // endCell leaves the active cell. focusEditor gives the keyboard back to
@@ -413,21 +844,24 @@ func (a *App) endCell(focusEditor bool) {
 	}
 	a.flushCell()
 	a.cell = nil
-	a.cellInput = nil
+	a.cellState = nil
+	a.cellRuns = nil
+	a.cellView = ui.Element{}
 	a.cellSeq++
 	a.cellWritten = ""
+	a.cellEpoch.Set(a.cellSeq)
 	a.Apply()
 	if focusEditor && a.mounted {
 		a.editor.Focus()
 	}
 }
 
-// flushCell writes any text the field has not yet committed to the source.
+// flushCell writes any text the cell editor has not yet committed to the source.
 func (a *App) flushCell() {
-	if a.cell == nil {
+	if a.cell == nil || a.cellState == nil {
 		return
 	}
-	text := a.cellText.Peek()
+	text := a.cellState.Buffer.String()
 	if text == a.cellWritten {
 		return
 	}
@@ -479,9 +913,11 @@ func (a *App) resyncCellFromSource() {
 		return
 	}
 	a.cell = nil
-	a.cellInput = nil
+	a.cellState = nil
+	a.cellRuns = nil
 	a.cellSeq++
 	a.cellWritten = ""
+	a.cellEpoch.Set(a.cellSeq)
 	a.activateCursor(cur)
 }
 
@@ -554,17 +990,6 @@ func (a *App) reparseDerived() {
 	doc := markdown.Parse(a.doc.Src())
 	a.parsed = doc
 	a.outline.Set(doc.Outline())
-}
-
-// cellSync is the effect that turns the field's signal into source edits. It
-// runs on the UI thread.
-func (a *App) cellSync(text string) {
-	if a.cell == nil || text == a.cellWritten {
-		return
-	}
-	// The field keeps the text the user typed, caret and all; the source
-	// gets its safe cell spelling (\| and <br>) through writeCellRange.
-	a.writeCellRange(text)
 }
 
 // tableTab moves to the next or previous cell, wrapping across rows. Tab on
@@ -790,9 +1215,11 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 	if op == opDeleteTable || !keep {
 		if a.cell != nil {
 			a.cell = nil
-			a.cellInput = nil
+			a.cellState = nil
+			a.cellRuns = nil
 			a.cellSeq++
 			a.cellWritten = ""
+			a.cellEpoch.Set(a.cellSeq)
 		}
 		a.Apply()
 		if moveTo {
@@ -834,9 +1261,11 @@ func (a *App) tableUndo(redo bool) {
 	// The field's internal history is stale after a buffer undo; rebuild
 	// the cell's field from the new source.
 	a.cell = nil
-	a.cellInput = nil
+	a.cellState = nil
+	a.cellRuns = nil
 	a.cellSeq++
 	a.cellWritten = ""
+	a.cellEpoch.Set(a.cellSeq)
 	a.activateCursor(cur)
 }
 

@@ -487,3 +487,157 @@ func TestTablePipeLessToolbarAddsValidRow(t *testing.T) {
 		t.Fatalf("pipe-less add row left a stray row: %q", got)
 	}
 }
+
+func TestTableActiveCellContextMenuActsOnCell(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tr.Frame()
+	r, ok := tr.Find("Row 2, column 1")
+	if !ok {
+		t.Fatal("no active cell editor")
+	}
+	tr.RightClickAt(r.Center())
+	menu := strings.Join(tr.Menu(), "|")
+	if strings.Contains(menu, "Go to Definition") || strings.Contains(menu, "Folding") {
+		t.Fatalf("active cell opened the document menu: %v", tr.Menu())
+	}
+	if !strings.Contains(menu, "Paste") || !strings.Contains(menu, "Delete table") {
+		t.Fatalf("active cell menu is missing cell commands: %v", tr.Menu())
+	}
+	tr.SetClipboard("XY")
+	if err := tr.ChooseMenuItem("Paste"); err != nil {
+		t.Fatalf("paste from cell menu: %v", err)
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| a | b |\n| --- | --- |\n| 1XY | 2 |\n\nend\n"; got != want {
+		t.Fatalf("cell menu paste touched the document selection:\ngot  %q\nwant %q", got, want)
+	}
+	if !tr.Focused("Row 2, column 1") {
+		t.Fatalf("cell menu paste left the active cell: %v", tr.Texts())
+	}
+}
+
+func TestTablePlatformEditCommandsSyncCell(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tr.Frame()
+	tr.SetClipboard("XY")
+	if !tr.Command("paste") {
+		t.Fatal("paste command not handled")
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| a | b |\n| --- | --- |\n| 1XY | 2 |\n\nend\n"; got != want {
+		t.Fatalf("platform paste did not sync the cell:\ngot  %q\nwant %q", got, want)
+	}
+	if !tr.Focused("Row 2, column 1") {
+		t.Fatalf("platform paste left the cell: %v", tr.Texts())
+	}
+	if !tr.Command("selectAll") || !tr.Command("cut") {
+		t.Fatal("selectAll/cut command not handled")
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| a | b |\n| --- | --- |\n|  | 2 |\n\nend\n"; got != want {
+		t.Fatalf("platform cut did not sync the cell:\ngot  %q\nwant %q", got, want)
+	}
+	if got := tr.Clipboard(); got != "1XY" {
+		t.Fatalf("cut clipboard %q", got)
+	}
+	if !tr.Command("paste") {
+		t.Fatal("paste after cut not handled")
+	}
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != "| a | b |\n| --- | --- |\n| 1XY | 2 |\n\nend\n" {
+		t.Fatalf("paste after cut: %q", got)
+	}
+	if !tr.Command("selectAll") || !tr.Command("delete") {
+		t.Fatal("selectAll/delete command not handled")
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| a | b |\n| --- | --- |\n|  | 2 |\n\nend\n"; got != want {
+		t.Fatalf("platform delete did not sync the cell:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestDocumentContextMenuStillCopiesSelection(t *testing.T) {
+	const src = "hello world\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(0, 5)
+	a.Apply()
+	tr.Frame()
+	er, ok := tr.Find("Code editor")
+	if !ok {
+		t.Fatal("no editor")
+	}
+	r, ok := a.State().Rect(7)
+	if !ok {
+		t.Fatal("no rect")
+	}
+	tr.RightClickAt(ui.Point{X: er.X + r.X + 1, Y: er.Y + r.Y + r.H/2})
+	menu := strings.Join(tr.Menu(), "|")
+	if strings.Contains(menu, "Delete table") || !strings.Contains(menu, "Copy") {
+		t.Fatalf("document context menu regressed: %v", tr.Menu())
+	}
+	if err := tr.ChooseMenuItem("Copy"); err != nil {
+		t.Fatalf("copy from document menu: %v", err)
+	}
+	tr.Frame()
+	if got := tr.Clipboard(); got != "hello" {
+		t.Fatalf("document menu copy got %q", got)
+	}
+}
+
+func TestTableRightClickOutsideActiveCellUsesDocumentMenu(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tr.Frame()
+	er, ok := tr.Find("Code editor")
+	if !ok {
+		t.Fatal("no editor")
+	}
+	cur := a.Document().Buffer().String()
+	off := strings.Index(cur, "end") + 1
+	r, ok := a.State().Rect(off)
+	if !ok {
+		t.Fatal("no rect for end")
+	}
+	tr.RightClickAt(ui.Point{X: er.X + r.X + 1, Y: er.Y + r.Y + r.H/2})
+	menu := strings.Join(tr.Menu(), "|")
+	if strings.Contains(menu, "Delete table") || !strings.Contains(menu, "Folding") {
+		t.Fatalf("right-click outside the cell did not show the document menu: %v", tr.Menu())
+	}
+	if tr.Focused("Row 2, column 1") {
+		t.Fatalf("right-click outside the cell kept the cell active: %v", tr.Texts())
+	}
+	if !a.State().Focused() {
+		t.Fatal("right-click outside the cell left keyboard focus nowhere")
+	}
+}
+
+func TestTableRightClickAnotherCellKeepsTableMenu(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click first cell: %v", err)
+	}
+	tr.Frame()
+	r, ok := tr.Find("2")
+	if !ok {
+		t.Fatal("no second cell")
+	}
+	tr.RightClickAt(r.Center())
+	menu := strings.Join(tr.Menu(), "|")
+	if !strings.Contains(menu, "Delete table") {
+		t.Fatalf("right-clicking another cell lost the table menu: %v", tr.Menu())
+	}
+	if tr.Focused("Row 2, column 1") {
+		t.Fatalf("right-clicking another cell kept the first cell active: %v", tr.Texts())
+	}
+	if !a.State().Focused() {
+		t.Fatal("right-clicking another cell left keyboard focus nowhere")
+	}
+}

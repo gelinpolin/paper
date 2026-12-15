@@ -72,7 +72,8 @@ func TestSanitizeCellText(t *testing.T) {
 		`a \| b`:    `a \| b`,
 		"a\nb":      "a<br>b",
 		"a\r\nb":    "a<br>b",
-		`a \\| b`:   `a \\\| b`,
+		`a \\| b`:   `a \\| b`,
+		`a \\\| b`:  `a \\\| b`,
 		"普通文字":      "普通文字",
 		"**粗** `x`": "**粗** `x`",
 	}

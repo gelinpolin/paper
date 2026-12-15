@@ -24,7 +24,10 @@ func SanitizeCellText(text string) string {
 			b.WriteString("<br>")
 			slashes = 0
 		case '|':
-			if slashes%2 == 0 {
+			// The table parser treats a pipe immediately after any backslash
+			// as escaped, whatever precedes that backslash. Preserve an
+			// existing run; only a bare pipe needs an escape added.
+			if slashes == 0 {
 				b.WriteByte('\\')
 			}
 			b.WriteByte(c)

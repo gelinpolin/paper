@@ -1,6 +1,6 @@
 # ADR 0019: Interactive Table Cells, Toolbar and Context Menu
 
-- Status: Accepted
+- Status: Accepted (partly superseded by ADR 0020: the active cell is now an embedded projected editor, not a one-line TextInput)
 - Date: 2026-12-15
 - Related: ADR 0001 (source is authoritative), ADR 0004 (live preview reveal),
   ADR 0007 (copy filter), owner request: make table interaction usable and Typora-like.
@@ -32,8 +32,8 @@ MyGo `ui.TextInput` with its own text editing and IME, not a second document mod
    cell with a one-line `ui.TextInput` in its grid cell; the table block stays installed and the
    main editor selection stays outside the table, so the whole table never turns into source.
    Inactive cells render their inline Markdown through the existing
-   `editing.RenderedText`; the active cell shows the cell's raw Markdown source so markers remain
-   editable.
+   `editing.RenderedText`; ADR 0020 replaces the plain field with an embedded MyGo editor view
+   and inline projection, so the active cell also renders while it is edited.
 2. **Source edits are the only edits.** The active field edits `ui.Signal[string]`. A UI effect
    writes that text to the cell's tracked UTF-8 byte range in the authoritative `editor.Buffer`
    through `document.Replace`; `editing.SanitizeCellText` escapes unescaped `|` as `\|` and turns
@@ -83,9 +83,9 @@ MyGo `ui.TextInput` with its own text editing and IME, not a second document mod
 - Source fidelity: clicking, rendering, alignment display and typing never rewrite untouched
   rows or cells; only explicit structural commands generate rows/delimiter tokens. A trailing
   cell's surrounding spaces are preserved.
-- The active cell is not a rich inline editor: while focused it shows the cell's raw Markdown
-  source (`**bold**`, `` `code` ``), while inactive cells show rendered inline text. Inline
-  markers inside a cell are therefore revealed for the whole active cell, not span by span.
+- The active cell now renders inline Markdown through its own embedded MyGo editor view
+  (ADR 0020); inactive cells render through `editing.RenderedText`. Inline markers reveal around
+  a caret or selection inside a construct, matching the main editor's span reveal.
 - No drag-to-move rows/columns, drag resize, multi-cell selection deletion, or inner scrolling of
   a tall table were implemented; the toolbar is always visible rather than hover-only handles.
   These remain follow-ups, not requirements of this decision.
@@ -94,5 +94,5 @@ MyGo `ui.TextInput` with its own text editing and IME, not a second document mod
   `internal/shell/table_test.go` (click, typing, Tab/Enter/Shift+Tab, Shift+Enter, toolbar,
   context menu, undo, Escape, outside click, hidden-boundary and end-boundary typing, arrow entry,
   modifier keys, Cmd+B, stale hover, outline focus, paste breaks, inline cell rendering),
-  `internal/shell/table_internal_test.go` (save flushes the field) and the gated screenshot
-  `docs/images/table-interaction.png`.
+  `internal/shell/table_internal_test.go` (save flushes the field, active cell inline projection
+  and faces) and the gated screenshot `docs/images/table-interaction.png`.

@@ -55,13 +55,16 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			switch ev.Kind {
 			case editor.InputText:
 				a.beginCell(cur)
-				text := a.cellText.Peek()
-				if off <= cellStart {
-					text = ev.Text + text
-				} else {
-					text = text + ev.Text
+				if a.cellState == nil {
+					return false
 				}
-				a.cellText.Set(text)
+				n := a.cellState.Buffer.Len()
+				if off <= cellStart {
+					a.cellState.Select(0, 0)
+				} else {
+					a.cellState.Select(n, n)
+				}
+				a.cellState.Insert(ev.Text)
 				return true
 			case editor.InputKeyDown:
 				switch ev.Key {

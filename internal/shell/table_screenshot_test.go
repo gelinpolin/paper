@@ -17,14 +17,14 @@ func TestTableInteractionScreenshot(t *testing.T) {
 		"| 组件 | 用途 | 关键约束 |\n" +
 		"| --- | :---: | ---: |\n" +
 		"| **TextView** | 渲染态：`Markdown` 渲染器 | 没有 insert 光标 API |\n" +
-		"| `Textarea` | 编辑态：自动增高的真输入框 | a \\| b 显示成 a | b |\n" +
+		"| **Textarea** + `code` | 编辑态：自动增高的真输入框 | a \\| b 显示成 a | b |\n" +
 		"| 第三行 | 空单元格也显示边框 | 右对齐 |\n\n" +
 		"after the table\n"
 	a, tr := blockApp(t, src)
 	a.State().Select(len(src), len(src))
 	a.Apply()
 	tr.Frame()
-	if err := tr.Click("Textarea"); err != nil {
+	if err := tr.Click("Textarea + code"); err != nil {
 		t.Fatalf("click cell: %v", err)
 	}
 	tr.Frame()
