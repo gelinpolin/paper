@@ -10,21 +10,22 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after table drag/scroll work on `feat/table-drag-scroll`
-  (ADR 0025, `docs/issues/0011-table-drag-scroll.md`): row/column drag reorder, derived column
-  resize, horizontal inner scrolling and the shared editor-content-width fix with full
-  automated gates and focused race clean, merged into local `main`. Real-window manual checks
-  remain unverified. Prior batches: Mermaid interaction (ADR 0024) and deferred cleanup batch 1
-  (ADR 0023).
+- Last verified: 2026-12-19, after image revalidation on `feat/image-revalidation`
+  (ADR 0026, `docs/issues/0012-image-revalidation.md`): off-UI file stat/hash/decode with
+  coalesced background rechecks and same-size/same-mtime content revalidation, full automated
+  gates and focused race clean, merged into local `main`. Real-window manual checks remain
+  unverified. Prior batches: table drag/scroll (ADR 0025), Mermaid interaction (ADR 0024) and
+  deferred cleanup batch 1 (ADR 0023).
 
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
-  interaction polish; kernel completion, code highlighting, deferred cleanup batch 1 and table
-  drag/scroll batch merged into local `main`.** M5d real-window manual checks and later deferred
-  batches remain; Math stays deferred.
-- Active milestone: post-M5 deferred cleanup (Mermaid interaction and table drag/scroll done;
-  remaining batch 2 below) and M5d manual matrix; optional full-UI CI runner remains open.
+  interaction polish; kernel completion, code highlighting, deferred cleanup batch 1, table
+  drag/scroll and image revalidation batches merged into local `main`.** M5d real-window manual
+  checks and later deferred batches remain; Math stays deferred.
+- Active milestone: post-M5 deferred cleanup (Mermaid interaction, table drag/scroll and image
+  revalidation done; remaining batch 2 below) and M5d manual matrix; optional full-UI CI runner
+  remains open.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -34,12 +35,13 @@
   local work; they were not created on GitHub.
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
   `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
-  `feat/mermaid-interaction` and `feat/table-drag-scroll`. Local only: no push, PR or remote
-  merge.
-- Local Issues: `docs/issues/0011-table-drag-scroll.md` (done),
-  `docs/issues/0010-mermaid-interaction.md` (done), `docs/issues/0009-deferred-items.md`
-  (batch 1 done), `docs/issues/0008-kernel-completion.md` and
-  `docs/issues/0007-code-syntax-highlighting.md` (resolved locally; not created on GitHub).
+  `feat/mermaid-interaction`, `feat/table-drag-scroll` and `feat/image-revalidation`. Local
+  only: no push, PR or remote merge.
+- Local Issues: `docs/issues/0012-image-revalidation.md` (done),
+  `docs/issues/0011-table-drag-scroll.md` (done), `docs/issues/0010-mermaid-interaction.md`
+  (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
+  `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
+  (resolved locally; not created on GitHub).
 - Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
   ignored.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
@@ -370,7 +372,7 @@ GitHub Issue not created.
 | quote/mark/code styling | done — muted quote plain text via `faces.Tokens` base `TokenComment` (fenced/indented/open-fence code excluded), `<mark>` background combined with hover, code block surface background excluding Mermaid, nested empty quotes reveal, prefixed comment copy newline; tests quote_style/marks/code_background/projection nested |
 | regression review fixes | Critical Setext/marker split, Major open-fence close, Major emoji boundaries, Minor quote/mark/definitions/slug/container/image/cache/emoji items and review test gaps all addressed; full gates/race clean |
 | benchmark evidence | `BenchmarkCodeLineTokens1MB`: 23.97 ms/op, 13.87 MB/op, 68,396 allocs/op; cache reuse `BenchmarkCodeTokenCacheReuse1MB`: 2.78 ms/op, 1.65 MB/op, 2 allocs/op (Ryzen 5 5600, -benchtime=3x) |
-| remaining limits | soft-wrap quote border first-row only (MyGo); raw HTML/details/HTML images and sup/sub baseline stay source; image same-size same-mtime rewrite stays cached; `statFile` per local image per Apply; M3 incremental parse deferred; real-window manual matrix not run |
+| remaining limits | soft-wrap quote border first-row only (MyGo); raw HTML/details/HTML images and sup/sub baseline stay source; image same-size same-mtime rewrites and UI-thread stat resolved in ADR 0026; M3 incremental parse deferred; real-window manual matrix not run |
 
 ## Deferred cleanup batch 1 (ADR 0023, docs/issues/0009)
 
@@ -385,7 +387,7 @@ GitHub Issue not created.
 | tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
 | multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
 | standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
-| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid clickable nodes/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025) |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid clickable nodes/EOF fence, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025; image content revalidation/off-UI stat landed in ADR 0026) |
 
 ## Mermaid interaction (ADR 0024, docs/issues/0010)
 
@@ -416,6 +418,19 @@ clean, merged into local `main` as merge commit `3737770`. GitHub Issue not crea
 | shared content width | done — `editorContentWidth` mirrors MyGo block width (editor width − TextX − 10 DIP track − 4 DIP inset) and is used by table/image/Mermaid fit; fixes the 38 DIP overshoot that produced a spurious table scrollbar |
 | docs/evidence | done — ADR 0025; refreshed `table-interaction.png` plus new `table-horizontal-scroll.png` |
 | remaining limits | widths keyed by table first line (reset on line shift/column-count change); custom widths are session-only; header drag/resize handles are omitted while that header cell is active; horizontal scrollbar is MyGo's overlay bar |
+## Image revalidation batch (ADR 0026, docs/issues/0012)
+
+Status: implemented on `feat/image-revalidation`, all gates and focused race clean, merged
+into local `main`. GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| no UI-thread file I/O | done — `bitmap` only resolves the cached target key and updates/read entry under lock; stat/read/hash/decode all run on the image worker; injectable `stat` hook proves the UI path never stats; `TestImageStatRunsOffTheUICallPath` |
+| coalesced rechecks | done — existing entries return cached snapshot immediately and queue at most one recheck (`entry.checking`); request-driven, no timers/watcher; `WaitImages` waits for queued/in-flight work |
+| stamp changes reload | done — worker stats; changed size/mtime/existence or missing->recreated reads, hashes and decodes; missing->failed->ready lifecycle covered by `TestImageFileChangeReloads` |
+| same-size/same-mtime content check | done — after `recheckEvery` (default 2s, injectable clock) the worker re-reads and SHA-256 hashes bytes; different digest decodes and reloads, identical digest updates stamp/digest/hashedAt without re-decoding; `TestImageCacheRevalidatesSameSizeSameMtime`, `TestImageRecheckSwapsBitmapAfterContentChange` |
+| refresh discipline | done — worker applies results only for the current entry generation and posts a refresh only when state or bitmap pointer changed; stamp-only/unchanged rechecks cause no frame loop |
+| docs/limits | done — ADR 0026; request-driven rechecks mean an idle window does not poll and rewrites are observed on the next request after cooldown; large visible images are re-read/hashed periodically on the worker; data URLs never recheck |
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -443,13 +458,12 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Deferred cleanup batch 1, kernel completion, Mermaid interaction and the table drag/scroll batch
-are merged into local `main`; all automated gates pass. Next steps:
+Deferred cleanup batch 1, kernel completion, Mermaid interaction, table drag/scroll and image
+revalidation are merged into local `main`; all automated gates pass. Next steps:
 
 - Continue deferred cleanup batch 2: Math/raw HTML details/centering/sup-sub, Mermaid clickable
-  nodes and EOF fence, image content revalidation off the UI thread, MyGo soft-wrap quote border
-  (upstream change), and full-UI CI with a display/GL stack. Keep each in a bounded branch with
-  tests/docs.
+  nodes and EOF fence, MyGo soft-wrap quote border (upstream change), and full-UI CI with a
+  display/GL stack. Keep each in a bounded branch with tests/docs.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
   of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
@@ -485,12 +499,14 @@ are merged into local `main`; all automated gates pass. Next steps:
   bullet/box to the whole-line marker. Definition detection on list-item first lines and nested
   empty quote reveal are resolved by ADR 0022.
 - **K2a block image limits** (non-blocking): inline images mixed with text and images in
-  headings or table cells stay source; reference-style images are promoted like inline ones; a
-  same-size rewrite that preserves mtime keeps the cached bitmap; `statFile` runs per local
-  image per Apply; the cache is process-lifetime but reloads on stamp changes; source images
-  are bounded to 16384 px per side / 64 Mi pixels and decoded at a 4096 px max side. Percent
-  paths, narrow-window fit, title tooltips, linked image open, quote/list/task block images and
-  overwritten/deleted file reload are implemented (ADR 0022).
+  headings or table cells stay source; reference-style images are promoted like inline ones;
+  source images are bounded to 16384 px per side / 64 Mi pixels and decoded at a 4096 px max
+  side. Percent paths, narrow-window fit, title tooltips, linked image open, quote/list/task
+  block images, overwritten/deleted reload, off-UI stat and same-size/same-mtime content
+  revalidation are implemented (ADR 0022/0023/0025/0026). Revalidation is request-driven: a
+  same-size/same-mtime rewrite is noticed on a later request after the 2s recheck interval;
+  large visible images are re-read and hashed periodically on the worker; the cache is
+  process-lifetime keyed by resolved path/data digest.
 - **K2b HTML limits** (non-blocking): `<sup>/<sub>` sit on the baseline; raw HTML blocks
   (`div`, `details`) stay source (no centering/folding); inline `br`/`hr`/`input`/media stay
   source; optional-end elements can extend the source-only context; table-cell entities stay
@@ -523,8 +539,8 @@ are merged into local `main`; all automated gates pass. Next steps:
   / 68k allocs per 1 MB Go code on Ryzen 5 5600; reuse measured ~2.78 ms / 1.65 MB / 2 allocs.
 - **Kernel completion limits** (ADR 0022): Cmd/Ctrl+Enter refuses structural markers and hidden
   blocks; multi-line setext titles only open after the block (not split in two); open fences are
-  closed before the paragraph; image same-size same-mtime rewrites and UI-thread `statFile`
-  remain documented; heading slugs follow GitHub-style lowercase/percent/duplicate rules.
+  closed before the paragraph; image same-size same-mtime revalidation and off-UI stat are now
+  handled by ADR 0026; heading slugs follow GitHub-style lowercase/percent/duplicate rules.
 - **M5 Mermaid limits** (ADR 0018/0024): a fence whose closing fence is the file's last byte
   with no trailing newline stays source-only; clickable nodes are not implemented; wide diagrams
   now fit the editor column on narrow windows and tall diagrams clamp to 55% of the viewport;

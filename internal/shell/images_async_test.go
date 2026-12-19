@@ -335,3 +335,61 @@ func TestImageDecodeCoalescesOneRefresh(t *testing.T) {
 		t.Fatalf("the refresh changed the source to %q", got)
 	}
 }
+
+// A local image's stat runs on the worker, never on the UI thread: Apply
+// returns while the worker is held in stat, and the picture appears once it
+// resumes.
+func TestImageStatRunsOffTheUICallPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), testPNG(t, 80, 40), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const src = "text\n\n![a](pic.png)\n"
+	a := New(document.New(filepath.Join(dir, "note.md"), src))
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() {
+		once.Do(func() { close(release) })
+	}
+	t.Cleanup(unblock)
+	a.images.stat = func(path string) fileStamp {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return statFile(path)
+	}
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	uiDone := make(chan struct{})
+	go func() {
+		a.State().Select(len(src), len(src))
+		a.Apply()
+		close(uiDone)
+	}()
+	select {
+	case <-uiDone:
+	case <-time.After(5 * time.Second):
+		unblock()
+		<-uiDone
+		t.Fatal("Apply blocked on a file stat on the UI thread")
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker never stat-ed the image")
+	}
+	if block := imageBlockFor(t, a, 2); block.Height != imagePlaceholderHeight {
+		t.Fatalf("block height %v while stat is held, want placeholder %d", block.Height, imagePlaceholderHeight)
+	}
+	unblock()
+	a.WaitImages()
+	tr.Frame()
+	loaded := imageBlockFor(t, a, 2)
+	if want := float32(40 + 2*imagePadY); loaded.Height != want {
+		t.Fatalf("loaded block height %v, want %v", loaded.Height, want)
+	}
+}

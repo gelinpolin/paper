@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -53,13 +54,24 @@ func statFile(path string) fileStamp {
 }
 
 // imageEntry is the loader's cache entry for one resolved identity. For a
-// local file, stamp is the stat of the file the entry was made from; a
-// different stamp means the file was rewritten and the entry is stale.
+// local file, stamp is the stat the entry was last validated against and
+// digest is the SHA-256 of the bytes that produced the bitmap. A different
+// stamp reloads immediately; a same-size/same-mtime rewrite is caught when
+// the periodic content check re-reads the digest. All file I/O runs on the
+// worker, never on the UI thread.
 type imageEntry struct {
-	state  imageStatus
-	bitmap *ui.Bitmap
-	stamp  fileStamp
-	gen    uint64
+	state     imageStatus
+	bitmap    *ui.Bitmap
+	stamp     fileStamp
+	digest    [32]byte
+	hasDigest bool
+	// hashedAt is when the file bytes were last read and hashed; the
+	// recheck interval schedules a content check after it elapses.
+	hashedAt time.Time
+	// checking is true while a recheck job is queued or running for this
+	// entry, so multiple frames do not pile up duplicate file checks.
+	checking bool
+	gen      uint64
 }
 
 // imageJob is one read-and-decode asked of the worker. Results are applied
@@ -69,6 +81,27 @@ type imageJob struct {
 	key  string
 	read func() ([]byte, error)
 	gen  uint64
+	// Recheck jobs validate an existing entry instead of loading a new one.
+	// oldStamp/oldDigest describe what the entry held when the job was queued;
+	// checkContent makes the worker re-read and hash even when stamp matches.
+	recheck      bool
+	oldStamp     fileStamp
+	oldDigest    [32]byte
+	hasDigest    bool
+	checkContent bool
+}
+
+// imageJobResult is what the worker found for one job. keep means the bytes
+// are the same as the cached entry's, so the old bitmap/status stay and only
+// the validation timestamps change.
+type imageJobResult struct {
+	status    imageStatus
+	bitmap    *ui.Bitmap
+	stamp     fileStamp
+	digest    [32]byte
+	hasDigest bool
+	hashed    bool
+	keep      bool
 }
 
 // imageTargetRef is one destination resolved once: its cache identity and the
@@ -105,6 +138,14 @@ type imageLoader struct {
 	// app, and a test's own function to count or hold decodes.
 	decode func([]byte) (*ui.Bitmap, error)
 	gen    uint64 // the last generation handed to an entry or job
+	// recheckEvery is how often a ready file image's bytes are re-read and
+	// hashed even when size and mtime did not change (default 2s). now is
+	// injectable so tests can advance the validation clock without sleeping.
+	recheckEvery time.Duration
+	now          func() time.Time
+	// stat reads a file's stamp on the worker; injectable to prove the UI
+	// path never stats a file.
+	stat func(string) fileStamp
 }
 
 func newImageLoader() *imageLoader {
@@ -116,6 +157,9 @@ func newImageLoader() *imageLoader {
 		decode: func(data []byte) (*ui.Bitmap, error) {
 			return ui.DecodeBitmapScaled(data, imageDecodeMaxSide)
 		},
+		recheckEvery: 2 * time.Second,
+		now:          time.Now,
+		stat:         statFile,
 	}
 	l.cond = sync.NewCond(&l.mu)
 	return l
@@ -130,8 +174,10 @@ func (l *imageLoader) setPost(fn func()) {
 }
 
 // bitmap returns the cache's answer for a destination, asking for it the first
-// time. The request never blocks: a frame reading a loading image draws the
-// placeholder and the worker's post brings it back when the bitmap is ready.
+// time. The request never blocks and never touches the filesystem: a frame
+// reading a loading image draws the placeholder, and an existing entry returns
+// its cached picture while a background recheck validates the file. The
+// worker's post brings a changed picture back on the next frame.
 func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 	dest = strings.TrimSpace(dest)
 	target := l.target(docPath, dest)
@@ -139,16 +185,40 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 		return nil, imageUnsupported
 	}
 	key, read := target.key, target.read
-	file := ""
-	var stamp fileStamp
-	if strings.HasPrefix(key, "file:") {
-		file = strings.TrimPrefix(key, "file:")
-		stamp = statFile(file)
-	}
 	l.mu.Lock()
-	if e, ok := l.entries[key]; ok && (file == "" || e.stamp == stamp) {
+	if e, ok := l.entries[key]; ok {
 		bitmap, state := e.bitmap, e.state
+		enqueue := false
+		if e.state != imageLoading && !e.checking && !l.closed && strings.HasPrefix(key, "file:") {
+			now := l.now()
+			checkContent := l.recheckEvery <= 0 || now.Sub(e.hashedAt) >= l.recheckEvery
+			e.checking = true
+			hasDigest := e.state == imageReady && e.hasDigest
+			var oldDigest [32]byte
+			if hasDigest {
+				oldDigest = e.digest
+			}
+			l.queue = append(l.queue, imageJob{
+				key: key, read: read, gen: e.gen, recheck: true,
+				oldStamp: e.stamp, oldDigest: oldDigest, hasDigest: hasDigest,
+				checkContent: checkContent,
+			})
+			enqueue = true
+		}
+		start := enqueue && !l.started
+		if start {
+			l.started = true
+		}
 		l.mu.Unlock()
+		if enqueue {
+			if start {
+				go l.run()
+			}
+			select {
+			case l.wake <- struct{}{}:
+			default:
+			}
+		}
 		return bitmap, state
 	}
 	if l.closed {
@@ -156,7 +226,7 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 		return nil, imageFailed
 	}
 	l.gen++
-	l.entries[key] = &imageEntry{state: imageLoading, stamp: stamp, gen: l.gen}
+	l.entries[key] = &imageEntry{state: imageLoading, gen: l.gen}
 	l.queue = append(l.queue, imageJob{key: key, read: read, gen: l.gen})
 	start := !l.started
 	l.started = true
@@ -234,37 +304,87 @@ func (l *imageLoader) run() {
 			l.inflight++
 			l.mu.Unlock()
 
-			bitmap, err := l.decodeJob(job)
+			res := l.processJob(job)
 
 			l.mu.Lock()
+			changed := false
 			if e := l.entries[job.key]; e != nil && e.gen == job.gen {
-				if err == nil && bitmap != nil {
-					e.state, e.bitmap = imageReady, bitmap
+				e.checking = false
+				if res.keep {
+					if res.hashed {
+						e.stamp, e.digest, e.hasDigest = res.stamp, res.digest, true
+						e.hashedAt = l.now()
+					}
 				} else {
-					e.state = imageFailed
+					oldState, oldBitmap := e.state, e.bitmap
+					e.state, e.bitmap = res.status, res.bitmap
+					e.stamp = res.stamp
+					e.digest, e.hasDigest = res.digest, res.hasDigest
+					if res.hashed {
+						e.hashedAt = l.now()
+					}
+					changed = oldState != e.state || oldBitmap != e.bitmap
 				}
 			}
 			l.inflight--
 			l.cond.Broadcast()
 			l.mu.Unlock()
-			l.postRefresh()
+			if changed {
+				l.postRefresh()
+			}
 		}
 	}
 }
 
-// decodeJob reads the image's bytes and decodes them off the UI thread.
-// Source dimensions beyond the limits are refused from the header before a
-// full decode, and the default decoder scales the bitmap to imageDecodeMaxSide
-// so a very large picture does not retain full-size pixels.
-func (l *imageLoader) decodeJob(job imageJob) (*ui.Bitmap, error) {
+// processJob does all file I/O and hashing on the worker. For local files it
+// stats first, skips reading when the stamp matches and no content check is
+// due, and otherwise reads and hashes the bytes: a same-size/same-mtime
+// rewrite changes the digest and is decoded again. Source dimensions beyond
+// the limits are refused from the header before a full decode, and the default
+// decoder scales the bitmap to imageDecodeMaxSide so a very large picture does
+// not retain full-size pixels.
+func (l *imageLoader) processJob(job imageJob) imageJobResult {
+	if strings.HasPrefix(job.key, "file:") {
+		path := strings.TrimPrefix(job.key, "file:")
+		stamp := l.stat(path)
+		if !stamp.exists {
+			return imageJobResult{status: imageFailed, stamp: stamp}
+		}
+		if job.recheck && stamp == job.oldStamp && !job.checkContent {
+			return imageJobResult{keep: true}
+		}
+		data, err := job.read()
+		if err != nil {
+			return imageJobResult{status: imageFailed, stamp: stamp}
+		}
+		digest := sha256.Sum256(data)
+		if job.recheck && job.hasDigest && digest == job.oldDigest {
+			return imageJobResult{status: imageReady, stamp: stamp, digest: digest, hasDigest: true, hashed: true, keep: true}
+		}
+		bitmap, err := decodeImageData(l.decode, data)
+		if err != nil {
+			return imageJobResult{status: imageFailed, stamp: stamp, digest: digest, hasDigest: true, hashed: true}
+		}
+		return imageJobResult{status: imageReady, bitmap: bitmap, stamp: stamp, digest: digest, hasDigest: true, hashed: true}
+	}
 	data, err := job.read()
 	if err != nil {
-		return nil, err
+		return imageJobResult{status: imageFailed}
 	}
+	bitmap, err := decodeImageData(l.decode, data)
+	if err != nil {
+		return imageJobResult{status: imageFailed}
+	}
+	return imageJobResult{status: imageReady, bitmap: bitmap}
+}
+
+// decodeImageData checks the source header against the size limits before the
+// configured decoder turns the bytes into a bitmap.
+func decodeImageData(decode func([]byte) (*ui.Bitmap, error), data []byte) (*ui.Bitmap, error) {
 	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && !imageSourceSizeAllowed(cfg.Width, cfg.Height) {
 		return nil, errors.New("image source dimensions exceed limits")
 	}
-	return l.decode(data)
+	return decode(data)
 }
 
 // wait blocks until every image asked for so far has landed, successfully or
@@ -291,6 +411,7 @@ func (l *imageLoader) close() {
 		if e.state == imageLoading {
 			e.state = imageFailed
 		}
+		e.checking = false
 	}
 	close(l.done)
 	l.cond.Broadcast()

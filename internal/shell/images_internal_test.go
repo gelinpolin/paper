@@ -404,10 +404,10 @@ func TestImageLoaderClose(t *testing.T) {
 	}
 }
 
-// The file cache is keyed by existence, size and mtime. A same-size rewrite
-// that preserves mtime reuses the cached bitmap; changing the mtime reloads.
-// This pins the documented cache-validity boundary.
-func TestImageCacheSameSizeSameMtimeStaysCached(t *testing.T) {
+// The file cache validates a local image off the UI thread: a same-size,
+// same-mtime rewrite is caught after the recheck interval elapses and the
+// content digest changes; an unchanged-content touch does not decode again.
+func TestImageCacheRevalidatesSameSizeSameMtime(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pic.png")
 	dataA := testPNG(t, 30, 10)
@@ -440,6 +440,8 @@ func TestImageCacheSameSizeSameMtimeStaysCached(t *testing.T) {
 	}
 	const src = "![pic](pic.png)\n"
 	a := New(document.New(filepath.Join(dir, "note.md"), src))
+	now := time.Unix(1700000100, 0)
+	a.images.now = func() time.Time { return now }
 	var decodes atomic.Int64
 	orig := a.images.decode
 	a.images.decode = func(data []byte) (*ui.Bitmap, error) {
@@ -463,25 +465,119 @@ func TestImageCacheSameSizeSameMtimeStaysCached(t *testing.T) {
 	if err := os.Chtimes(path, fixed, fixed); err != nil {
 		t.Fatal(err)
 	}
+	// Within the recheck interval the cached bitmap is returned; the worker
+	// stats without decoding again.
 	a.Apply()
 	tr.Frame()
 	a.WaitImages()
 	tr.Frame()
 	if decodes.Load() != 1 {
-		t.Fatalf("same-size same-mtime rewrite reloaded: %d decodes, want 1", decodes.Load())
+		t.Fatalf("same-size same-mtime rewrite reloaded before recheck: %d decodes", decodes.Load())
 	}
+	// After the recheck interval the content is hashed on the worker, the
+	// different digest is decoded and the picture reloads.
+	now = now.Add(3 * time.Second)
+	a.Apply()
+	tr.Frame()
+	a.WaitImages()
+	tr.Frame()
+	tr.Frame()
+	if decodes.Load() != 2 {
+		t.Fatalf("same-size same-mtime rewrite did not revalidate: %d decodes, want 2", decodes.Load())
+	}
+	// Touching only the mtime with identical bytes updates the stamp without
+	// decoding the same content again.
 	later := fixed.Add(time.Second)
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(3 * time.Second)
 	a.Apply()
 	tr.Frame()
 	a.WaitImages()
 	tr.Frame()
 	if decodes.Load() != 2 {
-		t.Fatalf("mtime change did not reload: %d decodes, want 2", decodes.Load())
+		t.Fatalf("unchanged content with a new mtime re-decoded: %d decodes, want 2", decodes.Load())
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("reload changed source to %q", got)
+	}
+}
+
+// A direct loader check proves a request returns the cached bitmap at once
+// while the worker revalidates a changed same-size/same-mtime file.
+func TestImageRecheckSwapsBitmapAfterContentChange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pic.png")
+	dataA := testPNG(t, 12, 8)
+	if err := os.WriteFile(path, dataA, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixed := time.Unix(1700000000, 0)
+	if err := os.Chtimes(path, fixed, fixed); err != nil {
+		t.Fatal(err)
+	}
+	var dataB []byte
+	for _, c := range []color.RGBA{{220, 20, 20, 255}, {20, 220, 20, 255}, {20, 20, 220, 255}} {
+		img := image.NewRGBA(image.Rect(0, 0, 12, 8))
+		for y := 0; y < 8; y++ {
+			for x := 0; x < 12; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		if b.Len() == len(dataA) && !bytes.Equal(b.Bytes(), dataA) {
+			dataB = b.Bytes()
+			break
+		}
+	}
+	if dataB == nil {
+		t.Skip("could not build a different PNG of the same byte size")
+	}
+	l := newImageLoader()
+	defer l.close()
+	now := time.Unix(1700000100, 0)
+	l.now = func() time.Time { return now }
+	var decodes atomic.Int64
+	orig := l.decode
+	l.decode = func(data []byte) (*ui.Bitmap, error) {
+		decodes.Add(1)
+		return orig(data)
+	}
+	doc := filepath.Join(dir, "note.md")
+	key := "file:" + path
+	l.bitmap(doc, "pic.png")
+	l.wait()
+	first, st := cachedImage(l, key)
+	if st != imageReady || first == nil || decodes.Load() != 1 {
+		t.Fatalf("initial load state=%v bitmap=%v decodes=%d", st, first, decodes.Load())
+	}
+	if err := os.WriteFile(path, dataB, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, fixed, fixed); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(3 * time.Second)
+	got, st := l.bitmap(doc, "pic.png")
+	if st != imageReady || got != first {
+		t.Fatalf("request during recheck = %v, %v; want cached first bitmap", got, st)
+	}
+	l.wait()
+	second, st := cachedImage(l, key)
+	if st != imageReady || second == nil || second == first || decodes.Load() != 2 {
+		t.Fatalf("after recheck state=%v sameBitmap=%v decodes=%d", st, second == first, decodes.Load())
+	}
+	// A further recheck with the same content keeps the bitmap without a
+	// third decode.
+	now = now.Add(3 * time.Second)
+	l.bitmap(doc, "pic.png")
+	l.wait()
+	third, st := cachedImage(l, key)
+	if st != imageReady || third != second || decodes.Load() != 2 {
+		t.Fatalf("unchanged content recheck state=%v sameBitmap=%v decodes=%d", st, third == second, decodes.Load())
 	}
 }
