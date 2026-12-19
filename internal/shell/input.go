@@ -181,14 +181,29 @@ func (a *App) highlight(r markdown.Range) {
 		return
 	}
 	a.hoverLink.Set(r)
-	if r.End > r.Start {
-		a.st.TextBackgrounds = []editor.TextBackground{{
+	a.refreshTextBackgrounds()
+}
+
+// refreshTextBackgrounds derives the state's text fills from the paired
+// <mark> spans and the link under a held Cmd; a hover change never drops the
+// marks, and leaving the link leaves the marks in place.
+func (a *App) refreshTextBackgrounds() {
+	var bgs []editor.TextBackground
+	for _, r := range a.markRanges {
+		if r.End > r.Start {
+			bgs = append(bgs, editor.TextBackground{
+				Start: r.Start, End: r.End,
+				Color: s.RGBA(255, 214, 0, 0.35),
+			})
+		}
+	}
+	if r := a.hoverLink.Get(); r.End > r.Start {
+		bgs = append(bgs, editor.TextBackground{
 			Start: r.Start, End: r.End,
 			Color: s.Palette.Accent.Alpha(0.18),
-		}}
-	} else {
-		a.st.TextBackgrounds = nil
+		})
 	}
+	a.st.TextBackgrounds = bgs
 	a.st.Refresh()
 }
 

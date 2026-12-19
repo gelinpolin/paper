@@ -1,10 +1,12 @@
 package shell
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"image"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -111,7 +113,9 @@ func newImageLoader() *imageLoader {
 		targets: make(map[string]imageTargetRef),
 		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
-		decode:  ui.DecodeBitmap,
+		decode: func(data []byte) (*ui.Bitmap, error) {
+			return ui.DecodeBitmapScaled(data, imageDecodeMaxSide)
+		},
 	}
 	l.cond = sync.NewCond(&l.mu)
 	return l
@@ -249,10 +253,16 @@ func (l *imageLoader) run() {
 }
 
 // decodeJob reads the image's bytes and decodes them off the UI thread.
+// Source dimensions beyond the limits are refused from the header before a
+// full decode, and the default decoder scales the bitmap to imageDecodeMaxSide
+// so a very large picture does not retain full-size pixels.
 func (l *imageLoader) decodeJob(job imageJob) (*ui.Bitmap, error) {
 	data, err := job.read()
 	if err != nil {
 		return nil, err
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && !imageSourceSizeAllowed(cfg.Width, cfg.Height) {
+		return nil, errors.New("image source dimensions exceed limits")
 	}
 	return l.decode(data)
 }
@@ -368,6 +378,18 @@ func decodeDataURL(dest string) ([]byte, error) {
 	return base64.RawStdEncoding.DecodeString(payload)
 }
 
+// imageSourceSizeAllowed reports whether a source image's header dimensions
+// fit the decode limits.
+func imageSourceSizeAllowed(width, height int) bool {
+	if width <= 0 || height <= 0 {
+		return true // let the decoder report malformed dimensions
+	}
+	if width > imageMaxSourceSide || height > imageMaxSourceSide {
+		return false
+	}
+	return int64(width)*int64(height) <= imageMaxSourcePixels
+}
+
 // imageFit is the size a picture shows at: its own pixels in DIPs, narrowed to
 // imageMaxWidth but never widened, keeping its aspect ratio. A portrait stays
 // a portrait.
@@ -478,6 +500,12 @@ var (
 )
 
 const (
+	// imageDecodeMaxSide is the longest side of a decoded bitmap, pixels.
+	imageDecodeMaxSide = 4096
+	// imageMaxSourceSide and imageMaxSourcePixels bound the source header
+	// before decoding; larger pictures show the alt placeholder instead.
+	imageMaxSourceSide   = 16384
+	imageMaxSourcePixels = 64 << 20
 	// imageMaxWidth is the widest a block image shows, in DIPs: narrower than
 	// Typora's page so a picture keeps the text's margins.
 	imageMaxWidth = 640

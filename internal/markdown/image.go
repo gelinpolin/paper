@@ -50,10 +50,18 @@ func (d *Doc) blockImage(p *parser.Document, i int, b *parser.Block) {
 		return
 	}
 	lineStart := d.LineStart(first)
-	if b.Start < lineStart || b.Start > d.LineTextEnd(first) {
+	lineTextEnd := d.LineTextEnd(first)
+	prefixEnd := lineStart
+	if prefixes := quotePrefixes(d.src[lineStart:lineTextEnd]); len(prefixes) > 0 {
+		prefixEnd = lineStart + prefixes[len(prefixes)-1].End
+	}
+	if it, ok := d.ItemAt(first); ok && it.ContentStart > prefixEnd {
+		prefixEnd = it.ContentStart
+	}
+	if b.Start < prefixEnd || b.Start > lineTextEnd {
 		return
 	}
-	if !onlySpace(d.src[lineStart:b.Start]) {
+	if !onlySpace(d.src[prefixEnd:b.Start]) {
 		return
 	}
 	ins := p.Inlines(i)

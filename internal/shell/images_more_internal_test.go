@@ -113,3 +113,44 @@ func TestImageFileChangeReloads(t *testing.T) {
 		t.Fatalf("recreated size %dx%d, want 5x5", w, h)
 	}
 }
+
+func TestImageSourceSizeAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		w, h int
+		ok   bool
+	}{
+		{0, 0, true},
+		{640, 480, true},
+		{imageMaxSourceSide, 100, true},
+		{imageMaxSourceSide + 1, 100, false},
+		{100, imageMaxSourceSide + 1, false},
+		{10000, 10000, false}, // pixels over the limit
+	} {
+		if got := imageSourceSizeAllowed(tc.w, tc.h); got != tc.ok {
+			t.Errorf("imageSourceSizeAllowed(%d,%d) = %v, want %v", tc.w, tc.h, got, tc.ok)
+		}
+	}
+}
+
+func TestImageDecodeScalesLargeBitmap(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wide.png")
+	if err := os.WriteFile(path, testPNG(t, 5000, 2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := newImageLoader()
+	defer l.close()
+	doc := filepath.Join(dir, "note.md")
+	if _, st := l.bitmap(doc, "wide.png"); st != imageLoading {
+		t.Fatalf("state %v, want loading", st)
+	}
+	l.wait()
+	b, st := l.bitmap(doc, "wide.png")
+	if st != imageReady || b == nil {
+		t.Fatalf("state %v bitmap %v, want ready", st, b)
+	}
+	w, h := b.Size()
+	if w != imageDecodeMaxSide || h != 1 {
+		t.Fatalf("scaled bitmap %dx%d, want %dx1", w, h, imageDecodeMaxSide)
+	}
+}

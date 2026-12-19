@@ -96,14 +96,12 @@ func TestLinkedBlockImage(t *testing.T) {
 	}
 }
 
-// An image mixed with text, under a quote, behind a bullet or in a heading is
-// not a block in K2a: it stays source, and the projection hides nothing for it.
+// An image mixed with text, or in a heading or another inline construct, is
+// not a block: it stays source, and the projection hides nothing for it.
 func TestInlineImageStaysSource(t *testing.T) {
 	for _, src := range []string{
 		"see ![a](b) here\n",
 		"a\n![b](c)\n",
-		"> ![a](b)\n",
-		"- ![a](b)\n",
 		"# ![a](b)\n",
 		"[x ![a](b)](u)\n",
 	} {
@@ -111,6 +109,37 @@ func TestInlineImageStaysSource(t *testing.T) {
 		if len(res.Images) != 0 {
 			t.Fatalf("%q: %d descriptors", src, len(res.Images))
 		}
+	}
+}
+
+// A sole image inside a quote or list item is a block too: the line's prefix
+// hides with it and no quote bar or bullet overlaps the picture's replacement.
+func TestContainerBlockImages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"quote", "> ![a](b)\n"},
+		{"list", "- ![a](b)\n"},
+		{"quote list", "> - ![a](b)\n"},
+		{"task item", "- [ ] ![a](b)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := imagesOf(tc.src, projection.Selection{Anchor: len(tc.src), Head: len(tc.src)})
+			if len(res.Images) != 1 {
+				t.Fatalf("%d descriptors, want 1", len(res.Images))
+			}
+			if got := res.Images[0]; got.Start != 0 || got.End != len(tc.src) || got.Src != "b" {
+				t.Fatalf("descriptor %+v", got)
+			}
+			if len(res.QuoteBars) != 0 || len(res.TaskBoxes) != 0 {
+				t.Fatalf("container marks survive the picture: bars %+v boxes %+v", res.QuoteBars, res.TaskBoxes)
+			}
+			assertApart(t, res)
+			if markdown.Parse(tc.src).Src() != tc.src {
+				t.Fatal("source changed")
+			}
+		})
 	}
 }
 

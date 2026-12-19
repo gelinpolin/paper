@@ -155,3 +155,24 @@ func TestBlockImageTitleTooltip(t *testing.T) {
 		t.Fatalf("title tooltip did not appear: %q", tr.Texts())
 	}
 }
+
+func TestBlockImageInsideQuoteAndList(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 24, 12, color.RGBA{200, 120, 20, 255})
+	const src = "> ![quoted](pic.png)\n\n- ![listed](pic.png)\n"
+	a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+	st := a.State()
+	if len(st.Blocks()) != 2 {
+		t.Fatalf("blocks %+v, want both container images", st.Blocks())
+	}
+	if got := imageBlockOf(t, st, 0).Height; got != 12+2*8 {
+		t.Fatalf("quoted image height %v", got)
+	}
+	if got := imageBlockOf(t, st, 2).Height; got != 12+2*8 {
+		t.Fatalf("listed image height %v", got)
+	}
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("source changed to %q", got)
+	}
+}
