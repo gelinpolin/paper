@@ -29,6 +29,8 @@ go test ./internal/markdown ./internal/shell -run 'TestCode|TestFenced'
 go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem
 go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkCodeTokenCacheReuse1MB' -benchmem
 go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
+go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
+go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
 ```
@@ -49,6 +51,13 @@ block image percent paths/narrow fit/linked open/title tooltip/overwrite reload 
 same-mtime cache boundary, active-cell resize deferral, multi-line/list definitions, cached
 definitions text in table cells, cross-block `<mark>` pairing, quote muting excluding code,
 code backgrounds, nested empty quote reveal and prefixed comment copy.
+
+Deferred-cleanup batch 1 tests cover document source-version caching and shell parse reuse on
+selection-only Apply (edit fallback reparses; code tokens are not rebuilt), table row/column
+moves with active-cell follow and one undo, tall-table clamped height and inner wheel scrolling,
+Shift+click/drag multi-cell clearing and its undo, and standalone raw HTML `<img>` parsing,
+projection, height, tooltip and line reveal. `BenchmarkEnsureParsedUnchanged1MB` records the
+unchanged-source parse reuse cost (~360 ns/op, 0 allocs).
 
 The Mermaid preview tests use a fake engine for the cache/async/error cases, so a suite run pays
 the real Pele load once per real-renderer test: `TestMermaidRealRendererIntegration`,
@@ -87,7 +96,7 @@ and Windows when changing the shell, MyGo pin or platform code.
 | rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments, hard breaks, entities, links |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), bold, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
-| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
+| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |
 | find/replace | Cmd/Ctrl+F, Cmd/Ctrl+Alt+F (Ctrl+H fallback), next/previous, one replace, Replace All, Escape, one undo |
 | outline | Cmd/Ctrl+Shift+O and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
@@ -127,9 +136,11 @@ row are the current open manual pass; record results before closing #10–#13.
 - Closing the window cancels an in-flight diagram render and the worker closes the engine; the UI
   does not join a render, so a renderer that ignored its context could delay that close by its own
   deadline (the real renderer honors it).
-- Raw HTML blocks (`div`, `details`, HTML `img`) stay source; inline HTML tags
-  hide except tags whose effect cannot be drawn. `<mark>` spans paint a background and quote
-  text is muted (code lines excluded); `<sup>/<sub>` still sit on the baseline.
+- Raw HTML blocks (`div`, `details`) stay source; inline HTML tags hide except tags whose effect
+  cannot be drawn. A standalone single-line raw HTML `<img src alt title>` block renders as a
+  native block image (ADR 0023); inline or mixed HTML images remain source. `<mark>` spans paint
+  a background and quote text is muted (code lines excluded); `<sup>/<sub>` still sit on the
+  baseline.
 - A block image now decodes percent paths, fits narrow windows (capped at 640 DIPs, width
   refit deferred while a table cell is active), shows its title as a native tooltip, opens
   when linked, and reloads when file existence/size/mtime changes. Limits: a same-size rewrite
@@ -139,7 +150,13 @@ row are the current open manual pass; record results before closing #10–#13.
 - Kernel limits: Cmd/Ctrl+Enter is refused inside structural markers/hidden blocks; multi-line
   setext titles only open after the block; code tokenization is synchronous on a changed block
   (bounded LRU cache reuses unchanged blocks); heading slugs are lowercase/percent/duplicate
-  mapped.
+  mapped. Source snapshots and parsed docs/derived caches are reused while the source version is
+  unchanged (~360 ns/op); any edit still falls back to a full parse (stateful incremental parser
+  diffing deferred).
+- Table limits: row/column moves use the context menu (drag handles for reorder/resize and
+  horizontal inner scrolling remain deferred); tall-table vertical scrolling is capped at 10
+  estimated rows; multi-cell selection uses Shift+click or pointer drag with Delete/Backspace
+  clearing.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
 - The outline is session-only and its rows are visually indented; task names can

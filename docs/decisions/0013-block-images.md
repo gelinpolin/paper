@@ -168,3 +168,10 @@ when the picture (not just a marker) is replaced.
 - An image alone in a quote, list or task item paragraph is now a block candidate.
 - The "clipped, not scaled", "no title", "percent paths not decoded", "linked image does not
   open" and "overwritten file needs restart" limits above are resolved by this amendment.
+
+## Amendment (ADR 0023, 2026-12-19)
+
+A standalone raw HTML `<img src=... alt=... title=...>` block line is now parsed as a block
+image node with decoded attributes and drawn through this image pipeline (percent paths,
+tooltip, source-size limits, reload, line reveal). Inline HTML images mixed with text,
+empty-src, trailing-text and multi-line tags remain source.

@@ -96,3 +96,12 @@ MyGo `ui.TextInput` with its own text editing and IME, not a second document mod
   modifier keys, Cmd+B, stale hover, outline focus, paste breaks, inline cell rendering),
   `internal/shell/table_internal_test.go` (save flushes the field, active cell inline projection
   and faces) and the gated screenshot `docs/images/table-interaction.png`.
+
+## Amendment (ADR 0023, 2026-12-19)
+
+The interactive table now also supports row/column moves through the context menu's "Move"
+submenu (source-preserving line/column rewrites, active cell follows, one undo step), bounded
+inner scrolling for tall tables (280 DIP grid viewport with shell wheel handling over the table),
+and Shift+click / pointer-drag multi-cell selection cleared with Delete/Backspace as one undo
+step (`editing.ClearTableCells`). Drag handles for reorder/resize, horizontal inner scroll and
+a main-editor selection strictly inside a table still reveal source.

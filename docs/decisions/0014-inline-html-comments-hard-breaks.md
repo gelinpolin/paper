@@ -198,3 +198,9 @@ hiding them would lose content the native UI cannot draw.
 - Rendered copy keeps a prefixed block comment's newline so the prefix and next line do not join.
 - Remaining: `<sup>/<sub>` still sit on the baseline; raw HTML blocks/details/HTML images stay
   source as decided above.
+
+## Amendment (ADR 0023, 2026-12-19)
+
+A single-line raw HTML block that is exactly one `<img>` tag is now a native block image
+(ADR 0023) rather than staying source. Inline or mixed HTML image tags, `<details>`, `<div>`
+and the `<sup>/<sub>` baseline limit are unchanged.
