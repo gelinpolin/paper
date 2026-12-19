@@ -52,6 +52,24 @@ func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 	if IsMermaidLanguage(b.Language()) {
 		code = p.Lines(i)
 	}
+	// Record where each content line's code starts in the source, so the
+	// shell can tokenize the source slice without copying code bytes into
+	// the node. Lines the parser padded or otherwise cannot map exactly to
+	// the source leave the whole block unhighlighted rather than misaligned.
+	var codeLines []int
+	if n := p.LineCount(i); n > 0 {
+		starts := make([]int, 0, n)
+		for k := 0; k < n; k++ {
+			line, off := p.Line(i, k)
+			end := off + len(line)
+			if off < 0 || end > len(d.src) || d.src[off:end] != line {
+				starts = nil
+				break
+			}
+			starts = append(starts, off)
+		}
+		codeLines = starts
+	}
 	d.nodes = append(d.nodes, Node{
 		Kind:       CodeBlock,
 		Start:      b.Start,
@@ -60,6 +78,7 @@ func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 		InnerEnd:   innerEnd,
 		Lang:       b.Language(),
 		Code:       code,
+		CodeLines:  codeLines,
 		Open:       b.Open,
 		Markers:    markers,
 		Line:       first,
