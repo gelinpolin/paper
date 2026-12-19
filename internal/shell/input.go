@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -76,6 +78,14 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 	}
 	switch ev.Kind {
+	case editor.InputText:
+		if strings.HasSuffix(ev.Text, ":") && a.cell == nil && a.parsed != nil &&
+			len(a.st.Selections()) == 1 && !a.inCodeRange(a.st.Cursor()) {
+			if sel, ok := editing.InsertEmojiForInput(a.doc.Buffer(), a.st.Selection(), ev.Text); ok {
+				a.st.SetSelections(sel)
+				return true
+			}
+		}
 	case editor.InputCommand:
 		// The edit menu's Copy, as opposed to the Cmd+C key.
 		if ev.Text == "copy" {
@@ -103,6 +113,20 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			case ui.Shift:
 				return a.indentList(-1)
 			}
+		}
+	}
+	return false
+}
+
+// inCodeRange reports whether off lies inside a fenced code block or an
+// inline code span, where emoji shortcodes stay literal source.
+func (a *App) inCodeRange(off int) bool {
+	if a.parsed == nil {
+		return false
+	}
+	for _, n := range a.parsed.Nodes() {
+		if (n.Kind == markdown.CodeBlock || n.Kind == markdown.Code) && off >= n.Start && off <= n.End {
+			return true
 		}
 	}
 	return false
