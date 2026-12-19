@@ -28,3 +28,18 @@ func BenchmarkCodeLineTokens1MB(b *testing.B) {
 		codeLineTokens(doc)
 	}
 }
+
+// The App reuses the block cache across parses; this measures the hash lookup
+// and per-line mapping cost paid on subsequent Apply calls.
+func BenchmarkCodeTokenCacheReuse1MB(b *testing.B) {
+	doc := highlightBenchDoc()
+	var c codeTokenCache
+	if c.lines(doc) == nil {
+		b.Fatal("no tokens")
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		c.lines(doc)
+	}
+}

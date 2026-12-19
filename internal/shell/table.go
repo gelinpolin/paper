@@ -72,7 +72,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 							var spans []ui.Span
 							if cl, ok := t.Cell(r, c); ok {
 								display = cellDisplay(a.parsed, a.doc.Src(), cl)
-								spans = cellSpans(a.doc.Src()[cl.Start:cl.End])
+								spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
 							}
 							role := ui.RoleCell
 							if r == 0 && t.Header {
@@ -255,8 +255,20 @@ func cellEscapeReplacements(text string) []editor.Replacement {
 // inline HTML parse as they do in a table cell. Offsets are mapped back to the
 // local text and runs are split per line.
 func cellProjection(text string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run) {
+	return cellProjectionWithDefs(text, "", sels)
+}
+
+// cellProjectionWithDefs is cellProjection with the document's reference
+// definitions appended past a blank line, so a [text][ref] in a cell resolves
+// and renders as the main editor shows it. Definitions lie after the cell's
+// lines; their ranges map past the end of the local text and are skipped.
+func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run) {
 	synth, starts, synthStarts := cellSynthetic(text)
-	doc := markdown.Parse(synth)
+	parseSrc := synth
+	if defs != "" {
+		parseSrc += "\n\n" + defs
+	}
+	doc := markdown.Parse(parseSrc)
 	shifted := make([]projection.Selection, len(sels))
 	for i, s := range sels {
 		// A caret resting at the cell's start or end (where activation puts
@@ -318,7 +330,7 @@ func (a *App) syncCellEditor(st *editor.State) {
 	for _, sel := range sels {
 		ps = append(ps, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	rs, runs := cellProjection(text, ps)
+	rs, runs := cellProjectionWithDefs(text, a.defsText, ps)
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
@@ -342,7 +354,11 @@ func cellRunStyle(kind markdown.Kind) s.Attr {
 // The source stays authoritative; projection replacements hide markers and
 // resolve entities, and runs style bold, italic and code content.
 func cellSpans(text string) []ui.Span {
-	rs, lines := cellProjection(text, nil)
+	return cellSpansWithDefs(text, "")
+}
+
+func cellSpansWithDefs(text, defs string) []ui.Span {
+	rs, lines := cellProjectionWithDefs(text, defs, nil)
 	var runs []projection.Run
 	if len(lines) > 0 {
 		runs = lines[0]
@@ -1080,6 +1096,7 @@ func (a *App) reparseDerived() {
 	doc := markdown.Parse(a.doc.Src())
 	a.parsed = doc
 	a.outline.Set(doc.Outline())
+	a.defsText = doc.DefinitionsText()
 }
 
 // tableTab moves to the next or previous cell, wrapping across rows. Tab on

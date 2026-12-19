@@ -78,8 +78,19 @@ type App struct {
 	parsed *markdown.Doc
 	runs   [][]projection.Run
 	// codeTokens holds, per source line, the syntax tokens of a fenced code
-	// block whose language MyGo's tokenizers know; nil lines keep runs.
+	// block whose language MyGo's tokenizers know; nil lines keep runs. The
+	// cache reuses token lists for blocks whose language, prefixes and text
+	// did not change across parses.
 	codeTokens [][]editor.Token
+	codeCache  codeTokenCache
+	// markRanges are paired <mark> text spans; TextBackgrounds combines them
+	// with the link under a held Cmd.
+	markRanges []markdown.Range
+	// defsText is DefinitionsText derived once per parse for table cells.
+	defsText string
+	// quoteLines are source lines inside a block quote whose plain text is
+	// drawn in the muted comment face; code block lines are excluded.
+	quoteLines []bool
 
 	// onSaved runs after a successful save, for the recovery copy to discard.
 	onSaved func()
@@ -325,6 +336,29 @@ func (a *App) Mount() {
 			return
 		}
 		editorHeight = height
+		if a.cell != nil {
+			// Rebuilding blocks would refocus the active cell view; leaving
+			// the cell applies the new height instead.
+			return
+		}
+		ui.Untrack(func() struct{} {
+			a.Apply()
+			a.editor.Relayout()
+			return struct{}{}
+		})
+	})
+	editorWidth := a.editor.Size().Get().Width
+	ui.Effect(func() {
+		width := a.editor.Size().Get().Width
+		if width == editorWidth {
+			return
+		}
+		editorWidth = width
+		if a.cell != nil {
+			// Rebuilding blocks would recreate and refocus the active cell
+			// view; leaving the cell applies the new width instead.
+			return
+		}
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()
@@ -360,9 +394,13 @@ func (a *App) outlineView() {
 							}
 							a.outlinePressed = ""
 							// The press chose the row already chosen: no
-							// choice changed, but the keyboard must still
-							// come back so typing continues.
+							// choice changed, so the selection effect does not
+							// run; scroll there again after a manual scroll
+							// and give the keyboard back so typing continues.
 							if a.mounted && a.outlineChosen.Peek() == id {
+								if line, err := strconv.Atoi(id); err == nil {
+									a.st.ScrollTo(line)
+								}
 								a.editor.Focus()
 							}
 						})
@@ -622,8 +660,29 @@ func (a *App) Apply() {
 	a.diagramHeights, a.diagramCodeHeights = heights, codeHeights
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
+	// Fenced code lines carry a subtle surface background, also for unknown
+	// languages; a Mermaid block is drawn as its own diagram instead.
+	mermaidLines := map[int]bool{}
+	for _, n := range doc.Nodes() {
+		if n.IsMermaid() && n.InnerEnd > n.InnerStart {
+			for line := doc.LineOf(n.InnerStart); line <= doc.LineOf(n.InnerEnd-1); line++ {
+				mermaidLines[line] = true
+			}
+		}
+	}
+	lineBgs := make([]editor.LineBackground, 0, len(res.Code))
+	for _, c := range res.Code {
+		if !(mermaidLines[c.First] && mermaidLines[c.Last]) {
+			lineBgs = append(lineBgs, editor.LineBackground{First: c.First, Last: c.Last, Color: s.Palette.Surface})
+		}
+	}
+	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
-	a.codeTokens = codeLineTokens(doc)
+	a.codeTokens = a.codeCache.lines(doc)
+	a.defsText = doc.DefinitionsText()
+	a.quoteLines = quoteTextLines(doc)
+	a.markRanges = doc.MarkRanges()
+	a.refreshTextBackgrounds()
 }
 
 // lineRuns splits runs that cross a line into per-line runs, relative to the
@@ -704,6 +763,14 @@ func (a *App) openLink(offset int) {
 // openURL hands an address to the system. It says nothing in the status bar:
 // opening a link is an action, not a command result worth leaving behind.
 func (a *App) openURL(dest string) {
+	if strings.HasPrefix(dest, "#") {
+		if a.parsed != nil {
+			if line, ok := a.parsed.AnchorLine(dest); ok {
+				a.st.ScrollTo(line)
+			}
+		}
+		return
+	}
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
 	}
@@ -881,6 +948,10 @@ func (f *faces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, 
 	if i < 0 {
 		return dst[:0], true
 	}
+	base := editor.TokenText
+	if i < len(f.a.quoteLines) && f.a.quoteLines[i] {
+		base = editor.TokenComment
+	}
 	if i < len(f.a.codeTokens) && f.a.codeTokens[i] != nil {
 		// Clamp to the text the editor asks about: if the frame read
 		// old derived tokens for a line that just changed, they must not
@@ -900,15 +971,71 @@ func (f *faces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, 
 		}
 		return dst, true
 	}
-	if i >= len(f.a.runs) {
+	if i >= len(f.a.runs) || len(f.a.runs[i]) == 0 {
+		if base != editor.TokenText && len(text) > 0 {
+			return append(dst[:0], editor.Token{End: len(text), Kind: base}), true
+		}
 		return dst[:0], true
 	}
-	return tokenRuns(dst[:0], text, f.a.runs[i]), true
+	return tokenRunsBase(dst[:0], text, f.a.runs[i], base), true
+}
+
+// quoteTextLines marks the source lines of block quotes whose plain text is
+// muted; code block lines are left out (syntax tokens or plain mono own them).
+func quoteTextLines(doc *markdown.Doc) []bool {
+	if doc == nil {
+		return nil
+	}
+	lines := lineCount(doc)
+	var out []bool
+	for _, n := range doc.Nodes() {
+		if n.Kind != markdown.Quote {
+			continue
+		}
+		first := doc.LineOf(n.Start)
+		last := doc.LineOf(max(n.Start, n.End-1))
+		for line := first; line <= last && line < lines; line++ {
+			if out == nil {
+				out = make([]bool, lines)
+			}
+			out[line] = true
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	for _, n := range doc.Nodes() {
+		if n.Kind != markdown.CodeBlock || len(n.Markers) == 0 {
+			continue
+		}
+		first := doc.LineOf(n.Markers[0].Start)
+		last := first
+		if len(n.Markers) > 1 {
+			last = doc.LineOf(n.Markers[len(n.Markers)-1].Start)
+		} else if n.InnerEnd > n.InnerStart {
+			last = doc.LineOf(min(n.InnerEnd-1, len(doc.Src())-1))
+		}
+		for line := first; line <= last && line < lines; line++ {
+			out[line] = false
+		}
+	}
+	for _, r := range doc.IndentedCodeRanges() {
+		first := doc.LineOf(r.Start)
+		last := doc.LineOf(max(r.Start, r.End-1))
+		for line := first; line <= last && line < lines; line++ {
+			out[line] = false
+		}
+	}
+	return out
 }
 
 // tokenRuns turns a line's runs into the editor's tokens: each token ends where
 // the next begins, and the gaps between runs are plain text.
 func tokenRuns(dst []editor.Token, text string, runs []projection.Run) []editor.Token {
+	return tokenRunsBase(dst, text, runs, editor.TokenText)
+}
+
+func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base editor.TokenKind) []editor.Token {
 	at := 0
 	for _, r := range runs {
 		start, end := max(0, min(r.Start, len(text))), max(0, min(r.End, len(text)))
@@ -916,13 +1043,13 @@ func tokenRuns(dst []editor.Token, text string, runs []projection.Run) []editor.
 			continue
 		}
 		if start > at {
-			dst = append(dst, editor.Token{End: start, Kind: editor.TokenText})
+			dst = append(dst, editor.Token{End: start, Kind: base})
 		}
 		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Kind)})
 		at = end
 	}
 	if at > 0 && at < len(text) {
-		dst = append(dst, editor.Token{End: len(text), Kind: editor.TokenText})
+		dst = append(dst, editor.Token{End: len(text), Kind: base})
 	}
 	return dst
 }

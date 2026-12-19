@@ -214,3 +214,61 @@ func TestCellSpansRenderInlineStyles(t *testing.T) {
 		t.Fatalf("inline faces missing: bold=%v italic=%v code=%v spans=%+v", bold, italic, code, spans)
 	}
 }
+
+// Resizing while a table cell holds the keyboard keeps the cell active and
+// defers the image width refit until the cell is left.
+func TestResizeLeavesActiveCellAndDefersImageWidth(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "wide.png"), testPNG(t, 1000, 200), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const src = "![wide](wide.png)\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+	a := New(document.New(filepath.Join(dir, "note.md"), src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	a.WaitImages()
+	tr.Frame()
+	tr.Frame()
+	height := func() float32 {
+		for _, b := range a.State().Blocks() {
+			if b.Line == 0 {
+				return b.Height
+			}
+		}
+		return 0
+	}
+	before := height()
+	if before <= 0 {
+		t.Fatalf("no image block before resize: %+v", a.State().Blocks())
+	}
+	a.beginCell(tableCursor{table: 0, row: 1, col: 0})
+	tr.Frame()
+	tr.Frame()
+	if a.cell == nil {
+		t.Fatal("cell did not become active")
+	}
+	tr.Resize(360, 700)
+	tr.Frame()
+	tr.Frame()
+	if a.cell == nil {
+		t.Fatal("resize ended the active cell")
+	}
+	if during := height(); during != before {
+		t.Fatalf("image block height changed while a cell is active: %v -> %v", before, during)
+	}
+	a.endCell(false)
+	tr.Frame()
+	tr.Frame()
+	if a.cell != nil {
+		t.Fatal("endCell left the cell active")
+	}
+	if after := height(); after >= before {
+		t.Fatalf("image block did not shrink after leaving the cell: %v -> %v", before, after)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("resize changed source to %q", got)
+	}
+}

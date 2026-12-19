@@ -164,3 +164,48 @@ func TestDefinitionAfterTable(t *testing.T) {
 		t.Fatalf("definition on line %d, want 4", def.Line)
 	}
 }
+
+func TestMultiLineDefinitionHidesAllLines(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		src     string
+		lastEnd int
+	}{
+		{"title next line", "[a]: /url\n  \"title\"\n\n[a]\n", 19},
+		{"destination next line", "[a]:\n  /url\n  \"title\"\n\n[a]\n", 21},
+		{"quoted continuation", "> [a]: /url\n>   \"title\"\n> [a]\n", 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			var def *markdown.Node
+			for i := range d.Nodes() {
+				if d.Nodes()[i].Kind == markdown.Definition {
+					def = &d.Nodes()[i]
+				}
+			}
+			if def == nil {
+				t.Fatalf("no definition in %q", tc.src)
+			}
+			if def.Start != 0 || def.End != tc.lastEnd {
+				t.Fatalf("definition span %d..%d, want 0..%d", def.Start, def.End, tc.lastEnd)
+			}
+			if len(def.Markers) != 1 || def.Markers[0].Start != 0 {
+				t.Fatalf("markers %+v", def.Markers)
+			}
+			res := projection.Build(d, nil, projection.RevealSpan)
+			if r, ok := hiddenAt(res, 0); !ok || r.End != def.Markers[0].End {
+				t.Fatalf("hidden range %+v, want through %d", r, def.Markers[0].End)
+			}
+			if got := d.Src(); got != tc.src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
+	}
+	// A line that only looks like a broken definition is ordinary text.
+	const invalid = "[a]: /url \"title\" trailing\n"
+	for _, n := range markdown.Parse(invalid).Nodes() {
+		if n.Kind == markdown.Definition {
+			t.Fatalf("invalid definition hidden at %d", n.Start)
+		}
+	}
+}

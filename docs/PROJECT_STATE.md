@@ -10,41 +10,33 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after fenced-code syntax highlighting was implemented on
-  `feat/code-syntax-highlighting`, independently reviewed with requested documentation/coverage
-  fixes addressed and final verifier approval (ADR 0021,
-  `docs/issues/0007-code-syntax-highlighting.md`). `main`
-  remains at `aa65726` (table interaction and M5a–M5c merged); M5d's real-window manual matrix
-  remains. Full `go test ./...`, `go test -race ./...` and the 1 MB code benchmark were run.
+- Last verified: 2026-12-19, after the kernel-completion branch resolved the documented
+  Markdown kernel limitations (ADR 0022, `docs/issues/0008-kernel-completion.md`), passed the
+  full automated validation and independent verifier review (Request changes addressed), and
+  was merged into local `main`. Real-window manual checks remain unverified.
 
 ## Current Status
 
-- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c; M5d real-window manual
-  checks remain.** M1/M2, M3, M4, the interactive table branch and M5a–M5c are merged into
-  `main`. Math remains deferred; the manual real-window matrix and a full-UI CI runner remain
-  open.
-- Active milestone: M5 — Mermaid preview (`internal/mermaid` Pele/goja renderer, native SVG block,
-  async cache and stacked interaction), tracked as
-  [#10](https://github.com/gelinpolin/paper/issues/10); M5d is the only open M5 slice.
-- GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (Mermaid M5d),
+- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c; kernel completion and
+  fenced-code syntax highlighting merged into local `main`.** M5d real-window manual checks
+  remain; Math stays deferred.
+- Active milestone: post-M5 kernel completion complete; M5d manual matrix and an optional
+  full-UI CI runner remain open.
+- GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
   [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown) remain open in
-  the tracker; their code is merged locally. No GitHub mutation was made by this session.
-  #1, #2 and #9 are closed; every earlier issue is closed.
-- Branches: `main` at `aa65726` contains `feat/table-interaction` (`05f1e5b`) and
-  `feat/mermaid-preview` (`14de404`, including `feat/mermaid-core` `5f8be88`).
-  `spike/mermaid-block` remains an unmerged spike branch. Active feature branch
-  `feat/code-syntax-highlighting` (from `aa65726`, docs `227ae01`, feature `3b3cf69`) adds
-  fenced-code syntax highlighting and awaits final review/merge. Local only: no push, PR or
-  remote merge.
-- Local Issue: `docs/issues/0007-code-syntax-highlighting.md` tracks syntax highlighting; it has
-  not been created on GitHub. GitHub issues #10–#13 remain open in the tracker (no mutation).
-- Working tree: clean on `feat/code-syntax-highlighting` after commits; `main` is unchanged.
-  The built `paper` binary is ignored.
-- Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free. M5 worktrees remain
-  on disk and were not modified after their commits.
-
+  the tracker; their code is merged locally. No GitHub mutation was made by this session. Local
+  issue `docs/issues/0008-kernel-completion.md` records the completion scope; it was not created
+  on GitHub.
+- Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview` and
+  `feat/code-syntax-highlighting` (`4c3f983`) plus the kernel-completion merge from
+  `feat/kernel-completion`. Local only: no push, PR or remote merge.
+- Local Issues: `docs/issues/0008-kernel-completion.md` and
+  `docs/issues/0007-code-syntax-highlighting.md` (both resolved locally; not created on GitHub).
+- Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
+  ignored.
+- Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
 ## What exists
 
 ```text
@@ -52,7 +44,7 @@ main.go                      the window, one file from os.Args
 internal/markdown/           MyGo parser → byte ranges, delimiters included; no MyGo type escapes
 internal/projection/         pure Build(doc, selections, mode) → hidden ranges + heading lines
 internal/document/           open/save/edit with per-line line endings; atomic save
-internal/editing/            ToggleEmphasis, copy filter and table edit builders as one undo step
+internal/editing/            emphasis, copy filter, list indent/table cells, emoji shortcodes and block splitting
 internal/mermaid/            Pele 1.13 in goja behind the backend-neutral Engine (ADR 0018)
 internal/shell/              the only package importing ui/style/editor.View
 internal/boundary/           a test that fails if that boundary is crossed
@@ -331,7 +323,9 @@ Status: implemented on `feat/table-interaction`; ADR 0019, active-cell editor in
 ## Code syntax highlighting (ADR 0021, docs/issues/0007)
 
 Status: implemented on `feat/code-syntax-highlighting`; independent verifier review requested
-changes, which were addressed, then approved; merge remains. GitHub Issue not created.
+changes, which were addressed, then approved; merged into local `main` via
+`feat/kernel-completion` (ADR 0022 extends it with a bounded token cache and code background).
+GitHub Issue not created.
 
 | Check | Status |
 |---|---|
@@ -346,11 +340,31 @@ changes, which were addressed, then approved; merge remains. GitHub Issue not cr
 | fixture corpus and fence lines stay uncolored | done (`TestCodeHighlightCorpus`) |
 | screenshot / benchmark | `docs/images/code-syntax-highlighting.png`; `BenchmarkCodeLineTokens1MB`: 26.5 ms, 13.87 MB, 68,393 allocs per 1 MB Go code (Ryzen 5 5600) |
 
-Limits: tokenization runs synchronously in `Apply` (including caret/selection `Apply`) with no
-persistent cache; unknown/indented/padded-tab blocks stay monospace plain; Mermaid keeps its
-preview; token colors are MyGo's default editor-theme `TokenKind` colors only (no custom
-themes/backgrounds or languages outside MyGo's `ui/syntax`); manual real-window light/dark
-visual check remains optional.
+Limits: tokenization runs synchronously on first build per changed block; ADR 0022 adds a
+bounded per-App LRU cache (64 entries / 32 MiB) that reuses unchanged/moved blocks across
+selection/caret `Apply`, plus a `Palette.Surface` code background (Mermaid excluded). Unknown/
+indented/padded-tab blocks stay monospace plain; Mermaid keeps its preview; token colors are
+MyGo's default editor-theme `TokenKind` colors only (no custom themes or languages outside
+MyGo's `ui/syntax`); manual real-window light/dark visual check remains optional.
+
+## Kernel completion (ADR 0022, docs/issues/0008)
+
+Status: implemented on `feat/kernel-completion`; independent verifier review returned Request
+changes, all findings were addressed and tested, and the branch was merged into local `main`.
+GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| bounded code-token cache | done — per-App `codeTokenCache` (64 entries / 32 MiB LRU, language + line prefixes + content SHA-256, offsets excluded, over-budget block not cached); reuse/invalidation/byte/LRU tests (`TestCodeTokenCacheReuseAndInvalidation`, `TestCodeTokenCacheBounded`, `TestCodeTokenCacheSingleBlockOverBudget`, `TestCodeTokenCacheByteBoundEvictsOldest`, `TestCodeTokenCacheLRUOrder`) |
+| safe Cmd/Ctrl+Enter block split | done — `editing.SplitBlock` handles paragraph/quote/list/task/ordered/ATX/setext/fenced/open fence, preserves container and heading prefixes, refuses structural markers, closes open fences before paragraph; shell consumes refused key; tests in `split_test.go` (editing + shell) |
+| emoji shortcodes | done — typed closing colon converts in prose, literal in code spans/fences; strict boundary tests before/after code and before fences (`TestEmojiShortcodeAtCodeBoundaries`); dead helpers removed |
+| heading anchors & outline | done — GitHub-style unique slugs with collision handling (`AnchorLine`), percent/CJK labels, internal `#fragment` scroll; repeat outline click scrolls again; tests `anchor_test.go`, `anchor_test.go` shell, `outline_test.go` |
+| block images | done — percent-decoded local paths, scaled decode 4096 + source limits 16384 px/64 Mi px, narrow-window fit, deferred width effect while a cell is active, linked-image open + pointer cursor only for links, title tooltips, file-stamp reload with generation guard, sole images in quote/list/task; tests images kernel/internal/async + table resize |
+| definitions & table refs | done — complete multi-line definitions, list/quote-nested definitions (`listItemContentStart`), cached `defsText`, cell projection resolves document references; tests definitions_text/table_refs/table_internal |
+| quote/mark/code styling | done — muted quote plain text via `faces.Tokens` base `TokenComment` (fenced/indented/open-fence code excluded), `<mark>` background combined with hover, code block surface background excluding Mermaid, nested empty quotes reveal, prefixed comment copy newline; tests quote_style/marks/code_background/projection nested |
+| regression review fixes | Critical Setext/marker split, Major open-fence close, Major emoji boundaries, Minor quote/mark/definitions/slug/container/image/cache/emoji items and review test gaps all addressed; full gates/race clean |
+| benchmark evidence | `BenchmarkCodeLineTokens1MB`: 23.97 ms/op, 13.87 MB/op, 68,396 allocs/op; cache reuse `BenchmarkCodeTokenCacheReuse1MB`: 2.78 ms/op, 1.65 MB/op, 2 allocs/op (Ryzen 5 5600, -benchtime=3x) |
+| remaining limits | soft-wrap quote border first-row only (MyGo); raw HTML/details/HTML images and sup/sub baseline stay source; image same-size same-mtime rewrite stays cached; `statFile` per local image per Apply; M3 incremental parse deferred; real-window manual matrix not run |
 
 ## M1e — copy filter (ADR 0007)
 
@@ -379,23 +393,17 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-The table-interaction and Mermaid preview branches are merged into local `main`;
-`feat/code-syntax-highlighting` is implemented and awaiting final review/merge. Issues #10–#13
-await owner review/closure on GitHub (no push or GitHub mutation was done). Next steps:
+Kernel completion and code highlighting are merged into local `main`; all automated gates pass.
+Next steps:
 
-- Review and merge `feat/code-syntax-highlighting` into `main` (owner approval), then optionally
-  run a real-window light/dark visual check of code colors; GitHub Issue for code highlighting
-  still needs owner approval if it should be created.
-- Run the M5d real-window checks on Linux, macOS and Windows: Mermaid CJK/IME inside the revealed
-  block, dark/light theme legibility, tall-diagram clamp and narrow-window letterboxing, real
-  pointer/click-shield and scroll behavior, Mermaid copy/paste, and the screen-reader names;
-  also check CJK IME inside an active table cell. Record results in `docs/TESTING.md` or an
-  issue comment. These cannot be verified headlessly here.
-- Once M5d is recorded, update/close #10–#13 as appropriate (requires owner approval).
-- Optional cleanup: remove merged worktrees/branches and the `/tmp/paper-*` pruned entries;
-  keep `spike/mermaid-block` unless its notes are archived.
+- Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
+  pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
+  of code highlighting and kernel polish; record results in `docs/TESTING.md` or an issue
+  comment. These cannot be verified headlessly here.
+- Optionally update/close GitHub #10–#13 as appropriate (requires owner approval; no GitHub
+  mutation was done by this session).
 - Later: Math remains deferred (ADR 0017); an optional full-UI CI runner with a display/GL stack;
-  re-check MyGo `v1.0.0` before any bump.
+  re-check MyGo `v1.0.0` before any pin bump. Clean up merged local branches/worktrees if desired.
 
 ## Blockers / Unknowns
 
@@ -414,41 +422,53 @@ await owner review/closure on GitHub (no push or GitHub mutation was done). Next
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
   only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
   no direct test.
-- **Deferred MyGo visual gaps** (owner-marked 2026-12-14, not blocking K2): (1) a soft-wrapped
-  quote line paints the border only on the source line's first row, because MyGo's `wrapIndent`
-  ignores replacement widths; (2) quote text cannot be muted `#777`, because `editor.Font` /
-  `LineStyle` carry no color. Both need a MyGo change/fork; see ROADMAP "Deferred" and ADR 0011;
-  pinned by `TestSoftWrappedQuoteBorderPinsMyGoLimit`.
-- **Markdown kernel K1 limits** (non-blocking): lazy lines and rules inside quotes have no bar; a
-  four-space `>` line inside a list item is literal content; a quote in a task item has no
-  continuation pad; a definition on a list item's first line is not detected; an item whose first
-  block is a fence/table loses its bullet/box to the whole-line marker.
-- **K2a image limits** (non-blocking): no title tooltip; narrow windows clip a wide picture instead
-  of re-fitting; inline images mixed with text and images in quotes/lists/headings/tables stay
-  source; reference-style images are promoted; percent-encoded paths are not decoded; the cache is
-  process-lifetime/destination-keyed; a linked picture does not open its link; full-size decode.
-- **K2b HTML limits** (non-blocking): no `<mark>` background or sup/sub baseline; raw HTML blocks
-  (`div`, `details`, HTML `img`) stay source, so no centering/folding/HTML images; inline
+- **Deferred MyGo visual gap** (soft-wrap quote border): a soft-wrapped quote line paints its
+  border only on the source line's first row because MyGo's `wrapIndent` ignores replacement
+  widths (pinned by `TestSoftWrappedQuoteBorderPinsMyGoLimit`, ADR 0011/0022). Quote plain text
+  is now muted through the `TokenComment` base token face; no MyGo fork is needed for that.
+- **Markdown kernel K1 limits** (non-blocking): lazy continuation lines and rules inside quotes
+  still have no bar; a four-space `>` line inside a list item is literal content; a quote starting
+  a task item has no continuation pad; an item whose first block is a fence/table loses its
+  bullet/box to the whole-line marker. Definition detection on list-item first lines and nested
+  empty quote reveal are resolved by ADR 0022.
+- **K2a block image limits** (non-blocking): inline images mixed with text and images in
+  headings or table cells stay source; reference-style images are promoted like inline ones; a
+  same-size rewrite that preserves mtime keeps the cached bitmap; `statFile` runs per local
+  image per Apply; the cache is process-lifetime but reloads on stamp changes; source images
+  are bounded to 16384 px per side / 64 Mi pixels and decoded at a 4096 px max side. Percent
+  paths, narrow-window fit, title tooltips, linked image open, quote/list/task block images and
+  overwritten/deleted file reload are implemented (ADR 0022).
+- **K2b HTML limits** (non-blocking): `<sup>/<sub>` sit on the baseline; raw HTML blocks
+  (`div`, `details`, HTML `img`) stay source (no centering/folding/HTML images); inline
   `br`/`hr`/`input`/media stay source; optional-end elements can extend the source-only context;
-  table-cell entities stay source at rest; rendered copy of a prefixed comment can join lines.
-- **M2 outline limits** (non-blocking): repeat-click within one showing does not scroll; line-keyed
-  selection after structural edits; session-only visibility; flat accessibility rows; hiding while
-  the find bar is open moves focus to the editor; very narrow widths elide the status texts.
+  table-cell entities stay source at rest. `<mark>` background painting and prefixed-comment copy
+  newline are implemented (ADR 0022).
+- **M2 outline limits** (non-blocking): rows are line-keyed so structural edits can move the
+  remembered highlight; visibility is session-only; accessibility rows stay flat; hiding while
+  the find bar is open focuses the editor; very narrow widths elide status text. Same-row
+  repeat click now scrolls via direct `ScrollTo` (ADR 0022).
 - **M3 parser/performance limits** (non-blocking): Parse allocates ~86 MB per 1 MB; incremental
-  parsing is deferred until the cache/version guard; multi-line reference definitions hide only
-  their first line; nested empty quotes can leave the outer bar in span mode; fuzz is not a
-  conformance oracle; benchmarks are machine-specific.
-- **Table interaction limits** (ADR 0019/0020): a cell's inline projection parses it in
-  isolation, so document-level reference definitions are not resolved while editing that cell;
-  no drag reorder/resize, multi-cell selection deletion, or inner scrolling; the toolbar is
-  always visible rather than hover-only; a main-editor selection strictly inside a table still
-  reveals source as the direct-editing fallback.
-- **Code syntax highlighting limits** (ADR 0021): languages come from MyGo `ui/syntax`
+  parsing is deferred until the cache/version guard; fuzz is not a conformance oracle;
+  benchmarks are machine-specific. Multi-line definitions, list-nested definitions, cached
+  `DefinitionsText` and nested empty quotes are resolved (ADR 0022); the shell has a bounded
+  code-token LRU cache.
+- **Table interaction limits** (ADR 0019/0020): no drag reorder/resize, multi-cell selection
+  deletion, or inner table scrolling; the toolbar is always visible (no hover-only handles); a
+  main-editor selection strictly inside a table still reveals source as the direct-editing
+  fallback. Document reference definitions now resolve in cell projection/display through the
+  cached `DefinitionsText` (ADR 0022).
+- **Code syntax highlighting limits** (ADR 0021/0022): languages come from MyGo `ui/syntax`
   (case-insensitive names/aliases); unknown, empty, Mermaid, indented and padded-tab blocks stay
-  plain monospace. Tokenization runs synchronously in `Apply` (~26.5 ms / 13.87 MB / 68,393
-  allocs for a 1 MB Go block on Ryzen 5 5600) with no persistent cache or incremental reuse, so
-  caret/selection Apply and large code blocks pay it again. Colors are MyGo's default editor
-  theme token colors; no code block background or custom theme.
+  plain monospace. Tokenization is synchronous on first build per changed block; a per-App
+  bounded LRU cache (64 entries / 32 MiB, keyed by language + line prefixes + content hash)
+  reuses unchanged/moved blocks across selection/caret `Apply`. Colors are MyGo's default editor
+  theme tokens; code lines get a `Palette.Surface` background (Mermaid excluded); no custom
+  themes or non-MyGo languages. Without a cache hit the first build measured ~24 ms / 13.87 MB
+  / 68k allocs per 1 MB Go code on Ryzen 5 5600; reuse measured ~2.78 ms / 1.65 MB / 2 allocs.
+- **Kernel completion limits** (ADR 0022): Cmd/Ctrl+Enter refuses structural markers and hidden
+  blocks; multi-line setext titles only open after the block (not split in two); open fences are
+  closed before the paragraph; image same-size same-mtime rewrites and UI-thread `statFile`
+  remain documented; heading slugs follow GitHub-style lowercase/percent/duplicate rules.
 - **M5 Mermaid limits** (ADR 0018): a fence whose closing fence is the file's last byte with no
   trailing newline stays source-only; no zoom/pan/full-screen or clickable nodes; wide diagrams
   letterbox in narrow windows and tall diagrams clamp to 55% of the viewport; the renderer cache

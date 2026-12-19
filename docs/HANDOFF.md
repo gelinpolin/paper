@@ -6,57 +6,61 @@
 ## Session
 
 - Date/time: 2026-12-19 (Asia/Shanghai)
-- Agent role: lead following the repository's team workflow — Issue Manager draft, Architect
-  design/ADR, Developer implementation and tests, independent verifier review and fix pass
+- Agent role: lead following the repository's team workflow — local issue draft, Architect ADR,
+  Developer implementation/tests, independent verifier review and fix pass
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `feat/code-syntax-highlighting` (from `main` at `aa65726`)
-- Related Issue / PR: `docs/issues/0007-code-syntax-highlighting.md` (local working issue;
-  GitHub Issue not created — needs owner approval); ADR 0021; related closed issue #7; no PR
+- Branch: `feat/kernel-completion` (from `4c3f983`, merged into local `main`)
+- Related Issue / PR: `docs/issues/0008-kernel-completion.md` (local; GitHub Issue not created),
+  ADR 0022; no PR, no push
 
 ## Outcome
 
-Fenced code blocks now show syntax highlighting through the pinned MyGo `ui/syntax` line
-tokenizers and the editor's default theme token colors. Markdown source remains the sole
-authoritative document; highlighting is derived state recomputed from the parse and never writes
-source bytes.
+The documented Markdown kernel limitations and polish items are implemented, verified and
+merged into local `main`. Markdown source remains the sole authoritative document; all new
+caches, anchors, marks, backgrounds, projections and image UI are derived and disposable.
 
-- `internal/markdown/markdown.go` adds `Node.CodeLines` and `internal/markdown/code.go`
-  records one source byte offset per fenced content line from the parser's `LineCount`/`Line`
-  segments (container prefixes and fence indentation stripped) without copying code bytes. A
-  block whose parser lines cannot map byte-for-byte (partly consumed tab padding) leaves the
-  offsets nil and stays plain.
-- `internal/shell/highlight.go` (`codeLineTokens`) resolves each fenced block's `Lang` through
-  `editor.LanguageNamed` (case-insensitive names/aliases), explicitly skips Mermaid, empty and
-  unknown languages, carries MyGo tokenizer state across content lines, shifts token ends by the
-  hidden container prefix into source-line byte offsets, covers the whole line and keeps fence
-  lines unoverridden.
-- `internal/shell/shell.go`: `App` stores derived `codeTokens` from the same parse in
-  `Apply`; `faces.Tokens` prefers code tokens, clamps their ends to the requested line text and
-  fills any tail as plain before falling back to `tokenRuns`. Code lines keep their monospace
-  `LineStyle`; token colors come from MyGo's `DefaultTheme` light/dark palettes. No new
-  dependency, no new MyGo import outside the shell boundary, no source writes.
-- Tests: `internal/markdown/code_lines_test.go` (offset mapping for plain/tilde/quote/list/
-  quote+list/blank/open fences, info string first word, padded-tab fallback);
-  `internal/shell/highlight_internal_test.go` (Go/Rust/Python/JS/TS/JSON/HTML/CSS/SQL/YAML/TOML/
-  Bash token kinds, aliases/case/unknown/Mermaid/indented/fence lines, multi-line state,
-  container prefixes and CJK/emoji byte offsets, blank-line override, open fence, malformed
-  UTF-8/NUL/long lines, CRLF/CR normalized snapshots with exact bytes, padded-tab fallback and
-  full fixture corpus); `internal/shell/highlight_test.go` (headless render color pixels vs
-  unknown language, language-change edit and undo restoring pixels/source, exact bytes for
-  Go/quote/list/CRLF, colors while revealed, gated screenshot);
-  `internal/shell/highlight_bench_test.go` (`BenchmarkCodeLineTokens1MB`); screenshot
-  `docs/images/code-syntax-highlighting.png`.
-- Independent verifier review found no blocking code defect; requested documentation/performance
-  records and noted hardening/test gaps. All were addressed and the verifier's re-review on HEAD
-  `dc05d1d` returned **Approve**: token-end clamping in
-  `faces.Tokens`, explicit Mermaid skip, dead nil branch removed, plus the missing edge tests,
-  benchmark and state/issue/ADR/ROADMAP/TESTING docs.
-- Docs concluded: ADR 0021, `docs/issues/0007-code-syntax-highlighting.md` (ACs marked done),
-  `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/TESTING.md`, this handoff, freed work lock.
+- **Code token cache:** per-App bounded `codeTokenCache` (64 entries / 32 MiB LRU; SHA-256 key
+  over language + each content line's prefix length + source bytes, offsets excluded; single
+  block over budget not cached). `faces.Tokens` still clamps cached slices and never mutates
+  them. Benchmark reuse ~2.8 ms vs ~24 ms for 1 MB Go code.
+- **Safe Cmd/Ctrl+Enter block splitting:** `internal/editing/split.go` rewritten around line
+  context: preserves paragraphs, quotes, list/task/ordered markers, ATX heading markers,
+  combined quote/list/heading prefixes, and setext headings; refuses carets inside structural
+  markers/closing hashes/underline/hidden blocks; closes unclosed fences (container continuation
+  indent) before opening a paragraph; code-block paragraphs keep quote/list container prefixes.
+  `internal/shell/input.go` consumes refused Cmd/Ctrl+Enter so the default newline cannot mutate
+  the source.
+- **Emoji shortcodes:** typed closing colon converts known shortcodes in prose and stays literal
+  in code spans/fences; `inCodeRange` uses strict containment so boundaries before/after code
+  convert; dead exported helpers removed.
+- **Heading anchors & outline:** `AnchorLine` GitHub-style slug with used-slug collision map
+  (including explicit suffix collisions), CJK/percent labels; shell `openURL` scrolls on
+  `#fragment`; outline repeat-click posts direct `ScrollTo`.
+- **Block images:** percent-decoded local paths; `DecodeBitmapScaled(4096)` + source header
+  limits (16384 px/side, 64 Mi pixels); narrow-window width fit with width effect deferred while
+  a table cell is active; linked images interactive/open URL and pointer only for links; title
+  `Tooltip`; file-stamp (exists/size/mtime UnixNano) reload with generation guard; sole images
+  in quote/list/task are blocks; stale comment fixed.
+- **Definitions/tables:** complete multi-line definitions with quote prefixes; list-nested
+  definitions detected via source-scanned item content start; `DefinitionsText` emits list
+  definitions; shell caches `defsText` once per parse for table cells.
+- **Marks/quote/code styling:** `MarkRanges` pairs only within the same block; mark
+  `TextBackgrounds` combine with hover; quote plain text uses `TokenComment` base tokens while
+  excluding fenced/indented/open-fence code; code lines get `Palette.Surface` background
+  (Mermaid excluded); nested empty quotes extend to descendants; prefixed block-comment copy
+  keeps its newline.
+- **Review fixes:** all verifier Request-changes findings were addressed with regression tests
+  (setext/markers, open fence close, emoji boundaries, quote code lines, cross-block marks,
+  list definitions, slug collision, container prefixes, image cache/cursor/comment, cached
+  definitions, dead emoji helpers, code cache byte/LRU/over-budget, active-cell resize,
+  same-size same-mtime image cache boundary). UI-thread `statFile` per local image per Apply and
+  same-size+same-mtime cache behavior are documented limits.
+- **Docs:** ADR 0022 created; ADR 0011/0013/0014/0015/0016/0021 amended; local issue 0008;
+  PROJECT_STATE / ROADMAP / TESTING / HANDOFF / WORK_LOCK updated.
 
 ## Evidence
 
-Commands executed on `feat/code-syntax-highlighting` after the review fixes:
+Commands executed in this session on `feat/kernel-completion` (after final code changes):
 
 - `gofmt -l .` -> no output
 - `go build ./...` -> ok
@@ -64,50 +68,48 @@ Commands executed on `feat/code-syntax-highlighting` after the review fixes:
 - `go mod tidy -diff` -> no output
 - `go test -count=1 ./...` -> all 10 packages ok (root, boundary, document, editing, markdown,
   markdowntest, mermaid, projection, recovery, shell)
-- `go test -race -count=1 ./...` -> all 10 packages ok
-- `go test -count=5 ./internal/markdown ./internal/shell -run 'TestCodeLines|TestCodeHighlight|TestCodeTokenKinds'` -> both ok
-- `go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem -benchtime=3x`
-  -> AMD Ryzen 5 5600: `26151531 ns/op`, `13874293 B/op`, `68398 allocs/op`
-- `PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot -v` ->
-  PASS; wrote `docs/images/code-syntax-highlighting.png` (900x700 RGB PNG, ~37 KB)
-- GitHub duplicate search (read-only): `gh issue list --repo gelinpolin/paper --state all` and
-  `gh pr list --state all` found no existing code-highlighting issue/PR; label `enhancement`
-  exists. No GitHub issue, push, PR or remote mutation was made.
-- Manual real-window light/dark visual check was NOT performed; headless render tests cover
-  colored pixels only.
+- `go test -race -count=1 ./internal/markdown ./internal/projection ./internal/shell ./internal/editing ./internal/document` -> all ok
+- `go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkCodeTokenCacheReuse1MB' -benchmem -benchtime=3x`
+  -> AMD Ryzen 5 5600: `BenchmarkCodeLineTokens1MB` 23,974,624 ns/op, 13,871,029 B/op, 68,396 allocs/op;
+  `BenchmarkCodeTokenCacheReuse1MB` 2,776,800 ns/op, 1,646,602 B/op, 2 allocs/op
+- `PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot -count=1 -v` -> PASS
+  (screenshot regenerated if changed)
+- Targeted tests run repeatedly for new split/emoji/quote/mark/definition/cache/table/image cases.
+- `git diff --check` -> clean
 
 ## Working Tree
 
-- Branch `feat/code-syntax-highlighting`; commits: `227ae01` (issue draft + ADR 0021 + lock),
-  `3b3cf69` (feature, tests, benchmark, screenshot), plus this docs commit. Tree clean after
-  the docs commit; `main` stays at `aa65726`; nothing pushed or merged.
-- Earlier branches/worktrees from the table/M5 integration remain untouched.
+- Branch `feat/kernel-completion`: commits `ce943b5` (cache), `3081032` (anchors), `1eaef48`
+  (emoji), `a50a3d3` (image polish), `487b4d4` (outline repeat), `f9cacc8` (split),
+  `89c727c` (image reload/title), `4397607` (table refs), `075ad74` (definitions/quote/copy),
+  `a0af742` (polish rendering), `113ce6c` (multi-line definitions text), plus the review-fix
+  docs commit. Merged into local `main` with `--no-ff`; `main` working tree clean; the built
+  `paper` binary is ignored. Nothing pushed; no remote mutation.
+- `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
 
-- ADR 0021: reuse MyGo `ui/syntax` through `editor` in the shell, `Node.CodeLines` offsets in
-  markdown, existing `faces` token pipeline, no new dependency and no duplicated code text in
-  nodes. Unknown/empty/Mermaid/indented/padded-tab blocks stay plain monospace; token colors are
-  limited to MyGo's default editor theme `TokenKind` palette; no custom themes, code block
-  backgrounds or non-MyGo languages.
-- Performance limit recorded in ADR 0021/PROJECT_STATE: tokenization is synchronous in `Apply`
-  for every recognized code block (including selection/caret `Apply`) with no persistent cache;
-  ~26 ms / 13.9 MB allocations / 68k allocs for ~1 MB of Go code in one fence on this machine.
-  Ordinary code blocks are proportionally cheaper; revisit with caching/incremental work if
-  large-code editing latency matters.
-- Manual real-window light/dark visual verification remains optional/pending; real-window M5d
-  matrix from the previous session is still open.
+- ADR 0022 records the cache, split safety, emoji, anchors, image and derived-rendering decisions
+  and the rejected alternatives (no UI-thread file hashing, no line-keyed cache, no marker
+  splits, no MyGo fork).
+- Remaining limits: image same-size+same-mtime rewrite stays cached; `statFile` runs per local
+  image per Apply; MyGo soft-wrap quote border only paints first row; raw HTML blocks/details/
+  HTML images and `<sup>/<sub>` baseline stay source; Math deferred; M3 incremental parse
+  deferred; table drag/reorder/resize/multi-cell deletion/inner scroll absent; real-window
+  manual matrix includes M5d Mermaid and kernel/code visual checks not run headlessly.
 
 ## Exact Next Action
 
-The independent review returned Approve; after the owner's approval merge the commits on
-`feat/code-syntax-highlighting` (ADR 0021 accepted + issue 0007) into `main`, run an optional real-window
-light/dark visual check, and only create the GitHub Issue if approved. The M5d manual matrix
-(including CJK IME and real-window checks) remains open for `main`.
+Kernel completion and code highlighting are merged into local `main`; automated gates are clean.
+The next actionable step is the owner-approved real-window manual matrix (M5d Mermaid CJK/IME,
+light/dark visuals, clamp/letterbox, pointer/click shield, copy/paste, screen-reader names, plus
+light/dark visual check of code highlighting, quote muting, mark backgrounds and image polish),
+recording results in `docs/TESTING.md`. GitHub #10–#13 remain open in the tracker; updating or
+closing them requires owner approval and no GitHub mutation was made.
 
 ## Work Lock
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `feat/code-syntax-highlighting` / `/home/nikki/Documents/go/paper`
-- Lock released? Yes (free)
+- Branch/worktree: `main` / `/home/nikki/Documents/go/paper`
+- Lock released? Yes (FREE)

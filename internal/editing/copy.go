@@ -42,6 +42,15 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 			continue
 		}
 		fill := renderedFill(doc, src, n)
+		if n.Kind == markdown.HTMLComment && n.Block && len(src) > 0 {
+			// A block comment after a list or quote prefix hides from the
+			// prefix to the line's newline; keep that newline so the
+			// rendered prefix does not join the next line into one.
+			lineStart := doc.LineStart(doc.LineOf(n.Start))
+			if n.Start > lineStart && n.End > 0 && (src[n.End-1] == '\n' || src[n.End-1] == '\r') {
+				fill = "\n"
+			}
+		}
 		for _, m := range n.Markers {
 			if m.Start < start || m.End > end {
 				continue // the selection cuts through this marker

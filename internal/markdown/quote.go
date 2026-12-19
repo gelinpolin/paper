@@ -88,6 +88,34 @@ func (d *Doc) quoteMarkers() {
 			d.nodes[q.node] = at
 		}
 	}
+	// Extend a quote's range through its nested descendants' markers. An
+	// empty outer quote's parser range ends at its own ">" and can stop
+	// before an empty inner quote; a caret on that inner quote must reveal
+	// the outer prefixes too. Quotes are in source order and descendants
+	// start after their parent, so walking backward extends inner ranges
+	// before their parents read them.
+	type span struct {
+		node, start, end int
+	}
+	var spans []span
+	for i, n := range d.nodes {
+		if n.Kind == Quote {
+			spans = append(spans, span{i, n.Start, n.End})
+		}
+	}
+	for i := len(spans) - 1; i >= 0; i-- {
+		end := spans[i].end
+		for j := i + 1; j < len(spans) && spans[j].start <= end; j++ {
+			if spans[j].end > end {
+				end = spans[j].end
+			}
+		}
+		if end > spans[i].end {
+			n := d.nodes[spans[i].node]
+			n.End = end
+			d.nodes[spans[i].node] = n
+		}
+	}
 }
 
 // hiddenLines reports the lines whose bytes a node's marker covers whole,

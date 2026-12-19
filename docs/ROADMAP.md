@@ -58,8 +58,9 @@ setext headings, thematic breaks) and the Typora-aligned quote/task pass
 (`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
 and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
 outline and find/replace slice is done (`docs/images/m2-outline.png`); raw HTML blocks stay source
-by design. Fenced-code syntax highlighting (ADR 0021, `docs/issues/0007`) is implemented on
-`feat/code-syntax-highlighting` and awaits final review/merge.
+by design. Fenced-code syntax highlighting (ADR 0021, `docs/issues/0007`) is merged into `main`, and the
+kernel-completion pass (ADR 0022, `docs/issues/0008-kernel-completion.md`) resolved the
+documented kernel limits and polish items.
 
 - [x] Block quotes and nested lists (K1).
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
@@ -71,13 +72,18 @@ by design. Fenced-code syntax highlighting (ADR 0021, `docs/issues/0007`) is imp
 - [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
 - [x] Find/replace and outline (M2 final slice).
 - [x] Code syntax highlighting for fenced code blocks through MyGo's syntax tokenizers and the
-      editor's theme token colors (ADR 0021; `feat/code-syntax-highlighting`, pending merge).
+      editor's theme token colors (ADR 0021; merged).
+- [x] Kernel completion: bounded code-token cache, safe Cmd/Ctrl+Enter block splitting, emoji
+      shortcodes, heading anchors/outline repeat click, block image reload/fit/percent/link/
+      title/container polish, multi-line/list definitions, cached table references, muted
+      quote / `<mark>` / code backgrounds, and review-driven regressions (ADR 0022).
 
 ## M3 — Parser and performance
 
 Status: Done — correctness/fuzz and benchmarks merged in `524b889` (2026-12-14); incremental
 parsing stays deferred (ADR 0016). The M4 audit covered projection/layout caches and stale
-async results (ADR 0017).
+async results (ADR 0017). Kernel completion (ADR 0022) added a bounded per-App code-token LRU
+cache and resolved multi-line/list definitions and nested empty quote reveal.
 
 - [x] Correctness corpus and fuzz/property tests.
 - [ ] Incremental parsing with conservative fallback (deferred; ADR 0016).
@@ -116,21 +122,20 @@ Exit condition: a fenced `mermaid` block previews as native SVG, reveals its exa
 editing, survives malformed input and stale async results, and leaves the Markdown buffer
 byte-identical when the document is unchanged.
 
-## Deferred — MyGo visual gaps (owner-marked 2026-12-14, not blocking K2)
+## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
-These are the two remaining differences from Typora. Both need a MyGo change, not an app-level
-workaround; the app-side behavior and tests are already in place.
+One remaining Typora difference needs a MyGo change, not an app-level workaround; the app-side
+behavior and tests are already in place.
 
 - **Soft-wrap quote indent.** MyGo 1.0's `wrapIndent` reads leading spaces of the displayed text;
   a replacement displays an object character, so wrapped quote rows start at the bar's column (or
   the line's left for an indented quote) and the border is painted only on the source line's first
-  row. Fix: let `wrapIndent` account for replacement widths (or expose a wrap-indent API). Pinned by
-  `TestSoftWrappedQuoteBorderPinsMyGoLimit`; ADR 0011.
-- **Quote text color.** MyGo's `editor.Font`/`LineStyle` has no color and tokens have no custom
-  color; Typora's muted `#777` quote text is therefore not reproducible without a MyGo color API.
-  ADR 0011.
+  row. Fix: let `wrapIndent` account for replacement widths (or expose a wrap-indent API). Pinned
+  by `TestSoftWrappedQuoteBorderPinsMyGoLimit`; ADR 0011/0022.
+- Quote text color was resolved in kernel completion (ADR 0022) through the existing
+  `TokenComment` token base in `faces.Tokens`; code lines are excluded from muting.
 
-Revisit when pinning a newer MyGo, taking a fork, or upstreaming the two changes.
+Revisit the wrap-indent gap when pinning a newer MyGo, taking a fork, or upstreaming it.
 
 ## Current execution rule
 

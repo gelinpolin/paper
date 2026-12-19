@@ -120,13 +120,14 @@ type Node struct {
 // Doc is Markdown parsed into nodes, with the line index a projection needs to
 // reveal what the caret is on.
 type Doc struct {
-	src    string
-	lines  []int // byte offset of each line's first byte
-	nodes  []Node
-	items  []Item
-	tables []Table
-	blocks []Range // every leaf block of the parse, for definition detection
-	quotes []quoteBlock
+	src      string
+	lines    []int // byte offset of each line's first byte
+	nodes    []Node
+	items    []Item
+	tables   []Table
+	blocks   []Range // every leaf block of the parse, for definition detection
+	quotes   []quoteBlock
+	indented []Range // indented code blocks, which have no Node
 }
 
 // Parse reads src. It never fails: an incomplete construct is simply not a
@@ -558,4 +559,45 @@ func (k Kind) String() string {
 		return "entity"
 	}
 	return "unknown"
+}
+
+// DefinitionsText returns the source lines of the document's reference
+// definitions (container quote prefixes stripped), one per line, for a
+// synthetic parse that must resolve the same references as the document.
+func (d *Doc) DefinitionsText() string {
+	if len(d.nodes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, n := range d.nodes {
+		if n.Kind != Definition {
+			continue
+		}
+		first := d.LineOf(n.Start)
+		last := d.LineOf(max(n.Start, n.End-1))
+		for line := first; line <= last; line++ {
+			start, end := d.LineStart(line), d.LineTextEnd(line)
+			if start < 0 || end > len(d.src) || start > end {
+				continue
+			}
+			content := start
+			if prefixes := quotePrefixes(d.src[start:end]); len(prefixes) > 0 {
+				content = start + prefixes[len(prefixes)-1].End
+			}
+			if line == first {
+				if it, ok := d.ItemAt(line); ok {
+					cs := listItemContentStart(d, it, end)
+					if cs >= content && cs <= end {
+						content = cs
+					}
+				}
+			}
+			if content < start || content > end {
+				continue
+			}
+			b.WriteString(d.src[content:end])
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }

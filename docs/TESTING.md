@@ -27,6 +27,8 @@ go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=30s
 go test ./internal/shell -run 'Mermaid|Diagram' -v
 go test ./internal/markdown ./internal/shell -run 'TestCode|TestFenced'
 go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem
+go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkCodeTokenCacheReuse1MB' -benchmem
+go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
 ```
@@ -37,6 +39,16 @@ container prefixes and CJK/emoji byte offsets, CRLF/CR normalized snapshots, mal
 open fences, reveal, language edit/undo, source fidelity and headless colored rendering. The
 benchmark records synchronous tokenization cost (`BenchmarkCodeLineTokens1MB`); it runs only on
 request.
+
+Kernel-completion tests cover the bounded code-token cache (reuse, invalidation, entry/byte
+bounds, single over-budget block, LRU order), safe Cmd/Ctrl+Enter splitting (paragraphs, quotes,
+lists/tasks/ordered items, ATX/setext headings, nested containers, open fences closing before
+paragraphs, refused structural markers, shell consumption of refused keys), emoji shortcode
+boundaries around code spans/fences, heading anchors and slug collisions, outline repeat click,
+block image percent paths/narrow fit/linked open/title tooltip/overwrite reload and same-size
+same-mtime cache boundary, active-cell resize deferral, multi-line/list definitions, cached
+definitions text in table cells, cross-block `<mark>` pairing, quote muting excluding code,
+code backgrounds, nested empty quote reveal and prefixed comment copy.
 
 The Mermaid preview tests use a fake engine for the cache/async/error cases, so a suite run pays
 the real Pele load once per real-renderer test: `TestMermaidRealRendererIntegration`,
@@ -116,9 +128,18 @@ row are the current open manual pass; record results before closing #10–#13.
   does not join a render, so a renderer that ignored its context could delay that close by its own
   deadline (the real renderer honors it).
 - Raw HTML blocks (`div`, `details`, HTML `img`) stay source; inline HTML tags
-  hide except tags whose effect cannot be drawn.
-- A block image has no title tooltip and a narrow window clips a wide picture;
-  the image cache is process-lifetime and destination-keyed.
+  hide except tags whose effect cannot be drawn. `<mark>` spans paint a background and quote
+  text is muted (code lines excluded); `<sup>/<sub>` still sit on the baseline.
+- A block image now decodes percent paths, fits narrow windows (capped at 640 DIPs, width
+  refit deferred while a table cell is active), shows its title as a native tooltip, opens
+  when linked, and reloads when file existence/size/mtime changes. Limits: a same-size rewrite
+  that preserves mtime keeps the cached bitmap; statFile runs per local image per Apply;
+  source headers over 16384 px side / 64 Mi pixels placehold; inline images mixed with text or
+  in headings/table cells stay source, reference-style images are promoted.
+- Kernel limits: Cmd/Ctrl+Enter is refused inside structural markers/hidden blocks; multi-line
+  setext titles only open after the block; code tokenization is synchronous on a changed block
+  (bounded LRU cache reuses unchanged blocks); heading slugs are lowercase/percent/duplicate
+  mapped.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
 - The outline is session-only and its rows are visually indented; task names can

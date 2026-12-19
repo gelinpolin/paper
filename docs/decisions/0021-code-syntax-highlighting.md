@@ -1,7 +1,8 @@
 # ADR 0021: Fenced Code Syntax Highlighting Through MyGo's Token Pipeline
 
 - Status: Accepted 2026-12-19; implemented on `feat/code-syntax-highlighting` (docs `227ae01`,
-  feature `3b3cf69`); independent verifier review approved; awaiting merge.
+  feature `3b3cf69`); independent verifier review approved; merged into local `main` via
+  `feat/kernel-completion` (ADR 0022).
 - Date: 2026-12-19
 - Related: ADR 0001 (source is authoritative), ADR 0005 (inline faces/tokens),
   ADR 0018 (Mermaid preview), `docs/issues/0007-code-syntax-highlighting.md`,
@@ -135,3 +136,18 @@ Ran and passed on `feat/code-syntax-highlighting`: `gofmt -l .`, `go build ./...
 repeated highlight tests, `go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem -benchtime=3x`
 (26.5 ms/op, 13.87 MB/op, 68,393 allocs/op), and the gated screenshot test writing
 `docs/images/code-syntax-highlighting.png`. Real-window manual checks were not performed.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+`feat/kernel-completion` extended this decision without changing the source-first token
+pipeline:
+
+- `App` now owns a bounded `codeTokenCache` (64 entries / 32 MiB LRU, keyed by language, each
+  content line's prefix length and source bytes through a self-delimiting SHA-256 key; single
+  blocks over budget are not cached). Unchanged/moved blocks reuse tokens across selection/caret
+  `Apply`, and cached token slices are still never mutated. The "no persistent cache" limit above
+  is resolved for the per-App lifetime; rebuilding a changed block remains synchronous.
+- Code block rows now get a surface background through `editor.LineBackgrounds`
+  (`s.Palette.Surface`, Mermaid rows excluded), in addition to the default editor-theme token
+  colors; the "no code block background" limit above is resolved. Custom themes and languages
+  outside MyGo `ui/syntax` remain unsupported.

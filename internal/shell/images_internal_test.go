@@ -403,3 +403,85 @@ func TestImageLoaderClose(t *testing.T) {
 		t.Fatal("wait does not return after close")
 	}
 }
+
+// The file cache is keyed by existence, size and mtime. A same-size rewrite
+// that preserves mtime reuses the cached bitmap; changing the mtime reloads.
+// This pins the documented cache-validity boundary.
+func TestImageCacheSameSizeSameMtimeStaysCached(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pic.png")
+	dataA := testPNG(t, 30, 10)
+	if err := os.WriteFile(path, dataA, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixed := time.Unix(1700000000, 0)
+	if err := os.Chtimes(path, fixed, fixed); err != nil {
+		t.Fatal(err)
+	}
+	var dataB []byte
+	for _, c := range []color.RGBA{{200, 30, 40, 255}, {1, 2, 3, 255}, {30, 200, 40, 255}, {250, 250, 250, 255}} {
+		img := image.NewRGBA(image.Rect(0, 0, 30, 10))
+		for y := 0; y < 10; y++ {
+			for x := 0; x < 30; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		if b.Len() == len(dataA) && !bytes.Equal(b.Bytes(), dataA) {
+			dataB = b.Bytes()
+			break
+		}
+	}
+	if dataB == nil {
+		t.Skip("could not build a different PNG of the same byte size")
+	}
+	const src = "![pic](pic.png)\n"
+	a := New(document.New(filepath.Join(dir, "note.md"), src))
+	var decodes atomic.Int64
+	orig := a.images.decode
+	a.images.decode = func(data []byte) (*ui.Bitmap, error) {
+		decodes.Add(1)
+		return orig(data)
+	}
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	a.WaitImages()
+	tr.Frame()
+	tr.Frame()
+	if decodes.Load() != 1 {
+		t.Fatalf("initial decode count %d, want 1", decodes.Load())
+	}
+	if err := os.WriteFile(path, dataB, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, fixed, fixed); err != nil {
+		t.Fatal(err)
+	}
+	a.Apply()
+	tr.Frame()
+	a.WaitImages()
+	tr.Frame()
+	if decodes.Load() != 1 {
+		t.Fatalf("same-size same-mtime rewrite reloaded: %d decodes, want 1", decodes.Load())
+	}
+	later := fixed.Add(time.Second)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	a.Apply()
+	tr.Frame()
+	a.WaitImages()
+	tr.Frame()
+	if decodes.Load() != 2 {
+		t.Fatalf("mtime change did not reload: %d decodes, want 2", decodes.Load())
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("reload changed source to %q", got)
+	}
+}

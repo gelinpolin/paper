@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -76,6 +78,14 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 	}
 	switch ev.Kind {
+	case editor.InputText:
+		if strings.HasSuffix(ev.Text, ":") && a.cell == nil && a.parsed != nil &&
+			len(a.st.Selections()) == 1 && !a.inCodeRange(a.st.Cursor()) {
+			if sel, ok := editing.InsertEmojiForInput(a.doc.Buffer(), a.st.Selection(), ev.Text); ok {
+				a.st.SetSelections(sel)
+				return true
+			}
+		}
 	case editor.InputCommand:
 		// The edit menu's Copy, as opposed to the Cmd+C key.
 		if ev.Text == "copy" {
@@ -103,6 +113,36 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			case ui.Shift:
 				return a.indentList(-1)
 			}
+		case ui.KeyEnter:
+			if ev.Mods == ui.Cmd && a.cell == nil && len(a.st.Selections()) == 1 {
+				doc := markdown.Parse(a.doc.Src())
+				edits, next, ok := editing.SplitBlock(doc, a.st.Selection())
+				if ok && len(edits) > 0 {
+					a.doc.Buffer().Transact(func() {
+						for _, e := range edits {
+							a.doc.Buffer().Edit(e)
+						}
+					})
+					a.st.SetSelections(next)
+				}
+				// A refused split (empty line, hidden block, structural
+				// marker) must not fall through to the editor's newline.
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inCodeRange reports whether off lies inside a fenced code block or an
+// inline code span, where emoji shortcodes stay literal source.
+func (a *App) inCodeRange(off int) bool {
+	if a.parsed == nil {
+		return false
+	}
+	for _, n := range a.parsed.Nodes() {
+		if (n.Kind == markdown.CodeBlock || n.Kind == markdown.Code) && off > n.Start && off < n.End {
+			return true
 		}
 	}
 	return false
@@ -143,14 +183,29 @@ func (a *App) highlight(r markdown.Range) {
 		return
 	}
 	a.hoverLink.Set(r)
-	if r.End > r.Start {
-		a.st.TextBackgrounds = []editor.TextBackground{{
+	a.refreshTextBackgrounds()
+}
+
+// refreshTextBackgrounds derives the state's text fills from the paired
+// <mark> spans and the link under a held Cmd; a hover change never drops the
+// marks, and leaving the link leaves the marks in place.
+func (a *App) refreshTextBackgrounds() {
+	var bgs []editor.TextBackground
+	for _, r := range a.markRanges {
+		if r.End > r.Start {
+			bgs = append(bgs, editor.TextBackground{
+				Start: r.Start, End: r.End,
+				Color: s.RGBA(255, 214, 0, 0.35),
+			})
+		}
+	}
+	if r := a.hoverLink.Get(); r.End > r.Start {
+		bgs = append(bgs, editor.TextBackground{
 			Start: r.Start, End: r.End,
 			Color: s.Palette.Accent.Alpha(0.18),
-		}}
-	} else {
-		a.st.TextBackgrounds = nil
+		})
 	}
+	a.st.TextBackgrounds = bgs
 	a.st.Refresh()
 }
 
