@@ -21,6 +21,41 @@ type tableCursor struct {
 	table, row, col int
 }
 
+// tableSelection is an inclusive rectangle of table cells selected from a
+// shift-click or a pointer drag. It is valid only for the source version it
+// was made on and only while no cell is being edited.
+type tableSelection struct {
+	table         int
+	anchor, focus tableCursor
+	version       uint64
+}
+
+func (s *tableSelection) bounds() (r0, c0, r1, c1 int) {
+	if s == nil {
+		return 0, 0, -1, -1
+	}
+	r0, r1 = min(s.anchor.row, s.focus.row), max(s.anchor.row, s.focus.row)
+	c0, c1 = min(s.anchor.col, s.focus.col), max(s.anchor.col, s.focus.col)
+	return
+}
+
+const (
+	// tableRowHeight, tableToolbarHeight and tableMaxGridHeight shape the
+	// table block: the same row/toolbar estimate as before, with a tall grid
+	// clamped to a scrolling viewport instead of growing without bound.
+	tableRowHeight     = 28
+	tableToolbarHeight = 38
+	tableMaxGridHeight = 10 * tableRowHeight
+)
+
+func tableBlockHeight(t markdown.Table) float32 {
+	grid := float32(len(t.Rows) * tableRowHeight)
+	if grid > tableMaxGridHeight {
+		grid = tableMaxGridHeight
+	}
+	return grid + tableToolbarHeight
+}
+
 var (
 	tableWrap    = s.Of(s.Width(s.Fill), s.Direction(s.Vertical))
 	tableToolbar = s.Of(s.Direction(s.Horizontal), s.Gap(4), s.Padding(2, 0), s.Align(s.Center))
@@ -31,7 +66,8 @@ var (
 	tableToolMuted = s.Of(tableTool, s.Opacity(0.4))
 	tableGrid      = s.Of(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(6), s.Background(s.Palette.Background))
-	tableRow = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Stretch),
+	tableGridScroll = s.Of(s.Width(s.Fill), s.Height(tableMaxGridHeight))
+	tableRow        = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Stretch),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	tableHeaderRow = s.Of(tableRow, s.Background(s.Palette.Surface))
 	tableCellStyle = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(5, 9), s.FontSize(13),
@@ -42,62 +78,85 @@ var (
 // rendered; the active cell holds a one-line input editing its source, so
 // clicking a cell never turns the whole table back into source.
 func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *tableCursor, seq uint64) {
-	e.Style(s.Padding(6, 0)).Children(func() {
-		ui.Column().Style(tableWrap).Children(func() {
+	e.Style(s.Padding(6, 0), s.Height(tableBlockHeight(t))).Children(func() {
+		ui.Column().Style(s.Of(tableWrap, s.Height(s.Fill))).Children(func() {
 			a.drawTableToolbar(t, index, active)
-			ui.Column().Style(tableGrid).Role(ui.RoleTable).Label("Table").Children(func() {
-				for r, cells := range t.Rows {
-					lineStyle := tableRow
-					if r == 0 && t.Header {
-						lineStyle = tableHeaderRow
-					}
-					ui.Row().Style(lineStyle).Role(ui.RoleRow).Children(func() {
-						for c := range cells {
-							style := tableCellStyle
-							if c == t.Columns()-1 {
-								style = s.Of(style, s.BorderWidth(0))
-							} else {
-								style = s.Of(style, s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
-							}
-							if r == 0 && t.Header {
-								style = s.Of(style, s.FontWeight(s.Bold))
-							}
-							style = s.Of(style, cellAlign(t, c))
-							cur := tableCursor{table: index, row: r, col: c}
-							if active != nil && *active == cur {
-								a.drawTableCellInput(style, cur)
-								continue
-							}
-							display := ""
-							var spans []ui.Span
-							if cl, ok := t.Cell(r, c); ok {
-								display = cellDisplay(a.parsed, a.doc.Src(), cl)
-								spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
-							}
-							role := ui.RoleCell
-							if r == 0 && t.Header {
-								role = ui.RoleColumnHeader
-							}
-							label := display
-							if label == "" {
-								label = "Empty cell"
-							}
-							ui.Box().Style(style).Role(role).Label(label).KeepFocus().
-								OnClick(func() { a.beginCell(cur) }).
-								OnHover(func(in bool) { a.cellHover(cur, in) }).
-								ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) }).Children(func() {
-								if len(spans) == 0 {
-									ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
-									return
-								}
-								ui.RichText(func() {
-									ui.Spans(spans)
-								}).Style(s.FontSize(13), s.SingleLine(true))
-							})
+			drawGrid := func() {
+				ui.Column().Style(tableGrid).Role(ui.RoleTable).Label("Table").Children(func() {
+					for r, cells := range t.Rows {
+						lineStyle := tableRow
+						if r == 0 && t.Header {
+							lineStyle = tableHeaderRow
 						}
-					})
-				}
-			})
+						ui.Row().Style(lineStyle).Role(ui.RoleRow).Children(func() {
+							for c := range cells {
+								style := tableCellStyle
+								if c == t.Columns()-1 {
+									style = s.Of(style, s.BorderWidth(0))
+								} else {
+									style = s.Of(style, s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+								}
+								if r == 0 && t.Header {
+									style = s.Of(style, s.FontWeight(s.Bold))
+								}
+								style = s.Of(style, cellAlign(t, c))
+								cur := tableCursor{table: index, row: r, col: c}
+								if active != nil && *active == cur {
+									a.drawTableCellInput(style, cur)
+									continue
+								}
+								display := ""
+								var spans []ui.Span
+								if cl, ok := t.Cell(r, c); ok {
+									display = cellDisplay(a.parsed, a.doc.Src(), cl)
+									spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
+								}
+								role := ui.RoleCell
+								if r == 0 && t.Header {
+									role = ui.RoleColumnHeader
+								}
+								label := display
+								if label == "" {
+									label = "Empty cell"
+								}
+								if a.cellInSelection(index, r, c) {
+									style = s.Of(style, s.Background(s.Palette.SurfacePressed))
+								}
+								box := ui.Box().Style(style).Role(role).Label(label).KeepFocus().
+									OnPointer(func(ev ui.PointerEvent) { a.cellPointer(cur, ev) }).
+									OnClick(func() {
+										if a.suppressCellClick {
+											a.suppressCellClick = false
+											return
+										}
+										a.tableSel = nil
+										a.beginCell(cur)
+									}).
+									OnHover(func(in bool) { a.cellHover(cur, in) }).
+									ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) }).Children(func() {
+									if len(spans) == 0 {
+										ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
+										return
+									}
+									ui.RichText(func() {
+										ui.Spans(spans)
+									}).Style(s.FontSize(13), s.SingleLine(true))
+								})
+								if a.tableCells == nil {
+									a.tableCells = make(map[tableCursor]ui.Element)
+								}
+								a.tableCells[cur] = box
+							}
+						})
+					}
+				})
+			}
+			if len(t.Rows)*tableRowHeight > tableMaxGridHeight {
+				scroll := a.tableScrollFor(t.First)
+				ui.ScrollView().TrackScroll(scroll).Style(tableGridScroll).Children(drawGrid)
+			} else {
+				drawGrid()
+			}
 		})
 	})
 }
@@ -1154,6 +1213,10 @@ const (
 	opAlignLeft
 	opAlignCenter
 	opAlignRight
+	opMoveRowUp
+	opMoveRowDown
+	opMoveColumnLeft
+	opMoveColumnRight
 )
 
 // tableOp applies one structural table edit to the source, then puts the
@@ -1301,6 +1364,32 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 			return
 		}
 		keep = active
+	case opMoveRowUp, opMoveRowDown:
+		target := row - 1
+		if op == opMoveRowDown {
+			target = row + 1
+		}
+		var ok bool
+		edits, ok = editing.MoveTableRow(a.parsed, t, row, target)
+		if !ok {
+			return
+		}
+		next.row = target
+		next.col = col
+		keep = active
+	case opMoveColumnLeft, opMoveColumnRight:
+		target := col - 1
+		if op == opMoveColumnRight {
+			target = col + 1
+		}
+		var ok bool
+		edits, ok = editing.MoveTableColumn(a.parsed, t, col, target)
+		if !ok {
+			return
+		}
+		next.col = target
+		next.row = row
+		keep = active
 	default:
 		return
 	}
@@ -1403,6 +1492,12 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	m.Item("Delete column").Disabled(t.Columns() <= 1 || !colOK).OnClick(func() {
 		a.tableOp(cur, opDeleteColumn)
 	})
+	m.Submenu("Move", func(sub *ui.Menu) {
+		sub.Item("Row up").Disabled(cur.row <= 1).OnClick(func() { a.tableOp(cur, opMoveRowUp) })
+		sub.Item("Row down").Disabled(cur.row < 1 || cur.row >= len(t.Rows)-1).OnClick(func() { a.tableOp(cur, opMoveRowDown) })
+		sub.Item("Column left").Disabled(cur.col <= 0).OnClick(func() { a.tableOp(cur, opMoveColumnLeft) })
+		sub.Item("Column right").Disabled(cur.col < 0 || cur.col >= t.Columns()-1).OnClick(func() { a.tableOp(cur, opMoveColumnRight) })
+	})
 	m.Separator()
 	m.Submenu("Alignment", func(sub *ui.Menu) {
 		if !colOK {
@@ -1421,4 +1516,167 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	m.Item("Delete table").OnClick(func() {
 		a.tableOp(cur, opDeleteTable)
 	})
+}
+
+// tableScrollFor returns the persistent scroll state for the table starting at
+// line, creating it the first time.
+func (a *App) tableScrollFor(line int) *ui.ScrollState {
+	if a.tableScroll == nil {
+		a.tableScroll = make(map[int]*ui.ScrollState)
+	}
+	s := a.tableScroll[line]
+	if s == nil {
+		s = ui.NewScrollState()
+		a.tableScroll[line] = s
+	}
+	return s
+}
+
+// tableScrollWheel handles the wheel over a tall table in the shell before the
+// editor root scrolls the document: the pointer's last cell hover names the
+// table, and its persistent ScrollState moves the inner viewport. It returns
+// false at the ends or outside a tall table, letting the editor scroll.
+func (a *App) tableScrollWheel(dy float32) bool {
+	if dy == 0 || a.cell != nil || !a.hoverCellSet || a.parsed == nil {
+		return false
+	}
+	tables := a.parsed.Tables()
+	if a.hoverCell.table < 0 || a.hoverCell.table >= len(tables) {
+		return false
+	}
+	t := tables[a.hoverCell.table]
+	if len(t.Rows)*tableRowHeight <= tableMaxGridHeight {
+		return false
+	}
+	scroll := a.tableScrollFor(t.First)
+	y := scroll.Y() + dy
+	if y < 0 {
+		y = 0
+	}
+	if max := scroll.MaxY(); y > max {
+		y = max
+	}
+	if y == scroll.Y() {
+		return false
+	}
+	scroll.ScrollTo(0, y)
+	return true
+}
+
+// cellPointer handles a table cell's pointer events for multi-cell selection:
+// Shift+press starts a selection, moving the pressed pointer over other cells
+// extends it, and releasing applies the highlight without opening a cell.
+func (a *App) cellPointer(cur tableCursor, ev ui.PointerEvent) {
+	if ev.Button != 0 {
+		return
+	}
+	switch ev.Kind {
+	case ui.PointerPress:
+		if ev.Mods&ui.Shift != 0 {
+			if a.tableSel != nil && a.tableSel.table == cur.table && a.tableSel.version == a.doc.Version() {
+				a.tableSel.focus = cur
+			} else {
+				a.tableSel = &tableSelection{table: cur.table, anchor: cur, focus: cur, version: a.doc.Version()}
+			}
+			a.tablePress = &cur
+			a.tableGesture = true
+			a.suppressCellClick = true
+			return
+		}
+		a.suppressCellClick = false
+		a.tablePress = &cur
+		a.tableGesture = false
+		a.tablePressWindow = ev.Window
+	case ui.PointerMove:
+		if a.tablePress == nil || a.cell != nil {
+			return
+		}
+		if target, ok := a.tableCellAt(ev.Window); ok && target.table == a.tablePress.table {
+			if a.tableSel == nil || a.tableSel.table != target.table || a.tableSel.anchor != *a.tablePress {
+				a.tableSel = &tableSelection{table: target.table, anchor: *a.tablePress, focus: *a.tablePress, version: a.doc.Version()}
+			}
+			if target != a.tableSel.focus {
+				a.tableSel.focus = target
+				a.tableGesture = true
+				a.suppressCellClick = true
+			}
+		}
+	case ui.PointerRelease:
+		if a.tablePress == nil {
+			return
+		}
+		if a.tableGesture && a.tableSel != nil && a.tableSel.version == a.doc.Version() {
+			if target, ok := a.tableCellAt(ev.Window); ok && target.table == a.tableSel.table {
+				a.tableSel.focus = target
+			}
+			a.applyTableSelection()
+		}
+		a.tablePress = nil
+		a.tableGesture = false
+	case ui.PointerCancel:
+		a.tablePress = nil
+		a.tableGesture = false
+	}
+}
+
+func (a *App) applyTableSelection() {
+	a.Apply()
+	if a.mounted {
+		a.editor.Focus()
+	}
+}
+
+// tableCellAt returns the rendered cell whose box holds a window point.
+func (a *App) tableCellAt(p ui.Point) (tableCursor, bool) {
+	for cur, el := range a.tableCells {
+		if el.Valid() && el.Bounds().Contains(p) {
+			return cur, true
+		}
+	}
+	return tableCursor{}, false
+}
+
+// cellInSelection reports whether a cell belongs to the active selection.
+func (a *App) cellInSelection(table, row, col int) bool {
+	s := a.tableSel
+	if s == nil || s.table != table || s.version != a.doc.Version() {
+		return false
+	}
+	r0, c0, r1, c1 := s.bounds()
+	return row >= r0 && row <= r1 && col >= c0 && col <= c1
+}
+
+// clearTableSelection empties every cell of the current selection as one undo
+// step, keeping the table's structure (pipes, header and delimiter) valid.
+func (a *App) clearTableSelection() bool {
+	s := a.tableSel
+	if s == nil || s.version != a.doc.Version() {
+		a.tableSel = nil
+		return false
+	}
+	if a.parsed == nil || s.table < 0 || s.table >= len(a.parsed.Tables()) {
+		a.tableSel = nil
+		a.Apply()
+		return false
+	}
+	t := a.parsed.Tables()[s.table]
+	r0, c0, r1, c1 := s.bounds()
+	edits, ok := editing.ClearTableCells(a.parsed, t, r0, c0, r1, c1)
+	a.tableSel = nil
+	if !ok {
+		a.Apply()
+		return false
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
+	a.doc.Buffer().Transact(func() {
+		for _, e := range edits {
+			a.doc.Replace(e.Start, e.End, e.Text)
+		}
+	})
+	a.reparseDerived()
+	a.Apply()
+	if a.mounted {
+		a.editor.Focus()
+	}
+	return true
 }

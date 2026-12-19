@@ -641,3 +641,111 @@ func TestTableRightClickAnotherCellKeepsTableMenu(t *testing.T) {
 		t.Fatal("right-clicking another cell left keyboard focus nowhere")
 	}
 }
+
+func TestTableMoveCommandsAndUndo(t *testing.T) {
+	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	r, ok := tr.Find("1")
+	if !ok {
+		t.Fatal("no cell 1")
+	}
+	tr.RightClickAt(r.Center())
+	if err := tr.ChooseMenuItem("Move", "Row down"); err != nil {
+		t.Fatalf("move row down: %v", err)
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| a | b |\n| --- | --- |\n| 3 | 4 |\n| 1 | 2 |\n\nend\n"; got != want {
+		t.Fatalf("row down:\ngot  %q\nwant %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo row move restored %q, want %q", got, src)
+	}
+
+	// Move the caret outside the table before clicking a rendered cell.
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	// Moving a column keeps the active cell on its content.
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click cell: %v", err)
+	}
+	tr.Frame()
+	r, ok = tr.Find("Row 2, column 1")
+	if !ok {
+		t.Fatal("active cell field missing")
+	}
+	tr.RightClickAt(r.Center())
+	if err := tr.ChooseMenuItem("Move", "Column right"); err != nil {
+		t.Fatalf("move column right: %v", err)
+	}
+	tr.Frame()
+	if got, want := a.Document().Buffer().String(), "| b | a |\n| --- | --- |\n| 2 | 1 |\n| 4 | 3 |\n\nend\n"; got != want {
+		t.Fatalf("column right:\ngot  %q\nwant %q", got, want)
+	}
+	if !tr.Focused("Row 2, column 2") {
+		t.Fatalf("active cell did not follow its moved column: %v", tr.Texts())
+	}
+}
+
+func TestTableMultiCellSelectionAndDelete(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	if len(a.State().Blocks()) != 1 {
+		t.Fatalf("table not rendered: %+v", a.State().Blocks())
+	}
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("2"); err != nil {
+		t.Fatalf("shift click 2: %v", err)
+	}
+	if err := tr.Click("5"); err != nil {
+		t.Fatalf("shift click 5: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.Key(0, ui.KeyDelete)
+	tr.Frame()
+	want := "| a | b | c |\n| --- | --- | --- |\n| 1 |  | 3 |\n| 4 |  | 6 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("multi-cell delete:\ngot  %q\nwant %q", got, want)
+	}
+	if ts := markdown.Parse(want).Tables(); len(ts) != 1 || len(ts[0].Rows) != 3 || ts[0].Columns() != 3 {
+		t.Fatalf("table structure changed: %+v", ts)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("one undo restored %q, want %q", got, src)
+	}
+}
+
+func TestTableDragSelectionAndDelete(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	one, ok := tr.Find("1")
+	if !ok {
+		t.Fatal("cell 1 not found")
+	}
+	six, ok := tr.Find("6")
+	if !ok {
+		t.Fatal("cell 6 not found")
+	}
+	tr.Drag(one.Center(), six.Center())
+	tr.Frame()
+	tr.Frame()
+	tr.Key(0, ui.KeyDelete)
+	tr.Frame()
+	want := "| a | b | c |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("drag delete:\ngot  %q\nwant %q", got, want)
+	}
+}

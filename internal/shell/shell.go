@@ -155,6 +155,18 @@ type App struct {
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
 	hoverCellSet bool
+	// tableScroll remembers each tall table's inner scroll offset across
+	// Apply frames, keyed by the table's first line.
+	tableScroll map[int]*ui.ScrollState
+	// tableSel is a multi-cell table selection while no cell is being edited;
+	// tablePress/tableGesture track a pointer press that may become a drag.
+	tableSel          *tableSelection
+	tablePress        *tableCursor
+	tableGesture      bool
+	tablePressWindow  ui.Point
+	suppressCellClick bool
+	// tableCells maps each rendered cell to its element for drag hit-testing.
+	tableCells map[tableCursor]ui.Element
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -172,6 +184,7 @@ func New(doc *document.Document) *App {
 		diagramHeights:     map[int]float32{},
 		diagramCodeHeights: map[string]float32{},
 		cellEpoch:          ui.NewSignal[uint64](0),
+		tableScroll:        make(map[int]*ui.ScrollState),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
@@ -653,7 +666,7 @@ func (a *App) Apply() {
 		seq := a.cellSeq
 		blocks = append(blocks, editor.Block{
 			Line:        table.First,
-			Height:      float32(len(table.Rows))*28 + 38,
+			Height:      tableBlockHeight(table),
 			Label:       "Table",
 			Interactive: true,
 			Content: func(e ui.Element, _ editor.Block) {
