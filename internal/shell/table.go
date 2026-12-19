@@ -722,6 +722,10 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		}
 	}
 	res := projection.Build(doc, shifted, projection.RevealSpan)
+	mathText := make(map[markdown.Range]bool, len(res.MathInline))
+	for _, mi := range res.MathInline {
+		mathText[markdown.Range{Start: mi.Start, End: mi.End}] = true
+	}
 	scriptText := make(map[markdown.Range]bool, len(res.Scripts))
 	var localScripts []projection.Script
 	for _, sc := range res.Scripts {
@@ -738,6 +742,11 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 	for _, r := range res.Replacements {
 		start, end := cellToLocal(r.Start, text, starts, synthStarts), cellToLocal(r.End, text, starts, synthStarts)
 		if end <= start {
+			continue
+		}
+		if mathText[markdown.Range{Start: r.Start, End: r.End}] {
+			// A table cell has no formula typesetting of its own; its source
+			// stays readable and editable as written.
 			continue
 		}
 		if scriptText[markdown.Range{Start: r.Start, End: r.End}] {

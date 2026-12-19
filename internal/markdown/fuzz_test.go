@@ -97,7 +97,7 @@ func checkDoc(t testing.TB, src string, d *markdown.Doc) {
 	}
 
 	for i, n := range d.Nodes() {
-		if n.Kind < markdown.Heading || n.Kind > markdown.Script {
+		if n.Kind < markdown.Heading || n.Kind > markdown.Math {
 			t.Fatalf("node %d has unknown kind %d", i, n.Kind)
 		}
 		if n.Start < 0 || n.End > len(src) || n.Start > n.End {

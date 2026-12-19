@@ -22,6 +22,7 @@ import (
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/editing"
 	"github.com/gelinpolin/paper/internal/markdown"
+	"github.com/gelinpolin/paper/internal/math"
 	"github.com/gelinpolin/paper/internal/projection"
 )
 
@@ -126,6 +127,11 @@ type App struct {
 	// through to refresh them.
 	images  *imageLoader
 	mermaid *diagramLoader
+	// math typesets TeX formulas off the UI thread; mathHeights and
+	// mathCodeHeights keep a block's last ready height across edits and moves.
+	math            *mathLoader
+	mathHeights     map[int]float32
+	mathCodeHeights map[string]float32
 	// diagramHeights and diagramCodeHeights are the last ready heights of the
 	// diagrams, by fence line and by code. An edit keeps the line's height and
 	// a move keeps the code's until the new render arrives, so the page does
@@ -200,6 +206,9 @@ func New(doc *document.Document) *App {
 		hoverLink:          ui.NewSignal[markdown.Range](markdown.Range{}),
 		images:             newImageLoader(),
 		mermaid:            newDiagramLoader(),
+		math:               newMathLoader(),
+		mathHeights:        map[int]float32{},
+		mathCodeHeights:    map[string]float32{},
 		diagramHeights:     map[int]float32{},
 		diagramCodeHeights: map[string]float32{},
 		diagramEpoch:       ui.NewSignal[uint64](0),
@@ -255,10 +264,17 @@ func (a *App) Mount() {
 			a.refreshDiagrams()
 		})
 	})
+	a.math.setPost(func() {
+		a.ctx.Post(func() {
+			a.math.refreshPosted()
+			a.refreshMath()
+		})
+	})
 	ui.OnCleanup(func() {
 		a.mounted = false
 		a.images.close()
 		a.mermaid.close()
+		a.math.close()
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
@@ -628,6 +644,34 @@ func (a *App) Apply() {
 		a.mermaid.endFrame()
 	}
 
+	// Ask for every formula's layout before its replacement reaches the
+	// editor: a failed formula falls back to its source instead of a blank.
+	var mathBlockViews []mathView
+	var mathViews []mathView
+	if len(res.MathBlocks) > 0 || len(res.MathInline) > 0 {
+		column := a.editorContentWidth()
+		a.math.beginFrame()
+		mathBlockViews = make([]mathView, len(res.MathBlocks))
+		// Before the first layout there is no column to wrap to. The block
+		// stays a placeholder until the width effect applies again, so no
+		// formula is laid out for a guessed width and immediately discarded.
+		if column > 0 {
+			for i, mb := range res.MathBlocks {
+				mathBlockViews[i] = a.math.request(math.Request{
+					Source: mb.Code, Mode: math.Display, Size: mathDisplaySize,
+					MaxWidth: column, Align: math.AlignCenter,
+				}, mb.Line)
+			}
+		}
+		mathViews = make([]mathView, len(res.MathInline))
+		for i, mi := range res.MathInline {
+			mathViews[i] = a.math.request(math.Request{
+				Source: mi.Code, Mode: math.Inline, Size: mathInlineSize,
+			}, -mi.Start-1)
+		}
+		a.math.endFrame()
+	}
+
 	// A paired <sup>/<sub> span becomes a measured, baseline-shifted text
 	// object in place of its whole source range; the empty hidden replacement
 	// it projects is skipped here and replaced by the object below.
@@ -635,9 +679,25 @@ func (a *App) Apply() {
 	for _, sc := range res.Scripts {
 		scriptRanges[markdown.Range{Start: sc.Start, End: sc.End}] = true
 	}
-	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts))
+	failedMathBlocks := make(map[markdown.Range]bool, len(res.MathBlocks))
+	for i, mb := range res.MathBlocks {
+		if mathBlockViews[i].status == mathFailed {
+			failedMathBlocks[markdown.Range{Start: mb.Start, End: mb.End}] = true
+		}
+	}
+	mathInlineRanges := make(map[markdown.Range]mathView, len(res.MathInline))
+	for i, mi := range res.MathInline {
+		mathInlineRanges[markdown.Range{Start: mi.Start, End: mi.End}] = mathViews[i]
+	}
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline))
 	for _, r := range res.Replacements {
-		if scriptRanges[markdown.Range{Start: r.Start, End: r.End}] {
+		key := markdown.Range{Start: r.Start, End: r.End}
+		if scriptRanges[key] || failedMathBlocks[key] {
+			continue
+		}
+		if _, ok := mathInlineRanges[key]; ok {
+			// A live inline formula gets a measured object below; a failed
+			// one leaves no replacement, so its source shows as written.
 			continue
 		}
 		rep := editor.Replacement{Start: r.Start, End: r.End, Text: r.Text}
@@ -662,6 +722,12 @@ func (a *App) Apply() {
 	}
 	for _, sc := range res.Scripts {
 		rs = append(rs, a.scriptReplacement(sc))
+	}
+	for i, mi := range res.MathInline {
+		if mathViews[i].status != mathReady {
+			continue
+		}
+		rs = append(rs, a.mathInlineReplacement(mi, mathViews[i]))
 	}
 	// A task's box becomes a real check box, which a click toggles in the
 	// source through the editor's buffer, one undo step for one click.
@@ -697,7 +763,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams)+len(res.MathBlocks))
 	for _, t := range res.Tables {
 		table := t
 		index := a.tableIndexOf(table)
@@ -738,6 +804,38 @@ func (a *App) Apply() {
 		blocks = append(blocks, a.diagramBlock(d, views[i], heights, codeHeights))
 	}
 	a.diagramHeights, a.diagramCodeHeights = heights, codeHeights
+	mathHeights := make(map[int]float32, len(res.MathBlocks))
+	mathCodeHeights := make(map[string]float32, len(res.MathBlocks))
+	for i, mb := range res.MathBlocks {
+		view := mathBlockViews[i]
+		if view.status == mathFailed {
+			// The source is visible instead of a block for a failed formula;
+			// its replacement was dropped above.
+			continue
+		}
+		blockHeight := mathPlaceholderHeight
+		switch view.status {
+		case mathReady:
+			if view.result != nil {
+				blockHeight = view.result.Bounds.Height + 2*mathDisplayPadY
+			}
+			if blockHeight <= 0 {
+				blockHeight = mathPlaceholderHeight
+			}
+			mathHeights[mb.Line], mathCodeHeights[mb.Code] = blockHeight, blockHeight
+		default:
+			previous, ok := a.mathHeights[mb.Line]
+			if !ok {
+				previous, ok = a.mathCodeHeights[mb.Code]
+			}
+			if ok && previous > 0 {
+				blockHeight = previous
+				mathHeights[mb.Line], mathCodeHeights[mb.Code] = previous, previous
+			}
+		}
+		blocks = append(blocks, a.mathBlockFor(mb, view, blockHeight))
+	}
+	a.mathHeights, a.mathCodeHeights = mathHeights, mathCodeHeights
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	// Fenced code lines carry a subtle surface background, also for unknown

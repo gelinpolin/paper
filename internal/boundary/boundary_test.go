@@ -24,7 +24,7 @@ func forbidden(path string) bool {
 }
 
 func TestShellOnlyImportsUI(t *testing.T) {
-	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing", "../mermaid"} {
+	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing", "../mermaid", "../math"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -59,6 +59,7 @@ func TestParserBoundary(t *testing.T) {
 	}{
 		{"../markdown", "github.com/egoist/mygo/ui/markdown/parser"},
 		{"../projection", ""},
+		{"../math", ""},
 	} {
 		files, err := filepath.Glob(filepath.Join(tc.dir, "*.go"))
 		if err != nil {
@@ -113,6 +114,48 @@ func TestMermaidImports(t *testing.T) {
 				t.Errorf("%s imports %s; internal/mermaid must stay below projection/shell", path, p)
 			}
 		}
+	}
+}
+
+// Only internal/math may import Untie. Every other package must reach the
+// math renderer through the Engine contract.
+func TestUntieImportedOnlyByMath(t *testing.T) {
+	const untie = "github.com/caelyreth/untie"
+	var importer string
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "vendor", "node_modules":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, "\"")
+			if p == untie || strings.HasPrefix(p, untie+"/") {
+				importer = path
+				if filepath.Base(filepath.Dir(path)) != "math" {
+					t.Errorf("%s imports %s; only internal/math may", path, p)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if importer == "" {
+		t.Fatal("no production package imports untie; internal/math should")
 	}
 }
 

@@ -109,12 +109,17 @@ parsed document/derived caches for unchanged source with full-parse fallback on 
 
 ## M4 — Advanced features and polish
 
-Status: Complete for the source-first native scope; math stays deferred and Mermaid moved to M5.
+Status: Complete for the source-first native scope; Mermaid moved to M5 and math rendering
+landed post-M5 after the selection research (ADR 0028).
 
-- [ ] Math extension (deferred; native renderer required; ADR 0017). Mermaid moved to M5.
-      Technical selection completed 2026-12-19: `docs/research/MATH_RENDERING_RESEARCH.md`
-      recommends Untie v0.5.1 core + own MyGo beta.12 adapter + STIX Two Math font; awaits owner
-      approval before an ADR/implementation spike.
+- [x] Math extension (ADR 0028, `docs/issues/0015-math-rendering.md`; merged post-M5 into local
+      `main`). Technical selection `docs/research/MATH_RENDERING_RESEARCH.md` chose Untie
+      v0.5.1 core + own MyGo beta.12 adapter + embedded STIX Two Math (SIL OFL 1.1). Implemented:
+      display math blocks and measured inline formulas drawn natively through Painter/Path,
+      selection reveal, table-cell source fallback, async coalesced loader with 128-entry
+      frame-pinned cache, failure fallback to source, Unicode/CJK tests, headless screenshots and
+      boundary/CI updates. Limits: no CJK font fallback, tall inline formulas stay one row,
+      no math source-map editing or persistent cache.
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
