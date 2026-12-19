@@ -109,9 +109,13 @@ by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
 `.github/workflows/ci.yml` runs the pure packages
 (`markdown`, `projection`, `editing`, `document`, `recovery`, `boundary`,
 `markdowntest`) on Ubuntu, macOS and Windows, with gofmt/vet and a Linux race
-run. The shell/UI package needs MyGo's platform windowing/GL stack, so its
-headless and real-window checks stay in the manual matrix below rather than
-pretending a headless runner is a desktop.
+run. A Linux `ui` job additionally runs gofmt over the whole tree, `go build
+./...`, `go vet ./...`, the headless `ui.Tester` shell/mermaid/boundary suites
+(`go test ./internal/shell ./internal/mermaid ./internal/boundary`) and
+focused `-race` tests; the same commands pass locally with `DISPLAY` unset.
+Real-window rendering, OS clipboard, IME, real Ctrl/Cmd+click and
+assistive-technology checks still need a desktop and stay in the manual matrix
+below rather than pretending a headless runner is a desktop.
 
 ## Manual UI matrix
 

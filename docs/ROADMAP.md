@@ -115,7 +115,9 @@ Status: Complete for the source-first native scope; math stays deferred and Merm
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
-- [x] Cross-platform CI and manual test matrix (pure CI matrix; `docs/TESTING.md` UI matrix).
+- [x] Cross-platform CI and manual test matrix (pure CI matrix plus Linux headless UI job
+      for shell/mermaid/boundary suites and focused race, issue 0014; `docs/TESTING.md` manual
+      UI matrix for real windows).
 
 ## M5 — Mermaid preview
 
