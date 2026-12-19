@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -104,5 +105,53 @@ func TestLinkedBlockImageOpensLink(t *testing.T) {
 	}
 	if len(st.Blocks()) != 1 {
 		t.Fatalf("linked image click revealed source: blocks %+v", st.Blocks())
+	}
+}
+
+func TestBlockImageReloadsOverwrittenFile(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 30, 10, color.RGBA{20, 220, 20, 255})
+	const src = "![pic](pic.png)\n"
+	a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+	st := a.State()
+	if got := imageBlockOf(t, st, 0).Height; got != 10+2*8 {
+		t.Fatalf("initial height %v", got)
+	}
+	writePNG(t, dir, "pic.png", 50, 20, color.RGBA{220, 20, 20, 255})
+	a.Apply()
+	tr.Frame()
+	a.WaitImages()
+	tr.Frame()
+	tr.Frame()
+	if got := imageBlockOf(t, st, 0).Height; got != 20+2*8 {
+		t.Fatalf("overwritten picture height %v, want %d", got, 20+2*8)
+	}
+	frame := tr.Image()
+	if _, ok := pictureBox(frame, func(c color.RGBA) bool {
+		return c.R > 180 && c.G < 90 && c.B < 90 && c.A == 255
+	}); !ok {
+		t.Fatal("overwritten red picture was not painted")
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("reload changed source to %q", got)
+	}
+}
+
+func TestBlockImageTitleTooltip(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 30, 10, color.RGBA{20, 40, 220, 255})
+	const src = "![badge](pic.png \"Picture title\")\n"
+	_, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+	frame := tr.Image()
+	box, ok := pictureBox(frame, func(c color.RGBA) bool {
+		return c.B > 180 && c.R < 90 && c.G < 90 && c.A == 255
+	})
+	if !ok {
+		t.Fatal("titled picture was not drawn")
+	}
+	tr.MoveTo(ui.Point{X: float32(box.Min.X + box.Dx()/2), Y: float32(box.Min.Y + box.Dy()/2)})
+	tr.Advance(time.Second)
+	if _, ok := tr.Find("Picture title"); !ok {
+		t.Fatalf("title tooltip did not appear: %q", tr.Texts())
 	}
 }

@@ -34,16 +34,39 @@ const (
 	imageUnsupported
 )
 
-// imageEntry is the loader's cache entry for one resolved identity.
+// fileStamp is the file metadata that tells a changed picture from the one
+// cached: existence, size and modification time as Unix nanoseconds.
+type fileStamp struct {
+	exists bool
+	size   int64
+	mod    int64
+}
+
+func statFile(path string) fileStamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{exists: true, size: info.Size(), mod: info.ModTime().UnixNano()}
+}
+
+// imageEntry is the loader's cache entry for one resolved identity. For a
+// local file, stamp is the stat of the file the entry was made from; a
+// different stamp means the file was rewritten and the entry is stale.
 type imageEntry struct {
 	state  imageStatus
 	bitmap *ui.Bitmap
+	stamp  fileStamp
+	gen    uint64
 }
 
-// imageJob is one read-and-decode asked of the worker.
+// imageJob is one read-and-decode asked of the worker. Results are applied
+// only when the entry still carries gen, so a late read of an overwritten
+// file cannot replace the newer picture.
 type imageJob struct {
 	key  string
 	read func() ([]byte, error)
+	gen  uint64
 }
 
 // imageTargetRef is one destination resolved once: its cache identity and the
@@ -79,6 +102,7 @@ type imageLoader struct {
 	// decode turns an image's bytes into a bitmap: ui.DecodeBitmap in the
 	// app, and a test's own function to count or hold decodes.
 	decode func([]byte) (*ui.Bitmap, error)
+	gen    uint64 // the last generation handed to an entry or job
 }
 
 func newImageLoader() *imageLoader {
@@ -111,8 +135,14 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 		return nil, imageUnsupported
 	}
 	key, read := target.key, target.read
+	file := ""
+	var stamp fileStamp
+	if strings.HasPrefix(key, "file:") {
+		file = strings.TrimPrefix(key, "file:")
+		stamp = statFile(file)
+	}
 	l.mu.Lock()
-	if e, ok := l.entries[key]; ok {
+	if e, ok := l.entries[key]; ok && (file == "" || e.stamp == stamp) {
 		bitmap, state := e.bitmap, e.state
 		l.mu.Unlock()
 		return bitmap, state
@@ -121,8 +151,9 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 		l.mu.Unlock()
 		return nil, imageFailed
 	}
-	l.entries[key] = &imageEntry{state: imageLoading}
-	l.queue = append(l.queue, imageJob{key: key, read: read})
+	l.gen++
+	l.entries[key] = &imageEntry{state: imageLoading, stamp: stamp, gen: l.gen}
+	l.queue = append(l.queue, imageJob{key: key, read: read, gen: l.gen})
 	start := !l.started
 	l.started = true
 	l.mu.Unlock()
@@ -202,7 +233,7 @@ func (l *imageLoader) run() {
 			bitmap, err := l.decodeJob(job)
 
 			l.mu.Lock()
-			if e := l.entries[job.key]; e != nil {
+			if e := l.entries[job.key]; e != nil && e.gen == job.gen {
 				if err == nil && bitmap != nil {
 					e.state, e.bitmap = imageReady, bitmap
 				} else {
@@ -387,6 +418,7 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 		if w, h := bitmap.Size(); w > 0 && h > 0 {
 			dw, dh := imageFitTo(w, h, a.imageColumnWidth())
 			link := strings.TrimSpace(img.Link)
+			title := strings.TrimSpace(img.Title)
 			return editor.Block{
 				Line:        img.Line,
 				Height:      dh + 2*imagePadY,
@@ -395,6 +427,9 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 				Content: func(e ui.Element, _ editor.Block) {
 					e.Style(imageRow).Children(func() {
 						box := ui.Box().Style(s.Of(s.Width(dw), s.Height(dh), s.Cursor(s.CursorPointer)))
+						if title != "" {
+							box = box.Tooltip(title)
+						}
 						if link != "" {
 							box = box.OnClick(func() { a.openURL(link) })
 						}

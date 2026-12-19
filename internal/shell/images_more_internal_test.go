@@ -48,3 +48,68 @@ func TestImageTargetPercentDecodesPath(t *testing.T) {
 		t.Fatal("invalid percent escape rejected instead of kept literal")
 	}
 }
+
+func TestImageFileChangeReloads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pic.png")
+	if err := os.WriteFile(path, testPNG(t, 3, 2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := newImageLoader()
+	defer l.close()
+	doc := filepath.Join(dir, "note.md")
+	if b, st := l.bitmap(doc, "pic.png"); st != imageLoading || b != nil {
+		t.Fatalf("first request = %v, %v; want loading", b, st)
+	}
+	l.wait()
+	b, st := l.bitmap(doc, "pic.png")
+	if st != imageReady || b == nil {
+		t.Fatalf("first load = %v, %v; want ready", b, st)
+	}
+	if w, h := b.Size(); w != 3 || h != 2 {
+		t.Fatalf("first size %dx%d, want 3x2", w, h)
+	}
+
+	// Overwriting the file with a different media image invalidates the
+	// cached bitmap and loads the new one.
+	if err := os.WriteFile(path, testPNG(t, 6, 4), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, st := l.bitmap(doc, "pic.png"); st != imageLoading || b != nil {
+		t.Fatalf("after overwrite = %v, %v; want loading again", b, st)
+	}
+	l.wait()
+	b, st = l.bitmap(doc, "pic.png")
+	if st != imageReady || b == nil {
+		t.Fatalf("second load = %v, %v; want ready", b, st)
+	}
+	if w, h := b.Size(); w != 6 || h != 4 {
+		t.Fatalf("second size %dx%d, want 6x4", w, h)
+	}
+
+	// Deleting and recreating flips through failed back to ready.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, st := l.bitmap(doc, "pic.png"); st == imageReady {
+		t.Fatal("deleted file still returned ready")
+	}
+	l.wait()
+	if _, st := l.bitmap(doc, "pic.png"); st != imageFailed {
+		t.Fatalf("deleted file state %v, want failed", st)
+	}
+	if err := os.WriteFile(path, testPNG(t, 5, 5), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, st := l.bitmap(doc, "pic.png"); st != imageLoading {
+		t.Fatalf("recreated file state %v, want loading", st)
+	}
+	l.wait()
+	b, st = l.bitmap(doc, "pic.png")
+	if st != imageReady || b == nil {
+		t.Fatalf("recreated file state %v, %v; want ready", st, b)
+	}
+	if w, h := b.Size(); w != 5 || h != 5 {
+		t.Fatalf("recreated size %dx%d, want 5x5", w, h)
+	}
+}
