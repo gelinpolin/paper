@@ -93,7 +93,18 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 		return false
 	case editor.InputScroll:
-		return a.tableScrollWheel(ev.DY)
+		if a.tableScrollWheel(ev.DY) {
+			return true
+		}
+		if a.hoverDiagram != nil && a.hoverDiagram != &a.diagramFull.motion && ev.Mods&(ui.Ctrl|ui.Cmd) != 0 && ev.DY != 0 {
+			if ev.DY < 0 {
+				a.zoomDiagramMotion(a.hoverDiagram, diagramZoomStep)
+			} else {
+				a.zoomDiagramMotion(a.hoverDiagram, 1/diagramZoomStep)
+			}
+			return true
+		}
+		return false
 	case editor.InputPointerMove:
 		a.hover(ev)
 		return false

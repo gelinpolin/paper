@@ -118,7 +118,8 @@ preview is derived state and may be discarded at any time.
   Pele's 33 advertised diagram kinds are covered by the initial golden corpus; the rest degrade to
   the error/source fallback until added to the corpus.
 - Tall diagrams are scaled to 55% of the viewport; there is no inner scroll, zoom or pan in this
-  slice. A wide diagram is fitted to the 640 DIP text-column cap.
+  slice. A wide diagram is fitted to the 640 DIP text-column cap. (Interactive fit, zoom/pan and
+  full screen are added by ADR 0024.)
 
 ## Alternatives considered
 
