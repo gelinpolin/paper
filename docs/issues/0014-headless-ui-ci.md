@@ -1,8 +1,9 @@
 # Headless UI suite in CI
 
-- Status: **Done — implemented, locally verified and merged into local `main` (2026-12-20,
-  branch `ci/headless-ui-tests`).** GitHub Issue not created (no owner approval for GitHub
-  mutation); the workflow has not been run on GitHub from this session.
+- Status: **Done — implemented, locally verified and merged into local `main` as merge commit
+  `461041b` (2026-12-20, feature commit `e411cb0` on `ci/headless-ui-tests`).** GitHub Issue
+  not created (no owner approval for GitHub mutation); the workflow has not been run on GitHub
+  from this session.
 - Milestone: M5d / deferred CI polish
 - Type: CI / testing
 - Related: ADR 0017, `docs/TESTING.md`, `docs/PROJECT_STATE.md`.

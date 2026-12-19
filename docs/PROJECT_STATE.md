@@ -448,8 +448,9 @@ clean, merged into local `main` as merge commit `7f03c2b`. GitHub Issue not crea
 | limits | nested/entity/multiline/mismatched tag pairs fall back to ordinary inline HTML hiding; raw HTML blocks (`details`, `div`) stay source; active table-cell editor shows inner text at normal baseline |
 ## Headless UI CI job (docs/issues/0014)
 
-Status: implemented on `ci/headless-ui-tests`, verified locally with `DISPLAY` unset, merged
-into local `main`. GitHub Issue not created; workflow change not run on GitHub from this session.
+Status: implemented on `ci/headless-ui-tests` (commit `e411cb0`), verified locally with
+`DISPLAY` unset, merged into local `main` as merge commit `461041b`. GitHub Issue not created;
+workflow change not run on GitHub from this session.
 
 | Check | Status |
 |---|---|

@@ -5,43 +5,50 @@
 
 ## Session
 
-- Date/time: 2026-12-19 (Asia/Shanghai)
-- Agent role: lead following the repository's team workflow — local issue draft, Architect ADR,
-  Developer implementation/tests, verification and local merge
+- Date/time: 2026-12-19–2026-12-20 (Asia/Shanghai)
+- Agent role: lead following the repository's team workflow — local issues, ADRs,
+  implementation/tests, verification and local merges
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `feat/inline-html-script` (from `main` `8eee42c`, merged into local `main`)
-- Related Issue / PR: `docs/issues/0013-inline-html-script.md` (local; GitHub Issue not
-  created), ADR 0027; no PR, no push
+- Branches merged into local `main` this session: `feat/table-drag-scroll`,
+  `feat/image-revalidation`, `feat/inline-html-script`, `ci/headless-ui-tests`
+- Related Issues / PRs: local `docs/issues/0011-table-drag-scroll.md`,
+  `0012-image-revalidation.md`, `0013-inline-html-script.md`, `0014-headless-ui-ci.md`;
+  ADRs 0025–0027; no PR, no push. GitHub #10–#13 untouched.
 
 ## Outcome
 
-Simple inline `<sup>/<sub>` pairs now render smaller and baseline-shifted natively, merged
-into local `main` as merge commit `7f03c2b` (feature commit `235a075`). Markdown source remains
-authoritative and byte-identical.
+Four deferred-cleanup batches are implemented, verified and merged into local `main`.
+Markdown source remains the sole authoritative document throughout.
 
-- **Parser:** each block's inline nodes are paired on a `<sup>`/`<sub>` stack; a simple pair
-  (non-empty plain inner text with no `<>`/line break, no inner nodes/entities, no line-broken
-  tag) adds a `Script` node covering the span with `Text`, `Super`, line/block metadata while
-  keeping the existing `InlineHTML` tag nodes for reveal/copy/outline. Table cells participate
-  too. Nodes are inserted in source order; fuzz node-kind bound updated.
-- **Projection:** `projection.Script` descriptor + empty whole-span replacement outside the
-  selection; touching the span (caret/selection over inner text or tags) emits no Script and
-  falls back to ordinary inline HTML markers/plain editable source. Unsupported rich pairs fall
-  back without a Script.
-- **Shell:** each Script becomes one `editor.Replacement` with `Content` and label
-  (`superscript …`/`subscript …`), drawing `ui.Text` in the theme font at 0.72× size with
-  baseline shift +0.30× (super) / −0.18× (sub); width measured by `ui.Shape` at the reduced size.
-  Source untouched. Inactive table cells get shifted 10 DIP RichText spans; active cell
-  projection maps a Script to inner-text replacement so nothing blanks.
-- **Tests/evidence:** markdown pair/fallback tests, projection descriptor/reveal tests, shell
-  object width/label/reveal/source tests, table-cell projection/style test; refreshed
-  `docs/images/k2b-html.png` shows raised/lowered text. Headless only; real-window manual matrix
-  remains unverified.
-- **Docs:** ADR 0027, issue 0013 done, PROJECT_STATE / ROADMAP / TESTING / HANDOFF / WORK_LOCK.
+1. **Table drag/scroll (ADR 0025, issue 0011)** — merge `3737770` (feature `dc37e44`):
+   row/column drag reorder handles (one source transaction/undo, works while a cell is active),
+   derived column resize handles (88–1200 DIPs, reactive width epoch, no source/height/undo
+   changes), horizontal inner scrolling with wheel/Shift+wheel and end clamping in the shared
+   two-axis table scroll state, custom widths rotating with moved columns and resetting on
+   column-count changes, and a shared `editorContentWidth` matching MyGo's block width for
+   table/image/Mermaid fit.
+2. **Image revalidation (ADR 0026, issue 0012)** — merge `453c8fa` (feature `97ef979`):
+   no UI-thread file I/O (stat/read/hash/decode all on the image worker), one coalesced recheck
+   per entry, stamp changes reload immediately, same-size/same-mtime content re-read/hash after
+   the 2s cooldown (different digest reloads, identical digest only updates metadata), refresh
+   posted only when state/bitmap changed, injectable clock/stat hooks and deterministic tests.
+3. **Inline HTML sup/sub baseline (ADR 0027, issue 0013)** — merge `7f03c2b` (feature
+   `235a075`): paired simple `<sup>/<sub>` spans gain an additive `Script` parser node;
+   projection hides the whole span outside selection and reveals ordinary inline HTML/source
+   on caret entry; shell draws measured `ui.Shape` objects with 0.72× size and baseline shift
+   (+0.30×/−0.18×, labels); table cells use inner-text projection and shifted inactive spans;
+   unsupported rich pairs fall back to plain inline text; refreshed `k2b-html.png`.
+4. **Headless UI CI (issue 0014)** — merge `461041b` (feature `e411cb0`): added an
+   `ubuntu-latest` `ui` job running whole-tree gofmt, full build/vet, headless
+   shell/mermaid/boundary suites and focused race; verified locally with `DISPLAY` unset and
+   YAML parsed. The workflow itself has not run on GitHub from this session.
+
+Docs updated across batches: ADRs 0025–0027, issues 0011–0014, PROJECT_STATE, ROADMAP, TESTING,
+HANDOFF, WORK_LOCK. Real-window rendering/IME/clipboard/AT checks remain unverified manual work.
 
 ## Evidence
 
-Commands executed after all code changes on `feat/inline-html-script`:
+Commands run after the final code changes (all on the relevant branch, repeated on `main`):
 
 - `gofmt -l .` -> no output
 - `go build ./...` -> ok
@@ -49,32 +56,39 @@ Commands executed after all code changes on `feat/inline-html-script`:
 - `go mod tidy -diff` -> no output
 - `go test -count=1 ./...` -> all 10 packages ok
 - `go test -race -count=1 ./internal/shell ./internal/markdown ./internal/projection ./internal/editing ./internal/document` -> all ok
-- `PAPER_SCREENSHOT=1 go test -count=1 ./internal/shell -run TestK2bHTMLScreenshot` -> pass
+- `env -u DISPLAY go test ./internal/shell ./internal/mermaid ./internal/boundary` -> ok
+- `env -u DISPLAY go test -race ./internal/shell` -> ok
+- Screenshots regenerated: `table-interaction.png`, `table-horizontal-scroll.png`,
+  `k2b-html.png`.
 
 ## Working Tree
 
-- Branch `feat/inline-html-script`: commit `235a075`, merged into local `main` with
-  `--no-ff` as merge commit `7f03c2b`, followed by this docs commit. Working tree clean; built
-  `paper` ignored. Nothing pushed; no remote mutation.
+- `main` contains merge commits `3737770`, `453c8fa`, `7f03c2b`, `461041b` and their docs
+  commits, followed by this docs commit. Working tree clean; built `paper` ignored. Nothing
+  pushed; no remote mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
 
-- ADR 0027: additive Script parser node; whole-span projection outside selection; measured
-  baseline-shifted replacement object; inline HTML source/reveal unchanged; table-cell fallback.
-- Risks/limits: nested/entity/multiline/mismatched pairs stay plain inline text; active
-  table-cell editor does not shift baseline; raw HTML blocks (`details`, `div`) stay source.
-- Remaining deferred items: Math, raw HTML `details/div` centering/folding, Mermaid clickable
-  nodes and EOF closing fence, MyGo soft-wrap quote border, full-UI CI runner, real-window
-  manual matrix.
+- ADR 0025: derived per-line table widths; shared editor content width (pinned MyGo 10 DIP
+  scrollbar track); ScrollBoth table box; source edits only on reorder release; shrink overlay
+  scrollbar caveat for wide tall tables.
+- ADR 0026: worker-only image I/O; stamp-first validation + content digest on request-driven 2s
+  cooldown; state/bitmap-change-only refresh; no watcher/timer.
+- ADR 0027: additive Script node; measured baseline-shifted replacement objects; reveal at span
+  boundaries; active table cell plain inner-text; rich pairs fall back; raw HTML blocks stay
+  source by ADR 0014.
+- Issue 0014: Linux headless UI CI verified locally; macOS/Windows UI suites and real-window
+  matrix remain unverified; the workflow itself has not run remotely.
 
 ## Exact Next Action
 
-Inline HTML script baseline is merged into local `main` and automated gates are clean. Continue
-deferred cleanup batch 2 on a fresh branch (raw HTML details/div centering/folding, Mermaid
-clickable nodes/EOF fence, Math depending priority), then run and record the owner-approved
-real-window manual matrix. GitHub #10–#13 remain open in the tracker; no GitHub mutation without
-owner approval.
+Local `main` is clean with all automated gates passing. Remaining deferred items are Math
+(no native MyGo renderer), raw HTML block `details/div` centering/folding (currently source by
+ADR 0014 design), Mermaid clickable nodes and EOF closing fence without a trailing newline
+(MyGo upstream block), and the MyGo soft-wrap quote border (upstream gap). Next: either take one
+of those only with an explicit decision change, or run and record the owner-approved real-window
+manual matrix. GitHub #10–#13 remain open; no GitHub mutation without owner approval.
 
 ## Work Lock
 
