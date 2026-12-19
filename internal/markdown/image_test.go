@@ -173,7 +173,7 @@ func TestImageCorpusSection9(t *testing.T) {
 	}
 	d := markdown.Parse(src)
 
-	var plainPhoto, portrait, titled, linked, embedded, missing bool
+	var plainPhoto, portrait, titled, linked, embedded, missing, htmlPhoto bool
 	var count int
 	for _, n := range imagesOf(d) {
 		if n.Start < start || n.End > end {
@@ -196,10 +196,12 @@ func TestImageCorpusSection9(t *testing.T) {
 			embedded = strings.HasPrefix(n.Dest, "data:image/png;base64,")
 		case strings.Contains(n.Alt, "不存在"):
 			missing = n.Dest == "no-such-file.png"
+		case strings.Contains(n.Alt, "指定宽度"):
+			htmlPhoto = n.Dest == "HSte76faEAAygCb.jpg"
 		}
 	}
-	if count != 6 {
-		t.Fatalf("%d images in section 9, want 6", count)
+	if count != 7 {
+		t.Fatalf("%d images in section 9, want 7", count)
 	}
 	for name, ok := range map[string]bool{
 		"plain image":    plainPhoto,
@@ -208,6 +210,7 @@ func TestImageCorpusSection9(t *testing.T) {
 		"linked image":   linked,
 		"data url image": embedded,
 		"missing image":  missing,
+		"html image":     htmlPhoto,
 	} {
 		if !ok {
 			t.Fatalf("%s is missing from section 9", name)

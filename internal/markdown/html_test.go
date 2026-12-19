@@ -197,7 +197,6 @@ func TestHTMLBlocksStaySource(t *testing.T) {
 	}{
 		{"details", "<details>\n<summary>点我展开</summary>\n\nbody\n\n</details>\n", 2},
 		{"div", "<div align=\"center\">\n  text\n</div>\n", 1},
-		{"image on its own line", "<img src=\"x.png\" alt=\"X\">\n", 1},
 		{"declaration", "<!DOCTYPE html>\n", 1},
 		{"comment inside a tag", "<div><!-- c --></div>\n", 1},
 	} {
@@ -352,4 +351,48 @@ func TestVoidSourceOnlyHTMLTagDoesNotOpenContext(t *testing.T) {
 		}
 	}
 	t.Fatal("no b tag after the frame")
+}
+
+// A standalone raw HTML <img> tag is now a block image with decoded
+// attributes; inline, mixed, empty-src and multi-line forms stay source.
+func TestHTMLImageBlocks(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, dest, alt, title string
+	}{
+		{"basic", "<img src=\"pic.png\" alt=\"A &amp; B\" title='T'>\n", "pic.png", "A & B", "T"},
+		{"self closing", "<img src=pic.png alt=Hi />\n", "pic.png", "Hi", ""},
+		{"spaces", "  <IMG SRC=\"p.png\" ALT='x' TITLE=\"t\">  \n", "p.png", "x", "t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			nodes := nodesOf(d, markdown.Image)
+			if len(nodes) != 1 {
+				t.Fatalf("images %+v, want 1", nodes)
+			}
+			n := nodes[0]
+			if !n.ImageBlock || n.Dest != tc.dest || n.Alt != tc.alt || n.Title != tc.title {
+				t.Fatalf("node %+v", n)
+			}
+			if len(nodesOf(d, markdown.HTMLBlock)) != 0 {
+				t.Fatalf("html image stayed an HTMLBlock")
+			}
+			if d.Src() != tc.src {
+				t.Fatalf("source changed to %q", d.Src())
+			}
+		})
+	}
+	for _, src := range []string{
+		"a <img src=\"x.png\"> b\n",
+		"<img src=\"\" alt=\"x\">\n",
+		"<img src=\"x.png\"\n  alt=\"x\">\n",
+		"<img src=\"x.png\"> tail\n",
+	} {
+		d := markdown.Parse(src)
+		if nodes := nodesOf(d, markdown.Image); len(nodes) != 0 {
+			t.Errorf("%q became image nodes %+v", src, nodes)
+		}
+		if d.Src() != src {
+			t.Errorf("%q changed source", src)
+		}
+	}
 }

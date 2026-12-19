@@ -176,3 +176,42 @@ func TestBlockImageInsideQuoteAndList(t *testing.T) {
 		t.Fatalf("source changed to %q", got)
 	}
 }
+
+func TestRawHTMLImageBlockRenders(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pics/a b.png", 40, 20, color.RGBA{20, 200, 20, 255})
+	const src = "<img src=\"pics/a%20b.png\" alt=\"Green\" title=\"Pic title\">\n"
+	a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+	st := a.State()
+	if blocks := st.Blocks(); len(blocks) != 1 {
+		t.Fatalf("blocks %+v, want one HTML image block", blocks)
+	}
+	if got := imageBlockOf(t, st, 0).Height; got != 20+2*8 {
+		t.Fatalf("HTML image height %v, want %d", got, 20+2*8)
+	}
+	frame := tr.Image()
+	box, ok := pictureBox(frame, func(c color.RGBA) bool {
+		return c.G > 180 && c.R < 90 && c.B < 90 && c.A == 255
+	})
+	if !ok {
+		t.Fatal("HTML image was not painted")
+	}
+	tr.MoveTo(ui.Point{X: float32(box.Min.X + box.Dx()/2), Y: float32(box.Min.Y + box.Dy()/2)})
+	tr.Advance(time.Second)
+	if _, ok := tr.Find("Pic title"); !ok {
+		t.Fatalf("HTML image title tooltip missing: %q", tr.Texts())
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("HTML image changed source to %q", got)
+	}
+	// A caret on the line reveals the exact HTML source.
+	a.State().Select(2, 2)
+	a.Apply()
+	tr.Frame()
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("caret on HTML image line kept a block: %+v", blocks)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("revealing HTML image changed source to %q", got)
+	}
+}

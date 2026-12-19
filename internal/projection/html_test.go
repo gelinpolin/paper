@@ -248,7 +248,6 @@ func TestRawHTMLBlocksStaySource(t *testing.T) {
 	for _, src := range []string{
 		"<details>\n<summary>点我展开</summary>\n\nbody\n\n</details>\n",
 		"<div align=\"center\">\n  text\n</div>\n",
-		"<img src=\"x.png\" alt=\"X\">\n",
 		"<!DOCTYPE html>\n",
 	} {
 		t.Run(src, func(t *testing.T) {
@@ -384,5 +383,30 @@ func TestMalformedHTMLDoesNotPanic(t *testing.T) {
 				assertApart(t, res)
 			}
 		})
+	}
+}
+
+// A standalone raw HTML img is a block image descriptor, hidden on its line
+// outside the caret and revealed on any byte of that line.
+func TestHTMLImageBlockProjectsAsImage(t *testing.T) {
+	const src = "<img src=\"x.png\" alt=\"A\" title=\"T\">\n"
+	d := markdown.Parse(src)
+	res := projection.Build(d, []projection.Selection{caret(len(src))}, projection.RevealSpan)
+	if len(res.Images) != 1 || len(res.Replacements) != 1 {
+		t.Fatalf("images %+v replacements %+v", res.Images, res.Replacements)
+	}
+	img := res.Images[0]
+	if img.Line != 0 || img.Src != "x.png" || img.Alt != "A" || img.Title != "T" ||
+		img.Start != 0 || img.End != len(src) || res.Replacements[0].Start != 0 || res.Replacements[0].End != len(src) {
+		t.Fatalf("image %+v replacement %+v", img, res.Replacements[0])
+	}
+	for at := 0; at < len(src); at++ {
+		res := projection.Build(d, []projection.Selection{caret(at)}, projection.RevealSpan)
+		if len(res.Images) != 0 || len(res.Replacements) != 0 {
+			t.Fatalf("caret %d did not reveal the HTML image: %+v", at, res)
+		}
+	}
+	if d.Src() != src {
+		t.Fatalf("source changed to %q", d.Src())
 	}
 }
