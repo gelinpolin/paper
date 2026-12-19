@@ -78,8 +78,11 @@ type App struct {
 	parsed *markdown.Doc
 	runs   [][]projection.Run
 	// codeTokens holds, per source line, the syntax tokens of a fenced code
-	// block whose language MyGo's tokenizers know; nil lines keep runs.
+	// block whose language MyGo's tokenizers know; nil lines keep runs. The
+	// cache reuses token lists for blocks whose language, prefixes and text
+	// did not change across parses.
 	codeTokens [][]editor.Token
+	codeCache  codeTokenCache
 
 	// onSaved runs after a successful save, for the recovery copy to discard.
 	onSaved func()
@@ -623,7 +626,7 @@ func (a *App) Apply() {
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	a.runs = lineRuns(doc, res.Runs)
-	a.codeTokens = codeLineTokens(doc)
+	a.codeTokens = a.codeCache.lines(doc)
 }
 
 // lineRuns splits runs that cross a line into per-line runs, relative to the

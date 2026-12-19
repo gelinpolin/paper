@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -483,5 +484,94 @@ func TestCodeHighlightPaddedTabStaysPlain(t *testing.T) {
 		if doc.Src() != src {
 			t.Fatalf("source changed to %q", doc.Src())
 		}
+	}
+}
+
+// The token cache reuses blocks whose language, line prefixes and content are
+// unchanged even when lines move, and rebuilds on content/language/prefix
+// changes or a different block.
+func TestCodeTokenCacheReuseAndInvalidation(t *testing.T) {
+	var c codeTokenCache
+	const src = "```go\nvar x = 1 // c\n```\n\ntail\n"
+	first := c.lines(markdown.Parse(src))
+	if c.builds != 1 {
+		t.Fatalf("first parse built %d blocks, want 1", c.builds)
+	}
+	if first == nil || first[1] == nil {
+		t.Fatalf("no tokens: %v", first)
+	}
+	second := c.lines(markdown.Parse(src))
+	if c.builds != 1 {
+		t.Fatalf("unchanged parse rebuilt: %d", c.builds)
+	}
+	if len(second) != len(first) || len(second[1]) != len(first[1]) {
+		t.Fatalf("cached output changed shape: %v vs %v", first, second)
+	}
+	for i := range first {
+		if (first[i] == nil) != (second[i] == nil) {
+			t.Fatalf("line %d nil mismatch", i)
+		}
+		if first[i] != nil && len(first[i]) != len(second[i]) {
+			t.Fatalf("line %d token count changed", i)
+		}
+	}
+
+	// The same block moved down two lines reuses the cached tokens.
+	moved := c.lines(markdown.Parse("intro\n\n" + src))
+	if c.builds != 1 {
+		t.Fatalf("moved block rebuilt: %d", c.builds)
+	}
+	if moved[3] == nil || moved[2] != nil || moved[4] != nil {
+		t.Fatalf("moved block landed on wrong lines: %v", moved)
+	}
+
+	// Editing code content, the language, or the hidden prefix invalidates.
+	c.lines(markdown.Parse("```go\nlet x = 1 // c\n```\n"))
+	if c.builds != 2 {
+		t.Fatalf("content edit did not rebuild: %d", c.builds)
+	}
+	c.lines(markdown.Parse("```python\nlet x = 1 // c\n```\n"))
+	if c.builds != 3 {
+		t.Fatalf("language change did not rebuild: %d", c.builds)
+	}
+	c.lines(markdown.Parse("> ```python\n> let x = 1 // c\n> ```\n"))
+	if c.builds != 4 {
+		t.Fatalf("prefix change did not rebuild: %d", c.builds)
+	}
+
+	// Two identical blocks share one build and map to both line ranges.
+	var dup codeTokenCache
+	both := dup.lines(markdown.Parse("```go\nvar x = 1\n```\n\n```go\nvar x = 1\n```\n"))
+	if dup.builds != 1 {
+		t.Fatalf("identical blocks built %d times, want 1", dup.builds)
+	}
+	if both[1] == nil || both[5] == nil {
+		t.Fatalf("duplicate block tokens missing: %v", both)
+	}
+	for i := range both[1] {
+		if both[1][i] != both[5][i] {
+			t.Fatalf("identical blocks disagree at token %d", i)
+		}
+	}
+}
+
+func TestCodeTokenCacheBounded(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < codeCacheEntries+8; i++ {
+		fmt.Fprintf(&b, "```go\nx := %d\n```\n\n", i)
+	}
+	doc := markdown.Parse(b.String())
+	var c codeTokenCache
+	if got := c.lines(doc); got == nil {
+		t.Fatal("no tokens for bounded doc")
+	}
+	if c.builds != codeCacheEntries+8 {
+		t.Fatalf("built %d blocks, want %d", c.builds, codeCacheEntries+8)
+	}
+	if len(c.entries) > codeCacheEntries {
+		t.Fatalf("cache holds %d entries, bound %d", len(c.entries), codeCacheEntries)
+	}
+	if c.bytes > codeCacheBytes {
+		t.Fatalf("cache holds %d bytes, bound %d", c.bytes, codeCacheBytes)
 	}
 }
