@@ -1,0 +1,216 @@
+package shell
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/editing"
+	"github.com/gelinpolin/paper/internal/markdown"
+	"github.com/gelinpolin/paper/internal/projection"
+)
+
+// A save must include the active cell field's latest text even when no frame
+// has run the signal-to-buffer effect yet.
+func TestSaveFlushesActiveCell(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.md")
+	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(doc)
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click cell: %v", err)
+	}
+	tr.Frame()
+	// Set the cell editor's buffer directly: no frame runs the effect that
+	// writes it to the main buffer before Save.
+	a.cellState.Buffer.Set("12")
+	a.Save()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); !strings.Contains(got, "| 12 | 2 |") {
+		t.Fatalf("Save omitted the active cell's last text:\n%s", got)
+	}
+}
+
+// An active cell uses the same inline projection as the document: markers
+// are hidden outside the caret and bold/italic/code runs are styled.
+func TestActiveCellShowsInlineProjection(t *testing.T) {
+	const src = "| **粗体** | `代码` |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	if err := tr.Click("粗体"); err != nil {
+		t.Fatalf("click rendered cell: %v", err)
+	}
+	tr.Frame()
+	if a.cellState == nil {
+		t.Fatal("no active cell editor")
+	}
+	if got := a.cellState.Buffer.String(); got != "**粗体**" {
+		t.Fatalf("cell editor buffer %q", got)
+	}
+	if rs := a.cellState.Replacements(); len(rs) != 2 {
+		t.Fatalf("active bold cell replacements %+v", rs)
+	}
+	var strong, code bool
+	for _, line := range a.cellRuns {
+		for _, r := range line {
+			switch r.Kind {
+			case markdown.Strong:
+				strong = true
+			case markdown.Code:
+				code = true
+			}
+		}
+	}
+	if !strong {
+		t.Fatalf("no strong run in active cell: %+v", a.cellRuns)
+	}
+	// Select the second cell and check code runs too.
+	if err := tr.Click("代码"); err != nil {
+		t.Fatalf("click code cell: %v", err)
+	}
+	tr.Frame()
+	if a.cellState == nil || a.cellState.Buffer.String() != "`代码`" {
+		t.Fatalf("cell editor after switch %+v", a.cellState)
+	}
+	if rs := a.cellState.Replacements(); len(rs) != 2 {
+		t.Fatalf("active code cell replacements %+v", rs)
+	}
+	code = false
+	for _, line := range a.cellRuns {
+		for _, r := range line {
+			if r.Kind == markdown.Code {
+				code = true
+			}
+		}
+	}
+	if !code {
+		t.Fatalf("no code run in active cell: %+v", a.cellRuns)
+	}
+}
+
+func TestCellProjectionKeepsBlockLikeLinesInline(t *testing.T) {
+	for _, text := range []string{
+		"a\n# b", "a\n- item", "a\n> quote", "a\n1. item", "a\n---", "a\n```",
+		"a\n| b | c |",
+	} {
+		rs, _ := cellProjection(text, []projection.Selection{{Anchor: len(text), Head: len(text)}})
+		if len(rs) != 0 {
+			t.Errorf("cellProjection(%q) hid %+v; every line must stay inline", text, rs)
+		}
+	}
+	rs, _ := cellProjection("a\n**b**", []projection.Selection{{Anchor: len("a\n**b**"), Head: len("a\n**b**")}})
+	if len(rs) != 2 {
+		t.Fatalf("inline markers after <br> not hidden: %+v", rs)
+	}
+}
+
+func TestCellSourceSpellingRoundTrip(t *testing.T) {
+	for _, source := range []string{
+		"a<br/>b", "a<BR>b", "a<br />b", "a<br>b", "`a<br/>b`", "`a<br>b`",
+		`a \| b`, `a \\| b`, `a \\\| b`,
+	} {
+		local := decodeCellText(source)
+		if got := editing.SanitizeCellText(local); got != source {
+			t.Errorf("source %q round-tripped as %q (local %q)", source, got, local)
+		}
+	}
+	if got := decodeCellText("a<br>b"); got != "a\nb" {
+		t.Errorf("canonical <br> did not decode to a local break: %q", got)
+	}
+	if got := decodeCellText("`a<br>b`"); got != "`a<br>b`" {
+		t.Errorf("code span <br> changed: %q", got)
+	}
+}
+
+func TestActiveCellKeepsSourceSpelling(t *testing.T) {
+	for _, tc := range []struct {
+		cell string
+		want string
+	}{
+		{"a<br/>b", "a<br/>b"},
+		{"a<BR>b", "a<BR>b"},
+		{"`a<br/>b`", "`a<br/>b`"},
+		{`a \| b`, `a \| b`},
+		{`a \\| b`, `a \\| b`},
+		{`a \\\| b`, `a \\\| b`},
+	} {
+		src := "| a | c |\n| --- | --- |\n| " + tc.cell + " | 2 |\n"
+		a := New(document.New("t.md", src))
+		tr := ui.NewTester(a.Mount, 900, 700)
+		a.Apply()
+		tr.Frame()
+		a.activateCursor(tableCursor{table: 0, row: 1, col: 0})
+		tr.Frame()
+		if a.cellState == nil {
+			t.Fatal("no active cell")
+		}
+		if got := a.cellState.Buffer.String(); got != tc.cell {
+			t.Fatalf("local cell %q, want %q", got, tc.cell)
+		}
+		a.cellState.Select(a.cellState.Buffer.Len(), a.cellState.Buffer.Len())
+		a.cellState.Insert("z")
+		a.syncCellEditor(a.cellState)
+		want := "| a | c |\n| --- | --- |\n| " + tc.want + "z | 2 |\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Errorf("editing after %q changed source spelling:\ngot  %q\nwant %q", tc.cell, got, want)
+		}
+		tr.Close()
+	}
+}
+
+func TestCellProjectionHidesEscapedPipeBackslash(t *testing.T) {
+	text := `a \| b`
+	rs, _ := cellProjection(text, []projection.Selection{{Anchor: len(text), Head: len(text)}})
+	if len(rs) != 1 || rs[0].Start != 2 || rs[0].End != 3 {
+		t.Fatalf("escaped pipe display replacements %+v", rs)
+	}
+}
+
+func TestCellSpansRenderInlineStyles(t *testing.T) {
+	spans := cellSpans("**粗体** *斜体* `code` &amp;")
+	var text strings.Builder
+	var bold, italic, code bool
+	for _, sp := range spans {
+		text.WriteString(sp.Text)
+		r := style.Resolve(sp.Style)
+		if r.FontWeight() == style.Bold {
+			bold = true
+		}
+		if r.Italic() {
+			italic = true
+		}
+		if r.Font() == "monospace" {
+			code = true
+		}
+	}
+	if got := text.String(); got != "粗体 斜体 code &" {
+		t.Fatalf("cell spans text %q", got)
+	}
+	if !bold || !italic || !code {
+		t.Fatalf("inline faces missing: bold=%v italic=%v code=%v spans=%+v", bold, italic, code, spans)
+	}
+}

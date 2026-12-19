@@ -64,7 +64,8 @@ by design.
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
 - [x] Fenced code blocks and language labels (M2a).
 - [x] Images and relative assets (K2a).
-- [x] Tables (M2b).
+- [x] Tables (M2b); interactive cell editing, toolbar/context commands and column alignment added
+     2026-12-15 (ADR 0019).
 - [x] Setext headings and thematic breaks (K1).
 - [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
 - [x] Find/replace and outline (M2 final slice).

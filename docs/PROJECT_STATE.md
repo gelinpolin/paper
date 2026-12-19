@@ -10,23 +10,31 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-14, when M5b/M5c (the end-to-end Mermaid preview) were implemented on
-  `feat/mermaid-preview`; M4 remains complete as merged in `64ad9f8`.
+- Last verified: 2026-12-16, after active table cells switched to an embedded projected MyGo
+  editor so inline Markdown renders while editing and the follow-up menu/source-spelling review
+  blockers were fixed (ADR 0019/0020, issues #11/#12/#13); M4 remains complete as merged in
+  `64ad9f8` and M5 stays in its separate worktrees.
 
 ## Current Status
 
-- Overall phase: **M4 complete; M5 Mermaid preview implemented through M5b/M5c, in review.**
-  M1/M2, M3 and M4 are merged. Math remains deferred; the real-window/manual checks and a full-UI
-  CI runner remain open.
+- Overall phase: **M4 complete; M5 Mermaid preview in progress.** M1/M2, M3 and M4 are merged.
+  Math remains deferred; the real-window/manual checks and a full-UI CI runner remain open.
 - Active milestone: M5 — Mermaid preview (`internal/mermaid` Pele/goja renderer, native SVG block,
   async cache and stacked interaction), tracked as
   [#10](https://github.com/gelinpolin/paper/issues/10).
-- Active GitHub Issue: [#10](https://github.com/gelinpolin/paper/issues/10). #1, #2 and #9 are
-  closed; every earlier issue is closed.
-- Active branch: `feat/mermaid-preview` (worktree `/home/nikki/Documents/go/paper-mermaid-preview`),
-  carrying `d25d0f2` (M5a renderer) plus the M5b/M5c commit. `main` stays at `0a85b4b`.
-- Working tree: clean after the M5b/M5c commit; the built `paper` binary is ignored, not tracked.
-- Current work owner: this worktree; `docs/WORK_LOCK.md` records the owner until handoff.
+- Active GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (Mermaid),
+  [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
+  [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
+  [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown). #1, #2 and
+  #9 are closed; every earlier issue is closed.
+- Active branch: `feat/table-interaction` (interactive tables), plus the M5 worktrees
+  `feat/mermaid-core`, `spike/mermaid-block` and `feat/mermaid-preview`.
+- Working tree: table-interaction and active-cell rendering changes on `feat/table-interaction`
+  (`markdown/table.go`, `editing/table.go`, `projection/projection.go`,
+  `shell/{shell.go,input.go,table.go}` and tests), plus the ADR 0019/0020, state/handoff,
+  fixture and screenshot docs. The built `paper` binary is ignored.
+- Current work owner: none; `docs/WORK_LOCK.md` is free. The M5 worktrees are separate and
+  untouched.
 
 ## What exists
 
@@ -35,10 +43,9 @@ main.go                      the window, one file from os.Args
 internal/markdown/           MyGo parser → byte ranges, delimiters included; no MyGo type escapes
 internal/projection/         pure Build(doc, selections, mode) → hidden ranges + heading lines
 internal/document/           open/save/edit with per-line line endings; atomic save
-internal/editing/            ToggleEmphasis and rendered-copy filtering as source-preserving text
-internal/mermaid/            Pele 1.13.0 in goja behind a backend-neutral Engine; the only goja importer
-internal/shell/              the only package importing ui/style/editor.View; Mermaid loader/block live here
-internal/boundary/           tests that fail if the UI or goja boundary is crossed
+internal/editing/            ToggleEmphasis and table edit builders as one undo step
+internal/shell/              the only package importing ui/style/editor.View
+internal/boundary/           a test that fails if that boundary is crossed
 ```
 
 Verified by tests: span precision (fresh parse of every construct, CJK included), byte-exact
@@ -240,43 +247,11 @@ Request changes on the coalescing proof/table endings, then Approve).
 | CI/manual | `.github/workflows/ci.yml` pure-package matrix (Ubuntu/macOS/Windows, Linux race); `docs/TESTING.md` full UI matrix and commands |
 | docs | ADR 0017 (no cache, image async, clipboard/a11y/recovery, remaining M4) |
 
-Limits: math stays source (no native renderer; ADR 0017; Mermaid moved to M5); raw HTML blocks, image title
+Limits: math and Mermaid stay source (no native renderer; ADR 0017); raw HTML blocks, image title
 and narrow-window clipping remain as ADR 0013/0014; the app's copy uses the LF buffer snapshot, so
 CRLF/CR file copy is LF-normalized; task names repeat for identical text/state; the shell/UI suite
 is manual because a headless CI runner is not a desktop; the real Ctrl+click, IME, OS clipboard,
 crash recovery and accessibility checks remain human.
-
-## M5 — Mermaid preview (M5a, M5b, M5c)
-
-Status: implemented on `feat/mermaid-preview` as `e3315f3` (M5b/M5c) on top of M5a (`d25d0f2`);
-the integration-review fixes are `4e50895` and its eviction-guard follow-up on the same branch. ADR 0018 (merged from
-`main`) and `docs/research/MERMAID_BLOCK_SPIKE.md` are the decisions and measurements.
-
-| Check | Status |
-|---|---|
-| renderer | `internal/mermaid` Pele 1.13.0/goja: `Engine` (`Describe`, `Render`, `Close`), stable `RenderError`, limits and timeouts; only this package imports goja (`TestGojaImportedOnlyByMermaid`); all 12 tested families render and parse whole in MyGo (`TestMermaidFamiliesParseWhole`) |
-| projection | fenced `mermaid` detected by language (trim/case-insensitive, first info word); `projection.Diagram` carries line, first/last, hidden range, inner range, language, renderer input and reveal state; the whole fence hides outside and reveals exactly as written when any selection touches a block line; a revealed container block suppresses its parent quote bars, bullet replacements and task boxes, so no marker is drawn over the fence; no source mutation; quote/list prefixes stripped for the renderer but kept in source |
-| EOF fallback | a closing fence that is the file's last byte with no line ending stays source-only (no diagram), because MyGo cannot hide an unterminated final line; no newline is appended |
-| block | one `editor.Block` `Above` the opening fence; a press on the hidden diagram reaches the block's start (offset 0 only for a block at the document start) and reveals it; while revealed a conditional click shield (`Interactive` plus an absolute `OnPointer` child) keeps the caret out of the info string; a label `Mermaid <kind> diagram` names a ready block, and loading/error cards are named groups (`Mermaid diagram rendering`, `Mermaid diagram error`) rather than images |
-| async/cache | one lazily started worker, engine created on the worker (never the UI thread), one coalesced `Context.Post` refresh, queued renders for the same block coalesced, entries keyed by source hash + theme + font within a loader bound to one renderer name@version, parsed `*ui.SVG` cached once, LRU by 64 entries/32 MiB with the current projection's entries pinned, eviction paused while a frame gathers its diagrams, and loading entries never dropped, theme/palette/font change rerenders, stale results keyed by hash and never resurrect a moved/deleted block; `close()` cancels the render context and the worker closes the engine without joining a render on the UI thread |
-| height | scaled to the 640 DIP cap, aspect preserved, clamped to 55% of the editor viewport; an editor-size effect re-fits after a real window resize or zoom; 96 DIP placeholder before the first render; 64 DIP error card; the previous ready height is kept across an edit, move, theme or resize until the new fit lands |
-| errors | syntax/unsupported-diagram failures show a compact card with code semantics and line/column plus a one-click source path; renderer failures (goja, unparseable or partly unsupported SVG, timeout, too large, internal) reveal the editable source below the card; raw renderer strings never reach a frame |
-| theme | the app palette crosses the `mermaid.Theme` boundary (dark flag, resolved hex colors, font); Pele CSS variable names stay inside `internal/mermaid` |
-| copy | Cmd+Shift+C is byte-exact; Cmd+C of a Mermaid block keeps the full fenced source, container prefixes included, so the diagram can be pasted elsewhere |
-| tests | projection ranges/reveal for LF, CRLF, CR, EOF-without-newline, open fence, quote/list nesting (hidden and revealed, including task boxes and nested quotes), longer fence and non-Mermaid fences; shell block/placeholder/ready/error/shield/click/keyboard/height/resize/theme/palette-only/stale/cache/coalescing/eviction/close/two diagrams/CRLF/copy/a11y; real renderer integration and all-family `ui.ParseSVG(...).Unsupported()`; race clean on `internal/shell`, `internal/projection` and `internal/mermaid` |
-| evidence | `docs/images/m5-mermaid-block.png` (source hidden), `docs/images/m5-mermaid-revealed.png` (source below the diagram), `docs/images/m5-mermaid-dark.png` (dark palette), headless 900×900 |
-
-Limits: no zoom/pan/full-screen and no clickable nodes (out of scope); live update is immediate and
-asynchronous, so no debounce exists and the preview follows every committed edit; Mermaid fidelity
-is Pele 1.13.0's Mermaid 12.1.0 target rather than Mermaid.js pixel-for-pixel; a diagram wider than
-a narrow window letterboxes in the text column because the block height keeps the 640 DIP fit;
-diagrams taller than the 55% clamp are scaled down, not scrolled inside; the quote/list prefix
-stripping is the parser's own `Lines` content, so tabs become spaces there (source is untouched);
-Pele's mindmap/timeline layout quirks are inherited; the preview cache is process-lifetime and
-bounded, except that entries the current projection shows are pinned (a document with more
-simultaneous diagrams than the bound keeps their parsed SVGs until they leave it); the CJK IME,
-dark window, narrow window, large-diagram, real pointer/scroll and screen-reader checks need a real
-window (M5d).
 
 ## Acceptance status for issue #3 (M1b)
 
@@ -311,6 +286,26 @@ window (M5d).
 | one block per table, buffer unchanged | done (`TestTableRendersAsBlock`) |
 | height matches the drawn rows | measured 89 DIP at a 92 estimate after dropping the cells' `Width(0)` |
 | screenshot | `docs/images/m2b-table.png` |
+
+## Table interaction (owner request, 2026-12-15)
+
+Status: implemented on `feat/table-interaction`; ADR 0019, active-cell editor in ADR 0020 (issue #13).
+
+| Check | Status |
+|---|---|
+| click a cell edits it in place | done; block stays installed, grid not replaced by source (`TestTableClickKeepsGridAndEditsOneCell`, `TestTableAtDocumentStartGridAndTypingEntersCell`) |
+| cell source sync | embedded cell editor writes its text to the cell's UTF-8 byte range through `document.Replace`; `|` escaped as `\|`, line breaks as `<br>`; tested CJK and pipe (`TestTableCellSanitizesPipeAndCJK`) |
+| inline rendering | inactive cells use `RichText` spans from the same inline projection (bold/italic/code/entity text), so formatting stays after leaving a cell; the active cell is an embedded MyGo editor with that projection, hiding markers and styling runs (`TestTableRendersInlineMarkdownInInactiveCells`, `TestCellSpansRenderInlineStyles`, `TestActiveCellShowsInlineProjection`, ADR 0020) |
+| keyboard | Tab/Shift+Tab; Tab on last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; Escape returns to the editor; Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z use the buffer and resync the field |
+| toolbar / menu | toolbar above table: Add row, Add column, Delete row, Delete column; right-click via editor context menu: insert row above/below, column left/right, delete row/column/table, alignment submenu; alignment rewrites only the delimiter row and renders via `TextAlign` |
+| boundary / keyboard entry | table boundary caret keeps the grid; typing at a rendered boundary opens the cell; Up/Down from the adjacent line enters the first/last row; a selection strictly inside still reveals source |
+| modifier keys / focus | Shift/Ctrl (and their modified keys) stay in the focused cell; only Escape, a pointer press, switching cells, or an editor key event after focus escaped leave it (`TestTableModifierKeysStayInCell`, `TestTableFocusLeavesToOutlineEndsCell`, issue #12) |
+| shortcuts / paste / save | Cmd/Ctrl+B edits the cell, not the hidden editor selection; pasted line breaks become `<br>`; Save flushes the field first; platform Edit commands and cell-menu Cut/Copy/Paste/Select All sync immediately (`TestTableBoldShortcutEditsCellNotEditor`, `TestTablePasteNewlinesBecomeBreaks`, `TestTablePlatformEditCommandsSyncCell`, `TestSaveFlushesActiveCell`) |
+| menus / spelling | active-cell pointer menu acts on the cell; a press outside ends the cell with document focus and the document menu, keeping an other-cell hover target; untouched `\|`/`\\|` runs, alternate `<br>` spellings and code-span bytes survive edits (`TestTableActiveCellContextMenuActsOnCell`, `TestTableRightClickOutsideActiveCellUsesDocumentMenu`, `TestTableRightClickAnotherCellKeepsTableMenu`, `TestCellSourceSpellingRoundTrip`, `TestActiveCellKeepsSourceSpelling`) |
+| end boundary / stale menus | typing at a table end without a trailing newline edits the last cell; an old hover no longer offers table commands on plain text after table deletion (`TestTableEndBoundaryTypingUsesLastCell`, `TestTableStaleHoverDoesNotOfferTableMenuOnText`) |
+| source edits | multiple edits in one `Buffer.Transact`; generated rows preserve header prefix/outer pipes; deleting a table takes its trailing blank separator |
+| tests | editing, markdown, projection and shell tests as listed above; `go test ./... -count=1`, `-race`; screenshot `docs/images/table-interaction.png` (active cell shows bold + code rendered) |
+| limits | cell-local projection parses a cell in isolation (document reference definitions are not resolved while editing); the main editor menu is a local mirror of pinned MyGo's default menu for active-cell dispatch; no drag reorder/resize, multi-cell selection deletion, or inner table scrolling; toolbar is always visible (no hover-only handles) |
 
 ## M2a — fenced code blocks (issue #7)
 
@@ -350,18 +345,17 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-M5b/M5c are implemented and committed on `feat/mermaid-preview`; the next action is review, then
-M5d.
+The table-interaction branch is ready for review/commit; issues #11/#12/#13 track it. Remaining
+work is deliberately small:
 
-- Review the M5b/M5c commit against ADR 0018, `docs/research/MERMAID_BLOCK_SPIKE.md` and issue #10.
-- Run the M5d real-window matrix: CJK IME inside a Mermaid block, dark theme legibility, narrow
-  window, a large diagram, the click/click-shield paths with a real pointer, and VoiceOver/Narrator
-  reading the block label (see `docs/TESTING.md`).
-- After review, merge `feat/mermaid-preview` into `main`; no push/merge is done from this worktree.
-- Math remains deferred (ADR 0017). Optional: a full-UI CI runner with a display/GL stack; the pure
-  CI matrix is in place.
+- Run the remaining `docs/TESTING.md` manual matrix on Linux/macOS/Windows when the next MyGo pin
+  or shell change lands; #9's crash-recovery check and the real OS Ctrl/Cmd+click are done.
+- Math and Mermaid stay deferred (native renderer/WebView/dependency; ADR 0017). A future goal can
+  take them; the source remains editable and valid.
+- Optional: a full-UI CI runner with a display/GL stack; the pure CI matrix is in place.
 
-#10 stays open until the M5d manual checks and review are recorded.
+Issues #10, #11, #12 and #13 remain open for owner review; #9 is closed after the owner's
+crash-recovery check.
 
 ## Blockers / Unknowns
 
@@ -402,15 +396,14 @@ M5d.
   parsing is deferred until the cache/version guard; multi-line reference definitions hide only
   their first line; nested empty quotes can leave the outer bar in span mode; fuzz is not a
   conformance oracle; benchmarks are machine-specific.
-- **M4 advanced limits** (by design/deferred): math source-only; raw HTML blocks source;
+- **Table interaction limits** (ADR 0019/0020): a cell's inline projection parses it in
+  isolation, so document-level reference definitions are not resolved while editing that cell;
+  no drag reorder/resize, multi-cell selection deletion, or inner scrolling; the toolbar is
+  always visible rather than hover-only; a main-editor selection strictly inside a table still
+  reveals source as the direct-editing fallback.
+- **M4 advanced limits** (by design/deferred): math/Mermaid source-only; raw HTML blocks source;
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite
   and real-window/clipboard/IME/crash checks are manual; no full-UI CI runner.
-- **M5 Mermaid limits** (non-blocking, M5d for the manual half): live update is immediate rather
-  than debounced (the worker and stale guard keep it non-blocking); a fence ending at EOF without a
-  newline stays source-only; a diagram wider than a narrow window letterboxes in the text column instead of re-fitting the block height; tall
-  diagrams are scaled, not scrolled; no zoom/pan/clickable nodes; Mermaid fidelity follows Pele
-  1.13.0; the cache is process-lifetime; CJK IME, dark mode, narrow window and large diagrams still
-  need a real window; the renderer adds the goja dependency and the 713 KB Pele asset.
 
 ## Last Session Handoff
 

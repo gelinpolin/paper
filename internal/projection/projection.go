@@ -629,6 +629,16 @@ func revealed(doc *markdown.Doc, n markdown.Node, sels []Selection, mode Mode) b
 	for _, s := range sels {
 		switch mode {
 		case RevealSpan:
+			if n.Kind == markdown.TableBlock {
+				// A table is edited cell by cell in its grid, not by turning
+				// into source: a caret resting at its start or end (as the
+				// initial caret of a document that begins with a table) does
+				// not reveal it.
+				if s.Start() < n.End && s.End() > n.Start {
+					return true
+				}
+				continue
+			}
 			if s.Start() <= n.End && s.End() >= n.Start {
 				return true
 			}
