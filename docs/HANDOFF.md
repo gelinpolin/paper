@@ -9,87 +9,82 @@
 - Agent role: lead following the repository's team workflow — local issue draft, Architect ADR,
   Developer implementation/tests, verification and local merge
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `feat/mermaid-interaction` (from `main` `fd4120d`, merged into local `main`)
-- Related Issue / PR: `docs/issues/0010-mermaid-interaction.md` (local; GitHub Issue not
-  created), ADR 0024; no PR, no push
+- Branch: `feat/table-drag-scroll` (from `main` `a89ed5b`, merged into local `main`)
+- Related Issue / PR: `docs/issues/0011-table-drag-scroll.md` (local; GitHub Issue not
+  created), ADR 0025; no PR, no push
 
 ## Outcome
 
-Mermaid interaction polish is implemented, tested and merged into local `main` as merge commit
-`286db30` (feature commit `b51ca8d`). Markdown source remains the sole authoritative document;
-zoom, pan and full-screen state are derived UI state only.
+Table drag handles, column resize and horizontal inner scrolling are implemented, tested and
+merged into local `main` as merge commit `3737770` (feature commit `dc37e44`). Markdown source
+remains the sole authoritative document.
 
-- **Responsive fit:** `diagramFitTo` caps a diagram's width at the current editor column width
-  (never above 640 DIP) while keeping the 55% viewport height clamp and aspect ratio; fit
-  recomputes each frame from the laid-out editor size so narrow windows re-fit instead of
-  letterboxing. `diagramFit` remains for existing tests.
-- **Inline viewer:** ready Mermaid blocks are now `Interactive` even while their source is
-  hidden so controls work; a ready block's outer `RoleGroup` and inner `RoleImage` keep the
-  diagram label and expose named `RoleButton` controls (Zoom out, percentage text, Zoom in,
-  Reset 100%, Open full screen). Controls overlay the text-column top-right over a full-width
-  stage at the fitted height, so they never change block height or cover a narrow tall diagram.
-  A press on the picture without a drag still reveals the source in one click; while revealed,
-  presses keep the caret; loading/error cards keep fall-through reveal.
-- **Motion/wheel/pan:** per-diagram `diagramMotion` stores zoom 0.5–4 (step 1.25), clamped pan
-  (pan only above zoom 1), viewport size and reactive epoch updates without rebuilding blocks.
-  Pointer drag pans only while zoomed; plain wheel still scrolls the document. Inline
-  Ctrl/Cmd+wheel is handled by shell `onInput` `InputScroll` using the hovered diagram motion
-  (MyGo editor root consumes descendant scroll); the modal uses its viewport `OnScroll`. The
-  full-screen motion is excluded from the editor hover path.
-- **Full screen:** `ui.DialogBase` opens from the inline control with a fresh upscale fit, a
-  header (title, zoom controls, Close) and a centered clipped stage with drag pan,
-  Ctrl/Cmd+wheel zoom, Close, and Escape/backdrop close via `DialogBase`; focus returns,
-  inline motion/caret/source unchanged, and the modal image carries the diagram label.
-- **Tests/evidence:** `TestMermaidInlineZoomPanAndReset`, `TestMermaidFullScreenViewer`,
-  `TestMermaidNarrowWindowFit`, `TestMermaidFullScreenFit`; updated interactivity/reveal tests;
-  `TestMermaidScreenshot` now also writes `docs/images/m5-mermaid-fullscreen.png` and refreshed
-  `m5-mermaid-block/dark/revealed.png`. Headless-only visual checks; real-window manual matrix
-  not run.
-- **Docs:** ADR 0024 (and ADR 0018 addendum), issue 0010 marked done, PROJECT_STATE / ROADMAP /
-  TESTING / HANDOFF / WORK_LOCK updated.
+- **Row drag reorder:** body rows get a left-gutter handle (`Move row N`); dragging maps
+  `round(dy / 28)` to a clamped body-row index and commits `editing.MoveTableRow` as one
+  buffer transaction / undo step. Header and delimiter stay fixed; works while a cell is active.
+- **Column drag reorder:** header cells get a grip (`Move column N`); dragging maps the moved
+  column centre to the nearest column centre and commits `editing.MoveTableColumn` (cells,
+  alignment and custom column widths rotate together) as one undo step.
+- **Derived column resize:** header border handles (`Resize column N`) live-update derived
+  widths clamped to 88–1200 DIPs through a reactive `tableLayoutEpoch`; no source edit, no
+  undo entry, block height unchanged. Widths default to equal shares of the editor content
+  width (less the 18 DIP gutter, minimum 88 DIPs) and re-fit on window resize until a user
+  resize pins `custom` widths; adding/removing a column resets them.
+- **Horizontal inner scroll:** every table grid sits in a `RoleScroll` `Overflow(ScrollBoth)`
+  box tracked by the existing per-table `ScrollState`. Shell `InputScroll` maps horizontal wheel
+  dx or Shift+wheel to X, vertical wheel to Y, clamps both and yields at the ends. Narrow
+  windows with many columns scroll to far cells instead of crushing or clipping them.
+- **Shared content width:** `App.editorContentWidth` mirrors MyGo block width (`editorWidth −
+  TextX − 10 DIP scrollbar track − 4 DIP inset`) and is used by tables, images and Mermaid fit;
+  this fixed a 38 DIP overshoot that produced a spurious horizontal table bar at 900 DIPs.
+- **Tests/evidence:** `table_drag_internal_test.go` covers row/column drag + undo, active-cell
+  drags, tall row indices, resize bounds/source/height, custom width rotation and reset,
+  narrow-window refit vs custom widths, horizontal wheel/Shift+wheel clamping and far-cell
+  clicks, and custom-width overflow. Screenshots: updated `docs/images/table-interaction.png`
+  and new `docs/images/table-horizontal-scroll.png`. Headless-only; real-window manual matrix
+  remains unverified.
+- **Docs:** ADR 0025, issue 0011 done, PROJECT_STATE / ROADMAP / TESTING / HANDOFF / WORK_LOCK.
 
 ## Evidence
 
-Commands executed after all code changes on `feat/mermaid-interaction`:
+Commands executed after all code changes on `feat/table-drag-scroll`:
 
 - `gofmt -l .` -> no output
 - `go build ./...` -> ok
 - `go vet ./...` -> ok
 - `go mod tidy -diff` -> no output
 - `go test -count=1 ./...` -> all 10 packages ok
-- `go test -race -count=1 ./internal/markdown ./internal/projection ./internal/shell ./internal/editing ./internal/document` -> all ok
-- `go test -count=1 ./internal/shell -run Mermaid -v` -> all Mermaid tests pass
-- `PAPER_SCREENSHOT=1 go test -count=1 ./internal/shell -run TestMermaidScreenshot` -> pass and
-  rewrote the Mermaid screenshot evidence
+- `go test -race -count=1 ./internal/shell ./internal/editing ./internal/markdown ./internal/projection ./internal/document` -> all ok
+- `PAPER_SCREENSHOT=1 go test -count=1 ./internal/shell -run TestTableInteractionScreenshot` -> pass
+- `go test -count=1 ./internal/shell` -> ok
 
 ## Working Tree
 
-- Branch `feat/mermaid-interaction`: commit `b51ca8d`, merged into local `main` with
-  `--no-ff` as merge commit `286db30`, followed by this docs commit. Working tree clean; built
+- Branch `feat/table-drag-scroll`: commit `dc37e44`, merged into local `main` with
+  `--no-ff` as merge commit `3737770`, followed by this docs commit. Working tree clean; built
   `paper` ignored. Nothing pushed; no remote mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
 
-- ADR 0024: responsive column fit; hidden ready blocks interactive for controls while picture
-  click still reveals source once; derived per-source `diagramMotion`; corner overlay controls
-  without block height change; inline wheel via shell `InputScroll` hover; full-screen via
-  `DialogBase` with independent motion; accessible group/image/button split.
-- Risks/limits: inline motion map is process-lifetime keyed by source; no clickable Mermaid
-  nodes; EOF closing fence without trailing newline stays source-only; real-window visual,
-  IME and assistive-technology checks remain unverified (M5d manual matrix).
-- Remaining deferred items: Math, raw HTML `details/div/sup-sub`, table drag handles
-  resize/reorder and horizontal inner scroll, Mermaid clickable nodes and EOF closing fence,
-  image same-size+mtime/content revalidation and UI-thread stat, MyGo soft-wrap quote border,
-  full-UI CI runner, real-window manual matrix.
+- ADR 0025: derived per-table column widths keyed by first line; shared editor content width;
+  always-scrollable table grid with one dual-axis ScrollState; interactive gutter/header drag
+  handles; source edit only on reorder release; MyGo overlay scrollbars.
+- Risks/limits: custom widths are session-only and reset on table line shift or column-count
+  change; header drag/resize handles are omitted while that header cell is active; a wide tall
+  table's overlay horizontal scrollbar can sit over the bottom row; the content-width helper
+  mirrors pinned MyGo's default 10 DIP scrollbar track.
+- Remaining deferred items: Math, raw HTML `details/div/sup-sub`, Mermaid clickable nodes and
+  EOF closing fence, image same-size+mtime/content revalidation and UI-thread stat, MyGo
+  soft-wrap quote border, full-UI CI runner, real-window manual matrix.
 
 ## Exact Next Action
 
-Mermaid interaction is merged into local `main` and automated gates are clean. Continue
-deferred cleanup batch 2 on a fresh branch (table drag handles/horizontal scroll, Mermaid
-clickable nodes/EOF fence, image revalidation, or raw HTML/Math depending priority), then run and
-record the owner-approved real-window manual matrix. GitHub #10–#13 remain open in the tracker;
-no GitHub mutation without owner approval.
+Table drag/scroll is merged into local `main` and automated gates are clean. Continue deferred
+cleanup batch 2 on a fresh branch (image revalidation/off-UI stat, Mermaid clickable nodes/EOF
+fence, raw HTML details/div/sup-sub depending priority), then run and record the
+owner-approved real-window manual matrix. GitHub #10–#13 remain open in the tracker; no GitHub
+mutation without owner approval.
 
 ## Work Lock
 

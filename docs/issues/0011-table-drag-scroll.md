@@ -1,7 +1,8 @@
 # Table drag handles, column resize and horizontal inner scroll
 
-- Status: **Done — implemented, tested and merged into local `main` (2026-12-19, branch
-  `feat/table-drag-scroll`).** GitHub Issue not created (no owner approval for GitHub mutation).
+- Status: **Done — implemented, tested and merged into local `main` as merge commit `3737770`
+  (2026-12-19, feature commit `dc37e44` on `feat/table-drag-scroll`).** GitHub Issue not created
+  (no owner approval for GitHub mutation).
 - Milestone: post-M5 deferred cleanup batch 2
 - Type: Feature / interaction
 - Decision: ADR 0025

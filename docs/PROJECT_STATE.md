@@ -404,8 +404,8 @@ clean, merged into local `main` as merge commit `286db30`. GitHub Issue not crea
 | remaining limits | clickable Mermaid nodes and EOF closing fence without trailing newline remain; inline motion map is process-lifetime UI state keyed by source; real-window visual/AT checks remain in the M5d manual matrix |
 ## Table drag/scroll batch (ADR 0025, docs/issues/0011)
 
-Status: implemented on `feat/table-drag-scroll`, all gates and focused race clean, merged into
-local `main`. GitHub Issue not created.
+Status: implemented on `feat/table-drag-scroll` (commit `dc37e44`), all gates and focused race
+clean, merged into local `main` as merge commit `3737770`. GitHub Issue not created.
 
 | Check | Status |
 |---|---|
