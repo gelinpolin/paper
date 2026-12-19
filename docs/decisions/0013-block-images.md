@@ -152,3 +152,19 @@ when the picture (not just a marker) is replaced.
   and two references to one file, a frame and `Apply` returning while a decode
   is blocked, a cached failure, one decode at a time, destination resolution
   and data URL units, the aspect-ratio fit, and a closed loader.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+- Local destinations are percent-decoded (`url.PathUnescape`); decoding uses
+  `ui.DecodeBitmapScaled(data, 4096)` and source headers are bounded to 16384 pixels per side and
+  64 Mi pixels with a placeholder on refusal.
+- Block images fit the current editor width (capped at 640 DIPs) through `imageFitTo`; the width
+  effect is deferred while a table cell is active. Title tooltips show via native `Tooltip`;
+  linked images are interactive and open their destination; only linked images get a pointer
+  cursor.
+- Local images reload when existence/size/mtime changes (with a generation guard against stale
+  async reads), including deleted/recreated files. Same-size rewrites that preserve mtime keep
+  the cached bitmap; `statFile` runs per local image per `Apply` (documented limits).
+- An image alone in a quote, list or task item paragraph is now a block candidate.
+- The "clipped, not scaled", "no title", "percent paths not decoded", "linked image does not
+  open" and "overwritten file needs restart" limits above are resolved by this amendment.

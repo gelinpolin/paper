@@ -72,7 +72,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 							var spans []ui.Span
 							if cl, ok := t.Cell(r, c); ok {
 								display = cellDisplay(a.parsed, a.doc.Src(), cl)
-								spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.parsed.DefinitionsText())
+								spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
 							}
 							role := ui.RoleCell
 							if r == 0 && t.Header {
@@ -330,7 +330,7 @@ func (a *App) syncCellEditor(st *editor.State) {
 	for _, sel := range sels {
 		ps = append(ps, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	rs, runs := cellProjectionWithDefs(text, a.parsed.DefinitionsText(), ps)
+	rs, runs := cellProjectionWithDefs(text, a.defsText, ps)
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
@@ -1096,6 +1096,7 @@ func (a *App) reparseDerived() {
 	doc := markdown.Parse(a.doc.Src())
 	a.parsed = doc
 	a.outline.Set(doc.Outline())
+	a.defsText = doc.DefinitionsText()
 }
 
 // tableTab moves to the next or previous cell, wrapping across rows. Tab on

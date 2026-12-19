@@ -34,7 +34,7 @@ func TestEmojiShortcode(t *testing.T) {
 func TestInsertEmojiBeforeTypedColon(t *testing.T) {
 	buf := editor.NewBuffer("say :tada")
 	sel := editor.Selection{Anchor: buf.Len(), Head: buf.Len()}
-	got, ok := editing.InsertEmojiBeforeTypedColon(buf, sel)
+	got, ok := editing.InsertEmojiForInput(buf, sel, ":")
 	if !ok {
 		t.Fatal("known shortcode not replaced")
 	}
@@ -57,20 +57,20 @@ func TestInsertEmojiBeforeTypedColon(t *testing.T) {
 		b := editor.NewBuffer(src)
 		sel := editor.Selection{Anchor: b.Len(), Head: b.Len()}
 		if src == "12:30" || src == ":unknown" {
-			if _, ok := editing.InsertEmojiBeforeTypedColon(b, sel); ok {
+			if _, ok := editing.InsertEmojiForInput(b, sel, ":"); ok {
 				t.Errorf("%q was replaced", src)
 			}
 			continue
 		}
 		// ":tada" is a known shortcode; the helper only looks at the text
 		// before the closing colon.
-		if _, ok := editing.InsertEmojiBeforeTypedColon(b, sel); !ok || b.String() != "🎉" {
+		if _, ok := editing.InsertEmojiForInput(b, sel, ":"); !ok || b.String() != "🎉" {
 			t.Errorf("known shortcode %q -> %q, ok=%v", src, b.String(), ok)
 		}
 	}
 	b := editor.NewBuffer(":tada")
 	sel = editor.Selection{Anchor: 0, Head: 5}
-	if _, ok := editing.InsertEmojiBeforeTypedColon(b, sel); ok {
+	if _, ok := editing.InsertEmojiForInput(b, sel, ":"); ok {
 		t.Fatal("non-empty selection was replaced")
 	}
 }

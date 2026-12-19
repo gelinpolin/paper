@@ -6,7 +6,11 @@ package markdown
 // inside a source-only element, an unclosed tag or a self-closing one adds no
 // range, and nested <mark> pairs are paired as a stack.
 func (d *Doc) MarkRanges() []Range {
-	var stack []int
+	type openMark struct {
+		end                  int
+		blockStart, blockEnd int
+	}
+	var stack []openMark
 	var out []Range
 	for _, n := range d.nodes {
 		if n.Kind != InlineHTML || len(n.Markers) == 0 {
@@ -17,16 +21,22 @@ func (d *Doc) MarkRanges() []Range {
 			continue
 		}
 		if !closing {
-			stack = append(stack, n.End)
+			stack = append(stack, openMark{n.End, n.BlockStart, n.BlockEnd})
 			continue
 		}
 		if len(stack) == 0 {
 			continue
 		}
-		start := stack[len(stack)-1]
+		top := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if n.Start > start {
-			out = append(out, Range{Start: start, End: n.Start})
+		if top.blockStart != n.BlockStart || top.blockEnd != n.BlockEnd {
+			// An open <mark> in another block cannot pair across a block
+			// boundary; drop the stale entry.
+			stack = stack[:0]
+			continue
+		}
+		if n.Start > top.end {
+			out = append(out, Range{Start: top.end, End: n.Start})
 		}
 	}
 	return out

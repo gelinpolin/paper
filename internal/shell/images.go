@@ -448,7 +448,11 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 				Interactive: link != "",
 				Content: func(e ui.Element, _ editor.Block) {
 					e.Style(imageRow).Children(func() {
-						box := ui.Box().Style(s.Of(s.Width(dw), s.Height(dh), s.Cursor(s.CursorPointer)))
+						boxStyle := s.Of(s.Width(dw), s.Height(dh))
+						if link != "" {
+							boxStyle = s.Of(boxStyle, s.Cursor(s.CursorPointer))
+						}
+						box := ui.Box().Style(boxStyle)
 						if title != "" {
 							box = box.Tooltip(title)
 						}

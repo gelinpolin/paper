@@ -40,10 +40,10 @@ func altText(ins []parser.Inline, from, end int) string {
 // the paragraph's inlines are recorded. A caret on that line reveals the
 // source exactly as written; everywhere else it is drawn as a picture.
 //
-// The candidate must be a one-line paragraph with nothing but spaces before
-// its content: an image beside text, on a line of its own inside a multi-line
-// paragraph, under a quote prefix or behind a list marker stays source in
-// K2a, so hiding a line never eats another construct's marker.
+// The candidate must be a one-line paragraph with nothing but container
+// prefixes/indentation before its content: an image beside text, on a line of
+// its own inside a multi-line paragraph, in a heading or in a table cell stays
+// source, while a quote or list item holding only the picture is a block.
 func (d *Doc) blockImage(p *parser.Document, i int, b *parser.Block) {
 	first, last := d.LineOf(b.Start), d.LineOf(max(b.Start, b.End-1))
 	if first != last {

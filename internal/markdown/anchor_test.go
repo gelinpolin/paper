@@ -61,3 +61,20 @@ func TestAnchorLine(t *testing.T) {
 		t.Fatal("empty document resolved an anchor")
 	}
 }
+
+func TestAnchorLineCollidingExplicitSuffix(t *testing.T) {
+	doc := markdown.Parse("# Doc\n\n## Doc-1\n\n## Doc\n")
+	for _, tc := range []struct {
+		frag string
+		line int
+	}{
+		{"doc", 0},
+		{"doc-1", 2},
+		{"doc-2", 4},
+	} {
+		line, ok := doc.AnchorLine(tc.frag)
+		if !ok || line != tc.line {
+			t.Errorf("AnchorLine(%q) = %d, %v; want %d, true", tc.frag, line, ok, tc.line)
+		}
+	}
+}

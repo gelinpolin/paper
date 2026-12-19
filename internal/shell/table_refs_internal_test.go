@@ -37,3 +37,19 @@ func TestCellSpansResolveReferenceDefinitions(t *testing.T) {
 		t.Fatalf("source changed to %q", got)
 	}
 }
+
+func TestCellSpansResolveListNestedDefinitions(t *testing.T) {
+	const src = "| h |\n| --- |\n| [x][a] |\n\n- [a]: /url\n"
+	defs := markdown.Parse(src).DefinitionsText()
+	if defs != "[a]: /url\n" {
+		t.Fatalf("DefinitionsText = %q, want list-nested definition", defs)
+	}
+	spans := cellSpansWithDefs("[x][a]", defs)
+	var b strings.Builder
+	for _, sp := range spans {
+		b.WriteString(sp.Text)
+	}
+	if got := b.String(); got != "x" {
+		t.Fatalf("cell with list-nested definition rendered %q (spans %+v)", got, spans)
+	}
+}

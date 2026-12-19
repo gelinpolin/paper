@@ -33,3 +33,14 @@ func TestMarkRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkRangesDoNotPairAcrossBlocks(t *testing.T) {
+	for _, src := range []string{
+		"a <mark>b\n\nc </mark> d\n",
+		"<mark>open\n\ntext</mark>\n",
+	} {
+		if got := markdown.Parse(src).MarkRanges(); got != nil {
+			t.Errorf("MarkRanges(%q) = %+v, want none across blocks", src, got)
+		}
+	}
+}

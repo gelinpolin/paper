@@ -189,3 +189,12 @@ hiding them would lose content the native UI cannot draw.
 - `docs/images/k2b-html.png` — the headless render with the tagged text, the
   hidden comment, the source `<img>`, the hard break, and the raw `<details>`
   and `<div>` blocks.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+- `<mark>` spans now render a background fill through `editor.TextBackgrounds` (combining with
+  the Cmd+hover link background). `MarkRanges` records block bounds and never pairs tags across
+  block boundaries; stale opens are cleared. The "no mark highlight" limit is resolved.
+- Rendered copy keeps a prefixed block comment's newline so the prefix and next line do not join.
+- Remaining: `<sup>/<sub>` still sit on the baseline; raw HTML blocks/details/HTML images stay
+  source as decided above.

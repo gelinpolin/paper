@@ -103,3 +103,50 @@ func TestEmojiShortcodeLeavesUnknownAndCodeAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestEmojiShortcodeAtCodeBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		doc   string
+		caret int
+		want  string
+	}{
+		{"before inline code", "`code`", 0, "🎉`code`"},
+		{"before inline code after text", "a `code`", 2, "a 🎉`code`"},
+		{"after inline code", "a `code` b", 8, "a `code`🎉 b"},
+		{"at end after inline code", "`code`", 6, "`code`🎉"},
+		{"before fenced block", "```go\nx := 1\n```\n", 0, "🎉```go\nx := 1\n```\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := blockApp(t, tc.doc)
+			a.State().Select(tc.caret, tc.caret)
+			tr.Frame()
+			tr.Type(":tada:")
+			tr.Frame()
+			if got := a.Document().Buffer().String(); got != tc.want {
+				t.Fatalf("source %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// Still literal inside the span itself and on the closing backtick.
+	for _, tc := range []struct {
+		name  string
+		doc   string
+		caret int
+	}{
+		{"inside inline code", "a `code` b", 4},
+		{"before closing backtick", "a `code` b", 7},
+		{"inside fence body", "```go\nx := 1\n```\n", 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := blockApp(t, tc.doc)
+			a.State().Select(tc.caret, tc.caret)
+			tr.Frame()
+			tr.Type(":tada:")
+			tr.Frame()
+			if got := a.Document().Buffer().String(); strings.Contains(got, "🎉") {
+				t.Fatalf("shortcode converted in code %q at %d: %q", tc.doc, tc.caret, got)
+			}
+		})
+	}
+}

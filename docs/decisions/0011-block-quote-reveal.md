@@ -107,3 +107,14 @@ with the editor primitives already in use.
   and projected without changing a byte.
 - `internal/markdown/definition_test.go` — a definition inside a quote hides
   its whole line, prefixes included, as this ADR says for definitions.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+- Quote plain text is now drawn in the muted comment face through `faces.Tokens`' base
+  `TokenComment` kind while preserving bold/italic/code runs; fenced, open-fence and indented
+  code lines inside a quote are excluded from muting. The original "text cannot be muted" note
+  is superseded by this token-base approach (no MyGo color API needed).
+- A quote node's range is extended through nested empty quote descendants so a caret on an inner
+  empty quote reveals the outer prefixes too; the nested-empty-quote limit in ADR 0016 is resolved.
+- Soft-wrapped quote border rows remain a pinned MyGo limitation
+  (`TestSoftWrappedQuoteBorderPinsMyGoLimit`); no MyGo fork was taken.

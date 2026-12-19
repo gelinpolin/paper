@@ -166,16 +166,18 @@ func (d *Doc) AnchorLine(fragment string) (int, bool) {
 		return 0, false
 	}
 	entries := d.Outline()
-	seen := make(map[string]int)
+	used := make(map[string]bool)
 	labels := make(map[string]bool)
 	for _, e := range entries {
 		label := strings.TrimSpace(e.Text)
 		base := anchorSlug(label)
 		slug := base
-		if n := seen[base]; n > 0 {
-			slug = fmt.Sprintf("%s-%d", base, n)
+		if slug != "" {
+			for n := 1; used[slug]; n++ {
+				slug = fmt.Sprintf("%s-%d", base, n)
+			}
+			used[slug] = true
 		}
-		seen[base]++
 		if strings.EqualFold(want, slug) && slug != "" {
 			return e.Line, true
 		}

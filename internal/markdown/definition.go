@@ -26,12 +26,26 @@ func (d *Doc) definitions() {
 			}
 			continue
 		}
-		if fence != 0 || covered[line] {
+		if fence != 0 {
 			continue
 		}
 		contentStart := start
 		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
 			contentStart = start + prefixes[len(prefixes)-1].End
+		}
+		itemLine := false
+		if it, ok := d.ItemAt(line); ok {
+			cs := listItemContentStart(d, it, end)
+			if cs >= contentStart && cs <= end {
+				contentStart = cs
+				itemLine = true
+			}
+		}
+		// A list item's first content line can still be a definition even
+		// though the parser gave the item a covering block; other covered
+		// lines are content.
+		if covered[line] && !itemLine {
+			continue
 		}
 		if contentStart >= end || d.src[contentStart] != '[' {
 			continue
@@ -75,6 +89,14 @@ func (d *Doc) definitionLines(line int, covered []bool) int {
 		text := d.src[textStart:textEnd]
 		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
 			textStart += prefixes[len(prefixes)-1].End
+		}
+		if l == line {
+			if it, ok := d.ItemAt(l); ok {
+				cs := listItemContentStart(d, it, textEnd)
+				if cs >= textStart && cs <= textEnd {
+					textStart = cs
+				}
+			}
 		}
 		part := d.src[textStart:textEnd]
 		if l > line && strings.TrimSpace(part) == "" {
@@ -303,4 +325,50 @@ func fenceMarker(line string) byte {
 		}
 	}
 	return 0
+}
+
+// listItemContentStart returns the byte after the list item's marker on its
+// first line. The parser only reports ContentStart from a child block, so an
+// item holding only a reference definition has no child and its marker must
+// be scanned from the source to find where the definition starts.
+func listItemContentStart(d *Doc, it Item, lineEnd int) int {
+	if it.ContentStart > it.Start && it.ContentStart < lineEnd {
+		return it.ContentStart
+	}
+	if it.Start < 0 || it.Start >= lineEnd || lineEnd > len(d.src) {
+		return it.ContentStart
+	}
+	s := d.src[it.Start:lineEnd]
+	i := 0
+	if i >= len(s) {
+		return it.ContentStart
+	}
+	if s[i] == '-' || s[i] == '*' || s[i] == '+' {
+		i++
+	} else {
+		j := i
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
+		}
+		if j == i || j >= len(s) || (s[j] != '.' && s[j] != ')') {
+			return it.ContentStart
+		}
+		i = j + 1
+	}
+	ws := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+		ws++
+	}
+	if ws == 0 {
+		return it.ContentStart
+	}
+	if i+3 < len(s) && s[i] == '[' && (s[i+1] == ' ' || s[i+1] == 'x' || s[i+1] == 'X') &&
+		s[i+2] == ']' && (s[i+3] == ' ' || s[i+3] == '\t') {
+		i += 3
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+	}
+	return it.Start + i
 }

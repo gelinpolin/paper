@@ -338,28 +338,6 @@ func emojiNameByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '+' || c == '-'
 }
 
-// EmojiRange reports the range of a shortcode ending at caret in buf, without
-// the closing colon that has not been inserted yet. It returns the opening
-// colon offset and the replacement character.
-func EmojiRange(buf *editor.Buffer, caret int) (start int, emoji string, ok bool) {
-	if buf == nil || caret <= 1 || caret > buf.Len() {
-		return 0, "", false
-	}
-	text := buf.String()
-	i := caret - 1
-	for i >= 0 && caret-1-i < 32 && emojiNameByte(text[i]) {
-		i--
-	}
-	if i < 0 || text[i] != ':' {
-		return 0, "", false
-	}
-	e, found := EmojiShortcode(text[i+1 : caret])
-	if !found {
-		return 0, "", false
-	}
-	return i, e, true
-}
-
 // maxShortcodeTail bounds the bytes inspected before a typed closing colon:
 // 32 name bytes plus the opening colon.
 const maxShortcodeTail = 33
@@ -417,10 +395,4 @@ func InsertEmojiForInput(buf *editor.Buffer, sel editor.Selection, text string) 
 	buf.Edit(editor.Edit{Start: start, End: caret + len(text), Text: emoji})
 	at := start + len(emoji)
 	return editor.Selection{Anchor: at, Head: at}, true
-}
-
-// InsertEmojiBeforeTypedColon is the single-colon form used by callers that
-// feed the closing colon directly.
-func InsertEmojiBeforeTypedColon(buf *editor.Buffer, sel editor.Selection) (editor.Selection, bool) {
-	return InsertEmojiForInput(buf, sel, ":")
 }

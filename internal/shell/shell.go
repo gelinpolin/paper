@@ -86,6 +86,8 @@ type App struct {
 	// markRanges are paired <mark> text spans; TextBackgrounds combines them
 	// with the link under a held Cmd.
 	markRanges []markdown.Range
+	// defsText is DefinitionsText derived once per parse for table cells.
+	defsText string
 	// quoteLines are source lines inside a block quote whose plain text is
 	// drawn in the muted comment face; code block lines are excluded.
 	quoteLines []bool
@@ -677,6 +679,7 @@ func (a *App) Apply() {
 	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
 	a.codeTokens = a.codeCache.lines(doc)
+	a.defsText = doc.DefinitionsText()
 	a.quoteLines = quoteTextLines(doc)
 	a.markRanges = doc.MarkRanges()
 	a.refreshTextBackgrounds()
@@ -1009,7 +1012,16 @@ func quoteTextLines(doc *markdown.Doc) []bool {
 		last := first
 		if len(n.Markers) > 1 {
 			last = doc.LineOf(n.Markers[len(n.Markers)-1].Start)
+		} else if n.InnerEnd > n.InnerStart {
+			last = doc.LineOf(min(n.InnerEnd-1, len(doc.Src())-1))
 		}
+		for line := first; line <= last && line < lines; line++ {
+			out[line] = false
+		}
+	}
+	for _, r := range doc.IndentedCodeRanges() {
+		first := doc.LineOf(r.Start)
+		last := doc.LineOf(max(r.Start, r.End-1))
 		for line := first; line <= last && line < lines; line++ {
 			out[line] = false
 		}

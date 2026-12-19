@@ -48,3 +48,30 @@ func TestQuoteTextUsesMutedBaseTokens(t *testing.T) {
 		t.Fatal("unexpected mark ranges")
 	}
 }
+
+// Indented code inside a quote and the body of an unclosed unknown-language
+// fence are code, not muted quote text.
+func TestQuoteTextLinesExcludesCodeInContainer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		src   string
+		lines int
+	}{
+		{"indented code in quote", ">     code\n", 2},
+		{"open unknown fence in quote", "> ```text\n> code\n", 3},
+		{"open known fence in quote", "> ```go\n> x := 1\n", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := markdown.Parse(tc.src)
+			ql := quoteTextLines(q)
+			if len(ql) != tc.lines {
+				t.Fatalf("quoteTextLines(%q) = %v (len %d), want len %d", tc.src, ql, len(ql), tc.lines)
+			}
+			for line, marked := range ql {
+				if marked {
+					t.Errorf("line %d of %q marked muted: %v", line, tc.src, ql)
+				}
+			}
+		})
+	}
+}

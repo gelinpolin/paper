@@ -233,3 +233,14 @@ a sidebar or make a heading label clickable.
   `PAPER_SCREENSHOT=1 go test -run TestOutlineScreenshot ./internal/shell/`,
   with the highlighted row, the indented levels, the CJK setext heading, the
   path `outline.md` in the status row and the pressed "Outline" switch.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+- Repeat-clicking the already-selected outline row now scrolls again: the row's press handler
+  posts a direct `ScrollTo` bypassing MyGo's equal-signal skip. The repeat-click limit above is
+  resolved.
+- Heading anchors resolve labels/slugs (CJK, percent decoding, duplicate suffixes with used-slug
+  collision handling) and internal `#fragment` links scroll the editor.
+- Remaining limits: line-keyed selection can move after structural edits; outline visibility is
+  session-only; accessibility rows stay flat; hiding while find is open focuses the editor; very
+  narrow widths elide status text.

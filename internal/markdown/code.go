@@ -6,6 +6,10 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+// IndentedCodeRanges returns the source ranges of indented code blocks,
+// which stay source and have no CodeBlock node.
+func (d *Doc) IndentedCodeRanges() []Range { return d.indented }
+
 // IsMermaidLanguage reports whether a fenced code block's info string names
 // Mermaid: the first word, trimmed and matched without case. It is the only
 // Mermaid semantics this package adds; the diagram source is never parsed
@@ -24,6 +28,12 @@ func (n Node) IsMermaid() bool {
 // hides, and the bytes between them are the code.
 func (d *Doc) codeBlock(p *parser.Document, i int, b *parser.Block) {
 	if !b.Fenced {
+		first := d.LineOf(b.Start)
+		last := d.LineOf(max(b.Start, b.End-1))
+		d.indented = append(d.indented, Range{
+			Start: d.LineStart(first),
+			End:   min(d.LineEnd(last)+1, len(d.src)),
+		})
 		return
 	}
 	first := d.LineOf(b.Start)

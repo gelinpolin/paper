@@ -124,8 +124,10 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 						}
 					})
 					a.st.SetSelections(next)
-					return true
 				}
+				// A refused split (empty line, hidden block, structural
+				// marker) must not fall through to the editor's newline.
+				return true
 			}
 		}
 	}
@@ -139,7 +141,7 @@ func (a *App) inCodeRange(off int) bool {
 		return false
 	}
 	for _, n := range a.parsed.Nodes() {
-		if (n.Kind == markdown.CodeBlock || n.Kind == markdown.Code) && off >= n.Start && off <= n.End {
+		if (n.Kind == markdown.CodeBlock || n.Kind == markdown.Code) && off > n.Start && off < n.End {
 			return true
 		}
 	}

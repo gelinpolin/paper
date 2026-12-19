@@ -173,3 +173,16 @@ benchmark and its 1 MB baseline are in place for that comparison.
   the destination on the next line) is consumed by MyGo, but `definitions()`
   hides only the first line in the pre-existing cases; the link still
   resolves. This is a known follow-up, not part of M3's performance fix.
+
+## Amendment (ADR 0022, 2026-12-19)
+
+- Multi-line reference definitions (destination/title continuations and quote prefixes) now hide
+  their complete range, and `DefinitionsText` extracts them including list/quote-nested
+  definitions; table cells use a per-parse cached `defsText`. The multi-line definition limit
+  above is resolved.
+- Nested empty quotes extend their ranges through descendants (ADR 0011 amendment); the
+  nested-empty-quote limit above is resolved.
+- The shell now adds a bounded per-App code-token LRU cache (64 entries / 32 MiB, keyed by
+  language + line prefixes + content hash; over-budget single blocks not cached), so selection/
+  caret Apply reuses unchanged blocks instead of re-tokenizing (ADR 0022). Full parse per Apply
+  and incremental parsing stay deferred; Parse allocation (~86 MB per 1 MB) remains a follow-up.
