@@ -109,6 +109,26 @@ type App struct {
 	ctx     *ui.Context
 	editor  ui.Element
 	mounted bool
+
+	// cell is the table cell being edited, nil when the rendered grid is
+	// showing alone. cellState is its small MyGo editor, whose inline
+	// projection hides markers and styles runs; every change writes the
+	// tracked cell source range through the buffer. cellSeq names the
+	// current activation so stale callbacks cannot act.
+	cell        *tableCursor
+	cellState   *editor.State
+	cellRuns    [][]projection.Run
+	cellEpoch   *ui.Signal[uint64]
+	cellView    ui.Element
+	menuAt      ui.Point
+	cellStart   int
+	cellEnd     int
+	cellWritten string
+	cellSeq     uint64
+	// hoverCell is the table cell under the pointer, which is the target of
+	// the editor's context menu when a right-click reaches the editor root.
+	hoverCell    tableCursor
+	hoverCellSet bool
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -122,6 +142,7 @@ func New(doc *document.Document) *App {
 		hint:      ui.NewSignal(""),
 		hoverLink: ui.NewSignal[markdown.Range](markdown.Range{}),
 		images:    newImageLoader(),
+		cellEpoch: ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
@@ -176,10 +197,37 @@ func (a *App) Mount() {
 	// control sits beside the hint.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, a.ToggleOutline)
 	ui.Effect(func() {
+		a.cellEpoch.Get()
+		st := a.cellState
+		if st == nil {
+			return
+		}
+		st.Version()
+		st.Selections()
+		ui.Untrack(func() struct{} {
+			if a.cellState == st {
+				a.syncCellEditor(st)
+			}
+			return struct{}{}
+		})
+	})
+	ui.Effect(func() {
 		a.st.Version()
 		a.st.Selections()
 		ui.Untrack(func() struct{} {
-			a.Apply()
+			if a.cell != nil {
+				// Typing in a cell keeps the grid on screen: rebuild the
+				// parse for copy and the outline, but leave the editor's
+				// blocks and the field's element alone. An external buffer
+				// change (undo from the editor menu, a menu command) is
+				// reconciled from the source instead.
+				a.reparseDerived()
+				if !a.cellSourceMatches() {
+					a.resyncCellFromSource()
+				}
+			} else {
+				a.Apply()
+			}
 			return struct{}{}
 		})
 	})
@@ -193,6 +241,8 @@ func (a *App) Mount() {
 			ui.Show(a.outlineVisible, a.outlineView)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
+				a.editor.ContextMenu(a.editorContextMenu)
+				a.editor.OnMenuPress(a.editorMenuPress)
 				a.editor.Focus()
 				a.mounted = true
 				a.statusBar()
@@ -366,6 +416,9 @@ func (a *App) refreshImages() {
 // Apply recomputes the projection from the buffer and the selections and hands
 // it to the editor. It reads the buffer, never writes it.
 func (a *App) Apply() {
+	// A table that is reinstalled or reindexed also invalidates the cell the
+	// pointer was last over: a context menu must not act on a stale table.
+	a.hoverCellSet = false
 	doc := markdown.Parse(a.doc.Src())
 	a.parsed = doc
 	// The outline is derived from the same parse: writing it here keeps the
@@ -437,11 +490,21 @@ func (a *App) Apply() {
 	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images))
 	for _, t := range res.Tables {
 		table := t
+		index := a.tableIndexOf(table)
+		var active *tableCursor
+		if a.cell != nil {
+			c := *a.cell
+			active = &c
+		}
+		seq := a.cellSeq
 		blocks = append(blocks, editor.Block{
-			Line:    table.First,
-			Height:  float32(len(table.Rows))*28 + 8,
-			Label:   "Table",
-			Content: func(e ui.Element, _ editor.Block) { drawTable(e, table) },
+			Line:        table.First,
+			Height:      float32(len(table.Rows))*28 + 38,
+			Label:       "Table",
+			Interactive: true,
+			Content: func(e ui.Element, _ editor.Block) {
+				a.drawTable(e, table, index, active, seq)
+			},
 		})
 	}
 	for _, r := range res.Rules {
@@ -492,7 +555,14 @@ func lineCount(doc *markdown.Doc) int {
 }
 
 // ToggleBold wraps or unwraps the current selection in "**" as one undo step.
+// With a table cell focused it changes that cell's text instead of the
+// editor's hidden selection, so the app shortcut cannot corrupt the document
+// around the table.
 func (a *App) ToggleBold() {
+	if a.cell != nil {
+		a.toggleCellBold()
+		return
+	}
 	sel := editing.ToggleEmphasis(a.doc.Buffer(), a.st.Selection(), "**")
 	a.st.SetSelections(sel)
 	a.Apply()
@@ -500,6 +570,9 @@ func (a *App) ToggleBold() {
 
 // Save writes the document back, unless the file changed on disk under it.
 func (a *App) Save() {
+	// The cell field commits through a UI effect; a save must see the text
+	// the user last typed even if that effect has not run yet.
+	a.flushCell()
 	if err := a.doc.CanSave(); err != nil {
 		a.status.Set("Not saved: " + err.Error())
 		return
@@ -559,33 +632,23 @@ func openableURL(dest string) (string, bool) {
 	return "", false
 }
 
-// drawTable shows a table's grid in place of its source lines: a header row
-// in bold, then one row per line, columns of equal share.
-func drawTable(e ui.Element, t markdown.Table) {
-	e.Style(s.Padding(6, 0)).Children(func() {
-		ui.Column().Style(tableBox).Children(func() {
-			for i, row := range t.Rows {
-				ui.Row().Style(tableLine).Children(func() {
-					for _, cell := range row {
-						style := tableCell
-						if i == 0 && t.Header {
-							style = s.Of(style, s.FontWeight(s.Bold))
-						}
-						ui.Text(cell).Style(style)
-					}
-				})
-			}
-		})
-	})
+// tableIndexOf finds a projected table's index among the parsed tables, so
+// the interactive block addresses the same table in a.cell.
+func (a *App) tableIndexOf(t markdown.Table) int {
+	if a.parsed == nil {
+		return 0
+	}
+	for i, want := range a.parsed.Tables() {
+		if want.Start == t.Start && want.First == t.First {
+			return i
+		}
+	}
+	return 0
 }
 
 var (
-	tableBox  = s.Of(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6))
-	tableLine = s.Of(s.Direction(s.Horizontal), s.Padding(4, 8), s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(s.Palette.Border))
-	tableCell = s.Of(s.Grow(1), s.FontSize(13))
-	ruleBox   = s.Of(s.Width(s.Fill), s.Padding(8, 0))
-	ruleLine  = s.Of(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+	ruleBox  = s.Of(s.Width(s.Fill), s.Padding(8, 0))
+	ruleLine = s.Of(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
 	// quoteBar fills a quote line's row with Typora's 4 DIP left border. The
 	// replacement is 19 DIPs wide, so the text keeps 15 DIPs of padding after

@@ -43,3 +43,44 @@ func TestTableHidesAndReveals(t *testing.T) {
 		t.Fatalf("caret in the table left a grid: %+v", in.Tables)
 	}
 }
+
+func TestTableCellsAndLocalAlign(t *testing.T) {
+	const src = "| **名称** | a \\| b |\n| :--- | ---: |\n| 苹果 | x |\n\n后\n"
+	d := markdown.Parse(src)
+	tables := d.Tables()
+	if len(tables) != 1 {
+		t.Fatalf("tables %+v", tables)
+	}
+	tab := tables[0]
+	if tab.Align[0] != markdown.AlignLeft || tab.Align[1] != markdown.AlignRight {
+		t.Fatalf("aligns %+v", tab.Align)
+	}
+	if len(tab.Cells) != 2 || len(tab.Cells[0]) != 2 || len(tab.RowLines) != 2 {
+		t.Fatalf("cells %+v lines %+v", tab.Cells, tab.RowLines)
+	}
+	if got := src[tab.Cells[0][0].Start:tab.Cells[0][0].End]; got != "**名称**" {
+		t.Fatalf("header cell %q", got)
+	}
+	if got := src[tab.Cells[0][1].Start:tab.Cells[0][1].End]; got != `a \| b` {
+		t.Fatalf("escaped pipe cell %q", got)
+	}
+	if got := src[tab.Cells[1][0].Start:tab.Cells[1][0].End]; got != "苹果" {
+		t.Fatalf("CJK cell %q", got)
+	}
+	if _, ok := tab.Cell(9, 9); ok {
+		t.Fatal("out-of-range cell found")
+	}
+}
+
+func TestTableBoundaryKeepsGrid(t *testing.T) {
+	d := markdown.Parse(tabular)
+	for _, off := range []int{0, 30} {
+		out := projection.Build(d, []projection.Selection{{Anchor: off, Head: off}}, projection.RevealSpan)
+		if len(out.Tables) != 1 {
+			t.Fatalf("caret at table boundary %d dropped the grid: %+v", off, out.Tables)
+		}
+	}
+	if in := projection.Build(d, []projection.Selection{{Anchor: 2, Head: 2}}, projection.RevealSpan); len(in.Tables) != 0 {
+		t.Fatalf("caret inside the table kept the grid: %+v", in.Tables)
+	}
+}
