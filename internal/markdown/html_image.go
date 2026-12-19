@@ -1,0 +1,106 @@
+package markdown
+
+import (
+	stdhtml "html"
+	"strings"
+)
+
+// parseHTMLImageTag parses a source slice that is exactly one HTML `<img>`
+// tag, with optional surrounding spaces. It reads src, alt and title the way
+// HTML does for simple quoted or unquoted values, decodes character
+// references, and ignores other attributes.
+func parseHTMLImageTag(s string) (src, alt, title string, ok bool) {
+	s = strings.TrimSpace(s)
+	if len(s) < 5 || s[0] != '<' || !strings.EqualFold(s[1:4], "img") {
+		return "", "", "", false
+	}
+	i := 4
+	if i >= len(s) || !(s[i] == '>' || s[i] == '/' || isHTMLSpace(s[i])) {
+		return "", "", "", false
+	}
+	var hasSrc bool
+	for i < len(s) {
+		for i < len(s) && isHTMLSpace(s[i]) {
+			i++
+		}
+		if i >= len(s) {
+			return "", "", "", false
+		}
+		if s[i] == '>' {
+			if i != len(s)-1 || !hasSrc || strings.TrimSpace(src) == "" {
+				return "", "", "", false
+			}
+			return src, alt, title, true
+		}
+		if s[i] == '/' {
+			if i+1 >= len(s) || s[i+1] != '>' || i+2 != len(s) || !hasSrc || strings.TrimSpace(src) == "" {
+				return "", "", "", false
+			}
+			return src, alt, title, true
+		}
+		start := i
+		for i < len(s) && !isHTMLSpace(s[i]) && s[i] != '=' && s[i] != '>' && s[i] != '/' {
+			i++
+		}
+		if i == start {
+			return "", "", "", false
+		}
+		name := strings.ToLower(s[start:i])
+		for i < len(s) && isHTMLSpace(s[i]) {
+			i++
+		}
+		value := ""
+		if i < len(s) && s[i] == '=' {
+			i++
+			for i < len(s) && isHTMLSpace(s[i]) {
+				i++
+			}
+			if i >= len(s) {
+				return "", "", "", false
+			}
+			if s[i] == '"' || s[i] == '\'' {
+				quote := s[i]
+				i++
+				vstart := i
+				for i < len(s) && s[i] != quote {
+					i++
+				}
+				if i >= len(s) {
+					return "", "", "", false
+				}
+				value = s[vstart:i]
+				i++
+			} else {
+				vstart := i
+				for i < len(s) && !isHTMLSpace(s[i]) && s[i] != '>' &&
+					!(s[i] == '/' && i+1 < len(s) && s[i+1] == '>') {
+					i++
+				}
+				if i == vstart {
+					return "", "", "", false
+				}
+				value = s[vstart:i]
+			}
+			value = stdhtml.UnescapeString(value)
+		}
+		switch name {
+		case "src":
+			if !hasSrc {
+				src, hasSrc = value, true
+			}
+		case "alt":
+			if alt == "" {
+				alt = value
+			}
+		case "title":
+			if title == "" {
+				title = value
+			}
+		}
+	}
+	return "", "", "", false
+}
+
+func isHTMLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}

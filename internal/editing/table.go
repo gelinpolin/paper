@@ -311,3 +311,138 @@ func SetTableColumnAlign(doc *markdown.Doc, t markdown.Table, col int, align mar
 		Text: formatDelimiter(prefix, outer, aligns),
 	}}, true
 }
+
+// tableLineAt returns a row line's container prefix and outer-pipe style, so
+// a rewritten row keeps the quote/indent context and pipe shape it had.
+func tableLineAt(doc *markdown.Doc, line int) (string, bool) {
+	src := doc.Src()
+	if line < 0 {
+		return "", false
+	}
+	start, end := doc.LineStart(line), doc.LineTextEnd(line)
+	if start < 0 || end < start || end > len(src) {
+		return "", false
+	}
+	return tableLineStyle(src[start:end])
+}
+
+// MoveTableRow moves a body row to another body-row index, keeping the header
+// and delimiter row in place. The affected source lines are reordered whole,
+// so each row keeps its own spelling and formatting; it returns false when the
+// source is not one contiguous row block or either row is the header.
+func MoveTableRow(doc *markdown.Doc, t markdown.Table, row, target int) ([]editor.Edit, bool) {
+	rows := len(t.Rows)
+	if rows < 3 || row <= 0 || target <= 0 || row >= rows || target >= rows || row == target ||
+		len(t.RowLines) < rows {
+		return nil, false
+	}
+	lo, hi := min(row, target), max(row, target)
+	firstLine, lastLine := t.RowLines[lo], t.RowLines[hi]
+	if firstLine < 0 || lastLine < firstLine {
+		return nil, false
+	}
+	src := doc.Src()
+	lines := make([]string, hi-lo+1)
+	for i := lo; i <= hi; i++ {
+		line := t.RowLines[i]
+		start, end := doc.LineStart(line), doc.LineTextEnd(line)
+		if start < 0 || end < start || end > len(src) {
+			return nil, false
+		}
+		lines[i-lo] = src[start:end]
+	}
+	start, end := doc.LineStart(firstLine), doc.LineTextEnd(lastLine)
+	if start < 0 || end < start || end > len(src) || strings.Count(src[start:end], "\n") != hi-lo {
+		return nil, false
+	}
+	moved := lines[row-lo]
+	if target < row {
+		copy(lines[target-lo+1:row-lo+1], lines[target-lo:row-lo])
+		lines[target-lo] = moved
+	} else {
+		copy(lines[row-lo:target-lo], lines[row-lo+1:target-lo+1])
+		lines[target-lo] = moved
+	}
+	return []editor.Edit{{Start: start, End: end, Text: strings.Join(lines, "\n")}}, true
+}
+
+// moveColumn moves one entry of a slice while keeping every other entry in
+// its relative order.
+func moveColumn[S any](items []S, from, to int) []S {
+	out := append([]S(nil), items...)
+	moved := out[from]
+	if to < from {
+		copy(out[to+1:from+1], out[to:from])
+		out[to] = moved
+	} else {
+		copy(out[from:to], out[from+1:to+1])
+		out[to] = moved
+	}
+	return out
+}
+
+// MoveTableColumn moves a column to another index: each row's cell text and
+// the delimiter row's alignment move together, preserving the table's prefix,
+// outer pipes and valid GFM shape. It returns false for the same column or an
+// out-of-range index.
+func MoveTableColumn(doc *markdown.Doc, t markdown.Table, col, target int) ([]editor.Edit, bool) {
+	cols := t.Columns()
+	if cols <= 1 || col < 0 || target < 0 || col >= cols || target >= cols || col == target ||
+		len(t.RowLines) < len(t.Rows) {
+		return nil, false
+	}
+	src := doc.Src()
+	var edits []editor.Edit
+	for r := range t.Rows {
+		cells := make([]string, cols)
+		for c := 0; c < cols; c++ {
+			cells[c], _ = CellText(src, t, r, c)
+		}
+		cells = moveColumn(cells, col, target)
+		line := t.RowLines[r]
+		prefix, outer := tableLineAt(doc, line)
+		edits = append(edits, editor.Edit{
+			Start: doc.LineStart(line), End: doc.LineTextEnd(line),
+			Text: formatRow(prefix, outer, cells),
+		})
+	}
+	aligns := moveColumn(t.Align, col, target)
+	delim := min(t.First+1, t.Last)
+	dprefix, douter := tableLineAt(doc, delim)
+	edits = append(edits, editor.Edit{
+		Start: doc.LineStart(delim), End: doc.LineTextEnd(delim),
+		Text: formatDelimiter(dprefix, douter, aligns),
+	})
+	return edits, true
+}
+
+// ClearTableCells empties every valid source cell in the inclusive rectangle
+// of rows and columns, leaving pipes, alignment and table structure intact.
+// It returns false when the rectangle is invalid or has no source cell.
+func ClearTableCells(doc *markdown.Doc, t markdown.Table, row0, col0, row1, col1 int) ([]editor.Edit, bool) {
+	rows, cols := len(t.Rows), t.Columns()
+	if rows == 0 || cols == 0 {
+		return nil, false
+	}
+	r0, r1 := min(row0, row1), max(row0, row1)
+	c0, c1 := min(col0, col1), max(col0, col1)
+	r0, c0 = max(r0, 0), max(c0, 0)
+	r1, c1 = min(r1, rows-1), min(c1, cols-1)
+	if r0 > r1 || c0 > c1 {
+		return nil, false
+	}
+	var edits []editor.Edit
+	for r := r0; r <= r1; r++ {
+		for c := c0; c <= c1; c++ {
+			cell, ok := t.Cell(r, c)
+			if !ok || cell.Start < 0 || cell.End < cell.Start || cell.End > len(doc.Src()) || cell.Start == cell.End {
+				continue
+			}
+			edits = append(edits, editor.Edit{Start: cell.Start, End: cell.End, Text: ""})
+		}
+	}
+	if len(edits) == 0 {
+		return nil, false
+	}
+	return edits, true
+}

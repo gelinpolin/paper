@@ -338,3 +338,28 @@ func TestExternalChangeTable(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceVersionCache(t *testing.T) {
+	d := document.New("t.md", "one\ntwo\n")
+	v0 := d.Version()
+	if got := d.Src(); got != "one\ntwo\n" {
+		t.Fatalf("Src = %q", got)
+	}
+	if got := d.Src(); got != "one\ntwo\n" {
+		t.Fatalf("second Src = %q", got)
+	}
+	if d.Version() != v0 {
+		t.Fatalf("reading Src changed version %d -> %d", v0, d.Version())
+	}
+	d.Replace(0, 3, "ONE")
+	if d.Version() == v0 {
+		t.Fatal("Replace did not change the version")
+	}
+	if got := d.Src(); got != "ONE\ntwo\n" {
+		t.Fatalf("Src after edit = %q", got)
+	}
+	s, v := d.SrcVersion()
+	if s != "ONE\ntwo\n" || v != d.Version() {
+		t.Fatalf("SrcVersion = %q, %d; want current source/version", s, v)
+	}
+}

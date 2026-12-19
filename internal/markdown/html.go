@@ -121,6 +121,31 @@ func (d *Doc) htmlBlock(p *parser.Document, i int, b *parser.Block) {
 		})
 		return
 	}
+	// A single-line raw HTML block that is exactly one <img> tag is a block
+	// image: the existing image path draws it, resolves its dest and reveals
+	// the source on its line. Inline or mixed HTML images stay source.
+	if first == last {
+		lineEnd := d.LineTextEnd(first)
+		start := max(b.Start, 0)
+		if start < lineEnd && lineEnd <= len(d.src) {
+			if src, alt, title, ok := parseHTMLImageTag(d.src[start:lineEnd]); ok {
+				d.nodes = append(d.nodes, Node{
+					Kind:       Image,
+					Start:      start,
+					End:        lineEnd,
+					Alt:        alt,
+					Dest:       src,
+					Title:      title,
+					ImageBlock: true,
+					Text:       text,
+					Line:       first,
+					BlockStart: b.Start,
+					BlockEnd:   b.End,
+				})
+				return
+			}
+		}
+	}
 	d.nodes = append(d.nodes, Node{
 		Kind:       HTMLBlock,
 		Start:      b.Start,

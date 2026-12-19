@@ -92,12 +92,32 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			return a.copySelection(true)
 		}
 		return false
+	case editor.InputScroll:
+		return a.tableScrollWheel(ev.DY)
 	case editor.InputPointerMove:
 		a.hover(ev)
 		return false
 	case editor.InputPointerDown:
+		// A press in the document outside a rendered table cell clears a
+		// table selection; cell presses are handled by the cell itself.
+		if a.tableSel != nil && a.cell == nil {
+			a.tableSel = nil
+			a.Apply()
+		}
 		return a.clickLink(ev)
 	case editor.InputKeyDown:
+		if a.tableSel != nil && a.cell == nil && ev.Mods == 0 {
+			switch ev.Key {
+			case ui.KeyBackspace, ui.KeyDelete:
+				if a.clearTableSelection() {
+					return true
+				}
+			case ui.KeyEscape:
+				a.tableSel = nil
+				a.Apply()
+				return true
+			}
+		}
 		switch ev.Key {
 		case ui.KeyC:
 			switch ev.Mods {
@@ -115,7 +135,7 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			}
 		case ui.KeyEnter:
 			if ev.Mods == ui.Cmd && a.cell == nil && len(a.st.Selections()) == 1 {
-				doc := markdown.Parse(a.doc.Src())
+				doc := a.ensureParsed()
 				edits, next, ok := editing.SplitBlock(doc, a.st.Selection())
 				if ok && len(edits) > 0 {
 					a.doc.Buffer().Transact(func() {

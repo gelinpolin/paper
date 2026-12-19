@@ -69,7 +69,8 @@ documented kernel limits and polish items.
 - [x] Tables (M2b); interactive cell editing, toolbar/context commands and column alignment added
      2026-12-15 (ADR 0019).
 - [x] Setext headings and thematic breaks (K1).
-- [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
+- [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML details/div blocks stay
+      source; standalone raw HTML `<img>` blocks render as images, ADR 0023).
 - [x] Find/replace and outline (M2 final slice).
 - [x] Code syntax highlighting for fenced code blocks through MyGo's syntax tokenizers and the
       editor's theme token colors (ADR 0021; merged).
@@ -77,16 +78,22 @@ documented kernel limits and polish items.
       shortcodes, heading anchors/outline repeat click, block image reload/fit/percent/link/
       title/container polish, multi-line/list definitions, cached table references, muted
       quote / `<mark>` / code backgrounds, and review-driven regressions (ADR 0022).
+- [x] Deferred cleanup batch 1: source snapshot/parse reuse for unchanged source, table row/
+      column moves, tall-table inner scrolling, multi-cell selection deletion and standalone
+      raw HTML `<img>` blocks (ADR 0023, `docs/issues/0009-deferred-items.md`).
 
 ## M3 — Parser and performance
 
-Status: Done — correctness/fuzz and benchmarks merged in `524b889` (2026-12-14); incremental
-parsing stays deferred (ADR 0016). The M4 audit covered projection/layout caches and stale
-async results (ADR 0017). Kernel completion (ADR 0022) added a bounded per-App code-token LRU
-cache and resolved multi-line/list definitions and nested empty quote reveal.
+Status: Done — correctness/fuzz and benchmarks merged in `524b889` (2026-12-14); stateful
+incremental parsing remains deferred (ADR 0016). The M4 audit covered projection/layout caches
+and stale async results (ADR 0017). Kernel completion (ADR 0022) added a bounded per-App
+code-token LRU cache and resolved multi-line/list definitions and nested empty quote reveal;
+deferred cleanup batch 1 (ADR 0023) caches source snapshots by buffer version and reuses the
+parsed document/derived caches for unchanged source with full-parse fallback on edits.
 
 - [x] Correctness corpus and fuzz/property tests.
-- [ ] Incremental parsing with conservative fallback (deferred; ADR 0016).
+- [ ] Stateful incremental parsing diffing (deferred; ADR 0016) — unchanged-source source/parse
+      reuse and full-parse fallback caches landed in ADR 0023.
 - [x] Projection and layout cache invalidation (audited in M4; no projection/layout cache, ADR 0017).
 - [x] Large-document profiling and benchmarks.
 - [x] Stale async-result rejection (audited in M4, ADR 0017).

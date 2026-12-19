@@ -10,30 +10,31 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after the kernel-completion branch resolved the documented
-  Markdown kernel limitations (ADR 0022, `docs/issues/0008-kernel-completion.md`), passed the
-  full automated validation and independent verifier review (Request changes addressed), and
-  was merged into local `main`. Real-window manual checks remain unverified.
+- Last verified: 2026-12-19, after deferred cleanup batch 1 on `feat/deferred-items`
+  (ADR 0023, `docs/issues/0009-deferred-items.md`): source/parse reuse, table move/scroll/
+  multi-cell clearing and standalone raw HTML `<img>` blocks; full automated gates and focused
+  race passed, branch merged into local `main`. Real-window manual checks remain unverified.
 
 ## Current Status
 
-- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c; kernel completion and
-  fenced-code syntax highlighting merged into local `main`.** M5d real-window manual checks
-  remain; Math stays deferred.
-- Active milestone: post-M5 kernel completion complete; M5d manual matrix and an optional
-  full-UI CI runner remain open.
+- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c; kernel completion, code
+  highlighting and deferred cleanup batch 1 merged into local `main`.** M5d real-window manual
+  checks and later deferred batches remain; Math stays deferred.
+- Active milestone: post-M5 deferred cleanup (batch 1 done; batch 2 tracked below) and M5d
+  manual matrix; optional full-UI CI runner remains open.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
   [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown) remain open in
   the tracker; their code is merged locally. No GitHub mutation was made by this session. Local
-  issue `docs/issues/0008-kernel-completion.md` records the completion scope; it was not created
-  on GitHub.
-- Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview` and
-  `feat/code-syntax-highlighting` (`4c3f983`) plus the kernel-completion merge from
-  `feat/kernel-completion`. Local only: no push, PR or remote merge.
-- Local Issues: `docs/issues/0008-kernel-completion.md` and
-  `docs/issues/0007-code-syntax-highlighting.md` (both resolved locally; not created on GitHub).
+  issues `docs/issues/0008-kernel-completion.md` and `docs/issues/0009-deferred-items.md` record
+  local work; they were not created on GitHub.
+- Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
+  `feat/code-syntax-highlighting`, `feat/kernel-completion` and `feat/deferred-items`. Local only:
+  no push, PR or remote merge.
+- Local Issues: `docs/issues/0009-deferred-items.md` (batch 1 done),
+  `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
+  (resolved locally; not created on GitHub).
 - Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
   ignored.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
@@ -366,6 +367,20 @@ GitHub Issue not created.
 | benchmark evidence | `BenchmarkCodeLineTokens1MB`: 23.97 ms/op, 13.87 MB/op, 68,396 allocs/op; cache reuse `BenchmarkCodeTokenCacheReuse1MB`: 2.78 ms/op, 1.65 MB/op, 2 allocs/op (Ryzen 5 5600, -benchtime=3x) |
 | remaining limits | soft-wrap quote border first-row only (MyGo); raw HTML/details/HTML images and sup/sub baseline stay source; image same-size same-mtime rewrite stays cached; `statFile` per local image per Apply; M3 incremental parse deferred; real-window manual matrix not run |
 
+## Deferred cleanup batch 1 (ADR 0023, docs/issues/0009)
+
+Status: implemented on `feat/deferred-items`, full gates/race clean, merged into local `main`.
+GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| source snapshot cache by buffer version | done — `Document.SrcVersion` caches normalized source by buffer version; `Src` reuses it; `TestSourceVersionCache` |
+| parsed Doc/derived reuse on unchanged source | done — `App.ensureParsed` reuses parsed Doc, outline, defsText, quote lines, mark ranges and code tokens; selection-only `Apply` skips parse/token rebuild, edits fall back to full parse; `TestApplyReusesParsedDocUntilSourceChanges`; `BenchmarkEnsureParsedUnchanged1MB` ~360 ns/op, 0 allocs |
+| table row/column moves | done — `editing.MoveTableRow/MoveTableColumn` reorder source whole rows/cells with alignment, prefix and outer-pipe preservation; context menu "Move" items; active cell follows, one undo; editing/shell tests |
+| tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
+| multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
+| standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); table drag handles/reorder-resize and horizontal inner scroll deferred; Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid zoom/pan/full-screen/clickable/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain |
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -393,18 +408,21 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Kernel completion and code highlighting are merged into local `main`; all automated gates pass.
-Next steps:
+Deferred cleanup batch 1 and kernel completion are merged into local `main`; all automated gates
+pass. Next steps:
 
+- Continue deferred cleanup batch 2: Math/raw HTML details/centering/sup-sub, table drag
+  reorder/resize and horizontal inner scroll, Mermaid zoom/pan/full-screen/clickable nodes and
+  EOF fence, image content revalidation off the UI thread, MyGo soft-wrap quote border (upstream
+  change), and full-UI CI with a display/GL stack. Keep each in a bounded branch with tests/docs.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
-  of code highlighting and kernel polish; record results in `docs/TESTING.md` or an issue
-  comment. These cannot be verified headlessly here.
+  of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
+  in `docs/TESTING.md` or an issue comment. These cannot be verified headlessly here.
 - Optionally update/close GitHub #10–#13 as appropriate (requires owner approval; no GitHub
   mutation was done by this session).
-- Later: Math remains deferred (ADR 0017); an optional full-UI CI runner with a display/GL stack;
-  re-check MyGo `v1.0.0` before any pin bump. Clean up merged local branches/worktrees if desired.
-
+- Later: re-check MyGo `v1.0.0` before any pin bump. Clean up merged local branches/worktrees if
+  desired.
 ## Blockers / Unknowns
 
 - **CJK IME is verified by a human only.** No automated test can drive a system IME; the
@@ -439,24 +457,26 @@ Next steps:
   paths, narrow-window fit, title tooltips, linked image open, quote/list/task block images and
   overwritten/deleted file reload are implemented (ADR 0022).
 - **K2b HTML limits** (non-blocking): `<sup>/<sub>` sit on the baseline; raw HTML blocks
-  (`div`, `details`, HTML `img`) stay source (no centering/folding/HTML images); inline
-  `br`/`hr`/`input`/media stay source; optional-end elements can extend the source-only context;
-  table-cell entities stay source at rest. `<mark>` background painting and prefixed-comment copy
-  newline are implemented (ADR 0022).
+  (`div`, `details`) stay source (no centering/folding); inline `br`/`hr`/`input`/media stay
+  source; optional-end elements can extend the source-only context; table-cell entities stay
+  source at rest. `<mark>` background, prefixed-comment copy newline (ADR 0022) and standalone
+  `<img>` block rendering (ADR 0023) are implemented; inline/mixed HTML images remain source.
 - **M2 outline limits** (non-blocking): rows are line-keyed so structural edits can move the
   remembered highlight; visibility is session-only; accessibility rows stay flat; hiding while
   the find bar is open focuses the editor; very narrow widths elide status text. Same-row
   repeat click now scrolls via direct `ScrollTo` (ADR 0022).
-- **M3 parser/performance limits** (non-blocking): Parse allocates ~86 MB per 1 MB; incremental
-  parsing is deferred until the cache/version guard; fuzz is not a conformance oracle;
-  benchmarks are machine-specific. Multi-line definitions, list-nested definitions, cached
-  `DefinitionsText` and nested empty quotes are resolved (ADR 0022); the shell has a bounded
-  code-token LRU cache.
-- **Table interaction limits** (ADR 0019/0020): no drag reorder/resize, multi-cell selection
-  deletion, or inner table scrolling; the toolbar is always visible (no hover-only handles); a
-  main-editor selection strictly inside a table still reveals source as the direct-editing
-  fallback. Document reference definitions now resolve in cell projection/display through the
-  cached `DefinitionsText` (ADR 0022).
+- **M3 parser/performance limits** (non-blocking): Parse allocates ~86 MB per 1 MB; stateful
+  incremental parser diffing remains deferred. ADR 0022/0023 cache the source snapshot by buffer
+  version and reuse the parsed Doc/derived caches while the source is unchanged (~360 ns/op,
+  0 allocs), with full-parse fallback on every edit. Fuzz is not a conformance oracle;
+  benchmarks are machine-specific; multi-line/list definitions, cached `DefinitionsText`,
+  nested empty quotes and the bounded code-token LRU cache are resolved.
+- **Table interaction limits** (ADR 0019/0020/0023): drag handles for row/column reorder and
+  column resize, horizontal inner scrolling, and an in-grid range-selection keyboard mode remain
+  deferred; the toolbar is always visible (no hover-only handles); a main-editor selection
+  strictly inside a table still reveals source as the direct-editing fallback. Menu row/column
+  moves, vertical inner scrolling for tall tables, Shift+click/drag multi-cell clearing, and
+  cached `DefinitionsText` reference resolution in cells are implemented (ADR 0022/0023).
 - **Code syntax highlighting limits** (ADR 0021/0022): languages come from MyGo `ui/syntax`
   (case-insensitive names/aliases); unknown, empty, Mermaid, indented and padded-tab blocks stay
   plain monospace. Tokenization is synchronous on first build per changed block; a per-App

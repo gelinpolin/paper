@@ -74,9 +74,13 @@ type App struct {
 
 	// parsed and runs are the projection's source: rebuilt by Apply, read by
 	// the command shortcuts and the tokenizer. Everything runs on the UI
-	// thread, so they need no lock.
-	parsed *markdown.Doc
-	runs   [][]projection.Run
+	// thread, so they need no lock. parsedVersion guards parsed and the
+	// parse-derived caches below: unchanged source reuses them and any edit
+	// falls back to a full parse.
+	parsed        *markdown.Doc
+	parsedVersion uint64
+	parsedValid   bool
+	runs          [][]projection.Run
 	// codeTokens holds, per source line, the syntax tokens of a fenced code
 	// block whose language MyGo's tokenizers know; nil lines keep runs. The
 	// cache reuses token lists for blocks whose language, prefixes and text
@@ -151,6 +155,18 @@ type App struct {
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
 	hoverCellSet bool
+	// tableScroll remembers each tall table's inner scroll offset across
+	// Apply frames, keyed by the table's first line.
+	tableScroll map[int]*ui.ScrollState
+	// tableSel is a multi-cell table selection while no cell is being edited;
+	// tablePress/tableGesture track a pointer press that may become a drag.
+	tableSel          *tableSelection
+	tablePress        *tableCursor
+	tableGesture      bool
+	tablePressWindow  ui.Point
+	suppressCellClick bool
+	// tableCells maps each rendered cell to its element for drag hit-testing.
+	tableCells map[tableCursor]ui.Element
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -168,6 +184,7 @@ func New(doc *document.Document) *App {
 		diagramHeights:     map[int]float32{},
 		diagramCodeHeights: map[string]float32{},
 		cellEpoch:          ui.NewSignal[uint64](0),
+		tableScroll:        make(map[int]*ui.ScrollState),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
@@ -524,15 +541,35 @@ func (a *App) refreshDiagrams() {
 
 // Apply recomputes the projection from the buffer and the selections and hands
 // it to the editor. It reads the buffer, never writes it.
+// ensureParsed returns the parsed document for the current buffer version,
+// reusing the last parse and its derived outline, definitions, quote lines,
+// mark ranges and code tokens when the source did not change. Any edit falls
+// back to a full parse; selection-only frames pay no parse cost.
+func (a *App) ensureParsed() *markdown.Doc {
+	version := a.doc.Version()
+	if a.parsedValid && a.parsedVersion == version && a.parsed != nil {
+		return a.parsed
+	}
+	src, version := a.doc.SrcVersion()
+	doc := markdown.Parse(src)
+	a.parsed = doc
+	a.parsedVersion = version
+	a.parsedValid = true
+	// The outline is derived from the same parse: writing it here keeps the
+	// list on the frame the text changed, with no stale frame in between.
+	a.outline.Set(doc.Outline())
+	a.defsText = doc.DefinitionsText()
+	a.quoteLines = quoteTextLines(doc)
+	a.markRanges = doc.MarkRanges()
+	a.codeTokens = a.codeCache.lines(doc)
+	return doc
+}
+
 func (a *App) Apply() {
 	// A table that is reinstalled or reindexed also invalidates the cell the
 	// pointer was last over: a context menu must not act on a stale table.
 	a.hoverCellSet = false
-	doc := markdown.Parse(a.doc.Src())
-	a.parsed = doc
-	// The outline is derived from the same parse: writing it here keeps the
-	// list on the frame the text changed, with no stale frame in between.
-	a.outline.Set(doc.Outline())
+	doc := a.ensureParsed()
 	sels := a.st.Selections()
 	selections := make([]projection.Selection, 0, len(sels))
 	for _, sel := range sels {
@@ -588,7 +625,7 @@ func (a *App) Apply() {
 	for _, b := range res.TaskBoxes {
 		box := b
 		checked := box.Checked
-		text := taskText(doc, a.doc.Src(), box.End)
+		text := taskText(doc, doc.Src(), box.End)
 		rs = append(rs, editor.Replacement{
 			Start: box.Start, End: box.End, Width: taskBoxWidth,
 			Interactive: true,
@@ -629,7 +666,7 @@ func (a *App) Apply() {
 		seq := a.cellSeq
 		blocks = append(blocks, editor.Block{
 			Line:        table.First,
-			Height:      float32(len(table.Rows))*28 + 38,
+			Height:      tableBlockHeight(table),
 			Label:       "Table",
 			Interactive: true,
 			Content: func(e ui.Element, _ editor.Block) {
@@ -678,10 +715,6 @@ func (a *App) Apply() {
 	}
 	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
-	a.codeTokens = a.codeCache.lines(doc)
-	a.defsText = doc.DefinitionsText()
-	a.quoteLines = quoteTextLines(doc)
-	a.markRanges = doc.MarkRanges()
 	a.refreshTextBackgrounds()
 }
 

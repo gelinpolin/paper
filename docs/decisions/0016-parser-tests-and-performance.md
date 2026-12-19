@@ -186,3 +186,13 @@ benchmark and its 1 MB baseline are in place for that comparison.
   language + line prefixes + content hash; over-budget single blocks not cached), so selection/
   caret Apply reuses unchanged blocks instead of re-tokenizing (ADR 0022). Full parse per Apply
   and incremental parsing stay deferred; Parse allocation (~86 MB per 1 MB) remains a follow-up.
+
+## Amendment (ADR 0023, 2026-12-19)
+
+The shell now caches the normalized source snapshot by buffer version
+(`Document.SrcVersion`) and reuses the parsed `Doc` plus derived outline/definitions/quote
+lines/mark ranges/code tokens for unchanged source; selection/caret `Apply` therefore skips
+parsing, while any edit conservatively falls back to a full parse. `BenchmarkEnsureParsedUnchanged1MB`
+measures ~360 ns/op and 0 allocs on an unchanged 1 MB source. Stateful incremental parser
+diffing remains deferred; Parse allocations/incremental parse limits above are otherwise
+unchanged.

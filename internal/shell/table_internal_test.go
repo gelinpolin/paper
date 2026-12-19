@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,5 +271,52 @@ func TestResizeLeavesActiveCellAndDefersImageWidth(t *testing.T) {
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("resize changed source to %q", got)
+	}
+}
+
+func TestTallTableScrollsInsideBlock(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("| h1 | h2 |\n| --- | --- |\n")
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&b, "| %d | v%d |\n", i, i)
+	}
+	b.WriteString("\nend\n")
+	src := b.String()
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	blocks := a.State().Blocks()
+	if len(blocks) != 1 {
+		t.Fatalf("blocks = %d, want 1", len(blocks))
+	}
+	if want := float32(tableMaxGridHeight + tableToolbarHeight); blocks[0].Height != want {
+		t.Fatalf("tall table block height %v, want %v", blocks[0].Height, want)
+	}
+	head, ok := tr.Find("h1")
+	if !ok {
+		t.Fatal("header cell not found")
+	}
+	toolbar, ok := tr.Find("+ Row")
+	if !ok {
+		t.Fatal("toolbar not found")
+	}
+	tr.Scroll(ui.Point{X: head.X + 10, Y: head.Y + 13}, 0, 600)
+	tr.Frame()
+	tr.Frame()
+	tb2, ok := tr.Find("+ Row")
+	if !ok || tb2 != toolbar {
+		t.Fatalf("inner scroll moved the table toolbar: %+v -> %+v", toolbar, tb2)
+	}
+	if err := tr.Click("v30"); err != nil {
+		t.Fatalf("clicking last cell after inner scroll: %v (texts=%v)", err, tr.Texts())
+	}
+	tr.Frame()
+	if !tr.Focused("Row 31, column 2") {
+		t.Fatalf("last cell did not take focus after inner scroll: %v", tr.Texts())
 	}
 }
