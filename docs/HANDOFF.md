@@ -63,8 +63,8 @@ Key findings:
 
 ## Working Tree
 
-- Branch `research/math-rendering`: research/state docs commit, merged into local `main`.
-  Working tree clean; nothing pushed; no remote mutation.
+- Branch `research/math-rendering`: commit `a82ed6d`, merged into local `main` as merge
+  commit `83d01e4`. Working tree clean; nothing pushed; no remote mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
