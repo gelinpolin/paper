@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -273,6 +274,9 @@ func imageTarget(docPath, dest string) (key string, read func() ([]byte, error),
 	if remoteDest(dest) {
 		return "", nil, false
 	}
+	if decoded, err := url.PathUnescape(dest); err == nil {
+		dest = decoded
+	}
 	var path string
 	switch {
 	case filepath.IsAbs(dest):
@@ -337,15 +341,35 @@ func decodeDataURL(dest string) ([]byte, error) {
 // imageMaxWidth but never widened, keeping its aspect ratio. A portrait stays
 // a portrait.
 func imageFit(width, height int) (float32, float32) {
+	return imageFitTo(width, height, imageMaxWidth)
+}
+
+// imageFitTo is imageFit narrowed to maxWidth as well, so a picture in a
+// narrow window scales down to the column instead of being clipped. A budget
+// below zero or wider than imageMaxWidth is capped at imageMaxWidth.
+func imageFitTo(width, height int, maxWidth float32) (float32, float32) {
 	if width <= 0 || height <= 0 {
 		return 0, 0
 	}
+	if maxWidth <= 0 || maxWidth > imageMaxWidth {
+		maxWidth = imageMaxWidth
+	}
 	w, h := float32(width), float32(height)
-	if w > imageMaxWidth {
-		h = h * imageMaxWidth / w
-		w = imageMaxWidth
+	if w > maxWidth {
+		h = h * maxWidth / w
+		w = maxWidth
 	}
 	return w, h
+}
+
+// imageColumnWidth is the widest a block picture may show in the current
+// window: imageMaxWidth, or the editor's width when the window is narrower.
+func (a *App) imageColumnWidth() float32 {
+	maxWidth := float32(imageMaxWidth)
+	if width := a.editor.Size().Get().Width; width > 0 && width < maxWidth {
+		maxWidth = width
+	}
+	return maxWidth
 }
 
 // imageBlock draws a block image's picture in place of its hidden source line,
@@ -361,14 +385,22 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 	}
 	if status == imageReady && bitmap != nil {
 		if w, h := bitmap.Size(); w > 0 && h > 0 {
-			dw, dh := imageFit(w, h)
+			dw, dh := imageFitTo(w, h, a.imageColumnWidth())
+			link := strings.TrimSpace(img.Link)
 			return editor.Block{
-				Line:   img.Line,
-				Height: dh + 2*imagePadY,
-				Label:  alt,
+				Line:        img.Line,
+				Height:      dh + 2*imagePadY,
+				Label:       alt,
+				Interactive: link != "",
 				Content: func(e ui.Element, _ editor.Block) {
 					e.Style(imageRow).Children(func() {
-						ui.Image(bitmap).Style(s.Of(s.Width(dw), s.Height(dh)))
+						box := ui.Box().Style(s.Of(s.Width(dw), s.Height(dh), s.Cursor(s.CursorPointer)))
+						if link != "" {
+							box = box.OnClick(func() { a.openURL(link) })
+						}
+						box.Children(func() {
+							ui.Image(bitmap).Style(s.Of(s.Width(dw), s.Height(dh)))
+						})
 					})
 				},
 			}

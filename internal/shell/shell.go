@@ -328,6 +328,29 @@ func (a *App) Mount() {
 			return
 		}
 		editorHeight = height
+		if a.cell != nil {
+			// Rebuilding blocks would refocus the active cell view; leaving
+			// the cell applies the new height instead.
+			return
+		}
+		ui.Untrack(func() struct{} {
+			a.Apply()
+			a.editor.Relayout()
+			return struct{}{}
+		})
+	})
+	editorWidth := a.editor.Size().Get().Width
+	ui.Effect(func() {
+		width := a.editor.Size().Get().Width
+		if width == editorWidth {
+			return
+		}
+		editorWidth = width
+		if a.cell != nil {
+			// Rebuilding blocks would recreate and refocus the active cell
+			// view; leaving the cell applies the new width instead.
+			return
+		}
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()
