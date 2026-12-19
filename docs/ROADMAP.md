@@ -58,7 +58,8 @@ setext headings, thematic breaks) and the Typora-aligned quote/task pass
 (`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
 and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
 outline and find/replace slice is done (`docs/images/m2-outline.png`); raw HTML blocks stay source
-by design.
+by design. Fenced-code syntax highlighting (ADR 0021, `docs/issues/0007`) is implemented on
+`feat/code-syntax-highlighting` and awaits final review/merge.
 
 - [x] Block quotes and nested lists (K1).
 - [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
@@ -69,6 +70,8 @@ by design.
 - [x] Setext headings and thematic breaks (K1).
 - [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML blocks stay source).
 - [x] Find/replace and outline (M2 final slice).
+- [x] Code syntax highlighting for fenced code blocks through MyGo's syntax tokenizers and the
+      editor's theme token colors (ADR 0021; `feat/code-syntax-highlighting`, pending merge).
 
 ## M3 — Parser and performance
 

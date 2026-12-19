@@ -25,8 +25,18 @@ go test ./internal/projection -run '^$' -bench BenchmarkProjectionBuild -benchme
 go test ./internal/markdown -run '^$' -fuzz FuzzParse -fuzztime=30s
 go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=30s
 go test ./internal/shell -run 'Mermaid|Diagram' -v
+go test ./internal/markdown ./internal/shell -run 'TestCode|TestFenced'
+go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem
+PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
 ```
+
+The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
+Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
+container prefixes and CJK/emoji byte offsets, CRLF/CR normalized snapshots, malformed bytes,
+open fences, reveal, language edit/undo, source fidelity and headless colored rendering. The
+benchmark records synchronous tokenization cost (`BenchmarkCodeLineTokens1MB`); it runs only on
+request.
 
 The Mermaid preview tests use a fake engine for the cache/async/error cases, so a suite run pays
 the real Pele load once per real-renderer test: `TestMermaidRealRendererIntegration`,
@@ -63,6 +73,7 @@ and Windows when changing the shell, MyGo pin or platform code.
 |---|---|
 | open/save | Ctrl/Cmd+O opens the fixture; edit; Ctrl/Cmd+S writes; filename and modified dot update; no source normalization |
 | rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments, hard breaks, entities, links |
+| code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), bold, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
 | tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |

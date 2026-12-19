@@ -1,7 +1,8 @@
 # Code syntax highlighting for fenced code blocks
 
-- Status: **Draft / implementing locally on `feat/code-syntax-highlighting`; GitHub
-  Issue not created yet (needs owner approval).**
+- Status: **Implemented on `feat/code-syntax-highlighting` (docs `227ae01`, feature `3b3cf69`);
+  independent review requested changes, which were addressed; awaiting final review/merge.
+  GitHub Issue not created yet (needs owner approval).**
 - Milestone: M2 follow-up / post-M5 syntax polish (ROADMAP has no separate milestone for it yet)
 - Type: Feature
 - Decision: ADR 0021
@@ -48,26 +49,26 @@ Editing, scrolling, undo/redo, save/reload and reveal keep working as before.
 
 ## Acceptance Criteria
 
-- [ ] AC-1 Syntax colors render for recognized fenced code languages through MyGo's theme
+- [x] AC-1 Syntax colors render for recognized fenced code languages through MyGo's theme
       token styles; comments/strings/numbers/keywords/types/functions and HTML tag/attribute
       tokens have the expected token kinds; language lookup is case-insensitive and accepts
       MyGo's aliases; a language plus extra info words uses the first word.
-- [ ] AC-2 Unknown/empty languages, indented code blocks and Mermaid diagram blocks remain
+- [x] AC-2 Unknown/empty languages, indented code blocks and Mermaid diagram blocks remain
       plain monospace / existing behavior; no tokenization errors or panics on malformed or
       incomplete input.
-- [ ] AC-3 Token positions are UTF-8 byte offsets relative to the source line and stay aligned
+- [x] AC-3 Token positions are UTF-8 byte offsets relative to the source line and stay aligned
       for plain, quoted, nested-container, list-indented, blank-line, open-fence and CJK cases;
       hidden container prefixes are preserved; source bytes never change (save/load/undo).
-- [ ] AC-4 Multi-line tokenizer state and edits work: block comments/strings span lines,
+- [x] AC-4 Multi-line tokenizer state and edits work: block comments/strings span lines,
       editing or changing a language updates tokens, undo/redo restores highlighting.
-- [ ] AC-5 Architecture/dependencies hold: `internal/markdown` still imports only MyGo's
+- [x] AC-5 Architecture/dependencies hold: `internal/markdown` still imports only MyGo's
       Markdown parser and no MyGo types escape; syntax adaptation stays in the shell (or a
       boundary-tested adapter); no new module dependency; boundary tests pass.
-- [ ] AC-6 Tests cover token kinds across representative languages, aliases/unknown/empty,
+- [x] AC-6 Tests cover token kinds across representative languages, aliases/unknown/empty,
       container prefixes, CJK, state across lines, edits/undo and source fidelity; full
       `gofmt -l .`, `go build ./...`, `go vet ./...`, `go mod tidy -diff`, `go test
       ./...`, focused race; optional headless screenshot evidence.
-- [ ] AC-7 Docs updated: ADR 0021, PROJECT_STATE/ROADMAP/HANDOFF and any TESTING notes.
+- [x] AC-7 Docs updated: ADR 0021, PROJECT_STATE/ROADMAP/HANDOFF and any TESTING notes.
 
 ## Scope
 
@@ -113,6 +114,40 @@ Editing, scrolling, undo/redo, save/reload and reveal keep working as before.
 - Manual checks: optional real-window light/dark visual check; headless `ui.Tester` screenshot if
   generated (gated by `PAPER_SCREENSHOT=1`).
 - Performance: measure Apply/tokenization on a large code block before finalizing; record result.
+
+## Implementation evidence (2026-12-19)
+
+- `internal/markdown/markdown.go` (`Node.CodeLines`) and `internal/markdown/code.go`
+  (`codeBlock`) record one source byte offset per fenced content line using the parser's
+  `LineCount`/`Line` offsets; the slice is left nil when a line cannot be mapped exactly
+  (partly consumed tab padding).
+- `internal/shell/highlight.go` (`codeLineTokens`) resolves `Node.Lang` through
+  `editor.LanguageNamed` and runs MyGo's `Tokenizer.Tokenize` across content lines with carried
+  state, shifting token ends by the hidden container prefix into source-line byte offsets. It
+  explicitly skips Mermaid, empty, unknown and indented code; fence lines get no override.
+- `internal/shell/shell.go` derives `codeTokens` in `Apply` and `faces.Tokens` prefers/clamps
+  them against the line text before falling back to `tokenRuns`. Monospace `LineStyle` is
+  unchanged; colors come from MyGo's default editor theme.
+- Tests: `internal/markdown/code_lines_test.go` (plain/tilde/quote/list/quote+list/blank/open
+  fence/CJK-offset mapping and padded-tab fallback); `internal/shell/highlight_internal_test.go`
+  (Go/Rust/Python/JS/TS/JSON/HTML/CSS/SQL/YAML/TOML/Bash token kinds, aliases/case/unknown/
+  Mermaid/indented/fence lines, multi-line state, container prefixes/CJK/emoji, open fences,
+  malformed input, CRLF/CR normalized snapshots, blank-line override, padded-tab fallback, full
+  fixture corpus); `internal/shell/highlight_bench_test.go` (`BenchmarkCodeLineTokens1MB`).
+- `internal/shell/highlight_test.go`: headless render color increase vs unknown language,
+  edit/language-change + undo restoring source and pixels, exact bytes for Go/quote/list/CRLF,
+  colors while the fence is revealed, and gated screenshot `docs/images/code-syntax-highlighting.png`.
+- Independent verifier review: no blocking code defect; requested documentation/performance
+  measurement and noted minor hardening/test gaps — all addressed:
+  `faces.Tokens` clamps token ends to the requested line text, Mermaid skip is explicit, the
+  unreachable blank-line nil branch was removed, and the missing edge tests/benchmark were added.
+- Benchmark (AMD Ryzen 5 5600, 6 cores): `BenchmarkCodeLineTokens1MB` = 26.5 ms/op,
+  13,870,581 B/op, 68,393 allocs/op for ~1 MB of Go code in one fence; selection/caret `Apply`
+  runs it again because no persistent cache is introduced in this slice.
+- Verification actually run (all clean): `gofmt -l .`, `go build ./...`, `go vet ./...`,
+  `go mod tidy -diff`, `go test -count=1 ./...` (10 packages), focused `-race`, repeated
+  highlight tests, and the screenshot test with `PAPER_SCREENSHOT=1`. Real-window light/dark
+  visual check not claimed.
 
 ## Labels / Milestone
 

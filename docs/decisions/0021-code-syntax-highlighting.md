@@ -1,6 +1,7 @@
 # ADR 0021: Fenced Code Syntax Highlighting Through MyGo's Token Pipeline
 
-- Status: Proposed (implemented on `feat/code-syntax-highlighting`, pending review)
+- Status: Implemented on `feat/code-syntax-highlighting` (docs `227ae01`, feature `3b3cf69`);
+  independent review changes addressed; awaits merge (2026-12-19).
 - Date: 2026-12-19
 - Related: ADR 0001 (source is authoritative), ADR 0005 (inline faces/tokens),
   ADR 0018 (Mermaid preview), `docs/issues/0007-code-syntax-highlighting.md`,
@@ -37,7 +38,8 @@ No dependency is needed for this feature. The app's existing `faces` highlighter
    block is left unhighlighted rather than risking misaligned colors.
 2. **Tokenization stays in the app shell.** A new `internal/shell/highlight.go` adapter maps
    each fenced code block's `Lang` through `editor.LanguageNamed`; unknown, empty, indented
-   and Mermaid languages produce no override (plain monospace as today). For each recognized
+   and Mermaid languages produce no override (plain monospace as today). Mermaid is skipped
+   explicitly rather than relying on MyGo's language table lacking a Mermaid entry. For each recognized
    block it tokenizes content lines from the first line in order, carrying the tokenizer state
    across lines. Token ends are shifted by the hidden container prefix (the difference between
    the recorded content offset and the line start) so they are source-line byte offsets like
@@ -45,7 +47,8 @@ No dependency is needed for this feature. The app's existing `faces` highlighter
    `TokenText` for the hidden prefix and plain gaps.
 3. **Reuse the existing faces pipeline.** `App.Apply` derives per-line code tokens alongside
    `lineRuns` from the same parse; `faces.Tokens` returns the code tokens for a code content
-   line when present and otherwise falls back to the inline run tokens. Fence lines and
+   line when present, clamping their ends to the line text the editor asks about, and otherwise
+   falls back to the inline run tokens. Fence lines and
    Mermaid diagram lines are not code-token overrides. The code line's monospace `LineStyle`
    stays as before. Tokens are painted by the editor's default theme, so light/dark colors
    follow the window appearance with no app-level palette.
@@ -81,13 +84,34 @@ No dependency is needed for this feature. The app's existing `faces` highlighter
   `projection` UI-free.
 - Tokenization is synchronous in `Apply` for all recognized code blocks (no background worker),
   proportional to total code content in the document. This keeps highlighting immediate and
-  deterministic; measure and revisit if large code documents show input latency. No persistent
-  cache is introduced. The tokenizer's per-line text comes from the source slice; MyGo owns the
-  language grammars and their fidelity/limits.
+  deterministic. Measured on AMD Ryzen 5 5600 (6 cores): `BenchmarkCodeLineTokens1MB`
+  (`go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem -benchtime=3x`)
+  = 26.5 ms/op, 13,870,581 B/op, 68,393 allocs/op for ~1 MB of Go code in one fence. The parse of
+  that code-only fixture measured ~6.9 ms (M3's 1 MB typical-document Parse is ~42.8 ms, ADR 0016).
+  Because caret/selection changes run `Apply` too, large code blocks are re-tokenized on those
+  frames; ordinary code blocks are proportionally cheaper. No persistent cache or incremental
+  reuse is introduced; revisit if large-code editing latency becomes a problem. The tokenizer's
+  per-line text comes from the source slice; MyGo owns the language grammars and their
+  fidelity/limits.
 - Token colors are limited to MyGo's `TokenKind` palette and the default editor theme (no
   per-user customization or code block background in this slice).
 - A line or block whose parser lines cannot be mapped exactly to source offsets (tab padding)
   stays plain monospace instead of risking shifted token colors.
+
+## Review fixes (2026-12-19)
+
+Independent reviewer found no blocking code defect; requested documentation/performance records
+and raised minor hardening/test gaps, all addressed:
+
+- `faces.Tokens` clamps cached/derived code token ends to the requested line text and fills any
+  remaining tail with `TokenText`, matching `tokenRuns`' safety.
+- Mermaid source lines are explicitly excluded from code tokens so a future MyGo language
+  registration cannot color diagram source.
+- The unreachable blank-line nil branch was removed; `make` already yields the required non-nil
+  empty slice.
+- Added tests for the padded-tab fallback, CRLF/CR normalized snapshots at the shell layer,
+  malformed bytes/NUL/long lines, open fences, TypeScript/alias tokens, reveal-time colors,
+  corpus plain fences, and `BenchmarkCodeLineTokens1MB`.
 
 ## Verification plan
 
@@ -102,3 +126,12 @@ No dependency is needed for this feature. The app's existing `faces` highlighter
   the handoff/state.
 - Manual real-window light/dark check remains optional visual verification (documented as
   headless coverage, not claimed as human-checked).
+
+## Verification results (2026-12-19)
+
+Ran and passed on `feat/code-syntax-highlighting`: `gofmt -l .`, `go build ./...`,
+`go vet ./...`, `go mod tidy -diff`, `go test -count=1 ./...` (all 10 packages),
+`go test -race -count=1 ./internal/markdown ./internal/shell ./internal/projection ./internal/boundary`,
+repeated highlight tests, `go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem -benchtime=3x`
+(26.5 ms/op, 13.87 MB/op, 68,393 allocs/op), and the gated screenshot test writing
+`docs/images/code-syntax-highlighting.png`. Real-window manual checks were not performed.
