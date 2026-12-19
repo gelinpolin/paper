@@ -410,3 +410,48 @@ func TestHTMLImageBlockProjectsAsImage(t *testing.T) {
 		t.Fatalf("source changed to %q", d.Src())
 	}
 }
+
+// Simple <sup>/<sub> spans project a Script descriptor hiding the whole
+// span; touching the span reveals it back to ordinary inline HTML/plain text.
+func TestSupSubProjectToScripts(t *testing.T) {
+	const src = "E = mc<sup>2</sup> and H<sub>2</sub>O\n"
+	res := project(src)
+	if len(res.Scripts) != 2 {
+		t.Fatalf("scripts = %+v, want 2", res.Scripts)
+	}
+	supStart, supEnd := strings.Index(src, "<sup>"), strings.Index(src, "</sup>")+len("</sup>")
+	subStart, subEnd := strings.Index(src, "<sub>"), strings.Index(src, "</sub>")+len("</sub>")
+	if res.Scripts[0] != (projection.Script{Start: supStart, End: supEnd, Text: "2", Super: true}) {
+		t.Fatalf("first script = %+v", res.Scripts[0])
+	}
+	if res.Scripts[1] != (projection.Script{Start: subStart, End: subEnd, Text: "2", Super: false}) {
+		t.Fatalf("second script = %+v", res.Scripts[1])
+	}
+	found := false
+	for _, r := range res.Replacements {
+		if r.Start == supStart && r.End == supEnd && r.Text == "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("whole sup span not hidden: %+v", res.Replacements)
+	}
+	// A caret inside the inner text reveals the span: no Script descriptor,
+	// the tags are ordinary inline HTML and the text stays editable.
+	inside := strings.Index(src, "2</sup>")
+	res = project(src, caret(inside))
+	if len(res.Scripts) != 1 || res.Scripts[0].Super != false {
+		t.Fatalf("caret inside sup: scripts = %+v", res.Scripts)
+	}
+	// A caret on the opening tag reveals the span too.
+	onTag := supStart
+	res = project(src, caret(onTag))
+	if len(res.Scripts) != 1 || res.Scripts[0].Super != false {
+		t.Fatalf("caret on sup tag: scripts = %+v", res.Scripts)
+	}
+	// Content inside complex tags is not a Script.
+	rich := project("x <sup><b>2</b></sup> y\n")
+	if len(rich.Scripts) != 0 {
+		t.Fatalf("nested markup produced a script: %+v", rich.Scripts)
+	}
+}

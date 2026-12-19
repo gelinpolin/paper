@@ -687,14 +687,15 @@ func cellEscapeReplacements(text string) []editor.Replacement {
 // inline HTML parse as they do in a table cell. Offsets are mapped back to the
 // local text and runs are split per line.
 func cellProjection(text string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run) {
-	return cellProjectionWithDefs(text, "", sels)
+	rs, runs, _ := cellProjectionWithDefs(text, "", sels)
+	return rs, runs
 }
 
 // cellProjectionWithDefs is cellProjection with the document's reference
 // definitions appended past a blank line, so a [text][ref] in a cell resolves
 // and renders as the main editor shows it. Definitions lie after the cell's
 // lines; their ranges map past the end of the local text and are skipped.
-func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run) {
+func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run, []projection.Script) {
 	synth, starts, synthStarts := cellSynthetic(text)
 	parseSrc := synth
 	if defs != "" {
@@ -721,10 +722,31 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		}
 	}
 	res := projection.Build(doc, shifted, projection.RevealSpan)
+	scriptText := make(map[markdown.Range]bool, len(res.Scripts))
+	var localScripts []projection.Script
+	for _, sc := range res.Scripts {
+		start, end := cellToLocal(sc.Start, text, starts, synthStarts), cellToLocal(sc.End, text, starts, synthStarts)
+		if end <= start {
+			continue
+		}
+		scriptText[markdown.Range{Start: sc.Start, End: sc.End}] = true
+		localScripts = append(localScripts, projection.Script{
+			Start: start, End: end, Text: sc.Text, Super: sc.Super,
+		})
+	}
 	rs := make([]editor.Replacement, 0, len(res.Replacements)+4)
 	for _, r := range res.Replacements {
 		start, end := cellToLocal(r.Start, text, starts, synthStarts), cellToLocal(r.End, text, starts, synthStarts)
 		if end <= start {
+			continue
+		}
+		if scriptText[markdown.Range{Start: r.Start, End: r.End}] {
+			// A cell's active field has no measured object placement; it shows
+			// the inner text (tags hidden) and inactive cells style the script
+			// baseline from localScripts below.
+			if idx := scriptAt(localScripts, start, end); idx >= 0 {
+				rs = append(rs, editor.Replacement{Start: start, End: end, Text: localScripts[idx].Text})
+			}
 			continue
 		}
 		rs = append(rs, editor.Replacement{Start: start, End: end, Text: r.Text})
@@ -744,7 +766,16 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		}
 		localRuns = append(localRuns, projection.Run{Start: start, End: end, Kind: r.Kind})
 	}
-	return rs, lineRuns(markdown.Parse(text), localRuns)
+	return rs, lineRuns(markdown.Parse(text), localRuns), localScripts
+}
+
+func scriptAt(scripts []projection.Script, start, end int) int {
+	for i, sc := range scripts {
+		if sc.Start == start && sc.End == end {
+			return i
+		}
+	}
+	return -1
 }
 
 // syncCellEditor writes the cell editor's text to the authoritative buffer and
@@ -762,7 +793,7 @@ func (a *App) syncCellEditor(st *editor.State) {
 	for _, sel := range sels {
 		ps = append(ps, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	rs, runs := cellProjectionWithDefs(text, a.defsText, ps)
+	rs, runs, _ := cellProjectionWithDefs(text, a.defsText, ps)
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
@@ -790,7 +821,7 @@ func cellSpans(text string) []ui.Span {
 }
 
 func cellSpansWithDefs(text, defs string) []ui.Span {
-	rs, lines := cellProjectionWithDefs(text, defs, nil)
+	rs, lines, scripts := cellProjectionWithDefs(text, defs, nil)
 	var runs []projection.Run
 	if len(lines) > 0 {
 		runs = lines[0]
@@ -844,7 +875,15 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 			emitPlain(at, r.Start)
 		}
 		if r.Text != "" {
-			add(r.Text, styleAt(r.Start))
+			st := styleAt(r.Start)
+			if idx := scriptAt(scripts, r.Start, end); idx >= 0 {
+				if scripts[idx].Super {
+					st = s.Of(st, s.FontSize(10), s.BaselineShift(3.5))
+				} else {
+					st = s.Of(st, s.FontSize(10), s.BaselineShift(-2.5))
+				}
+			}
+			add(r.Text, st)
 		}
 		at = max(at, end)
 	}

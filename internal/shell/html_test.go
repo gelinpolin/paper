@@ -213,3 +213,57 @@ func TestK2bHTMLScreenshot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A simple <sup>/<sub> span reaches the editor as one measured text object
+// covering the whole source span; entering the span restores ordinary inline
+// HTML editing, and the buffer bytes never change.
+func TestSupSubRenderAsShiftedObjectsAndReveal(t *testing.T) {
+	const src = "E = mc<sup>2</sup> and H<sub>2</sub>O\n"
+	a, tr := blockApp(t, src)
+	a.Apply()
+	tr.Frame()
+	var objects []editor.Replacement
+	for _, r := range a.State().Replacements() {
+		if r.Content != nil {
+			objects = append(objects, r)
+		}
+	}
+	if len(objects) != 2 {
+		t.Fatalf("script objects = %d, want 2: %+v", len(objects), objects)
+	}
+	supStart, supEnd := strings.Index(src, "<sup>"), strings.Index(src, "</sup>")+len("</sup>")
+	subStart, subEnd := strings.Index(src, "<sub>"), strings.Index(src, "</sub>")+len("</sub>")
+	if objects[0].Start != supStart || objects[0].End != supEnd || objects[0].Width <= 0 || objects[0].Label != "superscript 2" {
+		t.Fatalf("sup object = %+v", objects[0])
+	}
+	if objects[1].Start != subStart || objects[1].End != subEnd || objects[1].Width <= 0 || objects[1].Label != "subscript 2" {
+		t.Fatalf("sub object = %+v", objects[1])
+	}
+	// The span's tags are hidden alone when the caret enters the inner text;
+	// no object replacement remains for that span.
+	inside := strings.Index(src, "2</sup>")
+	a.State().Select(inside, inside)
+	a.Apply()
+	tr.Frame()
+	for _, r := range a.State().Replacements() {
+		if r.Content != nil && r.Start == supStart && r.End == supEnd {
+			t.Fatalf("sup object stayed while the caret was inside: %+v", r)
+		}
+	}
+	// Leaving restores the object; the source stays exact.
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	tr.Frame()
+	found := false
+	for _, r := range a.State().Replacements() {
+		if r.Content != nil && r.Start == supStart && r.End == supEnd {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("sup object did not return after leaving the span")
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("script rendering changed source to %q", got)
+	}
+}

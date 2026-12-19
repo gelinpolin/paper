@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -256,4 +257,80 @@ func isHTMLNameStart(c byte) bool {
 
 func isHTMLNameByte(c byte) bool {
 	return isHTMLNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == ':'
+}
+
+// addScripts pairs inline <sup>/<sub> tags in one block and records a Script
+// node for each pair whose content is simple plain text: no nested nodes, no
+// markup characters and no line break. The tag nodes stay as they are, so
+// reveal and copy keep their existing behavior; an unsupported pair simply
+// falls back to hiding the tags and showing its text normally.
+func (d *Doc) addScripts(first int) {
+	if first >= len(d.nodes) {
+		return
+	}
+	type openTag struct {
+		name string
+		node Node
+	}
+	var stack []openTag
+	var extra []Node
+	for idx := first; idx < len(d.nodes); idx++ {
+		n := d.nodes[idx]
+		if n.Kind != InlineHTML || len(n.Markers) == 0 {
+			continue
+		}
+		name, closing, selfClosing, ok := htmlTagParts(n.Text)
+		if !ok || selfClosing || (name != "sup" && name != "sub") ||
+			strings.ContainsAny(n.Text, "\r\n") {
+			continue
+		}
+		if !closing {
+			stack = append(stack, openTag{name: name, node: n})
+			continue
+		}
+		if len(stack) == 0 || stack[len(stack)-1].name != name {
+			continue
+		}
+		open := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		innerStart, innerEnd := open.node.End, n.Start
+		if innerStart < 0 || innerEnd > len(d.src) || innerEnd <= innerStart {
+			continue
+		}
+		inner := d.src[innerStart:innerEnd]
+		if strings.TrimSpace(inner) == "" || strings.ContainsAny(inner, "<>\r\n") {
+			continue
+		}
+		if d.nodeInside(first, innerStart, innerEnd) {
+			continue
+		}
+		extra = append(extra, Node{
+			Kind:       Script,
+			Start:      open.node.Start,
+			End:        n.End,
+			Text:       inner,
+			Super:      name == "sup",
+			Line:       open.node.Line,
+			BlockStart: open.node.BlockStart,
+			BlockEnd:   open.node.BlockEnd,
+		})
+	}
+	if len(extra) == 0 {
+		return
+	}
+	d.nodes = append(d.nodes, extra...)
+	sort.SliceStable(d.nodes[first:], func(i, j int) bool {
+		return d.nodes[first+i].Start < d.nodes[first+j].Start
+	})
+}
+
+// nodeInside reports whether any node in the block lies entirely within
+// start..end, which makes a <sup>/<sub> span too rich for a plain Script.
+func (d *Doc) nodeInside(first, start, end int) bool {
+	for _, n := range d.nodes[first:] {
+		if n.Start >= start && n.End <= end && n.Start < n.End {
+			return true
+		}
+	}
+	return false
 }

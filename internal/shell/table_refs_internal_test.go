@@ -27,10 +27,10 @@ func TestCellSpansResolveReferenceDefinitions(t *testing.T) {
 	}
 	// The unresolved cell keeps its source text; with definitions the
 	// brackets and destination marker ranges are replacements.
-	if rs, _ := cellProjectionWithDefs("[x][r]", "", nil); len(rs) != 0 {
+	if rs, _, _ := cellProjectionWithDefs("[x][r]", "", nil); len(rs) != 0 {
 		t.Fatalf("undef cell project replacements %+v", rs)
 	}
-	if rs, _ := cellProjectionWithDefs("[x][r]", defs, nil); len(rs) == 0 {
+	if rs, _, _ := cellProjectionWithDefs("[x][r]", defs, nil); len(rs) == 0 {
 		t.Fatal("defined cell project has no reference markers")
 	}
 	if got := markdown.Parse(src).Src(); got != src {
