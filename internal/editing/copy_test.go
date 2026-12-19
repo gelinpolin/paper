@@ -197,3 +197,20 @@ func TestRenderedTextK2bNeverPanics(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderedCopyPrefixedBlockCommentKeepsLines(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want string
+	}{
+		{"> <!-- c -->\n> d\n", "│ \n│ d\n"},
+		{"- <!-- c -->\n- d\n", "• \n• d\n"},
+		{"- a\n  <!-- c -->\n  b\n", "• a\n  b\n"},
+		{"<!-- c -->\n", ""},
+	} {
+		doc := markdown.Parse(tc.src)
+		if got := editing.RenderedText(doc, tc.src, 0, len(tc.src)); got != tc.want {
+			t.Errorf("RenderedText(%q) = %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}

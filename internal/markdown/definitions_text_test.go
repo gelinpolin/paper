@@ -17,3 +17,10 @@ func TestDefinitionsText(t *testing.T) {
 		t.Fatalf("plain document definitions = %q", got)
 	}
 }
+
+func TestDefinitionsTextMultiLine(t *testing.T) {
+	const src = "[a]:\n  /url\n  \"title\"\n\n[a]\n"
+	if got, want := markdown.Parse(src).DefinitionsText(), "[a]:\n  /url\n  \"title\"\n"; got != want {
+		t.Fatalf("DefinitionsText = %q, want %q", got, want)
+	}
+}
