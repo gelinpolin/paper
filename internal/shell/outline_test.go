@@ -188,12 +188,11 @@ func TestOutlineClickScrollsAndKeepsSelection(t *testing.T) {
 	}
 }
 
-// Clicking the row already chosen, after the user scrolled away by hand, does
-// not scroll again: ui.Sidebar's setByUser skips an equal value, so the selected
-// signal does not change and the effect following it does not run. This pins
-// that MyGo behaviour; fixing it needs a MyGo change or overriding the item's
-// click, which ADR 0015 rejects.
-func TestOutlineSameRowClickPinsMyGoLimit(t *testing.T) {
+// Clicking the row already chosen, after the user scrolled away by hand,
+// scrolls back to its heading: ui.Sidebar skips an equal selection, so the
+// outline's press follow-up scrolls directly instead of relying on the
+// selected signal's effect.
+func TestOutlineSameRowClickScrollsAgain(t *testing.T) {
 	src, _ := outlineDoc()
 	a, tr := outlineApp(t, src)
 	st := a.State()
@@ -218,11 +217,12 @@ func TestOutlineSameRowClickPinsMyGoLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
-	if st.ScrollY() != 0 {
-		t.Fatal("the second click scrolled: ui.Sidebar changed, remove this pin")
+	if st.ScrollY() <= 0 {
+		t.Fatal("the second click did not scroll back to the chosen row")
 	}
-	// The press chose the row already chosen, so nothing scrolled, but the
-	// keyboard still comes back and typing continues.
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "Deep"); !ok {
+		t.Fatal("the chosen row disappeared after the repeat click")
+	}
 	if !st.Focused() {
 		t.Fatal("a repeat click on the chosen row left the keyboard in the sidebar")
 	}

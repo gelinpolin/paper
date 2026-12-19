@@ -386,9 +386,13 @@ func (a *App) outlineView() {
 							}
 							a.outlinePressed = ""
 							// The press chose the row already chosen: no
-							// choice changed, but the keyboard must still
-							// come back so typing continues.
+							// choice changed, so the selection effect does not
+							// run; scroll there again after a manual scroll
+							// and give the keyboard back so typing continues.
 							if a.mounted && a.outlineChosen.Peek() == id {
+								if line, err := strconv.Atoi(id); err == nil {
+									a.st.ScrollTo(line)
+								}
 								a.editor.Focus()
 							}
 						})
