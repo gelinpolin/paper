@@ -84,6 +84,9 @@ documented kernel limits and polish items.
 - [x] Table drag/scroll batch: row/column drag reorder (one undo), derived column resize,
       horizontal inner scrolling with wheel/Shift+wheel, and shared editor-content-width fit
       (ADR 0025, `docs/issues/0011-table-drag-scroll.md`).
+- [x] Image revalidation batch: off-UI stat/read/hash/decode, coalesced request-driven
+      rechecks and same-size/same-mtime content revalidation with digest checks
+      (ADR 0026, `docs/issues/0012-image-revalidation.md`).
 
 ## M3 — Parser and performance
 

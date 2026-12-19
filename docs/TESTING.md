@@ -31,6 +31,7 @@ go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkC
 go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
 go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TableRowDrag|TableColumnDrag|TableColumnResize|TableHorizontal|TableCustomWidth|TableWindowResize|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
 go test ./internal/shell -run 'Mermaid(Inline|FullScreen|Narrow|FullScreenFit)' -v
+go test ./internal/shell -run 'Image(FileChange|CacheRevalidates|Recheck|Stat|Load|Failure|Cache)' -v
 go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
 PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
@@ -60,6 +61,11 @@ DIPs with unchanged source/height, narrow-window default refit vs custom widths,
 wheel and Shift+wheel scrolling with end clamping and far-cell clicks, and custom-width
 overflow creating a horizontal scroll. Headless screenshots are `docs/images/table-interaction.png`
 and `docs/images/table-horizontal-scroll.png`.
+
+Image revalidation tests cover off-UI file stat (blocking stat hook), cached-snapshot while
+rechecking, size/mtime/existence reload, delete/recreate ready->failed->ready, same-size
+same-mtime content revalidation after the injected cooldown (digest change decodes, identical
+digest/touch does not), coalesced rechecks, and no decode duplication on repeated Apply.
 
 Deferred-cleanup batch 1 tests cover document source-version caching and shell parse reuse on
 selection-only Apply (edit fallback reparses; code tokens are not rebuilt), table row/column
@@ -157,12 +163,17 @@ row are the current open manual pass; record results before closing #10–#13.
   native block image (ADR 0023); inline or mixed HTML images remain source. `<mark>` spans paint
   a background and quote text is muted (code lines excluded); `<sup>/<sub>` still sit on the
   baseline.
-- A block image now decodes percent paths, fits narrow windows (capped at 640 DIPs, width
-  refit deferred while a table cell is active), shows its title as a native tooltip, opens
-  when linked, and reloads when file existence/size/mtime changes. Limits: a same-size rewrite
-  that preserves mtime keeps the cached bitmap; statFile runs per local image per Apply;
-  source headers over 16384 px side / 64 Mi pixels placehold; inline images mixed with text or
-  in headings/table cells stay source, reference-style images are promoted.
+- A block image decodes percent paths, fits the editor content width (width refit deferred
+  while a table cell is active), shows its title as a native tooltip, opens when linked, and
+  reloads when file existence/size/mtime changes without touching the source. Validation runs
+  off the UI thread: requests return the cached bitmap immediately while one coalesced recheck
+  runs on the worker, and file bytes are re-read and SHA-256 hashed after a 2-second cooldown
+  so a same-size/same-mtime rewrite is detected on a later request (identical bytes only update
+  metadata). Limits: rechecks are request-driven (no filesystem watcher; an idle window does
+  not poll), large visible images are re-read/hashed periodically on the worker, data URLs are
+  not rechecked, source headers over 16384 px side / 64 Mi pixels placehold, and inline images
+  mixed with text or in headings/table cells stay source while reference-style images are
+  promoted.
 - Kernel limits: Cmd/Ctrl+Enter is refused inside structural markers/hidden blocks; multi-line
   setext titles only open after the block; code tokenization is synchronous on a changed block
   (bounded LRU cache reuses unchanged blocks); heading slugs are lowercase/percent/duplicate

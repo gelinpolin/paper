@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestImageFitToNarrowWidth(t *testing.T) {
@@ -49,6 +51,20 @@ func TestImageTargetPercentDecodesPath(t *testing.T) {
 	}
 }
 
+// cachedImage reads a loader entry directly, without scheduling a recheck.
+func cachedImage(l *imageLoader, key string) (*ui.Bitmap, imageStatus) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.entries[key]
+	if e == nil {
+		return nil, imageUnsupported
+	}
+	return e.bitmap, e.state
+}
+
+// A changed file is noticed by the off-UI worker: a request returns the
+// cached picture at once and queues a recheck, whose result replaces the
+// entry; deleting and recreating flips ready -> failed -> ready.
 func TestImageFileChangeReloads(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pic.png")
@@ -58,11 +74,12 @@ func TestImageFileChangeReloads(t *testing.T) {
 	l := newImageLoader()
 	defer l.close()
 	doc := filepath.Join(dir, "note.md")
+	key := "file:" + path
 	if b, st := l.bitmap(doc, "pic.png"); st != imageLoading || b != nil {
 		t.Fatalf("first request = %v, %v; want loading", b, st)
 	}
 	l.wait()
-	b, st := l.bitmap(doc, "pic.png")
+	b, st := cachedImage(l, key)
 	if st != imageReady || b == nil {
 		t.Fatalf("first load = %v, %v; want ready", b, st)
 	}
@@ -70,16 +87,16 @@ func TestImageFileChangeReloads(t *testing.T) {
 		t.Fatalf("first size %dx%d, want 3x2", w, h)
 	}
 
-	// Overwriting the file with a different media image invalidates the
-	// cached bitmap and loads the new one.
+	// Overwriting the file with a different media image returns the cached
+	// bitmap immediately and queues a background recheck.
 	if err := os.WriteFile(path, testPNG(t, 6, 4), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if b, st := l.bitmap(doc, "pic.png"); st != imageLoading || b != nil {
-		t.Fatalf("after overwrite = %v, %v; want loading again", b, st)
+	if b, st := l.bitmap(doc, "pic.png"); st != imageReady || b == nil {
+		t.Fatalf("during recheck = %v, %v; want cached ready", b, st)
 	}
 	l.wait()
-	b, st = l.bitmap(doc, "pic.png")
+	b, st = cachedImage(l, key)
 	if st != imageReady || b == nil {
 		t.Fatalf("second load = %v, %v; want ready", b, st)
 	}
@@ -91,21 +108,19 @@ func TestImageFileChangeReloads(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, st := l.bitmap(doc, "pic.png"); st == imageReady {
-		t.Fatal("deleted file still returned ready")
-	}
+	l.bitmap(doc, "pic.png")
 	l.wait()
-	if _, st := l.bitmap(doc, "pic.png"); st != imageFailed {
+	if _, st := cachedImage(l, key); st != imageFailed {
 		t.Fatalf("deleted file state %v, want failed", st)
 	}
 	if err := os.WriteFile(path, testPNG(t, 5, 5), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, st := l.bitmap(doc, "pic.png"); st != imageLoading {
-		t.Fatalf("recreated file state %v, want loading", st)
+	if b, st := l.bitmap(doc, "pic.png"); st != imageFailed || b != nil {
+		t.Fatalf("recreated file snapshot = %v, %v; want cached failed", b, st)
 	}
 	l.wait()
-	b, st = l.bitmap(doc, "pic.png")
+	b, st = cachedImage(l, key)
 	if st != imageReady || b == nil {
 		t.Fatalf("recreated file state %v, %v; want ready", st, b)
 	}
