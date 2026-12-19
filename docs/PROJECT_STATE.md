@@ -10,11 +10,11 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after inline HTML sup/sub baseline rendering on
-  `feat/inline-html-script` (ADR 0027, `docs/issues/0013-inline-html-script.md`): paired simple
-  `<sup>/<sub>` spans project as measured, baseline-shifted native text objects, full automated
-  gates and focused race clean, merged into local `main`. Real-window manual checks remain
-  unverified. Prior batches: image revalidation (ADR 0026), table drag/scroll (ADR 0025),
+- Last verified: 2026-12-20, after the headless UI CI job on `ci/headless-ui-tests`
+  (`docs/issues/0014-headless-ui-ci.md`): the shell/mermaid/boundary headless suites and
+  focused race run in a Linux CI job alongside the pure matrix, verified locally with
+  `DISPLAY` unset. Real-window manual checks remain unverified. Prior batches: inline HTML
+  script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025),
   Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
 
 ## Current Status
@@ -25,8 +25,8 @@
   `main`.** M5d real-window manual checks and later deferred batches remain; Math stays
   deferred.
 - Active milestone: post-M5 deferred cleanup (Mermaid interaction, table drag/scroll, image
-  revalidation and inline script baseline done; remaining batch 2 below) and M5d manual matrix;
-  optional full-UI CI runner remains open.
+  revalidation, inline script baseline and headless UI CI done; remaining batch 2 below) and
+  M5d manual matrix; real-window desktop matrix remains open.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -36,9 +36,10 @@
   local work; they were not created on GitHub.
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
   `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
-  `feat/mermaid-interaction`, `feat/table-drag-scroll`, `feat/image-revalidation` and
-  `feat/inline-html-script`. Local only: no push, PR or remote merge.
-- Local Issues: `docs/issues/0013-inline-html-script.md` (done),
+  `feat/mermaid-interaction`, `feat/table-drag-scroll`, `feat/image-revalidation`,
+  `feat/inline-html-script` and `ci/headless-ui-tests`. Local only: no push, PR or remote merge.
+- Local Issues: `docs/issues/0014-headless-ui-ci.md` (done),
+  `docs/issues/0013-inline-html-script.md` (done),
   `docs/issues/0012-image-revalidation.md` (done),
   `docs/issues/0011-table-drag-scroll.md` (done), `docs/issues/0010-mermaid-interaction.md`
   (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
@@ -389,7 +390,7 @@ GitHub Issue not created.
 | tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
 | multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
 | standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
-| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, Mermaid clickable nodes/EOF fence, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025; image content revalidation/off-UI stat landed in ADR 0026; `<sup>/<sub>` baseline landed in ADR 0027) |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, Mermaid clickable nodes/EOF fence, soft-wrap quote border and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025; image content revalidation/off-UI stat landed in ADR 0026; `<sup>/<sub>` baseline landed in ADR 0027; headless UI CI job landed in issue 0014) |
 
 ## Mermaid interaction (ADR 0024, docs/issues/0010)
 
@@ -445,6 +446,16 @@ clean, merged into local `main` as merge commit `7f03c2b`. GitHub Issue not crea
 | shell rendering | done — measured `editor.Replacement.Content` object using theme font via `ui.Shape` at 0.72× size, baseline shift +0.30×/−0.18×, accessible labels `superscript/subscript …`, source unchanged; `TestSupSubRenderAsShiftedObjectsAndReveal`; refreshed `k2b-html.png` visual evidence |
 | table cells | done — active cell maps script spans to inner-text replacements; inactive cells style shifted 10 DIP RichText spans; `TestTableCellSupSubProjectionAndStyles` |
 | limits | nested/entity/multiline/mismatched tag pairs fall back to ordinary inline HTML hiding; raw HTML blocks (`details`, `div`) stay source; active table-cell editor shows inner text at normal baseline |
+## Headless UI CI job (docs/issues/0014)
+
+Status: implemented on `ci/headless-ui-tests`, verified locally with `DISPLAY` unset, merged
+into local `main`. GitHub Issue not created; workflow change not run on GitHub from this session.
+
+| Check | Status |
+|---|---|
+| workflow job | done — `.github/workflows/ci.yml` adds an `ubuntu-latest` `ui` job: whole-tree gofmt, `go build ./...`, `go vet ./...`, `go test ./internal/shell ./internal/mermaid ./internal/boundary`, and `go test -race` over shell and pure packages |
+| local verification | done — YAML parses; `env -u DISPLAY go test ./internal/shell ./internal/mermaid ./internal/boundary` and `env -u DISPLAY go test -race ./internal/shell` pass |
+| limits | macOS/Windows UI suites remain unverified there; real-window/GL/IME/clipboard/AT matrix stays manual; workflow itself has not run on GitHub from this session |
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -473,12 +484,12 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 ## Next Action
 
 Deferred cleanup batch 1, kernel completion, Mermaid interaction, table drag/scroll, image
-revalidation and inline HTML script baseline are merged into local `main`; all automated gates
-pass. Next steps:
+revalidation, inline HTML script baseline and headless UI CI are merged into local `main`; all
+automated gates pass. Next steps:
 
 - Continue deferred cleanup batch 2: Math, raw HTML details/div centering/folding, Mermaid
-  clickable nodes and EOF fence, MyGo soft-wrap quote border (upstream change), and full-UI CI
-  with a display/GL stack. Keep each in a bounded branch with tests/docs.
+  clickable nodes and EOF fence, and MyGo soft-wrap quote border (upstream change). Keep each
+  in a bounded branch with tests/docs.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
   of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
@@ -567,7 +578,8 @@ pass. Next steps:
   Mermaid.js; closing the window cancels in-flight renders without joining them.
 - **M4 advanced limits** (by design/deferred): math stays source; raw HTML blocks source;
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite
-  and real-window/clipboard/IME/crash checks are manual; no full-UI CI runner.
+  and real-window/clipboard/IME/crash checks are manual; the Linux CI job runs the headless
+  `ui.Tester` shell/mermaid/boundary suites and focused race, while real-window checks stay manual.
 
 ## Last Session Handoff
 
