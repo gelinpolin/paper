@@ -619,7 +619,7 @@ func diagramFitFull(width, height, maxW, maxH float32) (float32, float32) {
 // diagramColumnWidth is the widest a diagram may show in the editor now:
 // diagramMaxWidth, or the editor width when the window is narrower.
 func (a *App) diagramColumnWidth() float32 {
-	if width := a.editor.Size().Get().Width; width > 0 && width < diagramMaxWidth {
+	if width := a.editorContentWidth(); width > 0 && width < diagramMaxWidth {
 		return width
 	}
 	return diagramMaxWidth

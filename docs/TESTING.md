@@ -29,9 +29,10 @@ go test ./internal/markdown ./internal/shell -run 'TestCode|TestFenced'
 go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem
 go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkCodeTokenCacheReuse1MB' -benchmem
 go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
-go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
+go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TableRowDrag|TableColumnDrag|TableColumnResize|TableHorizontal|TableCustomWidth|TableWindowResize|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
+go test ./internal/shell -run 'Mermaid(Inline|FullScreen|Narrow|FullScreenFit)' -v
 go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
-PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot
+PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
 ```
 
@@ -51,6 +52,14 @@ block image percent paths/narrow fit/linked open/title tooltip/overwrite reload 
 same-mtime cache boundary, active-cell resize deferral, multi-line/list definitions, cached
 definitions text in table cells, cross-block `<mark>` pairing, quote muting excluding code,
 code backgrounds, nested empty quote reveal and prefixed comment copy.
+
+Table drag/scroll tests cover row and column drag reorder with one undo (including a row
+index beyond the column count and a drag while a cell is active), custom widths following a
+moved column and resetting on column add/delete, derived column resize clamping to 88–1200
+DIPs with unchanged source/height, narrow-window default refit vs custom widths, horizontal
+wheel and Shift+wheel scrolling with end clamping and far-cell clicks, and custom-width
+overflow creating a horizontal scroll. Headless screenshots are `docs/images/table-interaction.png`
+and `docs/images/table-horizontal-scroll.png`.
 
 Deferred-cleanup batch 1 tests cover document source-version caching and shell parse reuse on
 selection-only Apply (edit fallback reparses; code tokens are not rebuilt), table row/column
@@ -101,7 +110,7 @@ and Windows when changing the shell, MyGo pin or platform code.
 | rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments, hard breaks, entities, links |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), bold, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
-| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
+| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; drag a row gutter handle to reorder body rows (one undo, header fixed); drag a header grip to reorder a column (one undo, alignment follows); drag a header border to resize that column without changing the source and clamped to 88–1200 DIPs; in a narrow window with many columns the table scrolls sideways with horizontal wheel or Shift+wheel (clamped, yielding at ends) and far cells remain clickable; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |
 | find/replace | Cmd/Ctrl+F, Cmd/Ctrl+Alt+F (Ctrl+H fallback), next/previous, one replace, Replace All, Escape, one undo |
 | outline | Cmd/Ctrl+Shift+O and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
@@ -112,13 +121,13 @@ and Windows when changing the shell, MyGo pin or platform code.
 | Mermaid containers | a `mermaid` fence in a quote, nested quote, list, nested list, task or quote+list: clicking it reveals the exact source with no `│`, `•` or check box drawn over the fence; the buffer bytes do not change |
 | Mermaid resize | with a tall diagram, resize the window shorter and taller: the diagram keeps its aspect at about 55% of the editor height, the revealed source stays on screen, and switching light/dark or editing keeps the previous height until the new render lands; narrowing the window re-fits the diagram to the editor column width without clipping or covering it with controls |
 | Mermaid errors | type an invalid diagram: a compact card names the syntax/position and pressing it reveals the source; force a renderer/unsupported-SVG failure: the editable source shows below a compact card; no blank block, no raw goja/Pele text |
-| Mermaid theme/height | switch light/dark: the diagram redraws in the new palette and keeps its height meanwhile; a tall diagram is scaled to about 55% of the editor viewport so the revealed source is on screen; a very narrow window letterboxes a wide diagram in the text column rather than breaking the layout |
+| Mermaid theme/height | switch light/dark: the diagram redraws in the new palette and keeps its height meanwhile; a tall diagram is scaled to about 55% of the editor viewport so the revealed source is on screen; a very narrow window re-fits a wide diagram to the editor content column rather than breaking the layout |
 | Mermaid CJK/IME | put a CJK label in a diagram, edit it with the IME inside the revealed block, undo: no dropped characters and the source stays byte-identical |
 | Mermaid copy | Cmd/Ctrl+C over a whole Mermaid block copies the full fenced source (fences and any quote/list prefix); Cmd/Ctrl+Shift+C copies the selected bytes; paste into another Mermaid-aware editor renders |
 | Mermaid accessibility | VoiceOver/Narrator names the block `Mermaid <kind> diagram` (or `Mermaid diagram` while loading/error), its picture, and its buttons (`Zoom out Mermaid diagram`, `Zoom in Mermaid diagram`, `Reset Mermaid diagram zoom`, `Open Mermaid diagram full screen`; modal equivalents plus Close); neither the block nor the modal is a focus trap; Escape restores focus; the source remains ordinary editable text |
 | recovery | kill the process with unsaved edits, reopen: the draft returns and the `.md` is unchanged; normal close saves and drops the draft; a refused save keeps it |
 | accessibility | VoiceOver/Narrator: outline tree named with levels, task names/states, image alts, find bar fields, status Outline switch |
-| narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image clips rather than breaking layout; Mermaid re-fits to the narrower editor column with reachable controls |
+| narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image re-fits or clips without breaking layout; Mermaid re-fits to the narrower editor column with reachable controls; a multi-column table re-fits its default column widths and scrolls horizontally with wheel/Shift+wheel |
 
 The crash-recovery kill and the real OS Ctrl+click are manual by design; both
 were checked by the owner (the #9 crash check is closed). The wider matrix stays
@@ -160,10 +169,14 @@ row are the current open manual pass; record results before closing #10–#13.
   mapped. Source snapshots and parsed docs/derived caches are reused while the source version is
   unchanged (~360 ns/op); any edit still falls back to a full parse (stateful incremental parser
   diffing deferred).
-- Table limits: row/column moves use the context menu (drag handles for reorder/resize and
-  horizontal inner scrolling remain deferred); tall-table vertical scrolling is capped at 10
-  estimated rows; multi-cell selection uses Shift+click or pointer drag with Delete/Backspace
-  clearing.
+- Table limits: row/column drag reorder (`Move row N`/`Move column N` grips) and derived
+  column resize (`Resize column N`, 88–1200 DIPs) are implemented, plus horizontal inner
+  scrolling via wheel/Shift+wheel; custom widths are session-only, keyed by the table's first
+  line and reset on column-count changes or line shifts; drag handles are omitted while that
+  header cell is active; the horizontal scrollbar is MyGo's overlay bar; tall-table vertical
+  scrolling is capped at 10 estimated rows; multi-cell selection uses Shift+click or pointer
+  drag with Delete/Backspace clearing; an in-grid keyboard range-selection mode remains
+  deferred.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
 - The outline is session-only and its rows are visually indented; task names can

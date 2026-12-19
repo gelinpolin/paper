@@ -419,7 +419,7 @@ func imageFitTo(width, height int, maxWidth float32) (float32, float32) {
 // window: imageMaxWidth, or the editor's width when the window is narrower.
 func (a *App) imageColumnWidth() float32 {
 	maxWidth := float32(imageMaxWidth)
-	if width := a.editor.Size().Get().Width; width > 0 && width < maxWidth {
+	if width := a.editorContentWidth(); width > 0 && width < maxWidth {
 		maxWidth = width
 	}
 	return maxWidth

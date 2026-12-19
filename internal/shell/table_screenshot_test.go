@@ -1,10 +1,17 @@
 package shell_test
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/shell"
 )
 
 // The headless render of the table toolbar and an active cell is kept as
@@ -28,9 +35,47 @@ func TestTableInteractionScreenshot(t *testing.T) {
 		t.Fatalf("click cell: %v", err)
 	}
 	tr.Frame()
+	writeTableScreenshot(t, tr, "table-interaction.png")
+
+	// A narrow window with many columns scrolls horizontally inside the block.
+	var wide strings.Builder
+	wide.WriteString("# Wide table\n\n|")
+	for c := 1; c <= 8; c++ {
+		fmt.Fprintf(&wide, " column %d |", c)
+	}
+	wide.WriteString("\n|")
+	for c := 1; c <= 8; c++ {
+		wide.WriteString(" --- |")
+	}
+	wide.WriteString("\n|")
+	for c := 1; c <= 8; c++ {
+		fmt.Fprintf(&wide, " value %d |", c)
+	}
+	wide.WriteString("\n")
+	wideSrc := wide.String()
+	wa := shell.New(document.New("wide.md", wideSrc))
+	wtr := ui.NewTester(wa.Mount, 520, 520)
+	t.Cleanup(wtr.Close)
+	wtr.Frame()
+	wa.State().Select(len(wideSrc), len(wideSrc))
+	wa.Apply()
+	wtr.Frame()
+	wtr.Frame()
+	h2, ok := wtr.Find("column 2")
+	if !ok {
+		t.Fatal("wide table header not found")
+	}
+	wtr.Scroll(ui.Point{X: h2.X + 12, Y: h2.Y + 12}, 320, 0)
+	wtr.Frame()
+	wtr.Frame()
+	writeTableScreenshot(t, wtr, "table-horizontal-scroll.png")
+}
+
+func writeTableScreenshot(t *testing.T, tr *ui.Tester, name string) {
+	t.Helper()
 	dir := filepath.Join("..", "..", "docs", "images")
-	path := filepath.Join(dir, "table-interaction.png")
-	f, err := os.CreateTemp(dir, ".table-interaction-*.png")
+	path := filepath.Join(dir, name)
+	f, err := os.CreateTemp(dir, "."+name+"-*.png")
 	if err != nil {
 		t.Fatal(err)
 	}

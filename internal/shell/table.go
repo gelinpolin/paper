@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +47,12 @@ const (
 	tableRowHeight     = 28
 	tableToolbarHeight = 38
 	tableMaxGridHeight = 10 * tableRowHeight
+	// The row-handle gutter keeps the reorder grip out of the first cell;
+	// columns have a minimum width so a narrow window scrolls horizontally
+	// instead of crushing every column, and a sane maximum for dragging.
+	tableGutterWidth    float32 = 18
+	tableMinColumnWidth float32 = 88
+	tableMaxColumnWidth float32 = 1200
 )
 
 func tableBlockHeight(t markdown.Table) float32 {
@@ -64,62 +71,98 @@ var (
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	tableToolMuted = s.Of(tableTool, s.Opacity(0.4))
-	tableGrid      = s.Of(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	tableGrid      = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(6), s.Background(s.Palette.Background))
-	tableGridScroll = s.Of(s.Width(s.Fill), s.Height(tableMaxGridHeight))
-	tableRow        = s.Of(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Stretch),
+	tableScrollBox = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical),
+		s.Overflow(s.ScrollBoth))
+	tableRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	tableHeaderRow = s.Of(tableRow, s.Background(s.Palette.Surface))
-	tableCellStyle = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(5, 9), s.FontSize(13),
+	tableCellStyle = s.Of(s.MinWidth(0), s.Padding(5, 9), s.FontSize(13),
 		s.Align(s.Center), s.Justify(s.Start))
+	tableHeaderCellStyle = s.Of(tableCellStyle, s.Position(s.Relative), s.PaddingLeft(18))
+	tableGutter          = s.Of(s.Width(tableGutterWidth), s.Height(s.Fill), s.AlignSelf(s.Stretch))
+	tableRowGrip         = s.Of(tableGutter, s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorGrab), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	tableColumnGrip = s.Of(s.Position(s.Absolute), s.Left(3), s.Top(0), s.Bottom(0), s.Width(12),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorGrab), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	tableColumnResize = s.Of(s.Position(s.Absolute), s.Right(0), s.Top(5), s.Bottom(5), s.Width(7),
+		s.Cursor(s.CursorResizeEW), s.Background(s.Palette.Border), s.Hover(s.Background(s.Palette.Accent)))
+	tableGripText = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 )
 
 // drawTable draws one table block. Inactive cells show their inline Markdown
 // rendered; the active cell holds a one-line input editing its source, so
-// clicking a cell never turns the whole table back into source.
+// clicking a cell never turns the whole table back into source. Columns use
+// derived widths so a narrow window scrolls inside the block and the header's
+// drag handles reorder rows/columns or resize columns without rewriting the
+// source for a resize.
 func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *tableCursor, seq uint64) {
+	layout := a.tableLayoutFor(t)
+	gridWidth := func() float32 {
+		a.tableLayoutEpoch.Get()
+		return tableContentWidth(layout.widths)
+	}
+	cellWidth := func(col int) float32 {
+		a.tableLayoutEpoch.Get()
+		if col < 0 || col >= len(layout.widths) {
+			return tableMinColumnWidth
+		}
+		return layout.widths[col]
+	}
 	e.Style(s.Padding(6, 0), s.Height(tableBlockHeight(t))).Children(func() {
 		ui.Column().Style(s.Of(tableWrap, s.Height(s.Fill))).Children(func() {
 			a.drawTableToolbar(t, index, active)
 			drawGrid := func() {
-				ui.Column().Style(tableGrid).Role(ui.RoleTable).Label("Table").Children(func() {
+				ui.Column().Style(s.Of(tableGrid, s.Width(gridWidth))).Role(ui.RoleTable).Label("Table").Children(func() {
 					for r, cells := range t.Rows {
 						lineStyle := tableRow
 						if r == 0 && t.Header {
 							lineStyle = tableHeaderRow
 						}
-						ui.Row().Style(lineStyle).Role(ui.RoleRow).Children(func() {
+						row := r
+						ui.Row().Style(s.Of(lineStyle, s.Width(gridWidth))).Role(ui.RoleRow).Children(func() {
+							if row > 0 {
+								a.drawTableRowHandle(index, row)
+							} else {
+								ui.Box().Style(tableGutter)
+							}
 							for c := range cells {
-								style := tableCellStyle
-								if c == t.Columns()-1 {
+								col := c
+								style := s.Of(tableCellStyle, s.Width(func() float32 { return cellWidth(col) }), s.NoShrink(true))
+								if col == t.Columns()-1 {
 									style = s.Of(style, s.BorderWidth(0))
 								} else {
 									style = s.Of(style, s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 								}
-								if r == 0 && t.Header {
-									style = s.Of(style, s.FontWeight(s.Bold))
+								headerCell := row == 0 && t.Header
+								if headerCell {
+									style = s.Of(style, s.FontWeight(s.Bold), tableHeaderCellStyle)
 								}
-								style = s.Of(style, cellAlign(t, c))
-								cur := tableCursor{table: index, row: r, col: c}
+								style = s.Of(style, cellAlign(t, col))
+								cur := tableCursor{table: index, row: row, col: col}
 								if active != nil && *active == cur {
 									a.drawTableCellInput(style, cur)
 									continue
 								}
 								display := ""
 								var spans []ui.Span
-								if cl, ok := t.Cell(r, c); ok {
+								if cl, ok := t.Cell(row, col); ok {
 									display = cellDisplay(a.parsed, a.doc.Src(), cl)
 									spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
 								}
 								role := ui.RoleCell
-								if r == 0 && t.Header {
+								if headerCell {
 									role = ui.RoleColumnHeader
 								}
 								label := display
 								if label == "" {
 									label = "Empty cell"
 								}
-								if a.cellInSelection(index, r, c) {
+								if a.cellInSelection(index, row, col) {
 									style = s.Of(style, s.Background(s.Palette.SurfacePressed))
 								}
 								box := ui.Box().Style(style).Role(role).Label(label).KeepFocus().
@@ -133,14 +176,21 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 										a.beginCell(cur)
 									}).
 									OnHover(func(in bool) { a.cellHover(cur, in) }).
-									ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) }).Children(func() {
+									ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) })
+								box = box.Children(func() {
+									if headerCell {
+										a.drawTableColumnGrip(index, col)
+									}
 									if len(spans) == 0 {
 										ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
-										return
+									} else {
+										ui.RichText(func() {
+											ui.Spans(spans)
+										}).Style(s.FontSize(13), s.SingleLine(true))
 									}
-									ui.RichText(func() {
-										ui.Spans(spans)
-									}).Style(s.FontSize(13), s.SingleLine(true))
+									if headerCell {
+										a.drawTableColumnResize(index, col)
+									}
 								})
 								if a.tableCells == nil {
 									a.tableCells = make(map[tableCursor]ui.Element)
@@ -151,14 +201,337 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 					}
 				})
 			}
-			if len(t.Rows)*tableRowHeight > tableMaxGridHeight {
-				scroll := a.tableScrollFor(t.First)
-				ui.ScrollView().TrackScroll(scroll).Style(tableGridScroll).Children(drawGrid)
-			} else {
-				drawGrid()
-			}
+			scroll := a.tableScrollFor(t.First)
+			ui.Box().TrackScroll(scroll).Role(ui.RoleScroll).Style(tableScrollBox).Children(drawGrid)
 		})
 	})
+}
+
+// tableColumnLayout is one table's derived column widths. custom records
+// whether the user dragged a column border: until then the widths follow the
+// editor column width on every rebuild, and after that they stay as set.
+type tableColumnLayout struct {
+	custom bool
+	widths []float32
+}
+
+type tableDragKind uint8
+
+const (
+	tableDragNone tableDragKind = iota
+	tableDragRow
+	tableDragColumn
+	tableDragResize
+)
+
+// tableDragState is the active pointer gesture on a table handle. It never
+// lives across a frame rebuild: the drag's press and release stay on the same
+// handle element, and column resizing bumps tableLayoutEpoch reactively.
+type tableDragState struct {
+	kind       tableDragKind
+	table      int
+	from       int
+	target     int
+	start      ui.Point
+	startWidth float32
+	layout     *tableColumnLayout
+}
+
+// editorContentWidth is the width MyGo lays blocks out in: the editor box
+// less the text origin, the scrollbar track (10 DIPs unless hidden) and the
+// 4 DIP trailing inset of the editor's textWidth.
+func (a *App) editorContentWidth() float32 {
+	w := a.editor.Size().Get().Width
+	if w <= 0 {
+		return 0
+	}
+	track := float32(10)
+	if a.st.NoScrollbars {
+		track = 0
+	}
+	if cw := w - a.st.TextX() - track - 4; cw > 0 {
+		return cw
+	}
+	return 0
+}
+
+// tableAvailableWidth is the editor column width, with a stable fallback
+// before the first layout.
+func (a *App) tableAvailableWidth() float32 {
+	if w := a.editorContentWidth(); w > 0 {
+		return w
+	}
+	return 600
+}
+
+// tableDefaultWidths divides the editor column (less the row-handle gutter)
+// equally, never below tableMinColumnWidth: a table with more columns than
+// fit therefore grows past the column and scrolls horizontally.
+func (a *App) tableDefaultWidths(cols int) []float32 {
+	if cols <= 0 {
+		return nil
+	}
+	inner := a.tableAvailableWidth() - tableGutterWidth
+	if inner < 1 {
+		inner = 1
+	}
+	w := inner / float32(cols)
+	if w < tableMinColumnWidth {
+		w = tableMinColumnWidth
+	}
+	out := make([]float32, cols)
+	for i := range out {
+		out[i] = w
+	}
+	return out
+}
+
+// tableLayoutFor returns a table's derived layout, creating or auto-fitting
+// the default equal widths until a user resize pins custom ones.
+func (a *App) tableLayoutFor(t markdown.Table) *tableColumnLayout {
+	cols := t.Columns()
+	if a.tableWidths == nil {
+		a.tableWidths = make(map[int]*tableColumnLayout)
+	}
+	l := a.tableWidths[t.First]
+	if l == nil || len(l.widths) != cols {
+		l = &tableColumnLayout{widths: a.tableDefaultWidths(cols)}
+		a.tableWidths[t.First] = l
+		return l
+	}
+	if !l.custom {
+		want := a.tableDefaultWidths(cols)
+		for i := range want {
+			l.widths[i] = want[i]
+		}
+	}
+	return l
+}
+
+func tableContentWidth(widths []float32) float32 {
+	total := tableGutterWidth
+	for _, w := range widths {
+		total += w
+	}
+	return total
+}
+
+func (a *App) bumpTableLayout() {
+	if a.tableLayoutEpoch != nil {
+		a.tableLayoutEpoch.Set(a.tableLayoutEpoch.Peek() + 1)
+	}
+}
+
+// drawTableRowHandle puts the row-reorder grip in the header-less gutter of
+// each body row. It takes the press itself, so the cell beside it never
+// begins editing.
+func (a *App) drawTableRowHandle(tableIndex, row int) {
+	cur := tableCursor{table: tableIndex, row: row}
+	ui.Box().Style(tableRowGrip).Role(ui.RoleButton).
+		Label(fmt.Sprintf("Move row %d", row+1)).
+		Tooltip(fmt.Sprintf("Drag to move row %d", row+1)).
+		OnHover(func(in bool) { a.cellHover(cur, in) }).
+		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragRow, tableIndex, row) }).
+		Children(func() { ui.Text("⋮").Style(tableGripText) })
+}
+
+// drawTableColumnGrip is the header grip that drags a column to a new index.
+func (a *App) drawTableColumnGrip(tableIndex, col int) {
+	cur := tableCursor{table: tableIndex, row: 0, col: col}
+	ui.Box().Style(tableColumnGrip).Role(ui.RoleButton).
+		Label(fmt.Sprintf("Move column %d", col+1)).
+		Tooltip(fmt.Sprintf("Drag to move column %d", col+1)).
+		OnHover(func(in bool) { a.cellHover(cur, in) }).
+		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragColumn, tableIndex, col) }).
+		Children(func() { ui.Text("⋮").Style(tableGripText) })
+}
+
+// drawTableColumnResize is the header border grip that changes a column's
+// derived width without touching the Markdown source.
+func (a *App) drawTableColumnResize(tableIndex, col int) {
+	cur := tableCursor{table: tableIndex, row: 0, col: col}
+	ui.Box().Style(tableColumnResize).Role(ui.RoleButton).
+		Label(fmt.Sprintf("Resize column %d", col+1)).
+		Tooltip(fmt.Sprintf("Drag to resize column %d", col+1)).
+		OnHover(func(in bool) { a.cellHover(cur, in) }).
+		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragResize, tableIndex, col) })
+}
+
+// tableDragPointer handles a row/column reorder or column resize gesture.
+// Reorder edits the source only on release, as one undo step; resize updates
+// the derived layout reactively while dragging and never edits the source.
+func (a *App) tableDragPointer(ev ui.PointerEvent, kind tableDragKind, tableIndex, index int) {
+	if ev.Button != 0 {
+		return
+	}
+	switch ev.Kind {
+	case ui.PointerPress:
+		if a.parsed == nil || tableIndex < 0 || tableIndex >= len(a.parsed.Tables()) {
+			return
+		}
+		t := a.parsed.Tables()[tableIndex]
+		layout := a.tableLayoutFor(t)
+		if index < 0 {
+			return
+		}
+		startWidth := float32(0)
+		switch kind {
+		case tableDragRow:
+			if index < 1 || index >= len(t.Rows) {
+				return
+			}
+		case tableDragColumn, tableDragResize:
+			if index >= t.Columns() || index >= len(layout.widths) {
+				return
+			}
+			startWidth = layout.widths[index]
+		default:
+			return
+		}
+		a.tableDrag = tableDragState{
+			kind: kind, table: tableIndex, from: index, target: index,
+			start: ev.Window, startWidth: startWidth, layout: layout,
+		}
+	case ui.PointerMove:
+		d := &a.tableDrag
+		if d.kind == tableDragNone || d.table != tableIndex || d.from != index || a.parsed == nil {
+			return
+		}
+		if tableIndex >= len(a.parsed.Tables()) {
+			return
+		}
+		t := a.parsed.Tables()[tableIndex]
+		dx, dy := ev.Window.X-d.start.X, ev.Window.Y-d.start.Y
+		switch d.kind {
+		case tableDragRow:
+			if len(t.Rows) <= 2 {
+				return
+			}
+			off := int(math.Round(float64(dy / tableRowHeight)))
+			d.target = min(max(d.from+off, 1), len(t.Rows)-1)
+		case tableDragColumn:
+			if d.layout == nil || len(d.layout.widths) <= 1 {
+				return
+			}
+			d.target = tableColumnDropIndex(d.layout.widths, d.from, dx)
+		case tableDragResize:
+			if d.layout == nil || d.from >= len(d.layout.widths) {
+				return
+			}
+			w := d.startWidth + dx
+			if w < tableMinColumnWidth {
+				w = tableMinColumnWidth
+			}
+			if w > tableMaxColumnWidth {
+				w = tableMaxColumnWidth
+			}
+			if w != d.layout.widths[d.from] {
+				d.layout.widths[d.from] = w
+				d.layout.custom = true
+				a.bumpTableLayout()
+			}
+		}
+	case ui.PointerRelease:
+		d := a.tableDrag
+		if d.kind == tableDragNone || d.table != tableIndex || d.from != index {
+			return
+		}
+		a.tableDrag = tableDragState{}
+		switch d.kind {
+		case tableDragRow, tableDragColumn:
+			if d.target != d.from {
+				a.applyTableDragMove(d)
+			}
+		case tableDragResize:
+			if d.layout != nil {
+				d.layout.custom = true
+			}
+		}
+	case ui.PointerCancel:
+		d := a.tableDrag
+		a.tableDrag = tableDragState{}
+		if d.kind == tableDragResize && d.layout != nil && d.from < len(d.layout.widths) &&
+			d.layout.widths[d.from] != d.startWidth {
+			d.layout.widths[d.from] = d.startWidth
+			a.bumpTableLayout()
+		}
+	}
+}
+
+// tableColumnDropIndex maps the dragged column's centre, shifted by dx, to
+// the nearest column centre in the current widths.
+func tableColumnDropIndex(widths []float32, from int, dx float32) int {
+	if len(widths) == 0 || from < 0 || from >= len(widths) {
+		return from
+	}
+	centres := make([]float32, len(widths))
+	acc := float32(0)
+	for i, w := range widths {
+		centres[i] = acc + w/2
+		acc += w
+	}
+	want := centres[from] + dx
+	best, bestDist := from, float32(math.MaxFloat32)
+	for i, c := range centres {
+		d := want - c
+		if d < 0 {
+			d = -d
+		}
+		if d < bestDist {
+			best, bestDist = i, d
+		}
+	}
+	return best
+}
+
+// applyTableDragMove commits a row or column reorder to the source as one
+// buffer transaction (one undo step), keeping custom column widths attached
+// to the moved column.
+func (a *App) applyTableDragMove(d tableDragState) {
+	if a.cell != nil {
+		a.endCell(false)
+	}
+	if a.parsed == nil || d.table < 0 || d.table >= len(a.parsed.Tables()) {
+		return
+	}
+	t := a.parsed.Tables()[d.table]
+	var edits []editor.Edit
+	var ok bool
+	switch d.kind {
+	case tableDragRow:
+		edits, ok = editing.MoveTableRow(a.parsed, t, d.from, d.target)
+	case tableDragColumn:
+		edits, ok = editing.MoveTableColumn(a.parsed, t, d.from, d.target)
+	default:
+		return
+	}
+	if !ok || len(edits) == 0 {
+		return
+	}
+	if d.kind == tableDragColumn && d.layout != nil && len(d.layout.widths) == t.Columns() {
+		moved := append([]float32(nil), d.layout.widths...)
+		w := moved[d.from]
+		if d.target < d.from {
+			copy(moved[d.target+1:d.from+1], moved[d.target:d.from])
+		} else {
+			copy(moved[d.from:d.target], moved[d.from+1:d.target+1])
+		}
+		moved[d.target] = w
+		d.layout.widths = moved
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
+	a.doc.Buffer().Transact(func() {
+		for _, e := range edits {
+			a.doc.Buffer().Edit(e)
+		}
+	})
+	a.reparseDerived()
+	a.tableSel = nil
+	a.Apply()
+	a.bumpTableLayout()
+	if a.mounted {
+		a.editor.Focus()
+	}
 }
 
 // cellDisplay shows an inactive cell as the preview renders it: inline
@@ -1532,12 +1905,16 @@ func (a *App) tableScrollFor(line int) *ui.ScrollState {
 	return s
 }
 
-// tableScrollWheel handles the wheel over a tall table in the shell before the
+// tableScrollWheel handles the wheel over a table in the shell before the
 // editor root scrolls the document: the pointer's last cell hover names the
-// table, and its persistent ScrollState moves the inner viewport. It returns
-// false at the ends or outside a tall table, letting the editor scroll.
-func (a *App) tableScrollWheel(dy float32) bool {
-	if dy == 0 || a.cell != nil || !a.hoverCellSet || a.parsed == nil {
+// table, and its persistent ScrollState moves the inner viewport in either
+// axis. Shift+wheel (or a horizontal wheel delta) scrolls sideways; it returns
+// false at the ends or outside a scrollable table, letting the editor scroll.
+func (a *App) tableScrollWheel(dx, dy float32, shift bool) bool {
+	if shift && dx == 0 && dy != 0 {
+		dx, dy = dy, 0
+	}
+	if (dx == 0 && dy == 0) || a.cell != nil || !a.hoverCellSet || a.parsed == nil {
 		return false
 	}
 	tables := a.parsed.Tables()
@@ -1545,21 +1922,37 @@ func (a *App) tableScrollWheel(dy float32) bool {
 		return false
 	}
 	t := tables[a.hoverCell.table]
-	if len(t.Rows)*tableRowHeight <= tableMaxGridHeight {
-		return false
-	}
 	scroll := a.tableScrollFor(t.First)
-	y := scroll.Y() + dy
-	if y < 0 {
-		y = 0
+	x, y := scroll.X(), scroll.Y()
+	moved := false
+	if dx != 0 && scroll.MaxX() > 0 {
+		nx := x + dx
+		if nx < 0 {
+			nx = 0
+		}
+		if maxX := scroll.MaxX(); nx > maxX {
+			nx = maxX
+		}
+		if nx != x {
+			x, moved = nx, true
+		}
 	}
-	if max := scroll.MaxY(); y > max {
-		y = max
+	if dy != 0 && scroll.MaxY() > 0 {
+		ny := y + dy
+		if ny < 0 {
+			ny = 0
+		}
+		if maxY := scroll.MaxY(); ny > maxY {
+			ny = maxY
+		}
+		if ny != y {
+			y, moved = ny, true
+		}
 	}
-	if y == scroll.Y() {
+	if !moved {
 		return false
 	}
-	scroll.ScrollTo(0, y)
+	scroll.ScrollTo(x, y)
 	return true
 }
 

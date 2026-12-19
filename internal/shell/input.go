@@ -93,7 +93,7 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 		return false
 	case editor.InputScroll:
-		if a.tableScrollWheel(ev.DY) {
+		if a.tableScrollWheel(ev.DX, ev.DY, ev.Mods&ui.Shift != 0) {
 			return true
 		}
 		if a.hoverDiagram != nil && a.hoverDiagram != &a.diagramFull.motion && ev.Mods&(ui.Ctrl|ui.Cmd) != 0 && ev.DY != 0 {
