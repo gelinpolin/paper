@@ -388,8 +388,8 @@ GitHub Issue not created.
 
 ## Mermaid interaction (ADR 0024, docs/issues/0010)
 
-Status: implemented on `feat/mermaid-interaction`, all gates and focused race clean, merged into
-local `main`. GitHub Issue not created.
+Status: implemented on `feat/mermaid-interaction` (commit `b51ca8d`), all gates and focused race
+clean, merged into local `main` as merge commit `286db30`. GitHub Issue not created.
 
 | Check | Status |
 |---|---|

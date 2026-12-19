@@ -1,7 +1,8 @@
 # Mermaid interaction — responsive fit, zoom/pan, full screen
 
-- Status: **Done — implemented, tested and merged into local `main` (2026-12-19, branch
-  `feat/mermaid-interaction`).** GitHub Issue not created (needs owner approval).
+- Status: **Done — implemented, tested and merged into local `main` as merge commit `286db30`
+  (2026-12-19, feature commit `b51ca8d` on `feat/mermaid-interaction`).** GitHub Issue not
+  created (needs owner approval).
 - Milestone: post-M5 deferred Mermaid interaction polish
 - Type: Feature / interaction
 - Decision: ADR 0024
