@@ -83,8 +83,9 @@ Commands executed in this session on `feat/kernel-completion` (after final code 
   (emoji), `a50a3d3` (image polish), `487b4d4` (outline repeat), `f9cacc8` (split),
   `89c727c` (image reload/title), `4397607` (table refs), `075ad74` (definitions/quote/copy),
   `a0af742` (polish rendering), `113ce6c` (multi-line definitions text), plus the review-fix
-  docs commit. Merged into local `main` with `--no-ff`; `main` working tree clean; the built
-  `paper` binary is ignored. Nothing pushed; no remote mutation.
+  docs commit. Merged into local `main` with `--no-ff` as merge commit `b4b2a47`;
+  `main` working tree clean; the built `paper` binary is ignored. Nothing pushed; no remote
+  mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
