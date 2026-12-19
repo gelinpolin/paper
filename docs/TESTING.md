@@ -32,6 +32,8 @@ go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
 go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TableRowDrag|TableColumnDrag|TableColumnResize|TableHorizontal|TableCustomWidth|TableWindowResize|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
 go test ./internal/shell -run 'Mermaid(Inline|FullScreen|Narrow|FullScreenFit)' -v
 go test ./internal/shell -run 'Image(FileChange|CacheRevalidates|Recheck|Stat|Load|Failure|Cache)' -v
+go test ./internal/markdown ./internal/projection -run 'Script|SupSub' -v
+go test ./internal/shell -run 'SupSub|TableCellSupSub' -v
 go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
 PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid
@@ -61,6 +63,12 @@ DIPs with unchanged source/height, narrow-window default refit vs custom widths,
 wheel and Shift+wheel scrolling with end clamping and far-cell clicks, and custom-width
 overflow creating a horizontal scroll. Headless screenshots are `docs/images/table-interaction.png`
 and `docs/images/table-horizontal-scroll.png`.
+
+Inline HTML script tests cover paired `<sup>/<sub>` parsing with nested/entity/multiline/broken
+fallbacks, projection descriptors and whole-span replacement with caret/tag reveal, shell
+measured object width/labels and source-preserving reveal, and table-cell inner-text projection
+plus inactive-cell shifted RichText spans. Screenshot evidence `docs/images/k2b-html.png` shows
+raised superscript and lowered subscript text.
 
 Image revalidation tests cover off-UI file stat (blocking stat hook), cached-snapshot while
 rechecking, size/mtime/existence reload, delete/recreate ready->failed->ready, same-size
@@ -113,7 +121,7 @@ and Windows when changing the shell, MyGo pin or platform code.
 | Area | Check |
 |---|---|
 | open/save | Ctrl/Cmd+O opens the fixture; edit; Ctrl/Cmd+S writes; filename and modified dot update; no source normalization |
-| rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments, hard breaks, entities, links |
+| rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments (simple `<sup>/<sub>` raised/lowered and smaller; entering the span reveals source), hard breaks, entities, links |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), bold, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
 | tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; drag a row gutter handle to reorder body rows (one undo, header fixed); drag a header grip to reorder a column (one undo, alignment follows); drag a header border to resize that column without changing the source and clamped to 88–1200 DIPs; in a narrow window with many columns the table scrolls sideways with horizontal wheel or Shift+wheel (clamped, yielding at ends) and far cells remain clickable; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
@@ -161,8 +169,10 @@ row are the current open manual pass; record results before closing #10–#13.
 - Raw HTML blocks (`div`, `details`) stay source; inline HTML tags hide except tags whose effect
   cannot be drawn. A standalone single-line raw HTML `<img src alt title>` block renders as a
   native block image (ADR 0023); inline or mixed HTML images remain source. `<mark>` spans paint
-  a background and quote text is muted (code lines excluded); `<sup>/<sub>` still sit on the
-  baseline.
+  a background and quote text is muted (code lines excluded); simple inline `<sup>/<sub>` pairs
+  render smaller and baseline-shifted via measured replacement objects (ADR 0027), while nested
+  markup/entities/multiline pairs fall back to plain inline text and active table-cell editors
+  show the inner text at normal baseline.
 - A block image decodes percent paths, fits the editor content width (width refit deferred
   while a table cell is active), shows its title as a native tooltip, opens when linked, and
   reloads when file existence/size/mtime changes without touching the source. Validation runs

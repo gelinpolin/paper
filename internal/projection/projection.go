@@ -127,6 +127,17 @@ type Image struct {
 	Link       string
 }
 
+// Script is a paired inline <sup> or <sub> span drawn with a shifted,
+// smaller native text object in place of the exact source. Start..End covers
+// both tags and the inner text; the shell owns the font size, baseline shift
+// and measured object width. Revealed means no Script is emitted and the
+// ordinary inline HTML behavior applies instead.
+type Script struct {
+	Start, End int
+	Text       string
+	Super      bool
+}
+
 // Diagram is a fenced Mermaid code block drawn as a diagram in place of its
 // hidden source. The shell owns rendering: this descriptor only says which
 // bytes the block covers, which bytes are its code and whether the source is
@@ -163,6 +174,7 @@ type Result struct {
 	Rules        []Rule
 	Images       []Image
 	Diagrams     []Diagram
+	Scripts      []Script
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -245,6 +257,18 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			for _, m := range n.Markers {
 				res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End})
 			}
+			continue
+		}
+		if n.Kind == markdown.Script {
+			// Outside the span's selection, the whole <sup>/<sub> source is
+			// replaced by the shell's measured, baseline-shifted text object.
+			// While the caret/selection touches it, the ordinary inline HTML
+			// markers and plain editable text apply instead.
+			if revealed(doc, n, sels, mode) {
+				continue
+			}
+			res.Scripts = append(res.Scripts, Script{Start: n.Start, End: n.End, Text: n.Text, Super: n.Super})
+			res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.End})
 			continue
 		}
 		if styled(n.Kind) {

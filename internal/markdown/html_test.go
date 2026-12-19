@@ -396,3 +396,31 @@ func TestHTMLImageBlocks(t *testing.T) {
 		}
 	}
 }
+
+// Paired simple <sup>/<sub> tags produce a Script node over the whole span
+// while the InlineHTML tag nodes stay for reveal and copy; nested or broken
+// pairs stay ordinary inline HTML.
+func TestInlineHTMLScriptPairs(t *testing.T) {
+	const src = "E = mc<sup>2</sup> and H<sub>2</sub>O, <sup><b>x</b></sup> <sub>a&amp;b</sub> <sup>open" + "\n"
+	d := markdown.Parse(src)
+	var scripts []markdown.Node
+	for _, n := range d.Nodes() {
+		if n.Kind == markdown.Script {
+			scripts = append(scripts, n)
+		}
+	}
+	if len(scripts) != 2 {
+		t.Fatalf("scripts = %d, want only the two simple pairs: %+v", len(scripts), scripts)
+	}
+	if got := src[scripts[0].Start:scripts[0].End]; got != "<sup>2</sup>" || scripts[0].Text != "2" || !scripts[0].Super {
+		t.Fatalf("first script = %q text=%q super=%v", got, scripts[0].Text, scripts[0].Super)
+	}
+	if got := src[scripts[1].Start:scripts[1].End]; got != "<sub>2</sub>" || scripts[1].Text != "2" || scripts[1].Super {
+		t.Fatalf("second script = %q text=%q super=%v", got, scripts[1].Text, scripts[1].Super)
+	}
+	// Notes order: Script nodes are inserted in source order with line/block
+	// set like their tags.
+	if scripts[0].Line != 0 || scripts[0].BlockStart != scripts[0].BlockStart {
+		t.Fatal("script lost its line metadata")
+	}
+}

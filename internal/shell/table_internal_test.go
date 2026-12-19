@@ -320,3 +320,35 @@ func TestTallTableScrollsInsideBlock(t *testing.T) {
 		t.Fatalf("last cell did not take focus after inner scroll: %v", tr.Texts())
 	}
 }
+
+// A <sup>/<sub> pair in a table cell projects inner text with its tags hidden
+// for the active field, and inactive cells carry the shifted/smaller run style.
+func TestTableCellSupSubProjectionAndStyles(t *testing.T) {
+	const text = "H<sub>2</sub>O and x<sup>2</sup>"
+	rs, _, scripts := cellProjectionWithDefs(text, "", nil)
+	if len(scripts) != 2 || scripts[0].Super || !scripts[1].Super {
+		t.Fatalf("cell scripts = %+v", scripts)
+	}
+	shown := 0
+	for _, r := range rs {
+		if r.Text == "2" {
+			shown++
+		}
+	}
+	if shown != 2 {
+		t.Fatalf("cell projections showing inner 2 = %d, want 2: %+v", shown, rs)
+	}
+	spans := cellSpansWithDefs(text, "")
+	shifted := 0
+	for _, sp := range spans {
+		if sp.Text != "2" {
+			continue
+		}
+		if got := style.Resolve(sp.Style); got.BaselineShift() != 0 && got.FontSize() == 10 {
+			shifted++
+		}
+	}
+	if shifted != 2 {
+		t.Fatalf("shifted script spans = %d, want 2: %+v", shifted, spans)
+	}
+}

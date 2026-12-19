@@ -87,6 +87,9 @@ documented kernel limits and polish items.
 - [x] Image revalidation batch: off-UI stat/read/hash/decode, coalesced request-driven
       rechecks and same-size/same-mtime content revalidation with digest checks
       (ADR 0026, `docs/issues/0012-image-revalidation.md`).
+- [x] Inline HTML script baseline batch: paired simple `<sup>/<sub>` spans render as measured,
+      baseline-shifted native text objects outside selection and reveal source on caret entry,
+      including table-cell inactive styling (ADR 0027, `docs/issues/0013-inline-html-script.md`).
 
 ## M3 — Parser and performance
 

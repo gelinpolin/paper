@@ -628,8 +628,18 @@ func (a *App) Apply() {
 		a.mermaid.endFrame()
 	}
 
-	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes))
+	// A paired <sup>/<sub> span becomes a measured, baseline-shifted text
+	// object in place of its whole source range; the empty hidden replacement
+	// it projects is skipped here and replaced by the object below.
+	scriptRanges := make(map[markdown.Range]bool, len(res.Scripts))
+	for _, sc := range res.Scripts {
+		scriptRanges[markdown.Range{Start: sc.Start, End: sc.End}] = true
+	}
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts))
 	for _, r := range res.Replacements {
+		if scriptRanges[markdown.Range{Start: r.Start, End: r.End}] {
+			continue
+		}
 		rep := editor.Replacement{Start: r.Start, End: r.End, Text: r.Text}
 		if r.Invisible {
 			// Painted in the editor's background: the text holds its width
@@ -649,6 +659,9 @@ func (a *App) Apply() {
 				e.Children(func() { ui.Box().Style(quoteBar) })
 			},
 		})
+	}
+	for _, sc := range res.Scripts {
+		rs = append(rs, a.scriptReplacement(sc))
 	}
 	// A task's box becomes a real check box, which a click toggles in the
 	// source through the editor's buffer, one undo step for one click.
@@ -981,6 +994,58 @@ func (a *App) toggleTask(start int) {
 
 // headingSize is the size of a heading's line, by level. The editor's own font
 // is 13 DIPs, so a first-level heading is a little over twice that.
+
+// scriptReplacement draws a simple <sup>/<sub> span as smaller text shifted
+// above or below the baseline. Its width is measured with the same theme font
+// and a reduced size so surrounding text stays aligned; the source bytes stay
+// hidden and revealed by the projection as before.
+func (a *App) scriptReplacement(sc projection.Script) editor.Replacement {
+	size := float32(14)
+	family := ""
+	if a.ctx != nil {
+		th := a.ctx.Theme()
+		if th.FontSize > 0 {
+			size = th.FontSize
+		}
+		family = th.Font
+	}
+	small := size * 0.72
+	shift := size * 0.30
+	if !sc.Super {
+		shift = -size * 0.18
+	}
+	width := scriptTextWidth(sc.Text, family, small)
+	text := sc.Text
+	label := "superscript " + text
+	if !sc.Super {
+		label = "subscript " + text
+	}
+	return editor.Replacement{
+		Start: sc.Start, End: sc.End, Width: width, Label: label,
+		Content: func(e ui.Element, _ editor.Replacement) {
+			e.Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start))).Children(func() {
+				ui.Text(text).Style(s.Of(s.Font(family), s.FontSize(small),
+					s.BaselineShift(shift), s.TextColor(s.Palette.Text)))
+			})
+		},
+	}
+}
+
+// scriptTextWidth measures one line of text in the theme font at size, in
+// DIPs, using MyGo's text shaping.
+func scriptTextWidth(text, family string, size float32) float32 {
+	glyphs := ui.Shape(text, ui.Font{Family: family, Size: size})
+	if len(glyphs) == 0 {
+		return 0
+	}
+	last := glyphs[len(glyphs)-1]
+	w := last.X + last.Advance
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
 func headingSize(level int) float32 {
 	switch level {
 	case 1:

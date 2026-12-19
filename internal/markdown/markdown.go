@@ -67,6 +67,11 @@ const (
 	// Entity is an HTML character reference such as &amp;. Text is the
 	// character it stands for; its marker is the source spelling.
 	Entity
+	// Script is a paired inline <sup>...</sup> or <sub>...</sub> whose inner
+	// text is simple (no tags, entities or line breaks). Text is the inner
+	// text and Super tells which tag paired it; the two InlineHTML tag nodes
+	// stay in the document so reveal and copy behave as before.
+	Script
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -96,6 +101,7 @@ type Node struct {
 	Alt       string  // an image's alt text, decoded
 	Title     string  // an image's title, decoded
 	Checked   bool    // a task item's box is checked
+	Super     bool    // a Script's tag is <sup> (false for <sub>)
 	Setext    bool    // a heading's underline is one of its Markers
 	Block     bool    // an HTMLComment covers whole lines of its own
 	Markers   []Range // the syntax to hide when the node is not being edited
@@ -372,6 +378,7 @@ func (d *Doc) bullet(p *parser.Document, i int, b *parser.Block) {
 // inlines records the emphasis, strong, code and link inlines of a block,
 // innermost delimiters included.
 func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
+	firstNode := len(d.nodes)
 	ins := p.Inlines(i)
 	var sourceOnly []string
 	autolink := autolinkText(ins)
@@ -405,6 +412,7 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			d.nodes = append(d.nodes, node)
 		}
 	}
+	d.addScripts(firstNode)
 }
 
 // autolinkText marks the label inlines of an autolink. MyGo builds an
@@ -557,6 +565,8 @@ func (k Kind) String() string {
 		return "hard break"
 	case Entity:
 		return "entity"
+	case Script:
+		return "script"
 	}
 	return "unknown"
 }
