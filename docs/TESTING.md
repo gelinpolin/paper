@@ -11,6 +11,7 @@ Ctrl+click and a process crash).
 gofmt -l .
 go build ./...
 go vet ./...
+go mod tidy -diff
 go test -count=1 ./...
 go test -race -count=1 ./...
 ```
@@ -23,6 +24,21 @@ go test ./internal/markdown -run '^$' -bench 'BenchmarkParse|BenchmarkMyGoParseA
 go test ./internal/projection -run '^$' -bench BenchmarkProjectionBuild -benchmem
 go test ./internal/markdown -run '^$' -fuzz FuzzParse -fuzztime=30s
 go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=30s
+go test ./internal/shell -run 'Mermaid|Diagram' -v
+go test -race ./internal/shell ./internal/projection ./internal/mermaid
+```
+
+The Mermaid preview tests use a fake engine for the cache/async/error cases, so a suite run pays
+the real Pele load once per real-renderer test: `TestMermaidRealRendererIntegration`,
+`TestMermaidFamiliesParseWhole` and the whole-fixture link test. The review-fix tests cover a
+revealed container's parent markers, a real `Tester.Resize`, loader/engine close, a palette-only
+theme change, eviction with more diagrams than the cache bound, two diagrams, a CRLF document and
+timeout/too-large cards. `go test -short ./...` skips those
+two dedicated real-engine tests and the screenshot; the fake-engine tests and the fixture link test
+still run. Headless visual evidence is written only on request:
+
+```sh
+PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMermaidScreenshot
 ```
 
 The shell tests use MyGo's headless `ui.Tester`; they exercise the real editor,
@@ -54,6 +70,14 @@ and Windows when changing the shell, MyGo pin or platform code.
 | outline | Cmd/Ctrl+Shift+O and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
 | clipboard | Cmd/Ctrl+C selected source pieces, Cmd/Ctrl+Shift+C rendered copy; a whole table copies as TSV; link/HTML/image lines behave as documented |
 | links | real OS Ctrl/Cmd+click a web/mail link opens it; F12; a relative path is left alone |
+| Mermaid | caret outside a `mermaid` fence shows the diagram; the whole fence (opening through closing line) is hidden; click the diagram once: caret at the block start and the source appears below the still-visible diagram; while revealed, pressing the diagram does not move the caret into the fence info string; leaving the block hides the source again |
+| Mermaid containers | a `mermaid` fence in a quote, nested quote, list, nested list, task or quote+list: clicking it reveals the exact source with no `│`, `•` or check box drawn over the fence; the buffer bytes do not change |
+| Mermaid resize | with a tall diagram, resize the window shorter and taller: the diagram keeps its aspect at about 55% of the editor height, the revealed source stays on screen, and switching light/dark or editing keeps the previous height until the new render lands |
+| Mermaid errors | type an invalid diagram: a compact card names the syntax/position and pressing it reveals the source; force a renderer/unsupported-SVG failure: the editable source shows below a compact card; no blank block, no raw goja/Pele text |
+| Mermaid theme/height | switch light/dark: the diagram redraws in the new palette and keeps its height meanwhile; a tall diagram is scaled to about 55% of the editor viewport so the revealed source is on screen; a very narrow window letterboxes a wide diagram in the text column rather than breaking the layout |
+| Mermaid CJK/IME | put a CJK label in a diagram, edit it with the IME inside the revealed block, undo: no dropped characters and the source stays byte-identical |
+| Mermaid copy | Cmd/Ctrl+C over a whole Mermaid block copies the full fenced source (fences and any quote/list prefix); Cmd/Ctrl+Shift+C copies the selected bytes; paste into another Mermaid-aware editor renders |
+| Mermaid accessibility | VoiceOver/Narrator names the block `Mermaid <kind> diagram` (or `Mermaid diagram` while loading/error); the block is not a focus trap; the source remains ordinary editable text |
 | recovery | kill the process with unsaved edits, reopen: the draft returns and the `.md` is unchanged; normal close saves and drops the draft; a refused save keeps it |
 | accessibility | VoiceOver/Narrator: outline tree named with levels, task names/states, image alts, find bar fields, status Outline switch |
 | narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image clips rather than breaking layout |
@@ -64,8 +88,21 @@ manual for each platform/MyGo pin.
 
 ## Known product limits
 
-- Math and Mermaid stay source: the pinned MyGo has no math/diagram renderer and
-  native UI has no safe path without a new rendering dependency. See ADR 0017.
+- Math stays source: the pinned MyGo has no math renderer. Mermaid previews through
+  `internal/mermaid` (Pele 1.13.0 in goja) as native SVG; see ADR 0018 and M5 below.
+- A Mermaid fence whose closing fence is the file's last byte with no trailing newline stays
+  source-only, because MyGo cannot hide an unterminated final line; the app never appends a newline
+  to the source to make it hideable.
+- Mermaid has no zoom/pan/full-screen or clickable nodes; a diagram wider than a narrow window
+  letterboxes in the text column because the block keeps the 640 DIP fit; a tall diagram is scaled
+  to 55% of the viewport rather than scrolled inside; the live preview updates immediately
+  (asynchronously) with no debounce; Mermaid fidelity follows Pele's Mermaid 12.1.0 target, not
+  Mermaid.js pixel-for-pixel; the parsed-SVG cache is process-lifetime and bounded to 64 entries /
+  32 MiB, but entries the current projection shows are pinned so a document with more simultaneous
+  diagrams exceeds that bound until they leave it.
+- Closing the window cancels an in-flight diagram render and the worker closes the engine; the UI
+  does not join a render, so a renderer that ignored its context could delay that close by its own
+  deadline (the real renderer honors it).
 - Raw HTML blocks (`div`, `details`, HTML `img`) stay source; inline HTML tags
   hide except tags whose effect cannot be drawn.
 - A block image has no title tooltip and a narrow window clips a wide picture;

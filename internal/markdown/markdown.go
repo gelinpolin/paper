@@ -83,6 +83,8 @@ type Node struct {
 	InnerStart int     // a code block's first code byte, after the fence
 	InnerEnd   int     // a code block's last code byte, before the closing fence
 	Lang       string  // a code block's info string
+	Code       string  // a Mermaid block's source, container prefixes stripped
+	Open       bool    // a fence still open at the end of the source
 	Text       string  // an HTML tag or comment's literal, an entity's decoded text
 	Level      int     // a heading's, 1 to 6
 	Dest       string  // a link's destination, as written

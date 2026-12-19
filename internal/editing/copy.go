@@ -20,15 +20,34 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 		start, end int
 		text       string
 	}
+	// A Mermaid block is copied as its fenced source, container prefixes
+	// included, so a rendered copy pasted into another Mermaid-aware editor
+	// keeps the diagram's own syntax. Markers on its lines (a quote's bars, a
+	// list item's bullet) stay as they are written for the same reason.
+	var mermaid []markdown.Range
+	for _, n := range doc.Nodes() {
+		if n.IsMermaid() {
+			mermaid = append(mermaid, markdown.Range{
+				Start: doc.LineStart(n.Line),
+				End:   n.End,
+			})
+		}
+	}
 	var cuts []cut
 	for _, n := range doc.Nodes() {
 		if n.Start < start || n.End > end {
 			continue // the selection cuts through the construct
 		}
+		if n.IsMermaid() {
+			continue
+		}
 		fill := renderedFill(doc, src, n)
 		for _, m := range n.Markers {
 			if m.Start < start || m.End > end {
 				continue // the selection cuts through this marker
+			}
+			if insideRanges(mermaid, m) {
+				continue
 			}
 			cuts = append(cuts, cut{start: m.Start, end: m.End, text: fill})
 		}
@@ -59,6 +78,16 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 	}
 	b.WriteString(src[at:end])
 	return b.String()
+}
+
+// insideRanges reports whether r lies within any of the ranges.
+func insideRanges(ranges []markdown.Range, r markdown.Range) bool {
+	for _, x := range ranges {
+		if r.Start >= x.Start && r.End <= x.End {
+			return true
+		}
+	}
+	return false
 }
 
 // renderedFill is the text that stands in for a construct's markers when the

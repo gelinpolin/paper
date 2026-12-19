@@ -49,6 +49,11 @@ func TestCtrlClickOpensEveryLinkInFixture(t *testing.T) {
 	defer tr.Close()
 	a.Apply()
 	tr.Frame()
+	// The fixture's Mermaid blocks render asynchronously: wait for them so a
+	// posted height change cannot move a link between measuring and clicking.
+	a.WaitDiagrams()
+	tr.Frame()
+	tr.Frame()
 
 	doc := markdown.Parse(src)
 	want := 0

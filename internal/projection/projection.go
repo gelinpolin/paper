@@ -9,6 +9,7 @@ package projection
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/gelinpolin/paper/internal/markdown"
 )
@@ -126,6 +127,28 @@ type Image struct {
 	Link       string
 }
 
+// Diagram is a fenced Mermaid code block drawn as a diagram in place of its
+// hidden source. The shell owns rendering: this descriptor only says which
+// bytes the block covers, which bytes are its code and whether the source is
+// showing.
+//
+// Start..End is the whole fenced block, the closing fence's line ending
+// included: it is hidden only while no selection touches the block. Code is
+// the renderer's input, with the container prefixes a quote or list item puts
+// before each line stripped; CodeStart..CodeEnd is the same span in the
+// source, so it contains those prefixes between its first and last line.
+// Last is the block's last content line; Revealed is true when a selection
+// touches any line of the block, so the source shows below the diagram.
+type Diagram struct {
+	Line               int
+	First, Last        int
+	Start, End         int
+	CodeStart, CodeEnd int
+	Lang               string
+	Code               string
+	Revealed           bool
+}
+
 // Result is what a frame shows: the ranges to hide, in document order, the
 // headings to style, the runs to draw in another face, and the code to draw in
 // a monospace one.
@@ -139,6 +162,7 @@ type Result struct {
 	Tables       []markdown.Table
 	Rules        []Rule
 	Images       []Image
+	Diagrams     []Diagram
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -155,6 +179,26 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		if n.Kind == markdown.Heading && !headings[n.Line] {
 			headings[n.Line] = true
 			res.Headings = append(res.Headings, Heading{Line: n.Line, Level: n.Level})
+		}
+		if n.IsMermaid() {
+			// A Mermaid block stands in for its whole source while the
+			// selection is outside it, and the block keeps showing while the
+			// revealed source draws below it. The block stays source when a
+			// diagram cannot be drawn: no code yet, or a closing fence with
+			// no line ending, which MyGo cannot hide.
+			if d, ok := diagramBlock(doc, n, sels); ok {
+				if n.InnerEnd > n.InnerStart {
+					res.Code = append(res.Code, CodeSpan{
+						First: doc.LineOf(n.InnerStart),
+						Last:  doc.LineOf(max(n.InnerStart, n.InnerEnd-1)),
+					})
+				}
+				res.Diagrams = append(res.Diagrams, d)
+				if !d.Revealed {
+					res.Replacements = append(res.Replacements, Replacement{Start: d.Start, End: d.End})
+				}
+				continue
+			}
 		}
 		if n.Kind == markdown.CodeBlock && n.InnerEnd > n.InnerStart {
 			res.Code = append(res.Code, CodeSpan{
@@ -260,7 +304,101 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	}
 	res.Replacements = kept
 	res.filterDescriptors()
+	res.suppressRevealedDiagramMarks()
 	return res
+}
+
+// suppressRevealedDiagramMarks drops the parent constructs a revealed Mermaid
+// block contains. While the block's source shows, a quote's bar, a list
+// bullet's dot or a task's check box drawn over its fence would contradict the
+// bytes exactly as written; the projection must hand the block back untouched.
+// A hidden block needs no such pass: its whole-range replacement already
+// wins over the markers it covers.
+func (res *Result) suppressRevealedDiagramMarks() {
+	var revealed []markdown.Range
+	for _, d := range res.Diagrams {
+		if d.Revealed {
+			revealed = append(revealed, markdown.Range{Start: d.Start, End: d.End})
+		}
+	}
+	if len(revealed) == 0 {
+		return
+	}
+	kept := res.Replacements[:0]
+	for _, r := range res.Replacements {
+		if !overlapsAny(revealed, r.Start, r.End) {
+			kept = append(kept, r)
+		}
+	}
+	res.Replacements = kept
+	bars := res.QuoteBars[:0]
+	for _, b := range res.QuoteBars {
+		if !overlapsAny(revealed, b.Start, b.End) {
+			bars = append(bars, b)
+		}
+	}
+	res.QuoteBars = bars
+	boxes := res.TaskBoxes[:0]
+	for _, b := range res.TaskBoxes {
+		if !overlapsAny(revealed, b.Start, b.End) {
+			boxes = append(boxes, b)
+		}
+	}
+	res.TaskBoxes = boxes
+}
+
+// overlapsAny reports whether start..end meets any of the ranges.
+func overlapsAny(ranges []markdown.Range, start, end int) bool {
+	for _, r := range ranges {
+		if start < r.End && end > r.Start {
+			return true
+		}
+	}
+	return false
+}
+
+// diagramBlock describes a Mermaid block, and reports false when the block
+// must stay source. An empty block has nothing to draw. A block whose last
+// line has no line ending cannot be hidden by an empty replacement: MyGo hides
+// lines up to LineOf(End)-1, and an unterminated final line is LineOf(End), so
+// it would stay visible below the diagram. Appending a newline to the source
+// to make it hideable is forbidden, so the block stays source instead.
+func diagramBlock(doc *markdown.Doc, n markdown.Node, sels []Selection) (Diagram, bool) {
+	if strings.TrimSpace(n.Code) == "" {
+		return Diagram{}, false
+	}
+	src := doc.Src()
+	first := doc.LineOf(n.Start)
+	last := doc.LineOf(max(n.Start, n.End-1))
+	revealLast := last
+	end := min(doc.LineEnd(last)+1, len(src))
+	if n.Open {
+		// An open fence owns every line to the end of the source. Its last
+		// code line must end with a line ending for the whole range to hide.
+		if doc.LineEnd(last) >= len(src) {
+			return Diagram{}, false
+		}
+		end = len(src)
+		revealLast = doc.LineOf(len(src))
+	} else if end <= doc.LineEnd(last) {
+		return Diagram{}, false
+	}
+	start := doc.LineStart(first)
+	if end <= start {
+		return Diagram{}, false
+	}
+	return Diagram{
+		Line:      first,
+		First:     first,
+		Last:      last,
+		Start:     start,
+		End:       end,
+		CodeStart: n.InnerStart,
+		CodeEnd:   n.InnerEnd,
+		Lang:      n.Lang,
+		Code:      n.Code,
+		Revealed:  linesRevealed(doc, first, revealLast, sels),
+	}, true
 }
 
 // quoteBars appends one bar per prefix of a quote. All bars of one quote share

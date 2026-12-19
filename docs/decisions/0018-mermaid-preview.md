@@ -53,9 +53,17 @@ preview is derived state and may be discarded at any time.
    `internal/mermaid`; `markdown`, `projection` and the shell do not import it.
 
 4. **MyGo draws the SVG natively.** `internal/mermaid` returns SVG bytes; the shell parses it with
-   `ui.ParseSVG` and caches the resulting `*ui.SVG` by source hash, theme and font. Rebuilding a new
-   `*ui.SVG` every frame is forbidden because it defeats MyGo's picture cache. A backend whose SVG
-   `Unsupported()` is non-empty is a failure for this path, not a silent partial drawing.
+   `ui.ParseSVG` and caches the resulting `*ui.SVG` by source hash, theme and font. The loader that
+   owns the cache serves exactly one engine, and every entry records that engine's name and version,
+   so a replaced renderer cannot reuse an old parsed SVG. This is how the renderer identity is part
+   of the cache key without a load-before-first-frame. Rebuilding a new `*ui.SVG` every frame is
+   forbidden because it defeats MyGo's picture cache. A backend whose SVG `Unsupported()` is
+   non-empty is a failure for this path, not a silent partial drawing.
+
+   The cache is bounded (64 parsed SVGs / 32 MiB in the implementation), but entries the current
+   projection still shows are pinned: evicting one would make the next frame ask for it again and
+   churn renders. A document with more diagrams on screen than the bound therefore keeps their
+   parsed SVGs until they leave the document; the bound limits stale entries, not the live set.
 
 5. **Rendering is asynchronous and versioned.** A worker owns the engine; results are keyed by a
    hash of the current block source. A result is applied only if the current block's hash still
