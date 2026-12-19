@@ -56,9 +56,8 @@ Commands executed on `feat/deferred-items` after all code changes:
 
 - Branch `feat/deferred-items`: commits `ac06f0e` (parse/source reuse), `b3b2457` (table
   moves/scroll/multi-cell selection), `15f4d08` (standalone raw HTML img), plus this docs
-  commit. Merged into local `main` with `--no-ff`; merge commit hash is recorded by the merge
-  itself and the post-merge handoff note. Working tree clean; built `paper` ignored. Nothing
-  pushed; no remote mutation.
+  commit. Merged into local `main` with `--no-ff` as merge commit `87eb470`;
+  working tree clean; built `paper` ignored. Nothing pushed; no remote mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
