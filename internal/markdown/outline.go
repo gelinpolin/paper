@@ -1,8 +1,11 @@
 package markdown
 
 import (
+	"fmt"
+	"net/url"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // OutlineEntry is one heading as the outline lists it: the line it starts on,
@@ -142,4 +145,68 @@ func (d *Doc) label(start, end int) string {
 // holds to single spaces, so a label is one line.
 func collapseSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// AnchorLine resolves a same-document fragment to the heading line it names.
+// It accepts the heading's rendered label (case-insensitive, CJK literal),
+// GitHub-style slugs (lowercase, spaces to hyphens, punctuation removed,
+// duplicates suffixed -1, -2, ...) and percent-encoded forms. The leading
+// "#" is optional.
+func (d *Doc) AnchorLine(fragment string) (int, bool) {
+	fragment = strings.TrimPrefix(fragment, "#")
+	if fragment == "" {
+		return 0, false
+	}
+	decoded, err := url.PathUnescape(fragment)
+	if err == nil {
+		fragment = decoded
+	}
+	want := strings.TrimSpace(fragment)
+	if want == "" {
+		return 0, false
+	}
+	entries := d.Outline()
+	seen := make(map[string]int)
+	labels := make(map[string]bool)
+	for _, e := range entries {
+		label := strings.TrimSpace(e.Text)
+		base := anchorSlug(label)
+		slug := base
+		if n := seen[base]; n > 0 {
+			slug = fmt.Sprintf("%s-%d", base, n)
+		}
+		seen[base]++
+		if strings.EqualFold(want, slug) && slug != "" {
+			return e.Line, true
+		}
+		if !labels[strings.ToLower(label)] {
+			labels[strings.ToLower(label)] = true
+			if label != "" && strings.EqualFold(want, label) {
+				return e.Line, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// anchorSlug is the GitHub-style heading slug: lowercased letters, digits,
+// underscores and hyphens kept, whitespace runs become one hyphen, other
+// punctuation dropped.
+func anchorSlug(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range s {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-':
+			b.WriteRune(r)
+			lastDash = r == '-'
+		case unicode.IsSpace(r):
+			if b.Len() > 0 && !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-")
 }

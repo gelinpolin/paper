@@ -707,6 +707,14 @@ func (a *App) openLink(offset int) {
 // openURL hands an address to the system. It says nothing in the status bar:
 // opening a link is an action, not a command result worth leaving behind.
 func (a *App) openURL(dest string) {
+	if strings.HasPrefix(dest, "#") {
+		if a.parsed != nil {
+			if line, ok := a.parsed.AnchorLine(dest); ok {
+				a.st.ScrollTo(line)
+			}
+		}
+		return
+	}
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
 	}
