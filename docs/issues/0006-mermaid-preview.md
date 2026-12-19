@@ -1,7 +1,8 @@
 # M5 — Mermaid Preview Through a Native SVG Block
 
-- Status: **Approved 2026-12-14. M5a is `d25d0f2`; M5b/M5c are implemented on
-  `feat/mermaid-preview` and awaiting review; M5d's real-window manual checks remain. Tracked as
+- Status: **Approved 2026-12-14; merged into `main` in `14de404` (2026-12-19): M5a–M5c
+  are on `main` (including `feat/mermaid-core` `5f8be88`), and M5d's real-window manual checks
+  remain. Tracked as
   [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10).**
 - Milestone: M5 (no GitHub milestone exists; tracked in `docs/ROADMAP.md`)
 - Type: feature

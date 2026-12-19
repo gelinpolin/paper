@@ -5,160 +5,120 @@
 
 ## Session
 
-- Date/time: 2026-12-16 02:05 (Asia/Shanghai)
-- Agent role: lead (owner request); GitHub issues #11 (table interaction), #12 (modifier-key
-  regression) and #13 (active cell raw Markdown) created after the owner authorized issue
-  creation and autonomous workflow
+- Date/time: 2026-12-19 (Asia/Shanghai)
+- Agent role: lead (review, integration and docs) on owner request: review the feature branches,
+  merge them into `main` in the recommended order, then finish the docs and continue autonomously
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `feat/table-interaction` (created from `main` at `bca80a2`)
-- Related Issue / PR: [#11](https://github.com/gelinpolin/paper/issues/11),
+- Branch: `main` (merge commits `05f1e5b` and `14de404`, plus this docs commit)
+- Related Issues / PR: [#10](https://github.com/gelinpolin/paper/issues/10),
+  [#11](https://github.com/gelinpolin/paper/issues/11),
   [#12](https://github.com/gelinpolin/paper/issues/12),
-  [#13](https://github.com/gelinpolin/paper/issues/13); no PR, no push, no merge
+  [#13](https://github.com/gelinpolin/paper/issues/13); no PR, no push, no remote merge and no
+  GitHub issue mutation
 
 ## Outcome
 
-Implemented Typora-like in-place table editing on the existing source-first architecture. Clicking a
-rendered table cell now keeps the grid and activates that one cell; the active cell is a small
-embedded MyGo `editor.State`/`editor.View` whose inline projection hides markers and styles
-bold/italic/code, and whose text is written to the cell's source byte range through the
-authoritative buffer (ADR 0020, issue #13). The table no longer turns into whole-source on click
-and the active cell no longer shows raw Markdown.
+The owner discarded the uncommitted `all-features.md` working-tree change before this session;
+the tree was verified clean first. Both feature branches were reviewed against source integrity,
+coordinates, editor behavior, tests and the accepted ADRs. No blocking defect was found, and the
+pre-merge tests on each branch passed.
 
-- `internal/markdown/table.go`: `Table` now exposes each cell's trimmed byte range (`Cells`,
-  `RowLines`, `Cell`) and local `Align` constants (no parser type leak).
-- `internal/editing/table.go`: pure edit builders for insert/delete row, insert/delete column,
-  delete table, column alignment; `SanitizeCellText` escapes unescaped `|` as `\|` and line breaks
-  as `<br>`; generated rows preserve header prefix/outer pipes.
-- `internal/shell/table.go` + `shell.go` + `input.go`: interactive grid with `RoleTable`/`Row`/`Cell`,
-  inline-rendered inactive cells (entities and escaped pipes decoded), projected active cell
-  (ADR 0020), active-cell source sync, toolbar (`+ Row`, `+ Column`, `Delete row`, `Delete column`),
-  editor-context-menu table commands (insert above/below/left/right, delete, alignment submenu,
-  delete table), keyboard navigation and guards.
-- Keys: Tab/Shift+Tab; Tab on the last cell appends a row; Enter moves down / appends a row on the
-  last row; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter inserts a row below; Cmd/Ctrl+Shift+Backspace
-  deletes the current body row; Escape returns to the editor; Cmd/Ctrl+Z / Shift+Cmd/Ctrl+Z use the
-  buffer and rebuild the field. Up/Down from the line beside a table enters its first/last row.
-  Typing at a rendered table boundary opens that cell instead of editing hidden bytes.
-- `internal/projection/projection.go`: under `RevealSpan`, a caret exactly at a table block's start
-  or end no longer reveals the whole table; a selection strictly inside still reveals source as the
-  direct-editing fallback.
-- Follow-up fix for #12: pressing/holding Shift or Ctrl (or Shift+symbol) in a cell no longer
-  leaves the cell. `onInput` now ends cell editing only on an editor pointer press; key events do
-  not leave it because modifier key-downs reach the editor while the cell field owns the keyboard.
-  Regression test: `TestTableModifierKeysStayInCell` (Shift/Ctrl/Cmd/Alt alone, Shift+1, then a
-  Shift-produced symbol reaches the cell source).
-- Independent review (agent-1) found two High and three Medium/Low issues; fixed them:
-  - cell focus now also ends when the editor itself regains focus and receives a key;
-  - Cmd/Ctrl+B edits the focused cell instead of the hidden editor selection;
-  - stale hover no longer offers table commands on plain text after a table is deleted;
-  - `activateCursor` flushes the old field before resolving the next cell's offsets;
-  - end-boundary typing targets the last cell; quoted pipe-less row prefixes are preserved;
-  - `Save` flushes the active cell; pasted line breaks become `<br>`.
-  New tests cover each; the independent reviewer then found and confirmed the fix for one
-  remaining pipe-less table issue: generated empty rows now always use outer pipes so a
-  pipe-less table can still add a valid row. Re-review approved.
-- Issue #13 follow-up: the active cell now uses an embedded MyGo editor view with the same
-  inline projection as the document (`cellProjection` parses every local line with a word-boundary
-  prefix so headings/lists/quotes/rules/fences/tables after `<br>` stay inline, hides markers at
-  the cell-boundary caret, reveals around an interior caret/selection, and styles runs). Source
-  spelling is preserved: only canonical `<br>` outside code spans becomes a local line break;
-  `\|`, `\\|`, longer backslash runs, alternate `<br>` spellings and code-span bytes are left
-  byte-for-byte intact on unrelated edits. Undo/redo and Cmd+B route to the authoritative buffer.
-  The screenshot shows an active cell with bold and code rendered.
-- Follow-up from owner feedback ("formatting disappears when the pointer leaves"): inactive cells
-  previously used a plain `ui.Text`, so hiding markers was not enough—bold/italic/code styling
-  vanished outside the active cell. Inactive cells now render `ui.RichText` spans from the same
-  `cellProjection` (`cellSpans`), keeping bold/italic/code/entity text rendered while leaving a
-  cell. Test: `TestCellSpansRenderInlineStyles`; screenshot refreshed. Follow-up review by
-  agent-1 approved (no blocking regression); its non-blocking note is that spans are recomputed
-  for every inactive cell on each Apply, a candidate for source-keyed caching if large tables
-  become a hotspot.
-- Independent reviewer found four blockers in the embedded-editor follow-up; all fixed:
-  - active-cell pointer menu: the main editor root now dispatches a cell menu for presses inside
-    the active cell (Cut/Copy/Paste/Select All act on the cell, plus table commands); a press
-    outside ends the cell with focus returned to the document editor and uses the document menu,
-    preserving a hovered other-table-cell target so its table commands remain;
-  - platform Edit-menu commands (`copy/cut/paste/pasteAndMatchStyle/selectAll/delete`) are
-    handled explicitly and immediately sync the cell buffer to the authoritative buffer (MyGo's
-    `editor.Command(run=true)` skips its input notification path);
-  - multi-line cells no longer parse block constructs after `<br>`;
-  - `SanitizeCellText` preserves any existing backslash run before a pipe (the table parser treats
-    a pipe after any backslash as escaped), instead of adding another backslash for even runs.
-  Regressions: `TestTableActiveCellContextMenuActsOnCell`,
-  `TestTableRightClickOutsideActiveCellUsesDocumentMenu`,
-  `TestTableRightClickAnotherCellKeepsTableMenu`, `TestTablePlatformEditCommandsSyncCell`,
-  `TestDocumentContextMenuStillCopiesSelection`, `TestCellProjectionKeepsBlockLikeLinesInline`,
-  `TestCellSourceSpellingRoundTrip`, `TestActiveCellKeepsSourceSpelling`,
-  `TestCellProjectionHidesEscapedPipeBackslash`, updated `TestSanitizeCellText`. Final
-  independent re-review approved with no remaining blockers.
-- Docs: ADR 0019 and ADR 0020, updated `all-features.md` table section, `docs/TESTING.md` manual
-  matrix, `docs/ROADMAP.md`, `docs/PROJECT_STATE.md`; screenshot
-  `docs/images/table-interaction.png`.
-- Tests: `internal/editing/table_test.go`, `internal/shell/table_test.go`,
-  `internal/markdown/table_test.go` additions, `internal/shell/table_internal_test.go`
-  (active projection/faces, source spelling, save flush), gated
-  `internal/shell/table_screenshot_test.go`.
+The recommended merge order was executed locally:
+
+1. `feat/table-interaction` (`80f7408`) merged into `main` via `05f1e5b`. This lands
+   Typora-like in-place table editing, the embedded projected active cell (ADR 0019/0020),
+   `internal/editing/table.go`, `internal/shell/table.go` and the regression tests for
+   #11/#12/#13.
+2. Updated `main` merged into `feat/mermaid-preview` via `a44f429`. Conflicts were resolved:
+   `internal/shell/shell.go` now carries both the Mermaid loader/diagram-height fields and the
+   table cell fields/initializers; the conflicting state documents took `main`'s side during the
+   merge and were rewritten afterwards. The combined tree passed build, vet, tidy, tests and
+   focused race tests.
+3. `feat/mermaid-preview` (`a44f429`) merged into `main` via `14de404`. This brings M5a–M5c:
+   `internal/mermaid` (Pele 1.13.0 in goja, `feat/mermaid-core` `5f8be88` is contained in its
+   history), `projection.Diagram`, the native SVG block, async cache/stale guard, theme and
+   copy handling, ADR 0018 and the M5 screenshots/tests. `spike/mermaid-block` remains unmerged.
+
+Review note: a suspected CRLF edge for deleting the last table row/table was tested and cleared
+through the real `document.Replace`/buffer line-ending path; the temporary probe test was
+removed. No production code was changed by this session.
+
+Documentation updated in this session: `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`,
+`docs/HANDOFF.md`, `docs/WORK_LOCK.md` (free), `docs/TESTING.md` (open manual-pass note) and
+`docs/issues/0006-mermaid-preview.md` (merged status, M5d pending).
 
 ## Evidence
 
-- Commands executed and results (all clean):
-  - `gofmt -l .` → no output
-  - `go build ./...` → ok
-  - `go vet ./...` → ok
-  - `go test -count=1 ./...` → all 9 packages ok
-  - `go test -race -count=1 ./...` → all 9 packages ok
-  - `go test -count=5 ./internal/editing ./internal/shell ./internal/markdown ./internal/projection`
-    → all ok
-  - after the #12 fix: `go test -count=1 ./...` → all 9 packages ok; focused
-    `go test ./internal/shell -run 'TestTable' -count=1` → ok
-  - final after all #13 review fixes: `gofmt -l .` clean; `go build ./...`; `go vet ./...`;
-    `go test -count=1 ./...` and `go test -race -count=1 ./...` → all 9 packages ok
-  - independent reviewer re-ran focused table/cell tests and `go vet ./...`, and approved with
-    no remaining blockers
-  - `PAPER_SCREENSHOT=1 go test ./internal/shell -run TestTableInteractionScreenshot -count=1`
-    → wrote `docs/images/table-interaction.png` (inspected: toolbar, aligned headers/cells, active
-    cell with bold `Textarea` + code rendered and no raw markers)
-- No new dependency; no MyGo pin change; `main.go` unchanged.
+Commands executed on `main` after the final merge (`14de404`), actual results:
+
+- `gofmt -l .` -> no output
+- `go build ./...` -> ok
+- `go vet ./...` -> ok
+- `go mod tidy -diff` -> no output
+- `go test -count=1 ./...` -> all 10 packages ok (root, boundary, document, editing, markdown,
+  markdowntest, mermaid, projection, recovery, shell)
+- `go test -race -count=1 ./...` -> all 10 packages ok
+- `go test -count=5 ./internal/editing ./internal/markdown ./internal/projection ./internal/shell ./internal/mermaid` -> all ok
+- `go test -short -count=1 ./...` -> all 10 packages ok
+- `go test ./internal/markdown -run '^$' -fuzz FuzzParse -fuzztime=10s` -> PASS (1,044,746 execs)
+- `go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=10s` -> PASS (554,271 execs)
+- Virtual-display smoke: `xvfb-run` and `Xvfb` are not installed, so no real-window launch was
+  attempted; the owner's live display was not touched. Real-window checks stay in M5d.
+
+Earlier branch runs in this session:
+
+- `feat/table-interaction` at `80f7408`: `gofmt -l .`, `go build ./...`, `go vet ./...`,
+  `go test -count=1 ./...` and focused `-race` on editing/markdown/projection/shell -> clean.
+- `feat/mermaid-preview` merge worktree after conflict resolution (`a44f429`): `gofmt -l .`,
+  `go build ./...`, `go vet ./...`, `go mod tidy -diff`, `go test -count=1 ./...` and
+  `go test -race -count=1 ./internal/shell ./internal/projection ./internal/mermaid ./internal/editing ./internal/markdown` -> all clean.
+
+Merge pre-checks: `git merge-tree` showed each branch merged into `main` without conflicts
+individually; merging both simultaneously conflicted in `internal/shell/shell.go` (App fields
+and `New` initializer) and in `docs/HANDOFF.md`, `docs/PROJECT_STATE.md`,
+`docs/WORK_LOCK.md`; those were resolved in the preview branch merge commit before merging to
+`main`.
 
 ## Working Tree
 
-- Branch `feat/table-interaction`; prior fixes are at `ae6d97a`; active-cell rendering and its
-  review fixes are committed with this handoff (see branch head).
-- The built `paper` binary is ignored; rebuild with `go build -o paper .` if needed.
-- M5 worktrees (`feat/mermaid-core`, `spike/mermaid-block`, `feat/mermaid-preview`) were not
-  touched.
+- `main` is clean after this docs commit; all work is local (no push, no PR).
+- Feature branches: `feat/table-interaction` (`80f7408`) and `feat/mermaid-preview`
+  (`a44f429`) are merged into `main`; `feat/mermaid-core` (`5f8be88`) is contained in
+  `feat/mermaid-preview`; `spike/mermaid-block` (`8356f88`) is deliberately unmerged.
+- Worktrees still on disk: `/home/nikki/Documents/go/paper-mermaid-core`,
+  `/home/nikki/Documents/go/paper-mermaid-preview`,
+  `/home/nikki/Documents/go/paper-mermaid-block` (clean) plus older prunable `/tmp/paper-*`
+  entries. No worktree or branch was deleted.
+- Repository note: the Git remote is named `main` (same as the branch), so commands print
+  `refname 'main' is ambiguous`; use `refs/heads/main` when needed. Local `main` includes
+  commits not yet pushed; `refs/remotes/main/main` is stale (`7d0ef57`).
+- Built `paper` binary is ignored.
 
 ## Decisions and Risks
 
-- ADR 0019 + ADR 0020: one-cell in-place editing; the active cell is a derived embedded MyGo
-  editor view with inline projection (markers hidden, bold/italic/code styled; interior reveal),
-  synced to the authoritative buffer; inactive cells render inline text; table boundary reveal
-  rule; structural edits in one buffer transaction; toolbar always visible; no hover handles or
-  drag reorder/resize.
-- MyGo `SetBlocks` drops elements on every installation, so during cell typing the editor's
-  blocks/replacements are intentionally not reinstalled; only parse/outline are rebuilt. Switching
-  cells or structural commands reinstall the block once. A buffer change from outside the field is
-  detected by comparing the tracked cell range and resyncs the field.
-- Known limits: the cell projection parses a cell in isolation, so document-level reference-link
-  definitions are not resolved while editing that cell; no drag reorder, drag resize, multi-cell
-  selection deletion, or inner table scroll; toolbar is always visible; a selection strictly
-  inside a table still reveals source as an escape hatch. The cell editor's own local undo stack
-  is bypassed in favor of the main buffer's. The main editor context menu is a local mirror of the
-  pinned MyGo `v1.0.0-beta.12` menu (`mainEditorContextMenu`) so active-cell dispatch can replace
-  it; recheck labels/commands/shortcuts on a MyGo bump.
-- Manual real-window IME check inside a table cell is still worth doing (headless Tester covers
-  keyboard/undo/click paths but not a system IME). `all-features.md` described Shift+Enter as "up";
-  it now follows the current Typora docs (line break) and the fixture text was updated.
+- M5a–M5c and the table interaction meet their automated acceptance evidence and are merged; M5d
+  real-window manual checks are still open (#10). The headless `ui.Tester` suite cannot verify a
+  system IME, a real display/GL window, OS clipboard, screen-reader output, real pointer/shield
+  or crash recovery.
+- Open manual items for M5d: Mermaid CJK/IME inside a revealed block, dark/light legibility,
+  tall-diagram clamp and narrow-window letterboxing, real pointer/click-to-source/shield and
+  scroll, Mermaid copy/paste, accessibility names; also CJK IME inside an active table cell.
+- Issue state on GitHub was not touched; #10–#13 remain open until the owner reviews/pushes and
+  chooses to close them. Push/PR/merge remain approval-gated.
 
 ## Exact Next Action
 
-Review the local commit on `feat/table-interaction`. Pushing/opening a PR/merging still needs the
-owner's explicit approval. Optionally run the real-window IME check from `docs/TESTING.md` on
-Linux/macOS/Windows.
+Run the M5d and table-cell manual rows in `docs/TESTING.md` on a real Linux/macOS/Windows
+window with `all-features.md`, starting on Linux: verify Mermaid preview/reveal/copy/CJK
+IME/theme/resize/a11y and table cell CJK IME and clipboard; record the exact results in
+`docs/TESTING.md` or #10. Then, with owner approval, push `main`, open/update the PR if wanted,
+close #10–#13 as appropriate, and optionally remove the merged worktrees/branches (keep or
+archive `spike/mermaid-block`). Do not report manual checks as passed without actually running
+them.
 
 ## Work Lock
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `feat/table-interaction` / `/home/nikki/Documents/go/paper`
+- Branch/worktree: `main` / `/home/nikki/Documents/go/paper`
 - Lock released? Yes (free)

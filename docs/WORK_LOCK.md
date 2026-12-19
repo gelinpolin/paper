@@ -5,7 +5,7 @@ Default policy: one coding agent writes to one Git working tree at a time.
 - Status: FREE
 - Owner Session / Agent: none
 - Issue: none
-- Branch: feat/table-interaction
+- Branch: main
 - Worktree path: /home/nikki/Documents/go/paper
 - Scope: none
 - Started at: -

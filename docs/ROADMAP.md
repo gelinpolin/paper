@@ -72,13 +72,15 @@ by design.
 
 ## M3 — Parser and performance
 
-Status: In Progress — correctness/fuzz and benchmarking next.
+Status: Done — correctness/fuzz and benchmarks merged in `524b889` (2026-12-14); incremental
+parsing stays deferred (ADR 0016). The M4 audit covered projection/layout caches and stale
+async results (ADR 0017).
 
 - [x] Correctness corpus and fuzz/property tests.
 - [ ] Incremental parsing with conservative fallback (deferred; ADR 0016).
-- [ ] Projection and layout cache invalidation (audit next).
+- [x] Projection and layout cache invalidation (audited in M4; no projection/layout cache, ADR 0017).
 - [x] Large-document profiling and benchmarks.
-- [ ] Stale async-result rejection (audit next).
+- [x] Stale async-result rejection (audited in M4, ADR 0017).
 
 ## M4 — Advanced features and polish
 
@@ -92,11 +94,12 @@ Status: Complete for the source-first native scope; math stays deferred and Merm
 
 ## M5 — Mermaid preview
 
-Status: In Progress — M5a (`d25d0f2`) and M5b/M5c (`e3315f3`) are implemented on
-`feat/mermaid-preview`, awaiting review; M5d's real-window manual checks remain. Tracked as
-[gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decision in ADR 0018.
+Status: In Progress — M5a–M5c merged into `main` in `14de404` (2026-12-19; includes
+`feat/mermaid-core` `5f8be88` and preview `a44f429`). M5d's real-window manual checks remain.
+Tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decision in ADR 0018.
 
-- [x] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests (`d25d0f2`).
+- [x] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests (`5f8be88`,
+      merged in `14de404`).
 - [x] M5b — `projection.Diagram`, whole-block reveal, the native preview block, the conditional
       click shield and the height clamp.
 - [x] M5c — async hash-keyed cache, one worker with coalesced queued renders and one posted

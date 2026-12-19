@@ -84,7 +84,8 @@ and Windows when changing the shell, MyGo pin or platform code.
 
 The crash-recovery kill and the real OS Ctrl+click are manual by design; both
 were checked by the owner (the #9 crash check is closed). The wider matrix stays
-manual for each platform/MyGo pin.
+manual for each platform/MyGo pin. The M5d Mermaid rows and the table-cell CJK IME
+row are the current open manual pass; record results before closing #10–#13.
 
 ## Known product limits
 
