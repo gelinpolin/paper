@@ -138,6 +138,28 @@ type Script struct {
 	Super      bool
 }
 
+// MathBlock is display TeX math drawn as a block in place of its hidden
+// source lines. Start..End spans the whole block including line endings;
+// Code is the TeX input with delimiters and container prefixes stripped.
+// Revealed means a selection touches any line of the block, so the source
+// shows below the still-visible block.
+type MathBlock struct {
+	Line        int
+	First, Last int
+	Start, End  int
+	Code        string
+	Revealed    bool
+}
+
+// MathInline is a TeX formula within a line. Start..End covers the delimiters
+// and the body; Code is the TeX body and Display reports $$ or \[ \]. The
+// shell draws it as a measured inline object while no selection touches it.
+type MathInline struct {
+	Start, End int
+	Code       string
+	Display    bool
+}
+
 // Diagram is a fenced Mermaid code block drawn as a diagram in place of its
 // hidden source. The shell owns rendering: this descriptor only says which
 // bytes the block covers, which bytes are its code and whether the source is
@@ -175,6 +197,8 @@ type Result struct {
 	Images       []Image
 	Diagrams     []Diagram
 	Scripts      []Script
+	MathBlocks   []MathBlock
+	MathInline   []MathInline
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -184,8 +208,10 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	var res Result
 	headings := make(map[int]bool)
 	tables := make(map[int]markdown.Table)
+	tableRanges := make([]markdown.Range, 0, len(doc.Tables()))
 	for _, t := range doc.Tables() {
 		tables[t.Start] = t
+		tableRanges = append(tableRanges, markdown.Range{Start: t.Start, End: t.End})
 	}
 	for _, n := range doc.Nodes() {
 		if n.Kind == markdown.Heading && !headings[n.Line] {
@@ -256,6 +282,32 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			}
 			for _, m := range n.Markers {
 				res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End})
+			}
+			continue
+		}
+		if n.Kind == markdown.MathBlock {
+			// A table cell has no formula typesetting of its own; its source
+			// stays readable and editable.
+			if overlapsAny(tableRanges, n.Start, n.End) {
+				continue
+			}
+			if mb, ok := mathBlock(doc, n, sels); ok {
+				res.MathBlocks = append(res.MathBlocks, mb)
+				if !mb.Revealed {
+					res.Replacements = append(res.Replacements, Replacement{Start: mb.Start, End: mb.End})
+				}
+			}
+			continue
+		}
+		if n.Kind == markdown.Math {
+			if overlapsAny(tableRanges, n.Start, n.End) {
+				continue
+			}
+			if !revealed(doc, n, sels, mode) {
+				res.MathInline = append(res.MathInline, MathInline{
+					Start: n.Start, End: n.End, Code: n.Code, Display: n.Display,
+				})
+				res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.End})
 			}
 			continue
 		}
@@ -379,6 +431,35 @@ func overlapsAny(ranges []markdown.Range, start, end int) bool {
 		}
 	}
 	return false
+}
+
+// mathBlock describes a display math block, and reports false when it must
+// stay source: an empty formula, an unclosed block, or a closing line at EOF
+// with no trailing newline (MyGo cannot hide an unterminated final line, and
+// appending one would rewrite the source).
+func mathBlock(doc *markdown.Doc, n markdown.Node, sels []Selection) (MathBlock, bool) {
+	if n.Open || strings.TrimSpace(n.Code) == "" {
+		return MathBlock{}, false
+	}
+	first := doc.LineOf(n.Start)
+	last := doc.LineOf(max(n.Start, n.End-1))
+	if n.End <= doc.LineEnd(last) {
+		return MathBlock{}, false
+	}
+	start := doc.LineStart(first)
+	end := min(doc.LineEnd(last)+1, len(doc.Src()))
+	if end <= start {
+		return MathBlock{}, false
+	}
+	return MathBlock{
+		Line:     first,
+		First:    first,
+		Last:     last,
+		Start:    start,
+		End:      end,
+		Code:     n.Code,
+		Revealed: linesRevealed(doc, first, last, sels),
+	}, true
 }
 
 // diagramBlock describes a Mermaid block, and reports false when the block

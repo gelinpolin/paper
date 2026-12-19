@@ -26,15 +26,15 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          out="$(gofmt -l internal/markdown internal/projection internal/editing internal/document internal/recovery internal/markdowntest internal/boundary)"
+          out="$(gofmt -l internal/markdown internal/projection internal/editing internal/document internal/recovery internal/markdowntest internal/boundary internal/math)"
           test -z "$out" || { echo "$out"; exit 1; }
       - name: vet
-        run: go vet ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary
+        run: go vet ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary ./internal/math
       - name: test
-        run: go test ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary
+        run: go test ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary ./internal/math
       - name: race
         if: runner.os == 'Linux'
-        run: go test -race ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery
+        run: go test -race ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/math
 
   ui:
     name: headless UI suite (ubuntu)
@@ -54,7 +54,7 @@ jobs:
         run: go build ./...
       - name: vet
         run: go vet ./...
-      - name: headless shell, mermaid and boundary tests
-        run: go test ./internal/shell ./internal/mermaid ./internal/boundary
+      - name: headless shell, mermaid, math and boundary tests
+        run: go test ./internal/shell ./internal/mermaid ./internal/math ./internal/boundary
       - name: race (shell and pure packages)
-        run: go test -race ./internal/shell ./internal/markdown ./internal/projection ./internal/editing ./internal/document
+        run: go test -race ./internal/shell ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/math

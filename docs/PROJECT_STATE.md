@@ -10,24 +10,26 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after math rendering technical selection on
-  `research/math-rendering`: `docs/research/MATH_RENDERING_RESEARCH.md` compares open-source
-  candidates and recommends Untie v0.5.1 core + own MyGo beta.12 adapter + STIX Two Math font,
-  with probe evidence (pure-Go build, SVG parse compatibility, cold/warm timings). No
-  production code changed; recommendation awaits owner approval. Prior work: headless UI CI
-  job, inline HTML script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll
-  (ADR 0025), Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
+- Last verified: 2026-12-20, after implementing Untie-backed native math rendering on
+  `feat/math-rendering` (ADR 0028, `docs/issues/0015-math-rendering.md`): embedded STIX Two
+  Math font with SIL OFL license, Markdown `MathBlock`/`Math` nodes, projection reveal
+  descriptors, async bounded loader and native Painter/Path display-list rendering for display
+  and inline formulas, with headless screenshots. Full gates, focused `-race`, `gofmt`,
+  `go build ./...`, `go vet ./...` and `go mod tidy -diff` are clean. Prior work: Math
+  selection research (`docs/research/MATH_RENDERING_RESEARCH.md`), headless UI CI job, inline
+  HTML script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025),
+  Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
 
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
   interaction polish; kernel completion, code highlighting, deferred cleanup batch 1, table
-  drag/scroll, image revalidation and inline HTML script baseline batches merged into local
-  `main`.** M5d real-window manual checks and later deferred batches remain; Math stays
-  deferred.
-- Active milestone: post-M5 deferred cleanup + math selection. Math research is complete and
-  awaits approval; Mermaid interaction, table drag/scroll, image revalidation, inline script
-  baseline and headless UI CI are done; M5d manual matrix and remaining deferred items below.
+  drag/scroll, image revalidation, inline HTML script baseline and Untie-backed math rendering
+  merged into local `main`.** M5d real-window manual checks and later deferred batches remain.
+- Active milestone: post-M5 deferred cleanup + math rendering. Untie display/inline math
+  rendering (ADR 0028, issue 0015), Mermaid interaction, table drag/scroll, image revalidation,
+  inline script baseline and headless UI CI are done; M5d manual matrix and remaining deferred
+  items below.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -38,8 +40,10 @@
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
   `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
   `feat/mermaid-interaction`, `feat/table-drag-scroll`, `feat/image-revalidation`,
-  `feat/inline-html-script` and `ci/headless-ui-tests`. Local only: no push, PR or remote merge.
-- Local Issues: `docs/issues/0014-headless-ui-ci.md` (done),
+  `feat/inline-html-script`, `ci/headless-ui-tests` and `feat/math-rendering` (local merge
+  hash recorded in `docs/HANDOFF.md`). Local only: no push, PR or remote merge.
+- Local Issues: `docs/issues/0015-math-rendering.md` (done),
+  `docs/issues/0014-headless-ui-ci.md` (done),
   `docs/issues/0013-inline-html-script.md` (done),
   `docs/issues/0012-image-revalidation.md` (done),
   `docs/issues/0011-table-drag-scroll.md` (done), `docs/issues/0010-mermaid-interaction.md`
@@ -58,6 +62,7 @@ internal/projection/         pure Build(doc, selections, mode) → hidden ranges
 internal/document/           open/save/edit with per-line line endings; atomic save
 internal/editing/            emphasis, copy filter, list indent/table cells, emoji shortcodes and block splitting
 internal/mermaid/            Pele 1.13 in goja behind the backend-neutral Engine (ADR 0018)
+internal/math/               Untie v0.5.1 behind the backend-neutral Engine, embedded STIX Two Math (ADR 0028)
 internal/shell/              the only package importing ui/style/editor.View
 internal/boundary/           a test that fails if that boundary is crossed
 ```
@@ -86,6 +91,11 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 8. **Mermaid preview is derived and replaceable** (ADR 0018): fenced `mermaid` blocks render through
    `internal/mermaid` (Pele 1.13 in goja) to SVG drawn natively by MyGo; source is never rewritten;
    the shell sees only the backend-neutral `Engine` contract.
+9. **Math rendering uses Untie core behind a backend-neutral boundary** (ADR 0028): display and
+   inline TeX formulas render from Untie's display list directly through MyGo `Painter`/`Path`
+   with an embedded unmodified STIX Two Math font (SIL OFL 1.1); `internal/math` is the only
+   Untie importer and exposes no MyGo types. Formula bytes remain source; table cells stay source;
+   selections reveal source; failed/loading formulas show editable source.
 
 ## Acceptance status for issue #1
 
@@ -261,8 +271,9 @@ Request changes on the coalescing proof/table endings, then Approve).
 | CI/manual | `.github/workflows/ci.yml` pure-package matrix (Ubuntu/macOS/Windows, Linux race); `docs/TESTING.md` full UI matrix and commands |
 | docs | ADR 0017 (no cache, image async, clipboard/a11y/recovery, remaining M4) |
 
-Limits: math and Mermaid stay source (no native renderer; ADR 0017); raw HTML blocks, image title
-and narrow-window clipping remain as ADR 0013/0014; the app's copy uses the LF buffer snapshot, so
+Limits at M4 time: math and Mermaid stayed source (ADR 0017); Mermaid moved to M5 and math
+landed post-M5 in ADR 0028. Raw HTML blocks, image title and narrow-window clipping remain as
+ADR 0013/0014; the app's copy uses the LF buffer snapshot, so
 CRLF/CR file copy is LF-normalized; task names repeat for identical text/state; the shell/UI suite
 is manual because a headless CI runner is not a desktop; the real Ctrl+click, IME, OS clipboard,
 crash recovery and accessibility checks remain human.
@@ -391,7 +402,7 @@ GitHub Issue not created.
 | tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
 | multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
 | standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
-| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, Mermaid clickable nodes/EOF fence, soft-wrap quote border and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025; image content revalidation/off-UI stat landed in ADR 0026; `<sup>/<sub>` baseline landed in ADR 0027; headless UI CI job landed in issue 0014) |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); raw `<details>/<div>` centering/folding, Mermaid clickable nodes/EOF fence, soft-wrap quote border and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025; image content revalidation/off-UI stat landed in ADR 0026; `<sup>/<sub>` baseline landed in ADR 0027; headless UI CI job landed in issue 0014; Untie math rendering landed in ADR 0028 / issue 0015) |
 
 ## Mermaid interaction (ADR 0024, docs/issues/0010)
 
@@ -483,40 +494,44 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 | AC-6 one undo step | done (`TestContinuationIsOneUndoStep`, `TestListCommandIsOneUndoStep`) |
 | AC-7 regression / IME | suite, build, vet, gofmt clean; IME is safe by construction — nothing of ours sees a composition key |
 
-## Math rendering selection (research, docs/research/MATH_RENDERING_RESEARCH.md)
+## Math rendering (ADR 0028, docs/issues/0015)
 
-Status: research complete on `research/math-rendering`; recommendation awaiting owner approval
-(no implementation code, no ADR accepted yet).
+Status: implemented on `feat/math-rendering` and merged into local `main` (merge commit
+recorded in `docs/HANDOFF.md`); ADR 0028 accepted, issue 0015 done, full gates and focused
+`-race` clean.
 
 | Check | Status |
 |---|---|
-| candidates compared | Untie v0.5.1, go-tex, RaTeX, okage/texmath, MathJax SVG+goja, KaTeX JS, go-latex/latex, bdf/formula |
-| recommendation | Untie v0.5.1 core behind `internal/math` engine boundary, own thin MyGo beta.12 painter adapter (Untie's `contrib/mygo` targets MyGo v0.7.4 and is not a drop-in), embedded STIX Two Math (SIL OFL 1.1); direct display-list draw preferred, SVG fallback verified |
-| probe evidence | pure-Go build (Go 1.27.3); 5 formulas rendered and parsed by MyGo beta.12 `ui.ParseSVG` with `Unsupported()==[]`; font load ~30 ms, first render ~0.2–0.6 ms, steady cached render ~29 µs; standalone probe binary 10 MB; Untie deps overlap `go-text/typesetting v0.3.5` and require minor `x/image v0.47.0` bump; `go-tex` display-list comment warns incomplete variants and has no tag |
-| integration plan | `internal/math` backend-neutral contract; markdown `MathBlock`/`Math` nodes reusing MyGo parser ExtMath; projection descriptors; display math block first, inline math after MyGo editor geometry spike; async coalesced worker + bounded caches + theme paint resolver |
-| risks | Untie pre-1.0 API pin/wrap; adapter port; inline tall formula geometry; CJK text fallback; KaTeX corner coverage; license notices |
-| next step | await owner approval of the recommendation before creating implementation issue/ADR and starting the P0 spike |
+| engine boundary | `internal/math` wraps `github.com/caelyreth/untie v0.5.1` behind `Engine`/`Request`/`Result`; no MyGo types and no MyGo imports; only `internal/math` imports Untie (`internal/boundary`) |
+| font asset | unmodified `STIXTwoMath-Regular.otf` (819 KB, SHA-256 `3a5f3f26...7518e8c`) embedded with `STIX-OFL-1.1.txt`; version key `untie@v0.5.1/stix-two-math@2.13b171`; no system fallback |
+| markdown nodes | `MathBlock`/`Math` nodes preserve full-line/delimiter ranges, stripped TeX body, open/display flags; `ExtMath`+`ExtDollarMath`; currency/escaped dollar heuristics and CJK offsets tested; table cells parse Math nodes |
+| projection | complete display blocks get a descriptor and whole-block replacement; inline formulas get descriptors and span replacements; selection reveals exact source; open/empty/EOF-no-newline blocks stay source; math inside tables is skipped by main and cell projections |
+| display shell | `editor.Block Above` first line, native display list drawn through `ui.Painter`/`ui.Path`, centered at column width, 72 DIP placeholder, previous ready height kept across edits, reveal shield, resize reflow, source fallback on error |
+| inline shell | measured `editor.Replacement` with accessible label drawn on the editor baseline only once ready; loading/failed formulas stay editable source; selection reveals source; other formulas stay rendered; insertion avoids MyGo's width-only row repaint cache limit |
+| async/cache | one lazily started worker, lazy engine/font load, coalesced per-slot queue, coalesced UI post refresh, 128-entry frame-pinned LRU keyed by version/source/mode/size/width/align, generation guard, cleanup cancel/close |
+| failure fallback | render or engine-init failure drops display block and replacements so source shows; no error card or raw renderer text |
+| evidence | `internal/math/math_test.go`, `internal/markdown/math_test.go`, `internal/projection/math_test.go`, `internal/shell/math_test.go`; screenshots `docs/images/math-rendering.png`, `docs/images/math-revealed.png`; real Untie integration test; CI includes `internal/math` |
+| limits | table-cell math stays raw source; no CJK font fallback (`\text{中文}` uses Untie visible recovery); inline tall formulas stay one row; no display height clamp; single-dollar math uses MyGo heuristics; cache bounded by entry count; worker not joined; TeX dialect only |
 
 ## Next Action
 
-Deferred cleanup batch 1, kernel completion, Mermaid interaction, table drag/scroll, image
-revalidation, inline HTML script baseline and headless UI CI are merged into local `main`; all
-automated gates pass. Math technical selection is complete in
-`docs/research/MATH_RENDERING_RESEARCH.md` and awaits owner approval. Next steps:
+Math rendering (ADR 0028, issue 0015), deferred cleanup batch 1, kernel completion, Mermaid
+interaction, table drag/scroll, image revalidation, inline HTML script baseline and headless UI
+CI are merged into local `main`; all automated gates and focused race pass. Next steps:
 
-- Owner reviews the math selection; on approval, record ADR/issue and run the P0 math spike
-  (Untie core behind `internal/math`, STIX font asset, MyGo beta.12 painter adapter, display
-  math block) before inline math.
 - Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
   EOF fence, MyGo soft-wrap quote border (upstream change), real-window manual matrix.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
-  pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
-  of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
-  in `docs/TESTING.md` or an issue comment. These cannot be verified headlessly here.
+  pointer/click shield, copy/paste, screen-reader names) plus a math manual pass (display/inline
+  rendering, source reveal, column resize/wrap, table-cell raw math, currency, light/dark,
+  CJK recovery, copy and screen-reader names) and the code/highlighting/kernel/table/HTML visual
+  checks; record results in `docs/TESTING.md` or an issue note. These cannot be verified
+  headlessly here.
 - Optionally update/close GitHub #10–#13 as appropriate (requires owner approval; no GitHub
   mutation was done by this session).
-- Later: re-check MyGo `v1.0.0` before any pin bump. Clean up merged local branches/worktrees if
-  desired.
+- Later: re-check MyGo `v1.0.0` before any pin bump; re-evaluate the replacement width repaint
+  workaround and math limits when moving to a newer MyGo. Clean up merged local
+  branches/worktrees if desired.
 ## Blockers / Unknowns
 
 - **CJK IME is verified by a human only.** No automated test can drive a system IME; the
@@ -595,7 +610,19 @@ automated gates pass. Math technical selection is complete in
   derived per-source motion state; the renderer cache is process-lifetime (64 entries / 32 MiB,
   current-frame entries pinned); Pele's Mermaid 12.1.0 target is not pixel-identical to
   Mermaid.js; closing the window cancels in-flight renders without joining them.
-- **M4 advanced limits** (by design/deferred): math stays source; raw HTML blocks source;
+- **Math limits** (ADR 0028, non-blocking): math inside table cells stays raw source; the
+  embedded STIX Two Math font has no CJK glyphs so `\text{中文}` uses Untie's visible recovery
+  diagnostics rather than a system fallback; inline tall formulas stay one editor row high
+  (baseline drawn without extra line-box height); loading inline formulas show their source
+  until the first layout lands; display blocks have no height clamp; single-dollar math uses
+  MyGo `ExtDollarMath` heuristics; math cache is bounded by entry count (128, current-frame
+  pinned) not bytes; window close cancels but does not join the worker; loading depends on an
+  editor-column width and re-renders on resize; only the TeX dialect is enabled; `$$...$$`
+  inline parses as a display-flagged inline formula; no math source-map/caret editing or
+  persistent cross-launch cache; MyGo beta.12 does not repaint a row for a Content replacement
+  width change alone, so inline objects are inserted only when ready.
+- **M4 advanced limits** (by design/deferred): raw HTML blocks source (math landed post-M5 in
+  ADR 0028);
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite
   and real-window/clipboard/IME/crash checks are manual; the Linux CI job runs the headless
   `ui.Tester` shell/mermaid/boundary suites and focused race, while real-window checks stay manual.

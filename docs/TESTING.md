@@ -34,9 +34,12 @@ go test ./internal/shell -run 'Mermaid(Inline|FullScreen|Narrow|FullScreenFit)' 
 go test ./internal/shell -run 'Image(FileChange|CacheRevalidates|Recheck|Stat|Load|Failure|Cache)' -v
 go test ./internal/markdown ./internal/projection -run 'Script|SupSub' -v
 go test ./internal/shell -run 'SupSub|TableCellSupSub' -v
+go test ./internal/math -run 'Untie|Unicode|CJK|Display|Invalid|Empty|Key' -v
+go test ./internal/markdown ./internal/projection -run 'Math|CJK' -v
+go test ./internal/shell -run 'Math|TableCellMath' -v
 go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
-PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot'
-go test -race ./internal/shell ./internal/projection ./internal/mermaid
+PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot|TestMathScreenshot'
+go test -race ./internal/shell ./internal/projection ./internal/mermaid ./internal/math
 ```
 
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
@@ -100,6 +103,23 @@ still run. Headless visual evidence is written only on request:
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMermaidScreenshot
 ```
 
+Math rendering tests cover the `internal/math` Untie wrapper (inline/display/matrix/chem,
+Unicode and CJK source, invalid-formula diagnostics, display wrapping, cache-key fields and
+closed/empty engines), Markdown math nodes (multiline/single-line `$$`, `\[...\]`, CRLF,
+open EOF, inline `$...$`/`\(...\)`/`$$...$$`, currency and escaped dollars, CJK byte ranges,
+table cells), projection descriptors (block/inline hide, selection reveal, edge cases staying
+source, table math excluded, CJK reveal), and shell behavior (display block height/placeholder/
+previous-height retention, click reveal and shield, inline measured width/label and reveal,
+loading source visibility, failure fallback for renders and engine init, coalesced queued edits
+and stale results, cache bound and engine close, resize column reflow and real Untie integration).
+The real Untie font load runs in `TestMathUntieIntegration` and the screenshot test, both skipped
+in `-short`; the fake-engine tests cover the rest. Headless visual evidence is written only on
+request:
+
+```sh
+PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
+```
+
 The shell tests use MyGo's headless `ui.Tester`; they exercise the real editor,
 projection and image loader without a window. A caught fuzz crasher is replayed
 by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
@@ -108,10 +128,10 @@ by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
 
 `.github/workflows/ci.yml` runs the pure packages
 (`markdown`, `projection`, `editing`, `document`, `recovery`, `boundary`,
-`markdowntest`) on Ubuntu, macOS and Windows, with gofmt/vet and a Linux race
+`markdowntest`, `math`) on Ubuntu, macOS and Windows, with gofmt/vet and a Linux race
 run. A Linux `ui` job additionally runs gofmt over the whole tree, `go build
-./...`, `go vet ./...`, the headless `ui.Tester` shell/mermaid/boundary suites
-(`go test ./internal/shell ./internal/mermaid ./internal/boundary`) and
+./...`, `go vet ./...`, the headless `ui.Tester` shell/mermaid/math/boundary suites
+(`go test ./internal/shell ./internal/mermaid ./internal/math ./internal/boundary`) and
 focused `-race` tests; the same commands pass locally with `DISPLAY` unset.
 Real-window rendering, OS clipboard, IME, real Ctrl/Cmd+click and
 assistive-technology checks still need a desktop and stay in the manual matrix
@@ -143,6 +163,8 @@ and Windows when changing the shell, MyGo pin or platform code.
 | Mermaid CJK/IME | put a CJK label in a diagram, edit it with the IME inside the revealed block, undo: no dropped characters and the source stays byte-identical |
 | Mermaid copy | Cmd/Ctrl+C over a whole Mermaid block copies the full fenced source (fences and any quote/list prefix); Cmd/Ctrl+Shift+C copies the selected bytes; paste into another Mermaid-aware editor renders |
 | Mermaid accessibility | VoiceOver/Narrator names the block `Mermaid <kind> diagram` (or `Mermaid diagram` while loading/error), its picture, and its buttons (`Zoom out Mermaid diagram`, `Zoom in Mermaid diagram`, `Reset Mermaid diagram zoom`, `Open Mermaid diagram full screen`; modal equivalents plus Close); neither the block nor the modal is a focus trap; Escape restores focus; the source remains ordinary editable text |
+| Math | `$$...$$` and `\[...\]` blocks render centered as native formulas with no syntax visible; move the caret into any line and the exact TeX source appears below the still-drawn formula, leave and it hides; click the hidden formula once reaches the source and pressing the revealed formula does not move the caret; narrow/wide window resize re-wraps long display formulas and centers them; inline `$...$`/`\(...\)` render on the text baseline with readable spacing and source reveal on caret entry while neighboring formulas stay drawn; unclosed/empty/EOF-no-newline blocks stay source; table-cell math stays raw `$...$` text; `$5 and $10`/escaped `\$5` stay currency text; invalid formulas fall back to editable source; light/dark switch keeps the formula colors legible (theme semantic ink, danger and placeholder); copy from a rendered block/line follows source semantics; VoiceOver/Narrator names formulas from Untie alt text (or `Math formula: …`) |
+| Math CJK/resize | put CJK near/inside math: source bytes stay unchanged and reveal works; `\text{中文}` shows Untie's visible recovery placeholder (no CJK font fallback) without corrupting the source; switch light/dark and resize while a formula is loading; a tall display formula is not clipped by a fixed block and a revealed source remains reachable |
 | recovery | kill the process with unsaved edits, reopen: the draft returns and the `.md` is unchanged; normal close saves and drops the draft; a refused save keeps it |
 | accessibility | VoiceOver/Narrator: outline tree named with levels, task names/states, image alts, find bar fields, status Outline switch |
 | narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image re-fits or clips without breaking layout; Mermaid re-fits to the narrower editor column with reachable controls; a multi-column table re-fits its default column widths and scrolls horizontally with wheel/Shift+wheel |
@@ -154,11 +176,17 @@ row are the current open manual pass; record results before closing #10–#13.
 
 ## Known product limits
 
-- Math stays source: the pinned MyGo has no math renderer. Technical selection research
-  (`docs/research/MATH_RENDERING_RESEARCH.md`) recommends Untie v0.5.1 core behind an
-  `internal/math` boundary with an embedded STIX Two Math font; no math code is merged yet.
-  Mermaid previews through `internal/mermaid` (Pele 1.13.0 in goja) as native SVG; see ADR 0018
-  and M5 below.
+- Math previews natively through `internal/math` (Untie v0.5.1, embedded unmodified STIX Two
+  Math SIL OFL 1.1; ADR 0028). Display blocks and measured inline formulas draw from Untie's
+  display list through MyGo `Painter`/`Path`; selection reveal, failure fallback to source,
+  loading inline source, column resize reflow and Unicode/CJK tests are included. Limits: math
+  inside table cells stays raw source; no CJK font fallback (`\text{中文}` uses Untie's visible
+  recovery diagnostics); tall inline formulas keep one editor row; display blocks have no height
+  clamp; single-dollar math uses MyGo `ExtDollarMath` currency heuristics; the cache is bounded
+  by entry count (128, current-frame pinned) and the worker is cancelled but not joined on close;
+  `$$...$$` in inline text parses as a display-flagged inline formula; no math source-map/caret
+  editing or persistent cross-launch cache. Mermaid previews through `internal/mermaid` (Pele
+  1.13.0 in goja) as native SVG; see ADR 0018 and M5 below.
 - A Mermaid fence whose closing fence is the file's last byte with no trailing newline stays
   source-only, because MyGo cannot hide an unterminated final line; the app never appends a newline
   to the source to make it hideable.

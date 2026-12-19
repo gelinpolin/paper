@@ -72,6 +72,13 @@ const (
 	// text and Super tells which tag paired it; the two InlineHTML tag nodes
 	// stay in the document so reveal and copy behave as before.
 	Script
+	// MathBlock is display TeX math on its own lines. Code holds the TeX
+	// source with delimiters and container prefixes stripped; Open reports a
+	// block still open at the end of the source.
+	MathBlock
+	// Math is TeX math within a line, including its delimiters in Start..End;
+	// Code holds the TeX source between them and Display reports $$ or \[ \].
+	Math
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -102,6 +109,7 @@ type Node struct {
 	Title     string  // an image's title, decoded
 	Checked   bool    // a task item's box is checked
 	Super     bool    // a Script's tag is <sup> (false for <sub>)
+	Display   bool    // an inline Math's $$ or \[ \] delimiters
 	Setext    bool    // a heading's underline is one of its Markers
 	Block     bool    // an HTMLComment covers whole lines of its own
 	Markers   []Range // the syntax to hide when the node is not being edited
@@ -140,7 +148,8 @@ type Doc struct {
 // node, so its source shows as written.
 func Parse(src string) *Doc {
 	d := &Doc{src: src, lines: lineStarts(src)}
-	p := parser.Parse(src)
+	p := parser.New(parser.Default | parser.ExtDollarMath)
+	p.Set(src)
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
 		if b.Kind != parser.Root {
@@ -156,6 +165,8 @@ func Parse(src string) *Doc {
 		case parser.Heading:
 			d.heading(p, i, b)
 			d.inlines(p, i, b)
+		case parser.MathBlock:
+			d.mathBlock(p, i, b)
 		case parser.Quote:
 			d.quote(p, i, b)
 		case parser.ThematicBreak:
@@ -398,6 +409,8 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			node = d.image(in, ins, k, end)
 		case parser.HTML:
 			node = d.inlineHTML(in, &sourceOnly)
+		case parser.Math:
+			node = d.mathInline(in)
 		case parser.LineBreak:
 			node = d.hardBreak(in, b)
 		case parser.Text:
@@ -567,6 +580,10 @@ func (k Kind) String() string {
 		return "entity"
 	case Script:
 		return "script"
+	case MathBlock:
+		return "math block"
+	case Math:
+		return "math"
 	}
 	return "unknown"
 }
