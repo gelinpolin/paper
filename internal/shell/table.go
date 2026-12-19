@@ -1093,10 +1093,7 @@ func tableCellAtOffset(t markdown.Table, row, off int) (col, start int, ok bool)
 // touching the editor's installations. It is what an edit inside a table
 // cell uses while the grid stays on screen.
 func (a *App) reparseDerived() {
-	doc := markdown.Parse(a.doc.Src())
-	a.parsed = doc
-	a.outline.Set(doc.Outline())
-	a.defsText = doc.DefinitionsText()
+	a.ensureParsed()
 }
 
 // tableTab moves to the next or previous cell, wrapping across rows. Tab on

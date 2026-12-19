@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -42,6 +43,14 @@ type Document struct {
 	path  string
 	buf   *editor.Buffer
 	saved fileState
+
+	// srcMu guards the derived source snapshot cache. The cache is keyed by
+	// the buffer's version, so selection changes and repeated reads do not
+	// allocate a new copy while an edit invalidates it at once.
+	srcMu      sync.Mutex
+	src        string
+	srcVersion uint64
+	srcValid   bool
 }
 
 // New returns a document holding src, which counts as saved.
@@ -64,9 +73,40 @@ func (d *Document) Path() string { return d.path }
 // Buffer returns the authoritative text.
 func (d *Document) Buffer() *editor.Buffer { return d.buf }
 
+// Version returns the buffer's source version. It changes on every edit and
+// reset, letting derived caches detect an unchanged source without copying it.
+func (d *Document) Version() uint64 { return d.buf.Version() }
+
 // Src returns the text as the parser reads it: lines end in "\n", whatever the
-// file's own endings are.
-func (d *Document) Src() string { return d.buf.Snapshot().String() }
+// file's own endings are. The snapshot string is cached until the buffer
+// version changes, so repeated Apply/selection frames reuse one copy.
+func (d *Document) Src() string {
+	s, _ := d.SrcVersion()
+	return s
+}
+
+// SrcVersion returns the normalized source and the buffer version it came
+// from as one atomic answer, so a derived cache cannot pair text with a newer
+// version.
+func (d *Document) SrcVersion() (string, uint64) {
+	v := d.buf.Version()
+	d.srcMu.Lock()
+	if d.srcValid && d.srcVersion == v {
+		s := d.src
+		d.srcMu.Unlock()
+		return s, v
+	}
+	d.srcMu.Unlock()
+	snap := d.buf.Snapshot()
+	s := snap.String()
+	sv := snap.Version()
+	d.srcMu.Lock()
+	if !d.srcValid || sv >= d.srcVersion {
+		d.src, d.srcVersion, d.srcValid = s, sv, true
+	}
+	d.srcMu.Unlock()
+	return s, sv
+}
 
 // Bytes returns the text as the file writes it, each line with its own ending.
 func (d *Document) Bytes() []byte {
