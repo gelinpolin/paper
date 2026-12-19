@@ -559,3 +559,33 @@ func (k Kind) String() string {
 	}
 	return "unknown"
 }
+
+// DefinitionsText returns the source lines of the document's reference
+// definitions (container quote prefixes stripped), one per line, for a
+// synthetic parse that must resolve the same references as the document.
+func (d *Doc) DefinitionsText() string {
+	if len(d.nodes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, n := range d.nodes {
+		if n.Kind != Definition {
+			continue
+		}
+		line := d.LineOf(n.Start)
+		start, end := d.LineStart(line), d.LineTextEnd(line)
+		if start < 0 || end > len(d.src) || start > end {
+			continue
+		}
+		content := start
+		if prefixes := quotePrefixes(d.src[start:end]); len(prefixes) > 0 {
+			content = start + prefixes[len(prefixes)-1].End
+		}
+		if content < start || content > end {
+			continue
+		}
+		b.WriteString(d.src[content:end])
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
