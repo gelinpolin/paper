@@ -10,21 +10,21 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after Mermaid interaction on `feat/mermaid-interaction`
-  (ADR 0024, `docs/issues/0010-mermaid-interaction.md`): responsive column fit, inline zoom/pan/
-  reset controls, Ctrl/Cmd+wheel zoom and a modal full-screen viewer with full automated gates
-  and focused race clean, merged into local `main`. Real-window manual checks remain unverified.
-  Prior batch: deferred cleanup batch 1 on `feat/deferred-items` (ADR 0023,
-  `docs/issues/0009-deferred-items.md`).
+- Last verified: 2026-12-19, after table drag/scroll work on `feat/table-drag-scroll`
+  (ADR 0025, `docs/issues/0011-table-drag-scroll.md`): row/column drag reorder, derived column
+  resize, horizontal inner scrolling and the shared editor-content-width fix with full
+  automated gates and focused race clean, merged into local `main`. Real-window manual checks
+  remain unverified. Prior batches: Mermaid interaction (ADR 0024) and deferred cleanup batch 1
+  (ADR 0023).
 
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
-  interaction polish; kernel completion, code highlighting and deferred cleanup batch 1 merged
-  into local `main`.** M5d real-window manual checks and later deferred batches remain; Math
-  stays deferred.
-- Active milestone: post-M5 deferred cleanup (Mermaid interaction done; remaining batch 2 below)
-  and M5d manual matrix; optional full-UI CI runner remains open.
+  interaction polish; kernel completion, code highlighting, deferred cleanup batch 1 and table
+  drag/scroll batch merged into local `main`.** M5d real-window manual checks and later deferred
+  batches remain; Math stays deferred.
+- Active milestone: post-M5 deferred cleanup (Mermaid interaction and table drag/scroll done;
+  remaining batch 2 below) and M5d manual matrix; optional full-UI CI runner remains open.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -33,12 +33,13 @@
   issues `docs/issues/0008-kernel-completion.md` and `docs/issues/0009-deferred-items.md` record
   local work; they were not created on GitHub.
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
-  `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items` and
-  `feat/mermaid-interaction`. Local only: no push, PR or remote merge.
-- Local Issues: `docs/issues/0010-mermaid-interaction.md` (done),
-  `docs/issues/0009-deferred-items.md` (batch 1 done),
-  `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
-  (resolved locally; not created on GitHub).
+  `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
+  `feat/mermaid-interaction` and `feat/table-drag-scroll`. Local only: no push, PR or remote
+  merge.
+- Local Issues: `docs/issues/0011-table-drag-scroll.md` (done),
+  `docs/issues/0010-mermaid-interaction.md` (done), `docs/issues/0009-deferred-items.md`
+  (batch 1 done), `docs/issues/0008-kernel-completion.md` and
+  `docs/issues/0007-code-syntax-highlighting.md` (resolved locally; not created on GitHub).
 - Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
   ignored.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
@@ -384,7 +385,7 @@ GitHub Issue not created.
 | tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
 | multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
 | standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
-| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); table drag handles/reorder-resize and horizontal inner scroll deferred; Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid clickable nodes/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024) |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid clickable nodes/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024; table drag/resize/horizontal scroll landed in ADR 0025) |
 
 ## Mermaid interaction (ADR 0024, docs/issues/0010)
 
@@ -401,6 +402,20 @@ clean, merged into local `main` as merge commit `286db30`. GitHub Issue not crea
 | accessibility | done — outer `RoleGroup` named `Mermaid <kind> diagram`, inner `RoleImage` and named `RoleButton` controls with tooltips/`KeepFocus`; modal panel labelled and image named |
 | evidence/docs | done — ADR 0024; refreshed `m5-mermaid-block/dark/revealed.png` plus `m5-mermaid-fullscreen.png`; full gates and focused `-race` clean |
 | remaining limits | clickable Mermaid nodes and EOF closing fence without trailing newline remain; inline motion map is process-lifetime UI state keyed by source; real-window visual/AT checks remain in the M5d manual matrix |
+## Table drag/scroll batch (ADR 0025, docs/issues/0011)
+
+Status: implemented on `feat/table-drag-scroll`, all gates and focused race clean, merged into
+local `main`. GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| row drag reorder | done — gutter handles (`Move row N`), vertical target by `round(dy/28)` clamped to body rows, one source transaction/undo; works while a cell is active; `TestTableRowDragReorderAndUndo`, `TestTableRowDragTallIndexAndResizeActiveCell` |
+| column drag reorder | done — header grips (`Move column N`), nearest-centre target, custom widths rotate with the column, one undo; `TestTableColumnDragReorderAndUndo`, `TestTableCustomWidthsFollowColumnMove` |
+| column resize | done — header border handles (`Resize column N`), derived widths clamped 88–1200 DIPs, live via `tableLayoutEpoch`, source/height/undo untouched, active cell ends cleanly; `TestTableColumnResizeIsDerivedAndBounded`, active-cell test |
+| narrow fit and horizontal scroll | done — default widths recompute from editor content width (gutter + min 88 DIP columns); ScrollBox uses `Overflow(ScrollBoth)` with one dual-axis `ScrollState`; wheel dx/Shift+wheel scrolls X, clamps and yields at ends; far cells remain clickable; `TestTableHorizontalScrollAndNarrowFit`, `TestTableCustomWidthOverflowScrolls`, `TestTableWindowResizeRefitsUnlessCustom` |
+| shared content width | done — `editorContentWidth` mirrors MyGo block width (editor width − TextX − 10 DIP track − 4 DIP inset) and is used by table/image/Mermaid fit; fixes the 38 DIP overshoot that produced a spurious table scrollbar |
+| docs/evidence | done — ADR 0025; refreshed `table-interaction.png` plus new `table-horizontal-scroll.png` |
+| remaining limits | widths keyed by table first line (reset on line shift/column-count change); custom widths are session-only; header drag/resize handles are omitted while that header cell is active; horizontal scrollbar is MyGo's overlay bar |
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -428,13 +443,13 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Deferred cleanup batch 1, kernel completion and Mermaid interaction are merged into local
-`main`; all automated gates pass. Next steps:
+Deferred cleanup batch 1, kernel completion, Mermaid interaction and the table drag/scroll batch
+are merged into local `main`; all automated gates pass. Next steps:
 
-- Continue deferred cleanup batch 2: Math/raw HTML details/centering/sup-sub, table drag
-  reorder/resize and horizontal inner scroll, Mermaid clickable nodes and EOF fence, image
-  content revalidation off the UI thread, MyGo soft-wrap quote border (upstream change), and
-  full-UI CI with a display/GL stack. Keep each in a bounded branch with tests/docs.
+- Continue deferred cleanup batch 2: Math/raw HTML details/centering/sup-sub, Mermaid clickable
+  nodes and EOF fence, image content revalidation off the UI thread, MyGo soft-wrap quote border
+  (upstream change), and full-UI CI with a display/GL stack. Keep each in a bounded branch with
+  tests/docs.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
   of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
@@ -491,12 +506,13 @@ Deferred cleanup batch 1, kernel completion and Mermaid interaction are merged i
   0 allocs), with full-parse fallback on every edit. Fuzz is not a conformance oracle;
   benchmarks are machine-specific; multi-line/list definitions, cached `DefinitionsText`,
   nested empty quotes and the bounded code-token LRU cache are resolved.
-- **Table interaction limits** (ADR 0019/0020/0023): drag handles for row/column reorder and
-  column resize, horizontal inner scrolling, and an in-grid range-selection keyboard mode remain
-  deferred; the toolbar is always visible (no hover-only handles); a main-editor selection
-  strictly inside a table still reveals source as the direct-editing fallback. Menu row/column
-  moves, vertical inner scrolling for tall tables, Shift+click/drag multi-cell clearing, and
-  cached `DefinitionsText` reference resolution in cells are implemented (ADR 0022/0023).
+- **Table interaction limits** (ADR 0019/0020/0023/0025): row/column drag reorder, derived
+  column resize and horizontal inner scrolling are implemented (ADR 0025); an in-grid
+  range-selection keyboard mode remains deferred; the toolbar is always visible; a main-editor
+  selection strictly inside a table still reveals source as the direct-editing fallback.
+  Custom column widths are session-only and reset on column-count changes or line shifts; drag
+  handles are omitted on the active header cell. Menu row/column moves, vertical inner scrolling,
+  Shift+click/drag multi-cell clearing and cached `DefinitionsText` resolution are implemented.
 - **Code syntax highlighting limits** (ADR 0021/0022): languages come from MyGo `ui/syntax`
   (case-insensitive names/aliases); unknown, empty, Mermaid, indented and padded-tab blocks stay
   plain monospace. Tokenization is synchronous on first build per changed block; a per-App

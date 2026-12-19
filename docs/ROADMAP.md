@@ -81,6 +81,9 @@ documented kernel limits and polish items.
 - [x] Deferred cleanup batch 1: source snapshot/parse reuse for unchanged source, table row/
       column moves, tall-table inner scrolling, multi-cell selection deletion and standalone
       raw HTML `<img>` blocks (ADR 0023, `docs/issues/0009-deferred-items.md`).
+- [x] Table drag/scroll batch: row/column drag reorder (one undo), derived column resize,
+      horizontal inner scrolling with wheel/Shift+wheel, and shared editor-content-width fit
+      (ADR 0025, `docs/issues/0011-table-drag-scroll.md`).
 
 ## M3 — Parser and performance
 

@@ -166,9 +166,17 @@ type App struct {
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
 	hoverCellSet bool
-	// tableScroll remembers each tall table's inner scroll offset across
-	// Apply frames, keyed by the table's first line.
+	// tableScroll remembers each table's inner scroll offset across Apply
+	// frames, keyed by the table's first line; it tracks both vertical
+	// (tall tables) and horizontal (wide tables) scrolling.
 	tableScroll map[int]*ui.ScrollState
+	// tableWidths holds each table's derived column layout by first line.
+	// Custom widths are UI state only; the Markdown table has no width
+	// syntax and its bytes never change when a column is resized.
+	tableWidths      map[int]*tableColumnLayout
+	tableLayoutEpoch *ui.Signal[uint64]
+	// tableDrag is the active row/column reorder or column resize gesture.
+	tableDrag tableDragState
 	// tableSel is a multi-cell table selection while no cell is being edited;
 	// tablePress/tableGesture track a pointer press that may become a drag.
 	tableSel          *tableSelection
@@ -199,6 +207,8 @@ func New(doc *document.Document) *App {
 		diagramFullOpen:    ui.NewSignal(false),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
+		tableWidths:        make(map[int]*tableColumnLayout),
+		tableLayoutEpoch:   ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		outlineVisible: ui.NewSignal(false),
