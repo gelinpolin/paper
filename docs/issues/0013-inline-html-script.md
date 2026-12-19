@@ -1,7 +1,8 @@
 # Inline HTML sup/sub baseline rendering
 
-- Status: **Done — implemented, tested and merged into local `main` (2026-12-19, branch
-  `feat/inline-html-script`).** GitHub Issue not created (no owner approval for GitHub mutation).
+- Status: **Done — implemented, tested and merged into local `main` as merge commit `7f03c2b`
+  (2026-12-19, feature commit `235a075` on `feat/inline-html-script`).** GitHub Issue not created
+  (no owner approval for GitHub mutation).
 - Milestone: post-M5 deferred cleanup batch 2
 - Type: Feature
 - Decision: ADR 0027

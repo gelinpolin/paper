@@ -435,8 +435,8 @@ clean, merged into local `main` as merge commit `453c8fa`. GitHub Issue not crea
 | docs/limits | done — ADR 0026; request-driven rechecks mean an idle window does not poll and rewrites are observed on the next request after cooldown; large visible images are re-read/hashed periodically on the worker; data URLs never recheck |
 ## Inline HTML script baseline batch (ADR 0027, docs/issues/0013)
 
-Status: implemented on `feat/inline-html-script`, all gates and focused race clean, merged
-into local `main`. GitHub Issue not created.
+Status: implemented on `feat/inline-html-script` (commit `235a075`), all gates and focused race
+clean, merged into local `main` as merge commit `7f03c2b`. GitHub Issue not created.
 
 | Check | Status |
 |---|---|
