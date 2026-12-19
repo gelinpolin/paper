@@ -5,7 +5,7 @@ Default policy: one coding agent writes to one Git working tree at a time.
 - Status: FREE
 - Owner Session / Agent: none
 - Issue: none
-- Branch: main
+- Branch: feat/code-syntax-highlighting
 - Worktree path: /home/nikki/Documents/go/paper
 - Scope: none
 - Started at: -

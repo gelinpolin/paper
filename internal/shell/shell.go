@@ -77,6 +77,9 @@ type App struct {
 	// thread, so they need no lock.
 	parsed *markdown.Doc
 	runs   [][]projection.Run
+	// codeTokens holds, per source line, the syntax tokens of a fenced code
+	// block whose language MyGo's tokenizers know; nil lines keep runs.
+	codeTokens [][]editor.Token
 
 	// onSaved runs after a successful save, for the recovery copy to discard.
 	onSaved func()
@@ -620,6 +623,7 @@ func (a *App) Apply() {
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	a.runs = lineRuns(doc, res.Runs)
+	a.codeTokens = codeLineTokens(doc)
 }
 
 // lineRuns splits runs that cross a line into per-line runs, relative to the
@@ -874,7 +878,29 @@ func (f *faces) Edit(editor.Snapshot, editor.Snapshot, []editor.Change) {}
 func (f *faces) Highlight(int, time.Duration) bool { return true }
 
 func (f *faces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, bool) {
-	if i < 0 || i >= len(f.a.runs) {
+	if i < 0 {
+		return dst[:0], true
+	}
+	if i < len(f.a.codeTokens) && f.a.codeTokens[i] != nil {
+		// Clamp to the text the editor asks about: if the frame read
+		// old derived tokens for a line that just changed, they must not
+		// run past the line or leave its tail unstyled.
+		dst = dst[:0]
+		at := 0
+		for _, tk := range f.a.codeTokens[i] {
+			end := min(tk.End, len(text))
+			if end <= at {
+				continue
+			}
+			dst = append(dst, editor.Token{End: end, Kind: tk.Kind})
+			at = end
+		}
+		if at < len(text) {
+			dst = append(dst, editor.Token{End: len(text), Kind: editor.TokenText})
+		}
+		return dst, true
+	}
+	if i >= len(f.a.runs) {
 		return dst[:0], true
 	}
 	return tokenRuns(dst[:0], text, f.a.runs[i]), true

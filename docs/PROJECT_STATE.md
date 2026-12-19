@@ -10,10 +10,12 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after the table-interaction and Mermaid preview branches were
-  reviewed and merged into `main` (`05f1e5b` and `14de404`). M5a–M5c are on `main`; M5d's
-  real-window manual matrix remains. Full `go test ./...`, `go test -race ./...` and the
-  five-package repeated run are clean.
+- Last verified: 2026-12-19, after fenced-code syntax highlighting was implemented on
+  `feat/code-syntax-highlighting`, independently reviewed with requested documentation/coverage
+  fixes addressed and final verifier approval (ADR 0021,
+  `docs/issues/0007-code-syntax-highlighting.md`). `main`
+  remains at `aa65726` (table interaction and M5a–M5c merged); M5d's real-window manual matrix
+  remains. Full `go test ./...`, `go test -race ./...` and the 1 MB code benchmark were run.
 
 ## Current Status
 
@@ -30,14 +32,18 @@
   [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown) remain open in
   the tracker; their code is merged locally. No GitHub mutation was made by this session.
   #1, #2 and #9 are closed; every earlier issue is closed.
-- Active branch: `main` at `14de404`. `feat/table-interaction` (`80f7408`) merged via
-  `05f1e5b`; `feat/mermaid-preview` (`a44f429`) merged via `14de404` and contains
-  `feat/mermaid-core` (`5f8be88`). `spike/mermaid-block` remains an unmerged spike branch.
-  Merge commits are local only: no push, PR or remote merge.
-- Working tree: clean on `main`; the merge commits contain the table interaction and M5 changes,
-  docs updates are committed separately. The built `paper` binary is ignored.
-- Current work owner: none; `docs/WORK_LOCK.md` is free. M5 worktrees remain on disk and were
-  not modified after their commits.
+- Branches: `main` at `aa65726` contains `feat/table-interaction` (`05f1e5b`) and
+  `feat/mermaid-preview` (`14de404`, including `feat/mermaid-core` `5f8be88`).
+  `spike/mermaid-block` remains an unmerged spike branch. Active feature branch
+  `feat/code-syntax-highlighting` (from `aa65726`, docs `227ae01`, feature `3b3cf69`) adds
+  fenced-code syntax highlighting and awaits final review/merge. Local only: no push, PR or
+  remote merge.
+- Local Issue: `docs/issues/0007-code-syntax-highlighting.md` tracks syntax highlighting; it has
+  not been created on GitHub. GitHub issues #10–#13 remain open in the tracker (no mutation).
+- Working tree: clean on `feat/code-syntax-highlighting` after commits; `main` is unchanged.
+  The built `paper` binary is ignored.
+- Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free. M5 worktrees remain
+  on disk and were not modified after their commits.
 
 ## What exists
 
@@ -322,6 +328,30 @@ Status: implemented on `feat/table-interaction`; ADR 0019, active-cell editor in
 | indented code untouched, no Markdown inside a fence | done |
 | screenshot | `docs/images/m2a-code-block.png` |
 
+## Code syntax highlighting (ADR 0021, docs/issues/0007)
+
+Status: implemented on `feat/code-syntax-highlighting`; independent verifier review requested
+changes, which were addressed, then approved; merge remains. GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| Node.CodeLines source offsets without copying code bytes | done (`TestCodeLinesOffsets`, `TestCodeLinesPaddedTabFallback`) |
+| shell tokenizes known fence languages via MyGo syntax; aliases/case/info first word | done (`TestCodeTokenKinds`, `TestCodeHighlightLanguageChoice`) |
+| container prefixes, CJK/emoji byte offsets, blank-line override | done (`TestCodeHighlightContainersAndCJK`, `TestCodeHighlightBlankLineOverride`) |
+| multi-line tokenizer state, open fences, separate blocks | done (`TestCodeHighlightMultiLineState`, `TestCodeHighlightOpenFence`) |
+| malformed UTF-8, NULs, long lines, bad language bytes | done (`TestCodeHighlightMalformedInput`) |
+| CRLF/CR normalized snapshot with exact bytes kept | done (`TestCodeHighlightNormalizedLineEndings`, `TestCodeSyntaxHighlightKeepsExactBytes`) |
+| theme-colored render, language edit/undo, reveal colors | done (`TestCodeSyntaxHighlightRendersColors`, `TestCodeSyntaxHighlightFollowsEditAndUndo`, `TestCodeSyntaxHighlightVisibleWhileRevealed`) |
+| unknown/empty/Mermaid/indented/padded-tab stay plain | done (`TestCodeHighlightLanguageChoice`, `TestCodeHighlightPaddedTabStaysPlain`) |
+| fixture corpus and fence lines stay uncolored | done (`TestCodeHighlightCorpus`) |
+| screenshot / benchmark | `docs/images/code-syntax-highlighting.png`; `BenchmarkCodeLineTokens1MB`: 26.5 ms, 13.87 MB, 68,393 allocs per 1 MB Go code (Ryzen 5 5600) |
+
+Limits: tokenization runs synchronously in `Apply` (including caret/selection `Apply`) with no
+persistent cache; unknown/indented/padded-tab blocks stay monospace plain; Mermaid keeps its
+preview; token colors are MyGo's default editor-theme `TokenKind` colors only (no custom
+themes/backgrounds or languages outside MyGo's `ui/syntax`); manual real-window light/dark
+visual check remains optional.
+
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -349,10 +379,13 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-The table-interaction and Mermaid preview branches are merged into local `main`; issues
-#10–#13 await owner review/closure on GitHub (no push or GitHub mutation was done). The next
-step is M5d and the remaining `docs/TESTING.md` manual matrix:
+The table-interaction and Mermaid preview branches are merged into local `main`;
+`feat/code-syntax-highlighting` is implemented and awaiting final review/merge. Issues #10–#13
+await owner review/closure on GitHub (no push or GitHub mutation was done). Next steps:
 
+- Review and merge `feat/code-syntax-highlighting` into `main` (owner approval), then optionally
+  run a real-window light/dark visual check of code colors; GitHub Issue for code highlighting
+  still needs owner approval if it should be created.
 - Run the M5d real-window checks on Linux, macOS and Windows: Mermaid CJK/IME inside the revealed
   block, dark/light theme legibility, tall-diagram clamp and narrow-window letterboxing, real
   pointer/click-shield and scroll behavior, Mermaid copy/paste, and the screen-reader names;
@@ -410,6 +443,12 @@ step is M5d and the remaining `docs/TESTING.md` manual matrix:
   no drag reorder/resize, multi-cell selection deletion, or inner scrolling; the toolbar is
   always visible rather than hover-only; a main-editor selection strictly inside a table still
   reveals source as the direct-editing fallback.
+- **Code syntax highlighting limits** (ADR 0021): languages come from MyGo `ui/syntax`
+  (case-insensitive names/aliases); unknown, empty, Mermaid, indented and padded-tab blocks stay
+  plain monospace. Tokenization runs synchronously in `Apply` (~26.5 ms / 13.87 MB / 68,393
+  allocs for a 1 MB Go block on Ryzen 5 5600) with no persistent cache or incremental reuse, so
+  caret/selection Apply and large code blocks pay it again. Colors are MyGo's default editor
+  theme token colors; no code block background or custom theme.
 - **M5 Mermaid limits** (ADR 0018): a fence whose closing fence is the file's last byte with no
   trailing newline stays source-only; no zoom/pan/full-screen or clickable nodes; wide diagrams
   letterbox in narrow windows and tall diagrams clamp to 55% of the viewport; the renderer cache

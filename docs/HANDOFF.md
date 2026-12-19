@@ -6,50 +6,57 @@
 ## Session
 
 - Date/time: 2026-12-19 (Asia/Shanghai)
-- Agent role: lead (review, integration and docs) on owner request: review the feature branches,
-  merge them into `main` in the recommended order, then finish the docs and continue autonomously
+- Agent role: lead following the repository's team workflow — Issue Manager draft, Architect
+  design/ADR, Developer implementation and tests, independent verifier review and fix pass
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `main` (merge commits `05f1e5b` and `14de404`, plus this docs commit)
-- Related Issues / PR: [#10](https://github.com/gelinpolin/paper/issues/10),
-  [#11](https://github.com/gelinpolin/paper/issues/11),
-  [#12](https://github.com/gelinpolin/paper/issues/12),
-  [#13](https://github.com/gelinpolin/paper/issues/13); no PR, no push, no remote merge and no
-  GitHub issue mutation
+- Branch: `feat/code-syntax-highlighting` (from `main` at `aa65726`)
+- Related Issue / PR: `docs/issues/0007-code-syntax-highlighting.md` (local working issue;
+  GitHub Issue not created — needs owner approval); ADR 0021; related closed issue #7; no PR
 
 ## Outcome
 
-The owner discarded the uncommitted `all-features.md` working-tree change before this session;
-the tree was verified clean first. Both feature branches were reviewed against source integrity,
-coordinates, editor behavior, tests and the accepted ADRs. No blocking defect was found, and the
-pre-merge tests on each branch passed.
+Fenced code blocks now show syntax highlighting through the pinned MyGo `ui/syntax` line
+tokenizers and the editor's default theme token colors. Markdown source remains the sole
+authoritative document; highlighting is derived state recomputed from the parse and never writes
+source bytes.
 
-The recommended merge order was executed locally:
-
-1. `feat/table-interaction` (`80f7408`) merged into `main` via `05f1e5b`. This lands
-   Typora-like in-place table editing, the embedded projected active cell (ADR 0019/0020),
-   `internal/editing/table.go`, `internal/shell/table.go` and the regression tests for
-   #11/#12/#13.
-2. Updated `main` merged into `feat/mermaid-preview` via `a44f429`. Conflicts were resolved:
-   `internal/shell/shell.go` now carries both the Mermaid loader/diagram-height fields and the
-   table cell fields/initializers; the conflicting state documents took `main`'s side during the
-   merge and were rewritten afterwards. The combined tree passed build, vet, tidy, tests and
-   focused race tests.
-3. `feat/mermaid-preview` (`a44f429`) merged into `main` via `14de404`. This brings M5a–M5c:
-   `internal/mermaid` (Pele 1.13.0 in goja, `feat/mermaid-core` `5f8be88` is contained in its
-   history), `projection.Diagram`, the native SVG block, async cache/stale guard, theme and
-   copy handling, ADR 0018 and the M5 screenshots/tests. `spike/mermaid-block` remains unmerged.
-
-Review note: a suspected CRLF edge for deleting the last table row/table was tested and cleared
-through the real `document.Replace`/buffer line-ending path; the temporary probe test was
-removed. No production code was changed by this session.
-
-Documentation updated in this session: `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`,
-`docs/HANDOFF.md`, `docs/WORK_LOCK.md` (free), `docs/TESTING.md` (open manual-pass note) and
-`docs/issues/0006-mermaid-preview.md` (merged status, M5d pending).
+- `internal/markdown/markdown.go` adds `Node.CodeLines` and `internal/markdown/code.go`
+  records one source byte offset per fenced content line from the parser's `LineCount`/`Line`
+  segments (container prefixes and fence indentation stripped) without copying code bytes. A
+  block whose parser lines cannot map byte-for-byte (partly consumed tab padding) leaves the
+  offsets nil and stays plain.
+- `internal/shell/highlight.go` (`codeLineTokens`) resolves each fenced block's `Lang` through
+  `editor.LanguageNamed` (case-insensitive names/aliases), explicitly skips Mermaid, empty and
+  unknown languages, carries MyGo tokenizer state across content lines, shifts token ends by the
+  hidden container prefix into source-line byte offsets, covers the whole line and keeps fence
+  lines unoverridden.
+- `internal/shell/shell.go`: `App` stores derived `codeTokens` from the same parse in
+  `Apply`; `faces.Tokens` prefers code tokens, clamps their ends to the requested line text and
+  fills any tail as plain before falling back to `tokenRuns`. Code lines keep their monospace
+  `LineStyle`; token colors come from MyGo's `DefaultTheme` light/dark palettes. No new
+  dependency, no new MyGo import outside the shell boundary, no source writes.
+- Tests: `internal/markdown/code_lines_test.go` (offset mapping for plain/tilde/quote/list/
+  quote+list/blank/open fences, info string first word, padded-tab fallback);
+  `internal/shell/highlight_internal_test.go` (Go/Rust/Python/JS/TS/JSON/HTML/CSS/SQL/YAML/TOML/
+  Bash token kinds, aliases/case/unknown/Mermaid/indented/fence lines, multi-line state,
+  container prefixes and CJK/emoji byte offsets, blank-line override, open fence, malformed
+  UTF-8/NUL/long lines, CRLF/CR normalized snapshots with exact bytes, padded-tab fallback and
+  full fixture corpus); `internal/shell/highlight_test.go` (headless render color pixels vs
+  unknown language, language-change edit and undo restoring pixels/source, exact bytes for
+  Go/quote/list/CRLF, colors while revealed, gated screenshot);
+  `internal/shell/highlight_bench_test.go` (`BenchmarkCodeLineTokens1MB`); screenshot
+  `docs/images/code-syntax-highlighting.png`.
+- Independent verifier review found no blocking code defect; requested documentation/performance
+  records and noted hardening/test gaps. All were addressed and the verifier's re-review on HEAD
+  `dc05d1d` returned **Approve**: token-end clamping in
+  `faces.Tokens`, explicit Mermaid skip, dead nil branch removed, plus the missing edge tests,
+  benchmark and state/issue/ADR/ROADMAP/TESTING docs.
+- Docs concluded: ADR 0021, `docs/issues/0007-code-syntax-highlighting.md` (ACs marked done),
+  `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/TESTING.md`, this handoff, freed work lock.
 
 ## Evidence
 
-Commands executed on `main` after the final merge (`14de404`), actual results:
+Commands executed on `feat/code-syntax-highlighting` after the review fixes:
 
 - `gofmt -l .` -> no output
 - `go build ./...` -> ok
@@ -58,67 +65,49 @@ Commands executed on `main` after the final merge (`14de404`), actual results:
 - `go test -count=1 ./...` -> all 10 packages ok (root, boundary, document, editing, markdown,
   markdowntest, mermaid, projection, recovery, shell)
 - `go test -race -count=1 ./...` -> all 10 packages ok
-- `go test -count=5 ./internal/editing ./internal/markdown ./internal/projection ./internal/shell ./internal/mermaid` -> all ok
-- `go test -short -count=1 ./...` -> all 10 packages ok
-- `go test ./internal/markdown -run '^$' -fuzz FuzzParse -fuzztime=10s` -> PASS (1,044,746 execs)
-- `go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=10s` -> PASS (554,271 execs)
-- Virtual-display smoke: `xvfb-run` and `Xvfb` are not installed, so no real-window launch was
-  attempted; the owner's live display was not touched. Real-window checks stay in M5d.
-
-Earlier branch runs in this session:
-
-- `feat/table-interaction` at `80f7408`: `gofmt -l .`, `go build ./...`, `go vet ./...`,
-  `go test -count=1 ./...` and focused `-race` on editing/markdown/projection/shell -> clean.
-- `feat/mermaid-preview` merge worktree after conflict resolution (`a44f429`): `gofmt -l .`,
-  `go build ./...`, `go vet ./...`, `go mod tidy -diff`, `go test -count=1 ./...` and
-  `go test -race -count=1 ./internal/shell ./internal/projection ./internal/mermaid ./internal/editing ./internal/markdown` -> all clean.
-
-Merge pre-checks: `git merge-tree` showed each branch merged into `main` without conflicts
-individually; merging both simultaneously conflicted in `internal/shell/shell.go` (App fields
-and `New` initializer) and in `docs/HANDOFF.md`, `docs/PROJECT_STATE.md`,
-`docs/WORK_LOCK.md`; those were resolved in the preview branch merge commit before merging to
-`main`.
+- `go test -count=5 ./internal/markdown ./internal/shell -run 'TestCodeLines|TestCodeHighlight|TestCodeTokenKinds'` -> both ok
+- `go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem -benchtime=3x`
+  -> AMD Ryzen 5 5600: `26151531 ns/op`, `13874293 B/op`, `68398 allocs/op`
+- `PAPER_SCREENSHOT=1 go test ./internal/shell -run TestCodeSyntaxHighlightScreenshot -v` ->
+  PASS; wrote `docs/images/code-syntax-highlighting.png` (900x700 RGB PNG, ~37 KB)
+- GitHub duplicate search (read-only): `gh issue list --repo gelinpolin/paper --state all` and
+  `gh pr list --state all` found no existing code-highlighting issue/PR; label `enhancement`
+  exists. No GitHub issue, push, PR or remote mutation was made.
+- Manual real-window light/dark visual check was NOT performed; headless render tests cover
+  colored pixels only.
 
 ## Working Tree
 
-- `main` is clean after this docs commit; all work is local (no push, no PR).
-- Feature branches: `feat/table-interaction` (`80f7408`) and `feat/mermaid-preview`
-  (`a44f429`) are merged into `main`; `feat/mermaid-core` (`5f8be88`) is contained in
-  `feat/mermaid-preview`; `spike/mermaid-block` (`8356f88`) is deliberately unmerged.
-- Worktrees still on disk: `/home/nikki/Documents/go/paper-mermaid-core`,
-  `/home/nikki/Documents/go/paper-mermaid-preview`,
-  `/home/nikki/Documents/go/paper-mermaid-block` (clean) plus older prunable `/tmp/paper-*`
-  entries. No worktree or branch was deleted.
-- Repository note: the Git remote is named `main` (same as the branch), so commands print
-  `refname 'main' is ambiguous`; use `refs/heads/main` when needed. Local `main` includes
-  commits not yet pushed; `refs/remotes/main/main` is stale (`7d0ef57`).
-- Built `paper` binary is ignored.
+- Branch `feat/code-syntax-highlighting`; commits: `227ae01` (issue draft + ADR 0021 + lock),
+  `3b3cf69` (feature, tests, benchmark, screenshot), plus this docs commit. Tree clean after
+  the docs commit; `main` stays at `aa65726`; nothing pushed or merged.
+- Earlier branches/worktrees from the table/M5 integration remain untouched.
 
 ## Decisions and Risks
 
-- M5a–M5c and the table interaction meet their automated acceptance evidence and are merged; M5d
-  real-window manual checks are still open (#10). The headless `ui.Tester` suite cannot verify a
-  system IME, a real display/GL window, OS clipboard, screen-reader output, real pointer/shield
-  or crash recovery.
-- Open manual items for M5d: Mermaid CJK/IME inside a revealed block, dark/light legibility,
-  tall-diagram clamp and narrow-window letterboxing, real pointer/click-to-source/shield and
-  scroll, Mermaid copy/paste, accessibility names; also CJK IME inside an active table cell.
-- Issue state on GitHub was not touched; #10–#13 remain open until the owner reviews/pushes and
-  chooses to close them. Push/PR/merge remain approval-gated.
+- ADR 0021: reuse MyGo `ui/syntax` through `editor` in the shell, `Node.CodeLines` offsets in
+  markdown, existing `faces` token pipeline, no new dependency and no duplicated code text in
+  nodes. Unknown/empty/Mermaid/indented/padded-tab blocks stay plain monospace; token colors are
+  limited to MyGo's default editor theme `TokenKind` palette; no custom themes, code block
+  backgrounds or non-MyGo languages.
+- Performance limit recorded in ADR 0021/PROJECT_STATE: tokenization is synchronous in `Apply`
+  for every recognized code block (including selection/caret `Apply`) with no persistent cache;
+  ~26 ms / 13.9 MB allocations / 68k allocs for ~1 MB of Go code in one fence on this machine.
+  Ordinary code blocks are proportionally cheaper; revisit with caching/incremental work if
+  large-code editing latency matters.
+- Manual real-window light/dark visual verification remains optional/pending; real-window M5d
+  matrix from the previous session is still open.
 
 ## Exact Next Action
 
-Run the M5d and table-cell manual rows in `docs/TESTING.md` on a real Linux/macOS/Windows
-window with `all-features.md`, starting on Linux: verify Mermaid preview/reveal/copy/CJK
-IME/theme/resize/a11y and table cell CJK IME and clipboard; record the exact results in
-`docs/TESTING.md` or #10. Then, with owner approval, push `main`, open/update the PR if wanted,
-close #10–#13 as appropriate, and optionally remove the merged worktrees/branches (keep or
-archive `spike/mermaid-block`). Do not report manual checks as passed without actually running
-them.
+The independent review returned Approve; after the owner's approval merge the commits on
+`feat/code-syntax-highlighting` (ADR 0021 accepted + issue 0007) into `main`, run an optional real-window
+light/dark visual check, and only create the GitHub Issue if approved. The M5d manual matrix
+(including CJK IME and real-window checks) remains open for `main`.
 
 ## Work Lock
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `main` / `/home/nikki/Documents/go/paper`
+- Branch/worktree: `feat/code-syntax-highlighting` / `/home/nikki/Documents/go/paper`
 - Lock released? Yes (free)
