@@ -572,20 +572,23 @@ func (d *Doc) DefinitionsText() string {
 		if n.Kind != Definition {
 			continue
 		}
-		line := d.LineOf(n.Start)
-		start, end := d.LineStart(line), d.LineTextEnd(line)
-		if start < 0 || end > len(d.src) || start > end {
-			continue
+		first := d.LineOf(n.Start)
+		last := d.LineOf(max(n.Start, n.End-1))
+		for line := first; line <= last; line++ {
+			start, end := d.LineStart(line), d.LineTextEnd(line)
+			if start < 0 || end > len(d.src) || start > end {
+				continue
+			}
+			content := start
+			if prefixes := quotePrefixes(d.src[start:end]); len(prefixes) > 0 {
+				content = start + prefixes[len(prefixes)-1].End
+			}
+			if content < start || content > end {
+				continue
+			}
+			b.WriteString(d.src[content:end])
+			b.WriteByte('\n')
 		}
-		content := start
-		if prefixes := quotePrefixes(d.src[start:end]); len(prefixes) > 0 {
-			content = start + prefixes[len(prefixes)-1].End
-		}
-		if content < start || content > end {
-			continue
-		}
-		b.WriteString(d.src[content:end])
-		b.WriteByte('\n')
 	}
 	return b.String()
 }
