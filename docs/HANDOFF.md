@@ -5,7 +5,7 @@
 - Date/time: 2026-12-20 (Asia/Shanghai)
 - Agent role: implementation lead following the repository's team workflow
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branch: `feat/math-rendering` (ready for local `main` merge; merge hash recorded below after merge)
+- Branch: `feat/math-rendering` (feature commit `2e19922`), merged into local `main` as merge commit `2e0a8d4`
 - Related Issue / PR: local `docs/issues/0015-math-rendering.md`; no GitHub Issue or mutation
 
 ## Outcome
@@ -65,10 +65,10 @@ Documentation updated: ADR 0028, `docs/issues/0015-math-rendering.md`, `docs/PRO
 
 ## Working Tree
 
-- Branch `feat/math-rendering`: implementation and docs committed, locally merged into
-  `main` with `--no-ff` (merge hash recorded in the follow-up docs commit); no push, PR or
-  GitHub issue mutation.
-- `docs/WORK_LOCK.md` released to FREE after the local merge.
+- Branch `feat/math-rendering`: implementation and docs committed as `2e19922`, locally
+  merged into `main` with `--no-ff` as merge commit `2e0a8d4`; the follow-up docs commit
+  records this state. No push, PR or GitHub issue mutation.
+- `docs/WORK_LOCK.md` released to FREE after the local merge; working tree clean on `main`.
 
 ## Decisions and Risks
 
@@ -85,11 +85,12 @@ Documentation updated: ADR 0028, `docs/issues/0015-math-rendering.md`, `docs/PRO
 
 ## Exact Next Action
 
-Verify the local `main` merge commit and clean tree (see follow-up docs commit), then continue
-with the remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable
-nodes/EOF fence, MyGo soft-wrap quote border (upstream), and the real-window manual test matrix
-including math. Re-check MyGo `v1.0.0` before any pin bump and revisit the inline replacement
-width repaint workaround then. GitHub #10–#13 remain untouched.
+Local `main` contains math merge `2e0a8d4` (feature `2e19922`) and this docs record; the
+working tree is clean and the lock is FREE. Continue with the remaining deferred items: raw HTML
+details/div centering/folding, Mermaid clickable nodes/EOF fence, MyGo soft-wrap quote border
+(upstream), and the real-window manual test matrix including math. Re-check MyGo `v1.0.0`
+before any pin bump and revisit the inline replacement width repaint workaround then. GitHub
+#10–#13 remain untouched.
 
 ## Work Lock
 

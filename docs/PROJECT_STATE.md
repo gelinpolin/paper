@@ -40,8 +40,8 @@
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
   `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
   `feat/mermaid-interaction`, `feat/table-drag-scroll`, `feat/image-revalidation`,
-  `feat/inline-html-script`, `ci/headless-ui-tests` and `feat/math-rendering` (local merge
-  hash recorded in `docs/HANDOFF.md`). Local only: no push, PR or remote merge.
+  `feat/inline-html-script`, `ci/headless-ui-tests` and `feat/math-rendering` (merged in
+  `2e0a8d4`; feature commit `2e19922`). Local only: no push, PR or remote merge.
 - Local Issues: `docs/issues/0015-math-rendering.md` (done),
   `docs/issues/0014-headless-ui-ci.md` (done),
   `docs/issues/0013-inline-html-script.md` (done),
@@ -496,9 +496,9 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Math rendering (ADR 0028, docs/issues/0015)
 
-Status: implemented on `feat/math-rendering` and merged into local `main` (merge commit
-recorded in `docs/HANDOFF.md`); ADR 0028 accepted, issue 0015 done, full gates and focused
-`-race` clean.
+Status: implemented on `feat/math-rendering` (feature commit `2e19922`) and merged into
+local `main` as merge commit `2e0a8d4`; ADR 0028 accepted, issue 0015 done, full gates and
+focused `-race` clean.
 
 | Check | Status |
 |---|---|

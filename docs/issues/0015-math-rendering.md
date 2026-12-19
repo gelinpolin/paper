@@ -1,8 +1,8 @@
 # Native math rendering with Untie
 
-- Status: **Done — implemented on `feat/math-rendering`; merged into local `main` as merge
-  commit recorded in `docs/PROJECT_STATE.md` and `docs/HANDOFF.md` (2026-12-20).** GitHub Issue
-  not created (no owner approval for GitHub mutation).
+- Status: **Done — implemented on `feat/math-rendering` (feature commit `2e19922`),
+  merged into local `main` as merge commit `2e0a8d4` (2026-12-20).** GitHub Issue not created
+  (no owner approval for GitHub mutation).
 - Milestone: post-M5 / M4 advanced math extension
 - Type: feature
 - Related: ADR 0028, ADR 0017, ADR 0018, ADR 0027,
