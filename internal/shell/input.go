@@ -113,6 +113,20 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			case ui.Shift:
 				return a.indentList(-1)
 			}
+		case ui.KeyEnter:
+			if ev.Mods == ui.Cmd && a.cell == nil && len(a.st.Selections()) == 1 {
+				doc := markdown.Parse(a.doc.Src())
+				edits, next, ok := editing.SplitBlock(doc, a.st.Selection())
+				if ok && len(edits) > 0 {
+					a.doc.Buffer().Transact(func() {
+						for _, e := range edits {
+							a.doc.Buffer().Edit(e)
+						}
+					})
+					a.st.SetSelections(next)
+					return true
+				}
+			}
 		}
 	}
 	return false
