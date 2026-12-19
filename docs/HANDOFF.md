@@ -5,90 +5,83 @@
 
 ## Session
 
-- Date/time: 2026-12-19–2026-12-20 (Asia/Shanghai)
-- Agent role: lead following the repository's team workflow — local issues, ADRs,
-  implementation/tests, verification and local merges
+- Date/time: 2026-12-19 (Asia/Shanghai)
+- Agent role: lead following the repository's team workflow — research/architecture selection
 - Workspace / repository path: `/home/nikki/Documents/go/paper`
-- Branches merged into local `main` this session: `feat/table-drag-scroll`,
-  `feat/image-revalidation`, `feat/inline-html-script`, `ci/headless-ui-tests`
-- Related Issues / PRs: local `docs/issues/0011-table-drag-scroll.md`,
-  `0012-image-revalidation.md`, `0013-inline-html-script.md`, `0014-headless-ui-ci.md`;
-  ADRs 0025–0027; no PR, no push. GitHub #10–#13 untouched.
+- Branch: `research/math-rendering` (merged into local `main`)
+- Related Issue / PR: no GitHub Issue created; research task requested by owner
 
 ## Outcome
 
-Four deferred-cleanup batches are implemented, verified and merged into local `main`.
-Markdown source remains the sole authoritative document throughout.
+Math rendering technical selection is documented in
+`docs/research/MATH_RENDERING_RESEARCH.md`. No production code changed; the recommendation
+awaits owner approval.
 
-1. **Table drag/scroll (ADR 0025, issue 0011)** — merge `3737770` (feature `dc37e44`):
-   row/column drag reorder handles (one source transaction/undo, works while a cell is active),
-   derived column resize handles (88–1200 DIPs, reactive width epoch, no source/height/undo
-   changes), horizontal inner scrolling with wheel/Shift+wheel and end clamping in the shared
-   two-axis table scroll state, custom widths rotating with moved columns and resetting on
-   column-count changes, and a shared `editorContentWidth` matching MyGo's block width for
-   table/image/Mermaid fit.
-2. **Image revalidation (ADR 0026, issue 0012)** — merge `453c8fa` (feature `97ef979`):
-   no UI-thread file I/O (stat/read/hash/decode all on the image worker), one coalesced recheck
-   per entry, stamp changes reload immediately, same-size/same-mtime content re-read/hash after
-   the 2s cooldown (different digest reloads, identical digest only updates metadata), refresh
-   posted only when state/bitmap changed, injectable clock/stat hooks and deterministic tests.
-3. **Inline HTML sup/sub baseline (ADR 0027, issue 0013)** — merge `7f03c2b` (feature
-   `235a075`): paired simple `<sup>/<sub>` spans gain an additive `Script` parser node;
-   projection hides the whole span outside selection and reveals ordinary inline HTML/source
-   on caret entry; shell draws measured `ui.Shape` objects with 0.72× size and baseline shift
-   (+0.30×/−0.18×, labels); table cells use inner-text projection and shifted inactive spans;
-   unsupported rich pairs fall back to plain inline text; refreshed `k2b-html.png`.
-4. **Headless UI CI (issue 0014)** — merge `461041b` (feature `e411cb0`): added an
-   `ubuntu-latest` `ui` job running whole-tree gofmt, full build/vet, headless
-   shell/mermaid/boundary suites and focused race; verified locally with `DISPLAY` unset and
-   YAML parsed. The workflow itself has not run on GitHub from this session.
+**Recommendation:** use **Untie v0.5.1** (`github.com/caelyreth/untie`, MIT OR Apache-2.0)
+as the math engine core behind a new backend-neutral `internal/math` boundary, with our own
+thin MyGo `v1.0.0-beta.12` painter adapter and an embedded unmodified STIX Two Math font
+(SIL OFL 1.1, 819 KB). Prefer direct display-list drawing through MyGo `Painter`/`Path`;
+Untie's SVG export is verified as a fallback (all probe SVGs parsed by `ui.ParseSVG` with
+`Unsupported()==[]`).
 
-Docs updated across batches: ADRs 0025–0027, issues 0011–0014, PROJECT_STATE, ROADMAP, TESTING,
-HANDOFF, WORK_LOCK. Real-window rendering/IME/clipboard/AT checks remain unverified manual work.
+Key findings:
+- Untie is pure Go (`CGO_ENABLED=0`, Go 1.27.3), 203 non-test Go files with 194 test files,
+  host-supplied OpenType MATH fonts, framework-neutral display list, TeX + Typst, source hits,
+  caret stops, diagnostics/ranges/recovery, accessibility Alt trees, Presentation MathML,
+  line breaking, bounded caches and streaming transitions. Direct deps:
+  `go-text/typesetting v0.3.5` (already in paper), `go-typeset/bidi v0.3.1`,
+  `x/image v0.47.0` (minor bump from paper's v0.46.0).
+- Untie's `contrib/mygo` adapter (v0.5.1) pins MyGo `v0.7.4` and uses old APIs
+  (`ui.Box(c)`, `ui.Text(c, ...)`, `ui.Color`); it must be ported/reimplemented against
+  pinned beta.12 rather than added as a dependency (small ~152 KB/600–700-line surface).
+- Probe results (Linux x86_64, Go 1.27.3, STIX font SHA-256
+  `3a5f3f26f40d5698b3c62dd085d48d6663696a3f80825aab8b553d5097518e8c`): font load
+  ~29.8 ms; first renders 0.19–0.57 ms for 6 formulas (incl. matrix, integral, `\ce`), while
+  1000 steady cached renders took 29.1 ms (~29 µs each); standalone probe binary 10 MB
+  (upper bound; paper already links MyGo/go-text).
+- Alternatives: go-tex (pure Go RaTeX port, ~99% KaTeX parser parity, MIT, but pseudo-version
+  and display-list comment warns many box variants emit nothing; lacks editor/cache stack);
+  RaTeX (Rust/C ABI/WASM, active, highest parity claim, but no Go SDK and license metadata
+  ambiguity); okage/texmath (pure Go OpenType MATH layout, simpler feature set); MathJax/KaTeX
+  via goja (DOM/HTML mismatch/JS bundle cost); go-latex/latex (archived, incomplete);
+  bdf/formula (broad BDF document converter).
+- Proposed integration: `internal/math` engine boundary (like `internal/mermaid`), MyGo parser's
+  existing ExtMath (`MathBlock`/`Math` nodes; single-dollar `ExtDollarMath` a later product
+  decision), projection descriptors preserving exact source and reveal, async coalesced
+  worker + bounded caches keyed by source/dialect/mode/size/width/font/version, theme paint
+  resolver at draw time, display math first, inline math after an editor geometry spike.
+- Risks recorded: Untie pre-1.0 API pin/wrap; adapter port; tall inline formulas in MyGo editor
+  replacements; CJK fallback for `\text{中文}`; KaTeX corner coverage; dependency/license notices.
 
 ## Evidence
 
-Commands run after the final code changes (all on the relevant branch, repeated on `main`):
-
-- `gofmt -l .` -> no output
-- `go build ./...` -> ok
-- `go vet ./...` -> ok
-- `go mod tidy -diff` -> no output
-- `go test -count=1 ./...` -> all 10 packages ok
-- `go test -race -count=1 ./internal/shell ./internal/markdown ./internal/projection ./internal/editing ./internal/document` -> all ok
-- `env -u DISPLAY go test ./internal/shell ./internal/mermaid ./internal/boundary` -> ok
-- `env -u DISPLAY go test -race ./internal/shell` -> ok
-- Screenshots regenerated: `table-interaction.png`, `table-horizontal-scroll.png`,
-  `k2b-html.png`.
+- Research document: `docs/research/MATH_RENDERING_RESEARCH.md`
+- Temporary probes in `/tmp/untie-core-probe`, `/tmp/untie-mygo-probe`,
+  `/tmp/gotex-probe` (outside the repo; no source files modified).
+- Docs-only branch; no Go code changed. Local gates remain clean from the prior merged work;
+  no new tests required for a research document.
 
 ## Working Tree
 
-- `main` contains merge commits `3737770`, `453c8fa`, `7f03c2b`, `461041b` and their docs
-  commits, followed by this docs commit. Working tree clean; built `paper` ignored. Nothing
-  pushed; no remote mutation.
+- Branch `research/math-rendering`: research/state docs commit, merged into local `main`.
+  Working tree clean; nothing pushed; no remote mutation.
 - `docs/WORK_LOCK.md` released (FREE).
 
 ## Decisions and Risks
 
-- ADR 0025: derived per-line table widths; shared editor content width (pinned MyGo 10 DIP
-  scrollbar track); ScrollBoth table box; source edits only on reorder release; shrink overlay
-  scrollbar caveat for wide tall tables.
-- ADR 0026: worker-only image I/O; stamp-first validation + content digest on request-driven 2s
-  cooldown; state/bitmap-change-only refresh; no watcher/timer.
-- ADR 0027: additive Script node; measured baseline-shifted replacement objects; reveal at span
-  boundaries; active table cell plain inner-text; rich pairs fall back; raw HTML blocks stay
-  source by ADR 0014.
-- Issue 0014: Linux headless UI CI verified locally; macOS/Windows UI suites and real-window
-  matrix remain unverified; the workflow itself has not run remotely.
+- Recommended: Untie v0.5.1 core + own beta.12 adapter + STIX Two Math OFL; direct display list.
+- Pending owner approval before creating implementation issue/ADR 0028 and starting P0 spike.
+- Main technical unknowns: inline math baseline/overflow in MyGo editor replacements, actual
+  integrated binary delta (x/image bump + Untie tables), CJK text fallback policy.
 
 ## Exact Next Action
 
-Local `main` is clean with all automated gates passing. Remaining deferred items are Math
-(no native MyGo renderer), raw HTML block `details/div` centering/folding (currently source by
-ADR 0014 design), Mermaid clickable nodes and EOF closing fence without a trailing newline
-(MyGo upstream block), and the MyGo soft-wrap quote border (upstream gap). Next: either take one
-of those only with an explicit decision change, or run and record the owner-approved real-window
-manual matrix. GitHub #10–#13 remain open; no GitHub mutation without owner approval.
+Owner reviews `docs/research/MATH_RENDERING_RESEARCH.md` and approves or changes the
+recommendation. On approval: create a local issue + ADR for the math engine, then run the P0
+spike (Untie core behind `internal/math`, STIX font embed, MyGo beta.12 painter adapter,
+display-math block projection/render/reveal) before inline math. Remaining deferred items:
+raw HTML details/div centering/folding, Mermaid clickable nodes/EOF fence, MyGo soft-wrap quote
+border, real-window manual matrix. GitHub #10–#13 untouched.
 
 ## Work Lock
 

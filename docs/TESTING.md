@@ -154,8 +154,11 @@ row are the current open manual pass; record results before closing #10–#13.
 
 ## Known product limits
 
-- Math stays source: the pinned MyGo has no math renderer. Mermaid previews through
-  `internal/mermaid` (Pele 1.13.0 in goja) as native SVG; see ADR 0018 and M5 below.
+- Math stays source: the pinned MyGo has no math renderer. Technical selection research
+  (`docs/research/MATH_RENDERING_RESEARCH.md`) recommends Untie v0.5.1 core behind an
+  `internal/math` boundary with an embedded STIX Two Math font; no math code is merged yet.
+  Mermaid previews through `internal/mermaid` (Pele 1.13.0 in goja) as native SVG; see ADR 0018
+  and M5 below.
 - A Mermaid fence whose closing fence is the file's last byte with no trailing newline stays
   source-only, because MyGo cannot hide an unterminated final line; the app never appends a newline
   to the source to make it hideable.
