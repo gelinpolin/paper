@@ -111,8 +111,11 @@ Status: Complete for the source-first native scope; math stays deferred and Merm
 ## M5 — Mermaid preview
 
 Status: In Progress — M5a–M5c merged into `main` in `14de404` (2026-12-19; includes
-`feat/mermaid-core` `5f8be88` and preview `a44f429`). M5d's real-window manual checks remain.
-Tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decision in ADR 0018.
+`feat/mermaid-core` `5f8be88` and preview `a44f429`). Post-M5 interaction polish (responsive fit,
+inline zoom/pan controls, Ctrl/Cmd+wheel zoom, full-screen viewer) is merged into local `main`
+(ADR 0024, `docs/issues/0010-mermaid-interaction.md`). M5d's real-window manual checks remain.
+Tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decisions in
+ADR 0018 and ADR 0024.
 
 - [x] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests (`5f8be88`,
       merged in `14de404`).
@@ -122,6 +125,10 @@ Tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10);
       refresh, stale-result guard, theme invalidation and the stacked live preview. Live update
       while editing is immediate and asynchronous; no debounce is needed because the UI never
       waits on the engine.
+- [x] Mermaid interaction polish — responsive fit to the editor column (≤640 DIP, 55% height
+      clamp), inline zoom/pan/reset controls that do not change block height, Ctrl/Cmd+wheel zoom,
+      one-click source reveal preserved, full-screen modal viewer with zoom/pan/wheel/close and
+      accessibility labels (ADR 0024, `docs/issues/0010-mermaid-interaction.md`).
 - [ ] M5d — CJK/dark/copy/accessibility/error hardening in a real window and the remaining manual
       matrix.
 

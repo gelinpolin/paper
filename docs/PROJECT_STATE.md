@@ -10,18 +10,21 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after deferred cleanup batch 1 on `feat/deferred-items`
-  (ADR 0023, `docs/issues/0009-deferred-items.md`): source/parse reuse, table move/scroll/
-  multi-cell clearing and standalone raw HTML `<img>` blocks; full automated gates and focused
-  race passed, branch merged into local `main`. Real-window manual checks remain unverified.
+- Last verified: 2026-12-19, after Mermaid interaction on `feat/mermaid-interaction`
+  (ADR 0024, `docs/issues/0010-mermaid-interaction.md`): responsive column fit, inline zoom/pan/
+  reset controls, Ctrl/Cmd+wheel zoom and a modal full-screen viewer with full automated gates
+  and focused race clean, merged into local `main`. Real-window manual checks remain unverified.
+  Prior batch: deferred cleanup batch 1 on `feat/deferred-items` (ADR 0023,
+  `docs/issues/0009-deferred-items.md`).
 
 ## Current Status
 
-- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c; kernel completion, code
-  highlighting and deferred cleanup batch 1 merged into local `main`.** M5d real-window manual
-  checks and later deferred batches remain; Math stays deferred.
-- Active milestone: post-M5 deferred cleanup (batch 1 done; batch 2 tracked below) and M5d
-  manual matrix; optional full-UI CI runner remains open.
+- Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
+  interaction polish; kernel completion, code highlighting and deferred cleanup batch 1 merged
+  into local `main`.** M5d real-window manual checks and later deferred batches remain; Math
+  stays deferred.
+- Active milestone: post-M5 deferred cleanup (Mermaid interaction done; remaining batch 2 below)
+  and M5d manual matrix; optional full-UI CI runner remains open.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -30,9 +33,10 @@
   issues `docs/issues/0008-kernel-completion.md` and `docs/issues/0009-deferred-items.md` record
   local work; they were not created on GitHub.
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
-  `feat/code-syntax-highlighting`, `feat/kernel-completion` and `feat/deferred-items`. Local only:
-  no push, PR or remote merge.
-- Local Issues: `docs/issues/0009-deferred-items.md` (batch 1 done),
+  `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items` and
+  `feat/mermaid-interaction`. Local only: no push, PR or remote merge.
+- Local Issues: `docs/issues/0010-mermaid-interaction.md` (done),
+  `docs/issues/0009-deferred-items.md` (batch 1 done),
   `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
   (resolved locally; not created on GitHub).
 - Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
@@ -380,7 +384,23 @@ GitHub Issue not created.
 | tall table inner scrolling | done — >10-row grids are clipped to a 280 DIP viewport inside a 318 DIP block; shell `InputScroll` over a hovered table moves a persistent `ScrollState` and yields at ends; toolbar stays fixed and the last cell is reachable |
 | multi-cell selection deletion | done — Shift+click and pointer drag select an inclusive cell rectangle highlighted with `Palette.SurfacePressed`; Delete/Backspace calls `editing.ClearTableCells` as one undo step; Escape/outside press clears; tests cover both gestures |
 | standalone raw HTML `<img>` | done — `markdown/html_image.go` parses a single-line `<img src alt title>` HTML block into a block Image node with decoded attributes; existing image pipeline renders it (percent paths, tooltip, reveal, reload); inline/mixed/empty-src/trailing/multi-line stay source; markdown/projection/shell tests |
-| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); table drag handles/reorder-resize and horizontal inner scroll deferred; Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid zoom/pan/full-screen/clickable/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain |
+| remaining limits | stateful incremental parse still deferred (unchanged-source reuse only); table drag handles/reorder-resize and horizontal inner scroll deferred; Math, raw `<details>/<div>` centering/folding, `<sup>/<sub>` baseline, Mermaid clickable nodes/EOF fence, image same-size+mtime/UI stat, soft-wrap quote border, full-UI CI and real-window manual matrix remain (Mermaid zoom/pan/full-screen landed in ADR 0024) |
+
+## Mermaid interaction (ADR 0024, docs/issues/0010)
+
+Status: implemented on `feat/mermaid-interaction`, all gates and focused race clean, merged into
+local `main`. GitHub Issue not created.
+
+| Check | Status |
+|---|---|
+| responsive fit | done — `diagramFitTo` caps width at the editor column (≤640 DIP) and keeps the 55% viewport height clamp; width/height recompute on resize (`TestMermaidNarrowWindowFit`) |
+| inline controls and motion | done — ready blocks are interactive while hidden for their controls; stage spans the column at fitted height so corner controls (zoom out/percentage/zoom in/reset/full screen) do not change height or cover tall diagrams; derived `diagramMotion` clips zoom 0.5–4 and pan; `TestMermaidInlineZoomPanAndReset` |
+| wheel zoom | done — inline Ctrl/Cmd+wheel via shell `InputScroll` over the hovered diagram (editor root consumes descendant scroll); full-screen via viewport `OnScroll`; plain wheel still scrolls the document |
+| click reveal and shield | done — a press on a ready picture still reveals the source in one click; while revealed, presses keep the caret; loading/error cards keep fall-through reveal; updated interactivity tests |
+| full-screen dialog | done — `ui.DialogBase` modal from the inline control, fresh upscale fit, zoom/pan/Ctrl/Cmd+wheel/Close, Escape/backdrop close, focus restoration; caret and source unchanged (`TestMermaidFullScreenViewer`, `TestMermaidFullScreenFit`) |
+| accessibility | done — outer `RoleGroup` named `Mermaid <kind> diagram`, inner `RoleImage` and named `RoleButton` controls with tooltips/`KeepFocus`; modal panel labelled and image named |
+| evidence/docs | done — ADR 0024; refreshed `m5-mermaid-block/dark/revealed.png` plus `m5-mermaid-fullscreen.png`; full gates and focused `-race` clean |
+| remaining limits | clickable Mermaid nodes and EOF closing fence without trailing newline remain; inline motion map is process-lifetime UI state keyed by source; real-window visual/AT checks remain in the M5d manual matrix |
 ## M1e — copy filter (ADR 0007)
 
 | Check | Status |
@@ -408,13 +428,13 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 
 ## Next Action
 
-Deferred cleanup batch 1 and kernel completion are merged into local `main`; all automated gates
-pass. Next steps:
+Deferred cleanup batch 1, kernel completion and Mermaid interaction are merged into local
+`main`; all automated gates pass. Next steps:
 
 - Continue deferred cleanup batch 2: Math/raw HTML details/centering/sup-sub, table drag
-  reorder/resize and horizontal inner scroll, Mermaid zoom/pan/full-screen/clickable nodes and
-  EOF fence, image content revalidation off the UI thread, MyGo soft-wrap quote border (upstream
-  change), and full-UI CI with a display/GL stack. Keep each in a bounded branch with tests/docs.
+  reorder/resize and horizontal inner scroll, Mermaid clickable nodes and EOF fence, image
+  content revalidation off the UI thread, MyGo soft-wrap quote border (upstream change), and
+  full-UI CI with a display/GL stack. Keep each in a bounded branch with tests/docs.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
   of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
@@ -489,12 +509,13 @@ pass. Next steps:
   blocks; multi-line setext titles only open after the block (not split in two); open fences are
   closed before the paragraph; image same-size same-mtime rewrites and UI-thread `statFile`
   remain documented; heading slugs follow GitHub-style lowercase/percent/duplicate rules.
-- **M5 Mermaid limits** (ADR 0018): a fence whose closing fence is the file's last byte with no
-  trailing newline stays source-only; no zoom/pan/full-screen or clickable nodes; wide diagrams
-  letterbox in narrow windows and tall diagrams clamp to 55% of the viewport; the renderer cache
-  is process-lifetime (64 entries / 32 MiB, current-frame entries pinned); Pele's Mermaid 12.1.0
-  target is not pixel-identical to Mermaid.js; closing the window cancels in-flight renders
-  without joining them.
+- **M5 Mermaid limits** (ADR 0018/0024): a fence whose closing fence is the file's last byte
+  with no trailing newline stays source-only; clickable nodes are not implemented; wide diagrams
+  now fit the editor column on narrow windows and tall diagrams clamp to 55% of the viewport;
+  inline zoom/pan/reset, Ctrl/Cmd+wheel zoom and the full-screen viewer are implemented with
+  derived per-source motion state; the renderer cache is process-lifetime (64 entries / 32 MiB,
+  current-frame entries pinned); Pele's Mermaid 12.1.0 target is not pixel-identical to
+  Mermaid.js; closing the window cancels in-flight renders without joining them.
 - **M4 advanced limits** (by design/deferred): math stays source; raw HTML blocks source;
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite
   and real-window/clipboard/IME/crash checks are manual; no full-UI CI runner.

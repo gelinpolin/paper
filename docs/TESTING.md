@@ -64,8 +64,13 @@ the real Pele load once per real-renderer test: `TestMermaidRealRendererIntegrat
 `TestMermaidFamiliesParseWhole` and the whole-fixture link test. The review-fix tests cover a
 revealed container's parent markers, a real `Tester.Resize`, loader/engine close, a palette-only
 theme change, eviction with more diagrams than the cache bound, two diagrams, a CRLF document and
-timeout/too-large cards. `go test -short ./...` skips those
-two dedicated real-engine tests and the screenshot; the fake-engine tests and the fixture link test
+timeout/too-large cards. Mermaid interaction tests cover responsive/narrow fit and full-screen
+fit (`TestMermaidNarrowWindowFit`, `TestMermaidFullScreenFit`), inline accessible controls with
+zoom clamping, percentage label, reset, drag-pan clamping, Ctrl/Cmd+wheel vs plain wheel and
+unchanged block height/source (`TestMermaidInlineZoomPanAndReset`), and the full-screen modal
+open/zoom/drag/Ctrl/wheel/Close/Escape with unchanged caret and source
+(`TestMermaidFullScreenViewer`). `go test -short ./...` skips those
+dedicated real-engine tests and the screenshot; the fake-engine tests and the fixture link test
 still run. Headless visual evidence is written only on request:
 
 ```sh
@@ -103,16 +108,17 @@ and Windows when changing the shell, MyGo pin or platform code.
 | clipboard | Cmd/Ctrl+C selected source pieces, Cmd/Ctrl+Shift+C rendered copy; a whole table copies as TSV; link/HTML/image lines behave as documented |
 | links | real OS Ctrl/Cmd+click a web/mail link opens it; F12; a relative path is left alone |
 | Mermaid | caret outside a `mermaid` fence shows the diagram; the whole fence (opening through closing line) is hidden; click the diagram once: caret at the block start and the source appears below the still-visible diagram; while revealed, pressing the diagram does not move the caret into the fence info string; leaving the block hides the source again |
+| Mermaid zoom/full screen | inline zoom out/in, percentage text, Reset 100% and the full-screen button sit at the text-column top-right and do not change block height; Ctrl/Cmd+wheel zooms only the hovered diagram while plain wheel scrolls the document; drag pans only while zoomed and stays inside bounds; full screen opens from the control, zooms/pans/Ctrl/Cmd+wheels, closes by Close/Escape/backdrop and returns focus; the Markdown bytes and caret are unchanged throughout |
 | Mermaid containers | a `mermaid` fence in a quote, nested quote, list, nested list, task or quote+list: clicking it reveals the exact source with no `│`, `•` or check box drawn over the fence; the buffer bytes do not change |
-| Mermaid resize | with a tall diagram, resize the window shorter and taller: the diagram keeps its aspect at about 55% of the editor height, the revealed source stays on screen, and switching light/dark or editing keeps the previous height until the new render lands |
+| Mermaid resize | with a tall diagram, resize the window shorter and taller: the diagram keeps its aspect at about 55% of the editor height, the revealed source stays on screen, and switching light/dark or editing keeps the previous height until the new render lands; narrowing the window re-fits the diagram to the editor column width without clipping or covering it with controls |
 | Mermaid errors | type an invalid diagram: a compact card names the syntax/position and pressing it reveals the source; force a renderer/unsupported-SVG failure: the editable source shows below a compact card; no blank block, no raw goja/Pele text |
 | Mermaid theme/height | switch light/dark: the diagram redraws in the new palette and keeps its height meanwhile; a tall diagram is scaled to about 55% of the editor viewport so the revealed source is on screen; a very narrow window letterboxes a wide diagram in the text column rather than breaking the layout |
 | Mermaid CJK/IME | put a CJK label in a diagram, edit it with the IME inside the revealed block, undo: no dropped characters and the source stays byte-identical |
 | Mermaid copy | Cmd/Ctrl+C over a whole Mermaid block copies the full fenced source (fences and any quote/list prefix); Cmd/Ctrl+Shift+C copies the selected bytes; paste into another Mermaid-aware editor renders |
-| Mermaid accessibility | VoiceOver/Narrator names the block `Mermaid <kind> diagram` (or `Mermaid diagram` while loading/error); the block is not a focus trap; the source remains ordinary editable text |
+| Mermaid accessibility | VoiceOver/Narrator names the block `Mermaid <kind> diagram` (or `Mermaid diagram` while loading/error), its picture, and its buttons (`Zoom out Mermaid diagram`, `Zoom in Mermaid diagram`, `Reset Mermaid diagram zoom`, `Open Mermaid diagram full screen`; modal equivalents plus Close); neither the block nor the modal is a focus trap; Escape restores focus; the source remains ordinary editable text |
 | recovery | kill the process with unsaved edits, reopen: the draft returns and the `.md` is unchanged; normal close saves and drops the draft; a refused save keeps it |
 | accessibility | VoiceOver/Narrator: outline tree named with levels, task names/states, image alts, find bar fields, status Outline switch |
-| narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image clips rather than breaking layout |
+| narrow window | status row stays one line/elides; Outline switch remains reachable; a wide image clips rather than breaking layout; Mermaid re-fits to the narrower editor column with reachable controls |
 
 The crash-recovery kill and the real OS Ctrl+click are manual by design; both
 were checked by the owner (the #9 crash check is closed). The wider matrix stays
@@ -126,9 +132,10 @@ row are the current open manual pass; record results before closing #10–#13.
 - A Mermaid fence whose closing fence is the file's last byte with no trailing newline stays
   source-only, because MyGo cannot hide an unterminated final line; the app never appends a newline
   to the source to make it hideable.
-- Mermaid has no zoom/pan/full-screen or clickable nodes; a diagram wider than a narrow window
-  letterboxes in the text column because the block keeps the 640 DIP fit; a tall diagram is scaled
-  to 55% of the viewport rather than scrolled inside; the live preview updates immediately
+- Mermaid clickable nodes and the EOF closing-fence-without-newline case remain unimplemented;
+  responsive fit caps diagrams at the editor column (≤640 DIP) and tall diagrams are scaled to
+  55% of the viewport rather than scrolled inside; inline/full-screen zoom (0.5–4) and pan are
+  derived UI state keyed by diagram source for the session; the live preview updates immediately
   (asynchronously) with no debounce; Mermaid fidelity follows Pele's Mermaid 12.1.0 target, not
   Mermaid.js pixel-for-pixel; the parsed-SVG cache is process-lifetime and bounded to 64 entries /
   32 MiB, but entries the current projection shows are pinned so a document with more simultaneous

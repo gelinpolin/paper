@@ -107,6 +107,11 @@ const (
 	// small as well.
 	diagramCacheEntries = 64
 	diagramCacheBytes   = 32 << 20
+	// Inline/full-screen zoom bounds. Zoom 1 is the fitted size; pan is only
+	// meaningful above 1 and clamped so the picture stays over the viewport.
+	diagramMinZoom  float32 = 0.5
+	diagramMaxZoom  float32 = 4
+	diagramZoomStep float32 = 1.25
 )
 
 // diagramLoader renders Mermaid blocks off the UI thread and caches the parsed
@@ -568,12 +573,21 @@ func (a *App) diagramViewportHeight() float64 {
 // diagramFit scales a rendered diagram to the text column's cap and keeps it
 // inside the viewport's height budget, preserving its aspect ratio.
 func diagramFit(width, height float32, viewport float64) (float32, float32) {
+	return diagramFitTo(width, height, viewport, diagramMaxWidth)
+}
+
+// diagramFitTo is diagramFit with the current column width as an extra cap:
+// a narrow window fits the diagram to its editor width instead of clipping it.
+func diagramFitTo(width, height float32, viewport float64, maxWidth float32) (float32, float32) {
 	if width <= 0 || height <= 0 {
 		return 0, 0
 	}
+	if maxWidth <= 0 || maxWidth > diagramMaxWidth {
+		maxWidth = diagramMaxWidth
+	}
 	w := width
-	if w > diagramMaxWidth {
-		w = diagramMaxWidth
+	if w > maxWidth {
+		w = maxWidth
 	}
 	h := height * w / width
 	if viewport > 0 {
@@ -586,6 +600,159 @@ func diagramFit(width, height float32, viewport float64) (float32, float32) {
 	return w, h
 }
 
+// diagramFitFull fits a diagram into a full-screen budget, enlarging it when
+// there is room so a small graph uses the viewer.
+func diagramFitFull(width, height, maxW, maxH float32) (float32, float32) {
+	if width <= 0 || height <= 0 || maxW <= 0 || maxH <= 0 {
+		return 0, 0
+	}
+	scale := maxW / width
+	if sy := maxH / height; sy < scale {
+		scale = sy
+	}
+	if scale <= 0 {
+		return 0, 0
+	}
+	return width * scale, height * scale
+}
+
+// diagramColumnWidth is the widest a diagram may show in the editor now:
+// diagramMaxWidth, or the editor width when the window is narrower.
+func (a *App) diagramColumnWidth() float32 {
+	if width := a.editor.Size().Get().Width; width > 0 && width < diagramMaxWidth {
+		return width
+	}
+	return diagramMaxWidth
+}
+
+// diagramMotion is one viewer's derived zoom and pan. Zoom 1 is the fitted
+// size; pan offsets are DIPs from the centered scaled image and are clamped so
+// the viewport always stays covered.
+type diagramMotion struct {
+	zoom, panX, panY float32
+	vw, vh           float32
+}
+
+func newDiagramMotion() diagramMotion { return diagramMotion{zoom: 1} }
+
+func (m *diagramMotion) clamp() {
+	if m.zoom < diagramMinZoom {
+		m.zoom = diagramMinZoom
+	}
+	if m.zoom > diagramMaxZoom {
+		m.zoom = diagramMaxZoom
+	}
+	if m.zoom <= 1 {
+		m.panX, m.panY = 0, 0
+		return
+	}
+	maxX := m.vw * (m.zoom - 1) / 2
+	maxY := m.vh * (m.zoom - 1) / 2
+	if m.panX > maxX {
+		m.panX = maxX
+	} else if m.panX < -maxX {
+		m.panX = -maxX
+	}
+	if m.panY > maxY {
+		m.panY = maxY
+	} else if m.panY < -maxY {
+		m.panY = -maxY
+	}
+}
+
+func (m *diagramMotion) zoomBy(factor float32) {
+	if factor <= 0 {
+		return
+	}
+	m.zoom *= factor
+	m.clamp()
+}
+
+func (m *diagramMotion) transform() s.Transform {
+	return s.Transform{X: m.panX, Y: m.panY, Scale: m.zoom}
+}
+
+type diagramFullState struct {
+	code, label string
+	view        diagramView
+	motion      diagramMotion
+}
+
+// diagramStateFor returns the persistent inline viewer motion for a diagram
+// source, creating it at fit zoom.
+func (a *App) diagramStateFor(code string) *diagramMotion {
+	if a.diagramStates == nil {
+		a.diagramStates = make(map[string]*diagramMotion)
+	}
+	m := a.diagramStates[code]
+	if m == nil {
+		m = &diagramMotion{zoom: 1}
+		a.diagramStates[code] = m
+	}
+	return m
+}
+
+func (a *App) bumpDiagram() {
+	if a.diagramEpoch != nil {
+		a.diagramEpoch.Set(a.diagramEpoch.Peek() + 1)
+	}
+}
+
+func (a *App) zoomDiagramMotion(m *diagramMotion, factor float32) {
+	m.zoomBy(factor)
+	a.bumpDiagram()
+}
+
+func (a *App) resetDiagramMotion(m *diagramMotion) {
+	m.zoom = 1
+	m.panX, m.panY = 0, 0
+	a.bumpDiagram()
+}
+
+func zoomPercent(zoom float32) string {
+	return fmt.Sprintf("%d%%", int(zoom*100+0.5))
+}
+
+// revealDiagramAt puts the caret at the hidden block's start, revealing its
+// source below the still-visible preview.
+func (a *App) revealDiagramAt(offset int) {
+	a.st.SetSelections(editor.Selection{Anchor: offset, Head: offset})
+	a.Apply()
+	if a.mounted {
+		a.editor.Focus()
+	}
+}
+
+// openDiagramFullscreen captures the current ready view into the modal
+// viewer with a fresh fit zoom. The dialog's own size budget leaves room for
+// its header and padding.
+func (a *App) openDiagramFullscreen(code, label string, view diagramView) {
+	m := newDiagramMotion()
+	maxW, maxH := float32(0), float32(0)
+	if a.ctx != nil {
+		size := a.ctx.Size().Get()
+		maxW = size.Width*0.96 - 48
+		maxH = size.Height*0.94 - 96
+	}
+	if maxW < 120 || maxH < 80 {
+		size := a.editor.Size().Get()
+		maxW, maxH = size.Width-48, size.Height-96
+	}
+	if maxW < 120 {
+		maxW = 120
+	}
+	if maxH < 80 {
+		maxH = 80
+	}
+	w, h := diagramFitFull(view.width, view.height, maxW, maxH)
+	m.vw, m.vh = w, h
+	a.diagramFull = diagramFullState{code: code, label: label, view: view, motion: m}
+	a.bumpDiagram()
+	if a.diagramFullOpen != nil {
+		a.diagramFullOpen.Set(true)
+	}
+}
+
 // diagramBlock builds the preview block for one descriptor. The block sits
 // Above the opening fence line: the spike measured that Below splits the fence
 // from its body when the source shows. While hidden it is not interactive, so
@@ -596,7 +763,10 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 	heights map[int]float32, codeHeights map[string]float32) editor.Block {
 	width, height := float32(0), float32(0)
 	if view.status == diagramReady {
-		width, height = diagramFit(view.width, view.height, a.diagramViewportHeight())
+		width, height = diagramFitTo(view.width, view.height, a.diagramViewportHeight(), a.diagramColumnWidth())
+		motion := a.diagramStateFor(d.Code)
+		motion.vw, motion.vh = width, height
+		motion.clamp()
 	}
 	label := "Mermaid diagram"
 	if view.status == diagramReady && strings.TrimSpace(view.kind) != "" {
@@ -637,14 +807,19 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 		cardName = "Mermaid diagram rendering"
 	}
 	revealed := d.Revealed
+	// A ready diagram is interactive even while its source is hidden so its
+	// zoom/pan/full-screen controls work; a press on the picture itself still
+	// reveals the source in one click. Loading/error cards keep the old
+	// fall-through behavior until revealed.
+	interactive := revealed || view.status == diagramReady
 	return editor.Block{
 		Line:        d.Line,
 		Above:       true,
 		Height:      blockHeight,
 		Label:       label,
-		Interactive: revealed,
+		Interactive: interactive,
 		Content: func(e ui.Element, _ editor.Block) {
-			a.drawDiagram(e, view, revealed, width, height, errText, hint, cardName)
+			a.drawDiagram(e, view, revealed, width, height, errText, hint, cardName, d.Code, d.Start, label)
 		},
 	}
 }
@@ -693,24 +868,36 @@ func revealFailedSources(res *projection.Result, revealed []bool) {
 // Content runs on every SetBlocks, so it allocates elements only: it never
 // renders or parses.
 func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
-	width, height float32, errText, hint, cardName string) {
-	// The editor names a labeled block as an image. A loading placeholder or
-	// an error card is not a picture, so its element becomes a named group;
-	// the ready SVG keeps the editor's image role, or its group role while
-	// revealed.
+	width, height float32, errText, hint, cardName, code string, revealAt int, label string) {
 	if cardName != "" {
 		e.Role(ui.RoleGroup).Label(cardName)
+	} else if view.status == diagramReady {
+		// The outer block is a named group so its zoom/full-screen buttons
+		// stay in the accessibility tree; the picture itself is a named
+		// image inside it.
+		e.Role(ui.RoleGroup).Label(label)
 	}
 	e.Style(diagramRow).Children(func() {
+		if view.status == diagramReady && view.svg != nil && width > 0 && height > 0 {
+			motion := a.diagramStateFor(code)
+			// The stage spans the text column so the controls sit in its corner
+			// instead of covering a narrow, tall diagram; its height stays the
+			// fitted diagram height.
+			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(height), s.Position(s.Relative), s.Overflow(s.Clip))).Children(func() {
+				ui.Row().Style(diagramInlineStage).Children(func() {
+					a.diagramViewport(view, motion, width, height, revealed, revealAt, label)
+				})
+				a.diagramControls(motion, "Mermaid diagram", diagramControlsOverlay, func() {
+					a.openDiagramFullscreen(code, label, view)
+				})
+			})
+			return
+		}
 		if revealed {
 			ui.Box().Style(diagramShield).OnPointer(func(ui.PointerEvent) {})
 		}
 		switch view.status {
 		case diagramReady:
-			if view.svg != nil && width > 0 && height > 0 {
-				ui.Image(view.svg).Style(s.Of(s.Width(width), s.Height(height)))
-				return
-			}
 			ui.Box().Style(diagramPlaceholderCard).Children(func() {
 				ui.Text("Rendering Mermaid diagram…").Style(diagramMutedText)
 			})
@@ -726,6 +913,146 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 				ui.Text("Rendering Mermaid diagram…").Style(diagramMutedText)
 			})
 		}
+	})
+}
+
+// diagramViewport builds the clipped, pannable picture surface. It consumes a
+// drag to pan while zoomed, Ctrl/Cmd+wheel to zoom and a plain release as the
+// one-click source reveal (except while already revealed or in a modal where
+// revealAt is negative).
+func (a *App) diagramViewport(view diagramView, motion *diagramMotion, width, height float32,
+	revealed bool, revealAt int, label string) ui.Element {
+	motion.vw, motion.vh = width, height
+	motion.clamp()
+	viewport := ui.Box().Style(s.Of(diagramViewport, s.Width(width), s.Height(height)))
+	if label != "" {
+		viewport = viewport.Role(ui.RoleImage).Label(label)
+	}
+	var dragging, moved bool
+	var start ui.Point
+	var startPanX, startPanY float32
+	viewport.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			dragging, moved = true, false
+			start = ev.Window
+			startPanX, startPanY = motion.panX, motion.panY
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
+			if !moved && dx*dx+dy*dy > 9 {
+				moved = true
+			}
+			if moved && motion.zoom > 1 {
+				motion.panX, motion.panY = startPanX+dx, startPanY+dy
+				motion.clamp()
+				a.bumpDiagram()
+			}
+		case ui.PointerRelease:
+			if !dragging {
+				return
+			}
+			dragging = false
+			if !moved && !revealed && revealAt >= 0 {
+				a.revealDiagramAt(revealAt)
+			}
+			moved = false
+		case ui.PointerCancel:
+			dragging, moved = false, false
+		}
+	})
+	viewport.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.Mods&(ui.Ctrl|ui.Cmd) == 0 {
+			return false
+		}
+		_, dy := ev.Distance()
+		if dy == 0 {
+			return false
+		}
+		if dy < 0 {
+			a.zoomDiagramMotion(motion, diagramZoomStep)
+		} else {
+			a.zoomDiagramMotion(motion, 1/diagramZoomStep)
+		}
+		return true
+	})
+	viewport.OnHover(func(in bool) {
+		if in {
+			a.hoverDiagram = motion
+		} else if a.hoverDiagram == motion {
+			a.hoverDiagram = nil
+		}
+	})
+	viewport.Children(func() {
+		ui.Image(view.svg).Style(s.Of(s.Width(width), s.Height(height),
+			s.Pose(func() s.Transform {
+				a.diagramEpoch.Get()
+				return motion.transform()
+			})))
+	})
+	return viewport
+}
+
+// diagramControls overlays the inline zoom controls or fills a full-screen
+// header. fullscreen is nil in the modal, where the caller adds its own Close
+// button.
+func (a *App) diagramControls(motion *diagramMotion, scope string, style s.Attr, fullscreen func()) {
+	ui.Row().Style(style).Children(func() {
+		diagramControlButton("Zoom out "+scope, "−", func() {
+			a.zoomDiagramMotion(motion, 1/diagramZoomStep)
+		})
+		ui.Text(func() string {
+			a.diagramEpoch.Get()
+			return zoomPercent(motion.zoom)
+		}).Style(diagramControlText)
+		diagramControlButton("Zoom in "+scope, "+", func() {
+			a.zoomDiagramMotion(motion, diagramZoomStep)
+		})
+		diagramControlButton("Reset "+scope+" zoom", "100%", func() {
+			a.resetDiagramMotion(motion)
+		})
+		if fullscreen != nil {
+			diagramControlButton("Open "+scope+" full screen", "⤢", fullscreen)
+		}
+	})
+}
+
+func diagramControlButton(name, text string, fn func()) {
+	ui.Box().Style(diagramControlButtonStyle).Role(ui.RoleButton).Label(name).
+		Tooltip(name).KeepFocus().OnClick(fn).Children(func() {
+		ui.Text(text).Style(diagramControlText)
+	})
+}
+
+// drawDiagramFullscreen builds the modal full-screen viewer each time it
+// opens: a header with zoom controls and Close, and a clipped pannable stage
+// whose picture transforms reactively from the modal motion state.
+func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
+	st := &a.diagramFull
+	if st.view.status != diagramReady || st.view.svg == nil || st.motion.vw <= 0 || st.motion.vh <= 0 {
+		return
+	}
+	m := &st.motion
+	m.clamp()
+	backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.55)))
+	panel.Style(diagramFullPanel).Label("Mermaid diagram full screen")
+	panel.Children(func() {
+		ui.Row().Style(diagramFullHeader).Children(func() {
+			ui.Text(st.label).Style(diagramFullTitle)
+			ui.Box().Style(s.Of(s.Grow(1)))
+			a.diagramControls(m, "full-screen Mermaid diagram", diagramHeaderControls, nil)
+			diagramControlButton("Close full-screen Mermaid diagram", "Close", func() {
+				a.diagramFullOpen.Set(false)
+			})
+		})
+		ui.Box().Style(diagramFullStage).Children(func() {
+			a.diagramViewport(st.view, m, m.vw, m.vh, true, -1, st.label)
+		})
 	})
 }
 
@@ -783,6 +1110,25 @@ var (
 		s.Padding(4, 12), s.Direction(s.Vertical), s.Gap(2),
 		s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Danger), s.Radius(6))
-	diagramMutedText = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	diagramErrorText = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	diagramMutedText   = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	diagramErrorText   = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	diagramViewport    = s.Of(s.Position(s.Relative), s.Overflow(s.Clip))
+	diagramInlineStage = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Horizontal),
+		s.Align(s.Center), s.Justify(s.Center))
+	diagramControlsOverlay = s.Of(s.Position(s.Absolute), s.Right(4), s.Top(4),
+		s.Direction(s.Horizontal), s.Gap(3), s.Padding(2, 4), s.Align(s.Center),
+		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6))
+	diagramHeaderControls     = s.Of(s.Direction(s.Horizontal), s.Gap(3), s.Align(s.Center))
+	diagramControlButtonStyle = s.Of(s.FontSize(11), s.Padding(1, 5), s.Radius(4),
+		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.Text), s.Background(s.Palette.Surface),
+		s.Hover(s.Background(s.Palette.SurfaceHover)))
+	diagramControlText = s.Of(s.FontSize(11), s.TextColor(s.Palette.Text))
+	diagramFullPanel   = s.Of(s.Width(s.Percent(96)), s.Height(s.Percent(94)), s.Padding(12),
+		s.Direction(s.Vertical), s.Gap(8), s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10))
+	diagramFullHeader = s.Of(s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6))
+	diagramFullTitle  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
+	diagramFullStage  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Horizontal),
+		s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
+		s.Background(s.Palette.Surface), s.Radius(6))
 )

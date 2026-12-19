@@ -132,9 +132,20 @@ type App struct {
 	// not collapse while typing or shifting.
 	diagramHeights     map[int]float32
 	diagramCodeHeights map[string]float32
-	ctx                *ui.Context
-	editor             ui.Element
-	mounted            bool
+	// diagramEpoch invalidates reactive Mermaid zoom/pan styles and labels
+	// without rebuilding the block or touching the source. diagramStates
+	// holds each diagram's derived inline zoom/pan and diagramFull its
+	// modal full-screen viewer.
+	diagramEpoch    *ui.Signal[uint64]
+	diagramStates   map[string]*diagramMotion
+	diagramFullOpen *ui.Signal[bool]
+	diagramFull     diagramFullState
+	// hoverDiagram is the inline Mermaid diagram under the pointer, so the
+	// editor's scroll events can scale it on Ctrl/Cmd + wheel.
+	hoverDiagram *diagramMotion
+	ctx          *ui.Context
+	editor       ui.Element
+	mounted      bool
 
 	// cell is the table cell being edited, nil when the rendered grid is
 	// showing alone. cellState is its small MyGo editor, whose inline
@@ -183,6 +194,9 @@ func New(doc *document.Document) *App {
 		mermaid:            newDiagramLoader(),
 		diagramHeights:     map[int]float32{},
 		diagramCodeHeights: map[string]float32{},
+		diagramEpoch:       ui.NewSignal[uint64](0),
+		diagramStates:      make(map[string]*diagramMotion),
+		diagramFullOpen:    ui.NewSignal(false),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
@@ -297,6 +311,12 @@ func (a *App) Mount() {
 				a.statusBar()
 			})
 		})
+	})
+
+	// Full-screen Mermaid viewer: a modal dialog whose content is built each
+	// time it opens from the last ready diagram, with its own zoom/pan state.
+	ui.DialogBase(a.diagramFullOpen, func(backdrop, panel ui.Element) {
+		a.drawDiagramFullscreen(backdrop, panel)
 	})
 
 	// The sidebar's click chooses an item; this follows the choice, scrolling
