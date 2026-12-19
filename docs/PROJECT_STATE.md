@@ -420,8 +420,8 @@ clean, merged into local `main` as merge commit `3737770`. GitHub Issue not crea
 | remaining limits | widths keyed by table first line (reset on line shift/column-count change); custom widths are session-only; header drag/resize handles are omitted while that header cell is active; horizontal scrollbar is MyGo's overlay bar |
 ## Image revalidation batch (ADR 0026, docs/issues/0012)
 
-Status: implemented on `feat/image-revalidation`, all gates and focused race clean, merged
-into local `main`. GitHub Issue not created.
+Status: implemented on `feat/image-revalidation` (commit `97ef979`), all gates and focused race
+clean, merged into local `main` as merge commit `453c8fa`. GitHub Issue not created.
 
 | Check | Status |
 |---|---|

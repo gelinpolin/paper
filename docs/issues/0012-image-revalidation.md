@@ -1,7 +1,8 @@
 # Image loader off-UI revalidation and content-hash checks
 
-- Status: **Done — implemented, tested and merged into local `main` (2026-12-19, branch
-  `feat/image-revalidation`).** GitHub Issue not created (no owner approval for GitHub mutation).
+- Status: **Done — implemented, tested and merged into local `main` as merge commit `453c8fa`
+  (2026-12-19, feature commit `97ef979` on `feat/image-revalidation`).** GitHub Issue not created
+  (no owner approval for GitHub mutation).
 - Milestone: post-M5 deferred cleanup batch 2
 - Type: Performance / correctness
 - Decision: ADR 0026
