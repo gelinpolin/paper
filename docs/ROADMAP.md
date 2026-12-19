@@ -112,6 +112,9 @@ parsed document/derived caches for unchanged source with full-parse fallback on 
 Status: Complete for the source-first native scope; math stays deferred and Mermaid moved to M5.
 
 - [ ] Math extension (deferred; native renderer required; ADR 0017). Mermaid moved to M5.
+      Technical selection completed 2026-12-19: `docs/research/MATH_RENDERING_RESEARCH.md`
+      recommends Untie v0.5.1 core + own MyGo beta.12 adapter + STIX Two Math font; awaits owner
+      approval before an ADR/implementation spike.
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).

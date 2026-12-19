@@ -10,12 +10,13 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-20, after the headless UI CI job on `ci/headless-ui-tests`
-  (`docs/issues/0014-headless-ui-ci.md`): the shell/mermaid/boundary headless suites and
-  focused race run in a Linux CI job alongside the pure matrix, verified locally with
-  `DISPLAY` unset. Real-window manual checks remain unverified. Prior batches: inline HTML
-  script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025),
-  Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
+- Last verified: 2026-12-19, after math rendering technical selection on
+  `research/math-rendering`: `docs/research/MATH_RENDERING_RESEARCH.md` compares open-source
+  candidates and recommends Untie v0.5.1 core + own MyGo beta.12 adapter + STIX Two Math font,
+  with probe evidence (pure-Go build, SVG parse compatibility, cold/warm timings). No
+  production code changed; recommendation awaits owner approval. Prior work: headless UI CI
+  job, inline HTML script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll
+  (ADR 0025), Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
 
 ## Current Status
 
@@ -24,9 +25,9 @@
   drag/scroll, image revalidation and inline HTML script baseline batches merged into local
   `main`.** M5d real-window manual checks and later deferred batches remain; Math stays
   deferred.
-- Active milestone: post-M5 deferred cleanup (Mermaid interaction, table drag/scroll, image
-  revalidation, inline script baseline and headless UI CI done; remaining batch 2 below) and
-  M5d manual matrix; real-window desktop matrix remains open.
+- Active milestone: post-M5 deferred cleanup + math selection. Math research is complete and
+  awaits approval; Mermaid interaction, table drag/scroll, image revalidation, inline script
+  baseline and headless UI CI are done; M5d manual matrix and remaining deferred items below.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -482,15 +483,32 @@ manually planted copy; unit tests cover the store, the keeper and restore.
 | AC-6 one undo step | done (`TestContinuationIsOneUndoStep`, `TestListCommandIsOneUndoStep`) |
 | AC-7 regression / IME | suite, build, vet, gofmt clean; IME is safe by construction — nothing of ours sees a composition key |
 
+## Math rendering selection (research, docs/research/MATH_RENDERING_RESEARCH.md)
+
+Status: research complete on `research/math-rendering`; recommendation awaiting owner approval
+(no implementation code, no ADR accepted yet).
+
+| Check | Status |
+|---|---|
+| candidates compared | Untie v0.5.1, go-tex, RaTeX, okage/texmath, MathJax SVG+goja, KaTeX JS, go-latex/latex, bdf/formula |
+| recommendation | Untie v0.5.1 core behind `internal/math` engine boundary, own thin MyGo beta.12 painter adapter (Untie's `contrib/mygo` targets MyGo v0.7.4 and is not a drop-in), embedded STIX Two Math (SIL OFL 1.1); direct display-list draw preferred, SVG fallback verified |
+| probe evidence | pure-Go build (Go 1.27.3); 5 formulas rendered and parsed by MyGo beta.12 `ui.ParseSVG` with `Unsupported()==[]`; font load ~30 ms, first render ~0.2–0.6 ms, steady cached render ~29 µs; standalone probe binary 10 MB; Untie deps overlap `go-text/typesetting v0.3.5` and require minor `x/image v0.47.0` bump; `go-tex` display-list comment warns incomplete variants and has no tag |
+| integration plan | `internal/math` backend-neutral contract; markdown `MathBlock`/`Math` nodes reusing MyGo parser ExtMath; projection descriptors; display math block first, inline math after MyGo editor geometry spike; async coalesced worker + bounded caches + theme paint resolver |
+| risks | Untie pre-1.0 API pin/wrap; adapter port; inline tall formula geometry; CJK text fallback; KaTeX corner coverage; license notices |
+| next step | await owner approval of the recommendation before creating implementation issue/ADR and starting the P0 spike |
+
 ## Next Action
 
 Deferred cleanup batch 1, kernel completion, Mermaid interaction, table drag/scroll, image
 revalidation, inline HTML script baseline and headless UI CI are merged into local `main`; all
-automated gates pass. Next steps:
+automated gates pass. Math technical selection is complete in
+`docs/research/MATH_RENDERING_RESEARCH.md` and awaits owner approval. Next steps:
 
-- Continue deferred cleanup batch 2: Math, raw HTML details/div centering/folding, Mermaid
-  clickable nodes and EOF fence, and MyGo soft-wrap quote border (upstream change). Keep each
-  in a bounded branch with tests/docs.
+- Owner reviews the math selection; on approval, record ADR/issue and run the P0 math spike
+  (Untie core behind `internal/math`, STIX font asset, MyGo beta.12 painter adapter, display
+  math block) before inline math.
+- Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
+  EOF fence, MyGo soft-wrap quote border (upstream change), real-window manual matrix.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) and a real-window light/dark visual check
   of code highlighting, kernel polish, table scrolling/selection and HTML images; record results
