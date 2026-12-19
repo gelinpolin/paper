@@ -10,9 +10,10 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-19, after fenced-code syntax highlighting was implemented and
-  independently reviewed on `feat/code-syntax-highlighting`, with its requested documentation and
-  coverage fixes addressed (ADR 0021, `docs/issues/0007-code-syntax-highlighting.md`). `main`
+- Last verified: 2026-12-19, after fenced-code syntax highlighting was implemented on
+  `feat/code-syntax-highlighting`, independently reviewed with requested documentation/coverage
+  fixes addressed and final verifier approval (ADR 0021,
+  `docs/issues/0007-code-syntax-highlighting.md`). `main`
   remains at `aa65726` (table interaction and M5a–M5c merged); M5d's real-window manual matrix
   remains. Full `go test ./...`, `go test -race ./...` and the 1 MB code benchmark were run.
 
@@ -329,8 +330,8 @@ Status: implemented on `feat/table-interaction`; ADR 0019, active-cell editor in
 
 ## Code syntax highlighting (ADR 0021, docs/issues/0007)
 
-Status: implemented on `feat/code-syntax-highlighting`; independent review requested changes,
-which were addressed; final approval/merge remains. GitHub Issue not created.
+Status: implemented on `feat/code-syntax-highlighting`; independent verifier review requested
+changes, which were addressed, then approved; merge remains. GitHub Issue not created.
 
 | Check | Status |
 |---|---|

@@ -1,8 +1,8 @@
 # Code syntax highlighting for fenced code blocks
 
-- Status: **Implemented on `feat/code-syntax-highlighting` (docs `227ae01`, feature `3b3cf69`);
-  independent review requested changes, which were addressed; awaiting final review/merge.
-  GitHub Issue not created yet (needs owner approval).**
+- Status: **Approved by independent verifier review on 2026-12-19; implemented on
+  `feat/code-syntax-highlighting` (docs `227ae01`, feature `3b3cf69`, docs `dc05d1d`);
+  awaiting owner merge. GitHub Issue not created yet (needs owner approval).**
 - Milestone: M2 follow-up / post-M5 syntax polish (ROADMAP has no separate milestone for it yet)
 - Type: Feature
 - Decision: ADR 0021

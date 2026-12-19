@@ -47,7 +47,8 @@ source bytes.
   `internal/shell/highlight_bench_test.go` (`BenchmarkCodeLineTokens1MB`); screenshot
   `docs/images/code-syntax-highlighting.png`.
 - Independent verifier review found no blocking code defect; requested documentation/performance
-  records and noted hardening/test gaps. All were addressed: token-end clamping in
+  records and noted hardening/test gaps. All were addressed and the verifier's re-review on HEAD
+  `dc05d1d` returned **Approve**: token-end clamping in
   `faces.Tokens`, explicit Mermaid skip, dead nil branch removed, plus the missing edge tests,
   benchmark and state/issue/ADR/ROADMAP/TESTING docs.
 - Docs concluded: ADR 0021, `docs/issues/0007-code-syntax-highlighting.md` (ACs marked done),
@@ -99,8 +100,8 @@ Commands executed on `feat/code-syntax-highlighting` after the review fixes:
 
 ## Exact Next Action
 
-Owner/Architect review the commits on `feat/code-syntax-highlighting` (ADR 0021 + issue 0007);
-after approval merge the branch into `main` (or request changes), run an optional real-window
+The independent review returned Approve; after the owner's approval merge the commits on
+`feat/code-syntax-highlighting` (ADR 0021 accepted + issue 0007) into `main`, run an optional real-window
 light/dark visual check, and only create the GitHub Issue if approved. The M5d manual matrix
 (including CJK IME and real-window checks) remains open for `main`.
 

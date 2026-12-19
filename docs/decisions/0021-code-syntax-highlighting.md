@@ -1,7 +1,7 @@
 # ADR 0021: Fenced Code Syntax Highlighting Through MyGo's Token Pipeline
 
-- Status: Implemented on `feat/code-syntax-highlighting` (docs `227ae01`, feature `3b3cf69`);
-  independent review changes addressed; awaits merge (2026-12-19).
+- Status: Accepted 2026-12-19; implemented on `feat/code-syntax-highlighting` (docs `227ae01`,
+  feature `3b3cf69`); independent verifier review approved; awaiting merge.
 - Date: 2026-12-19
 - Related: ADR 0001 (source is authoritative), ADR 0005 (inline faces/tokens),
   ADR 0018 (Mermaid preview), `docs/issues/0007-code-syntax-highlighting.md`,
