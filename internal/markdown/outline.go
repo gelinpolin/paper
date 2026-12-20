@@ -104,7 +104,7 @@ func (d *Doc) label(start, end int) string {
 			for _, m := range n.Markers {
 				edits = append(edits, edit{m.Start, m.End, ""})
 			}
-		case Strong, Emphasis, Code, HardBreak:
+		case Strong, Emphasis, Strikethrough, Code, HardBreak:
 			for _, m := range n.Markers {
 				edits = append(edits, edit{m.Start, m.End, ""})
 			}

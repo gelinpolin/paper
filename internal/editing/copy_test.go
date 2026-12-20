@@ -16,6 +16,10 @@ func TestRenderedText(t *testing.T) {
 	}{
 		{"strong", "A **bold** word.", 2, 10, "bold"},
 		{"emphasis", "*it* ok", 0, 4, "it"},
+		{"strikethrough", "~~gone~~", 0, 8, "gone"},
+		{"single-tilde strikethrough", "~gone~", 0, 6, "gone"},
+		{"strikethrough cjk", "~~删除~~", 0, 10, "删除"},
+		{"partial strikethrough keeps markers", "~~gone~~", 0, 4, "~~go"},
 		{"code", "`c` x", 0, 3, "c"},
 		{"link", "[x](https://a)", 0, len("[x](https://a)"), "x"},
 		{"heading", "# Title", 0, 7, "Title"},

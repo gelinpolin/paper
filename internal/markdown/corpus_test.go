@@ -58,6 +58,9 @@ func TestCorpusAllFeatures(t *testing.T) {
 	if counts[markdown.HardBreak] < 1 {
 		t.Fatalf("%d hard breaks, want at least 1: %v", counts[markdown.HardBreak], counts)
 	}
+	if counts[markdown.Strikethrough] < 1 {
+		t.Fatalf("%d strikethrough spans, want at least 1: %v", counts[markdown.Strikethrough], counts)
+	}
 
 	var setext1, setext2, unchecked, checked, section5, section6 bool
 	section6At := strings.Index(src, "## 6. 分隔线")
@@ -135,7 +138,9 @@ func TestCorpusAllFeatures(t *testing.T) {
 		case markdown.HardBreak:
 			if n.Start >= section2 && n.End <= section3 {
 				m := n.Markers[0]
-				hardBreak = src[m.Start:m.End] == "  "
+				if src[m.Start:m.End] == "  " {
+					hardBreak = true
+				}
 			}
 		}
 	}

@@ -773,7 +773,7 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		if end <= start {
 			continue
 		}
-		localRuns = append(localRuns, projection.Run{Start: start, End: end, Kind: r.Kind})
+		localRuns = append(localRuns, projection.Run{Start: start, End: end, Style: r.Style})
 	}
 	return rs, lineRuns(markdown.Parse(text), localRuns), localScripts
 }
@@ -809,17 +809,23 @@ func (a *App) syncCellEditor(st *editor.State) {
 }
 
 // cellRunStyle is the style of an inline run in a rendered (inactive) cell,
-// matching the document editor's token faces.
-func cellRunStyle(kind markdown.Kind) s.Attr {
-	switch kind {
-	case markdown.Strong:
-		return s.Of(s.FontWeight(s.Bold))
-	case markdown.Emphasis:
-		return s.Of(s.Italic(true))
-	case markdown.Code:
-		return s.Of(s.Font("monospace"))
+// matching the document editor's token faces. The faces compose: a run can be
+// bold, italic and struck at once.
+func cellRunStyle(style projection.Style) s.Attr {
+	var attrs []s.Attr
+	if style&projection.Code != 0 {
+		attrs = append(attrs, s.Font("monospace"))
 	}
-	return s.Attr{}
+	if style&projection.Bold != 0 {
+		attrs = append(attrs, s.FontWeight(s.Bold))
+	}
+	if style&projection.Italic != 0 {
+		attrs = append(attrs, s.Italic(true))
+	}
+	if style&projection.Strikethrough != 0 {
+		attrs = append(attrs, s.Strikethrough(true))
+	}
+	return s.Of(attrs...)
 }
 
 // cellSpans renders a cell's inline Markdown as styled spans for the grid.
@@ -838,7 +844,7 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 	styleAt := func(pos int) s.Attr {
 		for _, run := range runs {
 			if run.Start <= pos && pos < run.End {
-				return cellRunStyle(run.Kind)
+				return cellRunStyle(run.Style)
 			}
 		}
 		return s.Attr{}
@@ -851,7 +857,7 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 	}
 	emitPlain := func(start, end int) {
 		for start < end {
-			next, kind := end, markdown.Kind(0)
+			next, style := end, projection.Style(0)
 			for _, run := range runs {
 				if run.End <= start {
 					continue
@@ -863,14 +869,14 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 					next = min(next, run.Start)
 					break
 				}
-				kind = run.Kind
+				style = run.Style
 				next = min(next, run.End)
 				break
 			}
 			if next <= start {
 				next = end
 			}
-			add(text[start:next], cellRunStyle(kind))
+			add(text[start:next], cellRunStyle(style))
 			start = next
 		}
 	}
@@ -1136,10 +1142,20 @@ func (a *App) deleteCell() bool {
 // matching ToggleBold for the editor. A bare caret gets an empty pair with
 // the caret between it.
 func (a *App) toggleCellBold() {
+	a.toggleCellEmphasis("**")
+}
+
+// toggleCellStrikethrough wraps or unwraps the active cell's selection in
+// "~~", matching ToggleStrikethrough for the document editor.
+func (a *App) toggleCellStrikethrough() {
+	a.toggleCellEmphasis("~~")
+}
+
+func (a *App) toggleCellEmphasis(marker string) {
 	if a.cellState == nil {
 		return
 	}
-	sel := editing.ToggleEmphasis(a.cellState.Buffer, a.cellState.Selection(), "**")
+	sel := editing.ToggleEmphasis(a.cellState.Buffer, a.cellState.Selection(), marker)
 	a.cellState.SetSelections(sel)
 	a.cellState.Refresh()
 	a.syncCellEditor(a.cellState)
@@ -1213,6 +1229,8 @@ func (a *App) cellContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
 	m.Separator()
+	m.Item("Strikethrough").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() { a.toggleCellStrikethrough() })
+	m.Separator()
 	a.tableMenu(m, *a.cell)
 }
 
@@ -1248,6 +1266,12 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
 	if !ro {
+		m.Item("Strikethrough").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() {
+			a.ToggleStrikethrough()
+			if a.mounted {
+				a.editor.Relayout()
+			}
+		})
 		m.Item("Toggle Comment").Shortcut(ui.Cmd, ui.KeySlash).OnClick(run(editor.ToggleComment))
 	}
 	m.Submenu("Selection", func(m *ui.Menu) {
@@ -1351,6 +1375,7 @@ func (a *App) activateCursor(cur tableCursor) {
 		NoScrollbars: true,
 		NoFolding:    true,
 		Label:        fmt.Sprintf("Row %d, column %d", cur.row+1, cur.col+1),
+		Theme:        editorTheme(),
 	}
 	st.Buffer.SetLanguage(&editor.Language{
 		Name: "Markdown",

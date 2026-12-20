@@ -1,7 +1,8 @@
 # Architecture Baseline
 
-Status: baseline, verified through the M0 spike. MyGo **v1.0.0-beta.12** is the audited platform
-(`docs/research/MYGO_EDITOR_AUDIT.md`); the parser boundary is decided in
+Status: baseline, verified through the M0 spike. MyGo **v1.0.0-beta.12** was the audited platform
+(`docs/research/MYGO_EDITOR_AUDIT.md`); the current pin is **v1.0.0-beta.14** (2026-12-20 bump,
+ADR 0005 amendment); the parser boundary is decided in
 `docs/decisions/0003-markdown-parser-boundary.md` and the reveal policy in
 `docs/decisions/0004-live-preview-reveal.md`. M0's code lives in `internal/markdown`,
 `internal/projection`, `internal/document`, `internal/editing` and `internal/shell`.
@@ -45,7 +46,8 @@ The exact package layout may change after the MyGo audit. Avoid creating empty a
 
 ## 3. MyGo Integration Strategy
 
-Verified against `github.com/egoist/mygo` v0.11.1 and v1.0.0-beta.12; citations are in
+Verified against `github.com/egoist/mygo` v0.11.1 and v1.0.0-beta.12; the current pin is
+v1.0.0-beta.14 (2026-12-20 bump; no API breakage outside `internal/shell`). Citations are in
 `docs/research/MYGO_EDITOR_AUDIT.md`. The projection surface is exactly four primitives:
 
 - `editor.Buffer` — the authoritative source text: UTF-8 byte offsets, per-line line endings,
@@ -134,12 +136,14 @@ block-granularity were implemented and compared (`projection.RevealLine`,
 (`TestCopyCarriesSourceMarkers`). Typora copies rendered text. Decide in M1, without changing the
 source.
 
-**Decided — inline faces (ADR 0005).** The projection also returns runs for strong, emphasis and
-code in source bytes, delimiters included, and the shell turns them into tokens of a Markdown
-`editor.Language`. The editor maps a token's end from source bytes to displayed bytes, so the face
-survives hidden markers. `TokenStyle` carries colour, bold and italic only: strikethrough, code
-backgrounds and another family are not expressible in this generation, and `~~x~~` therefore stays
-source rather than being hidden without a strike.
+**Decided — inline faces (ADR 0005).** The projection also returns runs for strong, emphasis,
+strikethrough and code in source bytes, delimiters included, and the shell turns them into tokens
+of a Markdown `editor.Language`. The editor maps a token's end from source bytes to displayed
+bytes, so the face survives hidden markers. On the pinned MyGo v1.0.0-beta.14, `TokenStyle` carries
+colour, bold, italic, underline, strikethrough, font family, size scale and baseline shift
+(ADR 0005 amendment); strikethrough uses `TokenDeleted` with `style.Palette.Text` as its colour and
+renders in document and table-cell text. Code backgrounds and monospace code spans are drawn by
+the app, not by the token style.
 
 ## 7. Editing Transactions
 

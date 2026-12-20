@@ -9,10 +9,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/editing"
-	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/projection"
 )
 
@@ -78,10 +78,10 @@ func TestActiveCellShowsInlineProjection(t *testing.T) {
 	var strong, code bool
 	for _, line := range a.cellRuns {
 		for _, r := range line {
-			switch r.Kind {
-			case markdown.Strong:
+			if r.Style&projection.Bold != 0 {
 				strong = true
-			case markdown.Code:
+			}
+			if r.Style&projection.Code != 0 {
 				code = true
 			}
 		}
@@ -103,13 +103,52 @@ func TestActiveCellShowsInlineProjection(t *testing.T) {
 	code = false
 	for _, line := range a.cellRuns {
 		for _, r := range line {
-			if r.Kind == markdown.Code {
+			if r.Style&projection.Code != 0 {
 				code = true
 			}
 		}
 	}
 	if !code {
 		t.Fatalf("no code run in active cell: %+v", a.cellRuns)
+	}
+}
+
+// A struck cell renders its source as strikethrough while it is active and
+// inactive, through the same token/theme pipeline as the document.
+func TestActiveCellStrikethroughProjectionAndTheme(t *testing.T) {
+	const src = "| ~~删除~~ | x |\n| --- | --- |\n| 1 | 2 |\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	if err := tr.Click("删除"); err != nil {
+		t.Fatalf("click struck cell: %v", err)
+	}
+	tr.Frame()
+	if a.cellState == nil {
+		t.Fatal("no active cell editor")
+	}
+	if got := a.cellState.Buffer.String(); got != "~~删除~~" {
+		t.Fatalf("cell editor buffer %q", got)
+	}
+	if rs := a.cellState.Replacements(); len(rs) != 2 {
+		t.Fatalf("active strikethrough cell replacements %+v", rs)
+	}
+	var strike bool
+	for _, line := range a.cellRuns {
+		for _, r := range line {
+			if r.Style&projection.Strikethrough != 0 {
+				strike = true
+			}
+		}
+	}
+	if !strike {
+		t.Fatalf("no strikethrough run in active cell: %+v", a.cellRuns)
+	}
+	if theme := a.cellState.Theme; theme == nil || !theme.Tokens[editor.TokenDeleted].Strikethrough {
+		t.Fatal("active cell editor theme has no strikethrough")
 	}
 }
 
@@ -192,27 +231,40 @@ func TestCellProjectionHidesEscapedPipeBackslash(t *testing.T) {
 }
 
 func TestCellSpansRenderInlineStyles(t *testing.T) {
-	spans := cellSpans("**粗体** *斜体* `code` &amp;")
+	spans := cellSpans("**粗体** *斜体* ~~删除线~~ ~~**同时粗删**~~ ~~*同时斜删*~~ `code` &amp;")
 	var text strings.Builder
-	var bold, italic, code bool
+	var bold, italic, strike, code, boldStrike, italicStrike bool
 	for _, sp := range spans {
 		text.WriteString(sp.Text)
 		r := style.Resolve(sp.Style)
-		if r.FontWeight() == style.Bold {
+		isBold := r.FontWeight() == style.Bold
+		isItalic := r.Italic()
+		isStrike := r.Strikethrough()
+		if isBold {
 			bold = true
 		}
-		if r.Italic() {
+		if isItalic {
 			italic = true
+		}
+		if isStrike {
+			strike = true
+		}
+		if isBold && isStrike {
+			boldStrike = true
+		}
+		if isItalic && isStrike {
+			italicStrike = true
 		}
 		if r.Font() == "monospace" {
 			code = true
 		}
 	}
-	if got := text.String(); got != "粗体 斜体 code &" {
+	if got := text.String(); got != "粗体 斜体 删除线 同时粗删 同时斜删 code &" {
 		t.Fatalf("cell spans text %q", got)
 	}
-	if !bold || !italic || !code {
-		t.Fatalf("inline faces missing: bold=%v italic=%v code=%v spans=%+v", bold, italic, code, spans)
+	if !bold || !italic || !strike || !code || !boldStrike || !italicStrike {
+		t.Fatalf("inline faces missing: bold=%v italic=%v strike=%v code=%v boldStrike=%v italicStrike=%v spans=%+v",
+			bold, italic, strike, code, boldStrike, italicStrike, spans)
 	}
 }
 

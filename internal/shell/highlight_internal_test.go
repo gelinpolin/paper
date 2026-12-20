@@ -115,7 +115,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			line: 1,
 			want: map[string]editor.TokenKind{
 				"const": editor.TokenKeyword, "`x": editor.TokenString,
-				"${": editor.TokenEscape, "b": editor.TokenVariable,
+				"${": editor.TokenEscape, "b": editor.TokenText,
 				"`": editor.TokenString,
 			},
 		},
@@ -314,7 +314,7 @@ func TestCodeHighlightContainersAndCJK(t *testing.T) {
 		if len(spans) == 0 || spans[0].Text != "  " || spans[0].Kind != editor.TokenText {
 			t.Fatalf("list prefix token %+v (spans %+v)", spans[0], spans)
 		}
-		if got := kindOf(t, spans, "x"); got != editor.TokenVariable {
+		if got := kindOf(t, spans, "x"); got != editor.TokenText {
 			t.Fatalf("x kind %v", got)
 		}
 		if got := kindOf(t, spans, "1"); got != editor.TokenNumber {
@@ -327,7 +327,7 @@ func TestCodeHighlightContainersAndCJK(t *testing.T) {
 		if len(spans) == 0 || spans[0].Text != ">   " || spans[0].Kind != editor.TokenText {
 			t.Fatalf("quote list prefix token %+v (spans %+v)", spans[0], spans)
 		}
-		if got := kindOf(t, spans, "x"); got != editor.TokenVariable {
+		if got := kindOf(t, spans, "x"); got != editor.TokenText {
 			t.Fatalf("x kind %v", got)
 		}
 	})

@@ -4,8 +4,11 @@ import (
 	"reflect"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/projection"
 )
@@ -18,17 +21,38 @@ func TestTokenRuns(t *testing.T) {
 		want []editor.Token
 	}{
 		{"no runs", "plain", nil, nil},
-		{"around", "A **bold** c", []projection.Run{{Start: 2, End: 10, Kind: markdown.Strong}},
+		{"around", "A **bold** c", []projection.Run{{Start: 2, End: 10, Style: projection.Bold}},
 			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 10, Kind: editor.TokenStrong}, {End: 12, Kind: editor.TokenText}}},
-		{"from the start", "**b**", []projection.Run{{Start: 0, End: 5, Kind: markdown.Strong}},
+		{"from the start", "**b**", []projection.Run{{Start: 0, End: 5, Style: projection.Bold}},
 			[]editor.Token{{End: 5, Kind: editor.TokenStrong}}},
-		{"to the end", "a *b*", []projection.Run{{Start: 2, End: 5, Kind: markdown.Emphasis}},
+		{"to the end", "a *b*", []projection.Run{{Start: 2, End: 5, Style: projection.Italic}},
 			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 5, Kind: editor.TokenEmphasis}}},
-		{"clipped", "ab", []projection.Run{{Start: 0, End: 10, Kind: markdown.Code}},
+		{"strikethrough", "~~gone~~", []projection.Run{{Start: 0, End: 8, Style: projection.Strikethrough}},
+			[]editor.Token{{End: 8, Kind: editor.TokenDeleted}}},
+		{"strikethrough after text", "a ~~b~~", []projection.Run{{Start: 2, End: 7, Style: projection.Strikethrough}},
+			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 7, Kind: editor.TokenDeleted}}},
+		{"bold italic", "**x**", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Italic}},
+			[]editor.Token{{End: 5, Kind: editor.TokenVariable}}},
+		{"bold strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Strikethrough}},
+			[]editor.Token{{End: 5, Kind: editor.TokenPunctuation}}},
+		{"italic strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Italic | projection.Strikethrough}},
+			[]editor.Token{{End: 5, Kind: editor.TokenRegexp}}},
+		{"bold italic strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Italic | projection.Strikethrough}},
+			[]editor.Token{{End: 5, Kind: editor.TokenInvalid}}},
+		{"combined turns", "A ~~**b**~~ c", []projection.Run{
+			{Start: 2, End: 4, Style: projection.Strikethrough},
+			{Start: 4, End: 9, Style: projection.Bold | projection.Strikethrough},
+			{Start: 9, End: 11, Style: projection.Strikethrough},
+		}, []editor.Token{
+			{End: 2, Kind: editor.TokenText}, {End: 4, Kind: editor.TokenDeleted},
+			{End: 9, Kind: editor.TokenPunctuation}, {End: 11, Kind: editor.TokenDeleted},
+			{End: 13, Kind: editor.TokenText},
+		}},
+		{"clipped", "ab", []projection.Run{{Start: 0, End: 10, Style: projection.Code}},
 			[]editor.Token{{End: 2, Kind: editor.TokenCode}}},
 		{"two runs", "`a` *b*", []projection.Run{
-			{Start: 0, End: 3, Kind: markdown.Code},
-			{Start: 4, End: 7, Kind: markdown.Emphasis},
+			{Start: 0, End: 3, Style: projection.Code},
+			{Start: 4, End: 7, Style: projection.Italic},
 		}, []editor.Token{{End: 3, Kind: editor.TokenCode}, {End: 4, Kind: editor.TokenText}, {End: 7, Kind: editor.TokenEmphasis}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,6 +120,187 @@ func TestLineRuns(t *testing.T) {
 	}
 	if got := perLine[1]; len(got) != 1 || got[0].Start != 0 || got[0].End != 2 {
 		t.Fatalf("line 1 runs %+v", got)
+	}
+}
+
+// Strikethrough is parsed, its markers hide, and its run reaches the editor
+// as MyGo's TokenDeleted with the theme's strikethrough face.
+func TestStrikethroughReachesEditorTokens(t *testing.T) {
+	const src = "A ~~gone~~ word\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	f := &faces{a: a}
+	toks, _ := f.Tokens(0, "A ~~gone~~ word", nil)
+	var strike bool
+	for _, tk := range toks {
+		if tk.Kind == editor.TokenDeleted {
+			strike = true
+		}
+	}
+	if !strike {
+		t.Fatalf("strikethrough tokens %+v", toks)
+	}
+	hidden := 0
+	for _, r := range a.st.Replacements() {
+		if (r.Start == 2 && r.End == 4) || (r.Start == 8 && r.End == 10) {
+			hidden++
+		}
+	}
+	if hidden != 2 {
+		t.Fatalf("strikethrough markers were not hidden: %+v", a.st.Replacements())
+	}
+	theme := a.st.Theme
+	if theme == nil || !theme.Tokens[editor.TokenDeleted].Strikethrough {
+		t.Fatal("editor theme has no strikethrough on TokenDeleted")
+	}
+	if theme.Tokens[editor.TokenDeleted].Color != s.Palette.Text {
+		t.Fatalf("strikethrough token colour %+v, want the window text colour", theme.Tokens[editor.TokenDeleted].Color)
+	}
+}
+
+// Every combined face kind in the app's theme carries exactly its flags in
+// the window text colour, so nested styles compose rather than win one by one.
+func TestProseThemeCombinesFaces(t *testing.T) {
+	th := editorTheme()
+	for _, tc := range []struct {
+		kind                 editor.TokenKind
+		bold, italic, strike bool
+	}{
+		{editor.TokenStrong, true, false, false},
+		{editor.TokenEmphasis, false, true, false},
+		{editor.TokenDeleted, false, false, true},
+		{editor.TokenVariable, true, true, false},
+		{editor.TokenPunctuation, true, false, true},
+		{editor.TokenRegexp, false, true, true},
+		{editor.TokenInvalid, true, true, true},
+	} {
+		ts := th.Tokens[tc.kind]
+		if ts.Bold != tc.bold || ts.Italic != tc.italic || ts.Strikethrough != tc.strike {
+			t.Errorf("token %d style %+v, want bold=%v italic=%v strike=%v", tc.kind, ts, tc.bold, tc.italic, tc.strike)
+		}
+		if ts.Color != s.Palette.Text {
+			t.Errorf("token %d colour %+v, want the window text colour", tc.kind, ts.Color)
+		}
+	}
+}
+
+// Fenced-code syntax tokens never use the kinds reserved for combined prose
+// faces, so code highlighting keeps its own colours.
+func TestCodeTokensAvoidProseCombinationKinds(t *testing.T) {
+	for _, k := range []editor.TokenKind{
+		editor.TokenVariable, editor.TokenPunctuation, editor.TokenRegexp,
+	} {
+		got := codeTokenKind(k)
+		if got == k {
+			t.Errorf("codeTokenKind(%d) kept a prose combination kind", k)
+		}
+		switch got {
+		case editor.TokenVariable, editor.TokenPunctuation, editor.TokenRegexp, editor.TokenInvalid:
+			t.Errorf("codeTokenKind(%d) mapped to prose kind %d", k, got)
+		}
+	}
+}
+
+// A nested bold and strikethrough span reaches the editor as one combined
+// token covering the visible text and hides all four marker runs.
+func TestCombinedStrikethroughBoldReachesEditor(t *testing.T) {
+	const src = "A ~~**bold**~~ word\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	f := &faces{a: a}
+	toks, _ := f.Tokens(0, "A ~~**bold**~~ word", nil)
+	var combined bool
+	for _, tk := range toks {
+		if tk.Kind == editor.TokenPunctuation {
+			combined = true
+		}
+	}
+	if !combined {
+		t.Fatalf("nested bold strikethrough tokens %+v", toks)
+	}
+	hidden := map[int]bool{}
+	for _, r := range a.st.Replacements() {
+		hidden[r.Start] = true
+	}
+	for _, start := range []int{2, 4, 10, 12} {
+		if !hidden[start] {
+			t.Fatalf("marker at %d was not hidden: %+v", start, a.st.Replacements())
+		}
+	}
+}
+
+func renderPixelRows(t *testing.T, src string) [][]uint8 {
+	t.Helper()
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 500, 200)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	img := tr.Image()
+	tr.Close()
+	b := img.Bounds()
+	rows := make([][]uint8, b.Dy())
+	for y := 0; y < b.Dy(); y++ {
+		row := make([]uint8, 0, b.Dx()*4)
+		for x := 0; x < b.Dx(); x++ {
+			c := img.RGBAAt(x, y)
+			row = append(row, c.R, c.G, c.B, c.A)
+		}
+		rows[y] = row
+	}
+	return rows
+}
+
+func pixelDiff(t *testing.T, a, b [][]uint8) int {
+	t.Helper()
+	if len(a) != len(b) {
+		t.Fatal("window sizes differ between renders")
+	}
+	diff := 0
+	for y := range a {
+		if len(a[y]) != len(b[y]) {
+			t.Fatal("window widths differ between renders")
+		}
+		for i := range a[y] {
+			if a[y][i] != b[y][i] {
+				diff++
+			}
+		}
+	}
+	return diff
+}
+
+// The strikethrough face paints a visible rule in the rendered window: the
+// only source difference is the hidden tilde markers, so any pixel difference
+// from plain text is the decoration itself.
+func TestStrikethroughPaintsInDocumentWindow(t *testing.T) {
+	struck := renderPixelRows(t, "head\n\n~~xxxxxxxxxxxx~~\n")
+	plain := renderPixelRows(t, "head\n\nxxxxxxxxxxxx\n")
+	if pixelDiff(t, struck, plain) == 0 {
+		t.Fatal("strikethrough painted no pixels different from plain text")
+	}
+}
+
+// Bold and strikethrough paint together: the combined span differs from both
+// bold-only and strike-only renders, so neither face is lost to the other.
+func TestCombinedBoldStrikethroughPaintsTogether(t *testing.T) {
+	combo := renderPixelRows(t, "~~**xxxxxxxxxxxx**~~\n")
+	bold := renderPixelRows(t, "**xxxxxxxxxxxx**\n")
+	strike := renderPixelRows(t, "~~xxxxxxxxxxxx~~\n")
+	if pixelDiff(t, combo, bold) == 0 {
+		t.Fatal("combined bold+strikethrough lost the strikethrough face")
+	}
+	if pixelDiff(t, combo, strike) == 0 {
+		t.Fatal("combined bold+strikethrough lost the bold face")
 	}
 }
 

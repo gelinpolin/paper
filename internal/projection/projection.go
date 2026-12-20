@@ -94,12 +94,45 @@ type TaskBox struct {
 	Checked    bool
 }
 
-// Run is a span of source text drawn in a face of its own: bold, italic or
-// code. Its ranges are source bytes, delimiters included, so the editor can map
-// them onto the text it shows once markers are hidden.
+// Style is the set of inline faces a Run draws. Bold, italic and strikethrough
+// compose, so `~~**text**~~` is both bold and struck; a code span is atomic and
+// wins over surrounding faces on its own bytes.
+type Style uint8
+
+const (
+	Bold Style = 1 << iota
+	Italic
+	Strikethrough
+	Code
+)
+
+// String names the style's faces in a stable order, for reports and tests.
+func (s Style) String() string {
+	if s == 0 {
+		return "none"
+	}
+	var parts []string
+	if s&Bold != 0 {
+		parts = append(parts, "bold")
+	}
+	if s&Italic != 0 {
+		parts = append(parts, "italic")
+	}
+	if s&Strikethrough != 0 {
+		parts = append(parts, "strikethrough")
+	}
+	if s&Code != 0 {
+		parts = append(parts, "code")
+	}
+	return strings.Join(parts, "+")
+}
+
+// Run is a span of source text drawn in the combined faces of Style. Its
+// ranges are source bytes, delimiters included, so the editor can map them
+// onto the text it shows once markers are hidden.
 type Run struct {
 	Start, End int
-	Kind       markdown.Kind
+	Style      Style
 }
 
 // CodeSpan is a fenced code block's own lines, which the preview draws in a
@@ -323,8 +356,8 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.End})
 			continue
 		}
-		if styled(n.Kind) {
-			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Kind: n.Kind})
+		if st := styleOf(n.Kind); st != 0 {
+			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Style: st})
 		}
 		if revealed(doc, n, sels, mode) {
 			continue
@@ -654,19 +687,27 @@ func overlapsReplacement(rs []Replacement, start, end int) bool {
 	return i < len(rs) && rs[i].Start < end
 }
 
-// styled reports whether a kind is drawn in a face of its own. A heading is
-// drawn by its line's style instead, and a bullet has no face.
-func styled(k markdown.Kind) bool {
+// styleOf maps an inline node kind to the face it draws, or 0 when the kind
+// has no face. A heading is drawn by its line's style instead, and a bullet
+// has no face.
+func styleOf(k markdown.Kind) Style {
 	switch k {
-	case markdown.Strong, markdown.Emphasis, markdown.Code:
-		return true
+	case markdown.Strong:
+		return Bold
+	case markdown.Emphasis:
+		return Italic
+	case markdown.Strikethrough:
+		return Strikethrough
+	case markdown.Code:
+		return Code
 	}
-	return false
+	return 0
 }
 
-// resolveRuns cuts overlapping runs into non-overlapping ones, the innermost
-// winning: "***a***" is a strong inside an emphasis, and the text within it is
-// bold, while the outer delimiters are italic.
+// resolveRuns cuts overlapping runs into non-overlapping ones and combines
+// the faces of every run covering an interval, so "***a***" is bold and
+// italic and "~~**a**~~" is bold and struck. A code span's face is atomic:
+// where a code run covers an interval it wins over surrounding faces.
 func resolveRuns(runs []Run) []Run {
 	if len(runs) == 0 {
 		return nil
@@ -705,27 +746,23 @@ func resolveRuns(runs []Run) []Run {
 			}
 		}
 		active = kept
-		best := -1
+		var style Style
 		for _, r := range active {
-			if runs[r].Start > a || runs[r].End < b {
-				continue
-			}
-			// The shortest containing run wins; equal lengths keep the
-			// earlier run, as the per-interval scan this replaced did.
-			if best < 0 || runs[r].End-runs[r].Start < runs[best].End-runs[best].Start ||
-				(runs[r].End-runs[r].Start == runs[best].End-runs[best].Start && r < best) {
-				best = r
+			if runs[r].Start <= a && runs[r].End >= b {
+				style |= runs[r].Style
 			}
 		}
-		if best < 0 {
+		if style&Code != 0 {
+			style = Code
+		}
+		if style == 0 {
 			continue
 		}
-		kind := runs[best].Kind
-		if n := len(out); n > 0 && out[n-1].End == a && out[n-1].Kind == kind {
+		if n := len(out); n > 0 && out[n-1].End == a && out[n-1].Style == style {
 			out[n-1].End = b
 			continue
 		}
-		out = append(out, Run{Start: a, End: b, Kind: kind})
+		out = append(out, Run{Start: a, End: b, Style: style})
 	}
 	return out
 }

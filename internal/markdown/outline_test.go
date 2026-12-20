@@ -146,7 +146,7 @@ func TestOutlineMarkerShapes(t *testing.T) {
 		{"## 2 * 3 * 4\n", "2 * 3 * 4"},
 		{"## my_var and your_var\n", "my_var and your_var"},
 		{"## lone * star\n", "lone * star"},
-		{"## ~~strike~~\n", "~~strike~~"}, // not syntax in this parser's extensions
+		{"## ~~strike~~\n", "strike"},
 		{"## A &amp; B &#65;\n", "A & B A"},
 		{"## <b>bold</b> and <i>it</i>\n", "bold and it"},
 		{"## a <!-- note --> b\n", "a b"},

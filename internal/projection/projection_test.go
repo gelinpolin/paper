@@ -106,16 +106,24 @@ func TestRuns(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"three faces", "**bold** *it* `code`", "strong@0:8 emphasis@9:13 code@14:20"},
-		{"nested", "***a***", "emphasis@0:1 strong@1:6 emphasis@6:7"},
-		{"cjk", "**粗体**", "strong@0:10"},
+		{"three faces", "**bold** *it* `code`", "bold@0:8 italic@9:13 code@14:20"},
+		{"strikethrough", "~~gone~~", "strikethrough@0:8"},
+		{"single-tilde strikethrough", "~gone~", "strikethrough@0:6"},
+		{"strikethrough cjk", "~~删除~~", "strikethrough@0:10"},
+		{"nested strikethrough strong", "~~**x**~~", "strikethrough@0:2 bold+strikethrough@2:7 strikethrough@7:9"},
+		{"strong inside strikethrough", "**~~x~~**", "bold@0:2 bold+strikethrough@2:7 bold@7:9"},
+		{"italic inside strikethrough", "~~*x*~~", "strikethrough@0:2 italic+strikethrough@2:5 strikethrough@5:7"},
+		{"strikethrough bold italic cjk", "~~**粗体**~~", "strikethrough@0:2 bold+strikethrough@2:12 strikethrough@12:14"},
+		{"nested", "***a***", "italic@0:1 bold+italic@1:6 italic@6:7"},
+		{"code is atomic", "**`c`**", "bold@0:2 code@2:5 bold@5:7"},
+		{"cjk", "**粗体**", "bold@0:10"},
 		{"none", "plain text", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := projection.Build(markdown.Parse(tc.src), nil, projection.RevealSpan)
 			var parts []string
 			for _, r := range res.Runs {
-				parts = append(parts, fmt.Sprintf("%s@%d:%d", r.Kind, r.Start, r.End))
+				parts = append(parts, fmt.Sprintf("%s@%d:%d", r.Style, r.Start, r.End))
 			}
 			if got := strings.Join(parts, " "); got != tc.want {
 				t.Fatalf("runs %q, want %q", got, tc.want)

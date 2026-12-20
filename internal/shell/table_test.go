@@ -385,6 +385,27 @@ func TestTableBoldShortcutEditsCellNotEditor(t *testing.T) {
 	}
 }
 
+func TestTableStrikethroughShortcutEditsCellNotEditor(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tr.Frame()
+	tr.Type("X")
+	tr.Frame()
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyX)
+	tr.Frame()
+	if !tr.Focused("Row 2, column 1") {
+		t.Fatalf("Cmd/Ctrl+Shift+X left the cell field: %v", tr.Texts())
+	}
+	tr.Type("Y")
+	tr.Frame()
+	want := "| a | b |\n| --- | --- |\n| 1X~~Y~~ | 2 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("Cmd/Ctrl+Shift+X in a cell:\ngot  %q\nwant %q", got, want)
+	}
+}
+
 func TestTableStaleHoverDoesNotOfferTableMenuOnText(t *testing.T) {
 	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nbetween\n\n| c | d |\n| --- | --- |\n| 3 | 4 |\n\nend\n"
 	a, tr := blockApp(t, src)

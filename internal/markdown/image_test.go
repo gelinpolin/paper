@@ -184,20 +184,20 @@ func TestImageCorpusSection9(t *testing.T) {
 			t.Fatalf("image %q is not a block", src[n.Start:n.End])
 		}
 		switch {
-		case strings.Contains(n.Alt, "人物照片"):
-			plainPhoto = n.Dest == "4db7f48fdce6da65b6858badcf29b076612473703.jpg"
-		case strings.Contains(n.Alt, "金色"):
+		case strings.Contains(n.Alt, "块级图片示例"):
+			plainPhoto = n.Dest == "docs/images/k2-image.png"
+		case strings.Contains(n.Alt, "带标题"):
 			titled = n.Title != ""
-		case strings.Contains(n.Alt, "黑发"):
+		case strings.Contains(n.Alt, "带链接"):
 			linked = n.LinkDest == "https://example.com"
-		case strings.Contains(n.Alt, "微笑"):
-			portrait = n.Dest == "gradient-bar.jpg"
+		case strings.Contains(n.Alt, "居中"):
+			portrait = n.Dest == "docs/images/markdown-kernel-k1.png"
 		case strings.Contains(n.Alt, "内嵌"):
 			embedded = strings.HasPrefix(n.Dest, "data:image/png;base64,")
 		case strings.Contains(n.Alt, "不存在"):
-			missing = n.Dest == "no-such-file.png"
+			missing = n.Dest == "docs/images/no-such-file.png"
 		case strings.Contains(n.Alt, "指定宽度"):
-			htmlPhoto = n.Dest == "HSte76faEAAygCb.jpg"
+			htmlPhoto = n.Dest == "docs/images/code-syntax-highlighting.png"
 		}
 	}
 	if count != 7 {

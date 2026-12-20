@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/caelyreth/untie v0.5.1
 	github.com/dop251/goja v0.0.0-20261213222414-9017140e7b25
-	github.com/egoist/mygo v1.0.0-beta.12
+	github.com/egoist/mygo v1.0.0-beta.14
 )
 
 require (

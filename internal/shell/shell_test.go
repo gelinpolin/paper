@@ -101,6 +101,50 @@ func TestToggleBoldIsOneUndoStep(t *testing.T) {
 	}
 }
 
+// The strikethrough command is one undo step, restores the selection and
+// leaves the document unmodified after undo, matching bold.
+func TestToggleStrikethroughIsOneUndoStep(t *testing.T) {
+	a := newApp(t, "abc")
+	st := a.State()
+	st.Select(0, 3)
+	a.ToggleStrikethrough()
+	if got := a.Document().Buffer().String(); got != "~~abc~~" {
+		t.Fatalf("toggled to %q", got)
+	}
+	if sel := st.Selection(); sel != (editor.Selection{Anchor: 2, Head: 5}) {
+		t.Fatalf("selection after toggle %+v", sel)
+	}
+	if !a.Document().Modified() {
+		t.Fatal("the document is not modified after a toggle")
+	}
+	st.Run(editor.Undo)
+	if got := a.Document().Buffer().String(); got != "abc" {
+		t.Fatalf("one undo left %q", got)
+	}
+	if sel := st.Selection(); sel != (editor.Selection{Anchor: 0, Head: 3}) {
+		t.Fatalf("selection after undo %+v", sel)
+	}
+	if a.Document().Modified() {
+		t.Fatal("undo back to the saved text left the document modified")
+	}
+}
+
+// Cmd/Ctrl+Shift+X toggles strikethrough on the editor selection.
+func TestStrikethroughShortcutTogglesSelection(t *testing.T) {
+	a := shell.New(document.New("t.md", "abc"))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.State().Select(0, 3)
+	a.Apply()
+	tr.Frame()
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyX)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != "~~abc~~" {
+		t.Fatalf("Cmd/Ctrl+Shift+X left %q", got)
+	}
+}
+
 // The caret's own line decides what shows when the editor reports a caret:
 // a heading's "# " hides while the caret is elsewhere.
 func TestProjectionFollowsCaret(t *testing.T) {

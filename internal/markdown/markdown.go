@@ -24,6 +24,8 @@ const (
 	Strong
 	// Emphasis is *text* or _text_.
 	Emphasis
+	// Strikethrough is ~~text~~ or ~text~.
+	Strikethrough
 	// Code is a `code span`.
 	Code
 	// Link is [text](destination), its markers the brackets and destination.
@@ -401,7 +403,7 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 		}
 		var node Node
 		switch in.Kind {
-		case parser.Emphasis, parser.Strong, parser.Link:
+		case parser.Emphasis, parser.Strong, parser.Strikethrough, parser.Link:
 			node = d.inlineWithChildren(in, ins, k, end)
 		case parser.Code:
 			node = d.code(in)
@@ -452,6 +454,8 @@ func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end i
 		n.Kind = Emphasis
 	case parser.Strong:
 		n.Kind = Strong
+	case parser.Strikethrough:
+		n.Kind = Strikethrough
 	case parser.Link:
 		n.Kind = Link
 		n.Dest = in.Dest
@@ -522,7 +526,7 @@ func (d *Doc) delimiters(start, end int) []Range {
 		return nil
 	}
 	c := d.src[start]
-	if c != '*' && c != '_' && c != '`' {
+	if c != '*' && c != '_' && c != '`' && c != '~' {
 		return nil
 	}
 	open := 0
@@ -548,6 +552,8 @@ func (k Kind) String() string {
 		return "strong"
 	case Emphasis:
 		return "emphasis"
+	case Strikethrough:
+		return "strikethrough"
 	case Code:
 		return "code"
 	case Link:

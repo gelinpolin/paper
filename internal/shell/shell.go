@@ -198,7 +198,7 @@ type App struct {
 func New(doc *document.Document) *App {
 	a := &App{
 		doc:                doc,
-		st:                 &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff},
+		st:                 &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff, Theme: editorTheme()},
 		mode:               projection.RevealSpan,
 		status:             ui.NewSignal(""),
 		revision:           ui.NewSignal[uint64](0),
@@ -278,6 +278,7 @@ func (a *App) Mount() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyX, func() { a.ToggleStrikethrough() })
 	// Cmd+Alt+F opens the editor's replace bar on every platform. The
 	// editor's own bindings use Cmd+Alt+F on macOS and Ctrl+H elsewhere,
 	// so this adds the one shortcut the app promises where it is missing.
@@ -875,7 +876,7 @@ func lineRuns(doc *markdown.Doc, runs []projection.Run) [][]projection.Run {
 			out[line] = append(out[line], projection.Run{
 				Start: start - doc.LineStart(line),
 				End:   end - doc.LineStart(line),
-				Kind:  r.Kind,
+				Style: r.Style,
 			})
 		}
 	}
@@ -896,6 +897,19 @@ func (a *App) ToggleBold() {
 		return
 	}
 	sel := editing.ToggleEmphasis(a.doc.Buffer(), a.st.Selection(), "**")
+	a.st.SetSelections(sel)
+	a.Apply()
+}
+
+// ToggleStrikethrough wraps or unwraps the current selection in "~~" as one
+// undo step. With a table cell focused it changes that cell's text instead,
+// matching ToggleBold.
+func (a *App) ToggleStrikethrough() {
+	if a.cell != nil {
+		a.toggleCellStrikethrough()
+		return
+	}
+	sel := editing.ToggleEmphasis(a.doc.Buffer(), a.st.Selection(), "~~")
 	a.st.SetSelections(sel)
 	a.Apply()
 }
@@ -1271,7 +1285,7 @@ func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base 
 		if start > at {
 			dst = append(dst, editor.Token{End: start, Kind: base})
 		}
-		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Kind)})
+		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Style)})
 		at = end
 	}
 	if at > 0 && at < len(text) {
@@ -1280,14 +1294,51 @@ func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base 
 	return dst
 }
 
-func tokenKind(k markdown.Kind) editor.TokenKind {
-	switch k {
-	case markdown.Strong:
-		return editor.TokenStrong
-	case markdown.Emphasis:
-		return editor.TokenEmphasis
-	case markdown.Code:
+// tokenKind maps a projection style to the editor token kind whose theme
+// carries that face. MyGo gives a token one kind, so the combinations of bold,
+// italic and strikethrough use reserved kinds (Variable, Punctuation, Regexp,
+// Invalid); the code highlighter remaps its syntax tokens away from them.
+// A code span is atomic and draws as TokenCode.
+func tokenKind(style projection.Style) editor.TokenKind {
+	if style&projection.Code != 0 {
 		return editor.TokenCode
 	}
+	switch style & (projection.Bold | projection.Italic | projection.Strikethrough) {
+	case projection.Bold:
+		return editor.TokenStrong
+	case projection.Italic:
+		return editor.TokenEmphasis
+	case projection.Strikethrough:
+		return editor.TokenDeleted
+	case projection.Bold | projection.Italic:
+		return editor.TokenVariable
+	case projection.Bold | projection.Strikethrough:
+		return editor.TokenPunctuation
+	case projection.Italic | projection.Strikethrough:
+		return editor.TokenRegexp
+	case projection.Bold | projection.Italic | projection.Strikethrough:
+		return editor.TokenInvalid
+	}
 	return editor.TokenText
+}
+
+// editorTheme is the editor's theme template: every prose face and combination
+// draws in the window's text colour (Palette.Text) with its decorations, so
+// struck or emphasised prose stays ordinary text colour and follows the
+// light/dark theme. Zero fields still resolve from MyGo's DefaultTheme.
+//
+// The combination kinds are shared with MyGo's syntax token names; fenced code
+// tokens are remapped in codeTokenKind so syntax highlighting keeps its own
+// palette. TokenDeleted's diff lines still inherit this face.
+func editorTheme() *editor.Theme {
+	text := s.Palette.Text
+	th := &editor.Theme{}
+	th.Tokens[editor.TokenStrong] = editor.TokenStyle{Color: text, Bold: true}
+	th.Tokens[editor.TokenEmphasis] = editor.TokenStyle{Color: text, Italic: true}
+	th.Tokens[editor.TokenDeleted] = editor.TokenStyle{Color: text, Strikethrough: true}
+	th.Tokens[editor.TokenVariable] = editor.TokenStyle{Color: text, Bold: true, Italic: true}
+	th.Tokens[editor.TokenPunctuation] = editor.TokenStyle{Color: text, Bold: true, Strikethrough: true}
+	th.Tokens[editor.TokenRegexp] = editor.TokenStyle{Color: text, Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenInvalid] = editor.TokenStyle{Color: text, Bold: true, Italic: true, Strikethrough: true}
+	return th
 }

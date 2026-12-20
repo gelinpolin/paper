@@ -37,8 +37,9 @@ review fixes; the M1d recovery race ([#9](https://github.com/gelinpolin/paper/is
 and merged; #9 closed after the owner's manual crash-recovery check.
 
 - [x] Paragraphs and headings (headings styled by line, paragraphs plain).
-- [x] Bold, italic and inline code rendered as faces (ADR 0005). Strike is **not** expressible
-      in this MyGo generation: `TokenStyle` has no strikethrough, so `~~x~~` stays source.
+- [x] Bold, italic and inline code rendered as faces (ADR 0005). Strikethrough was not
+      expressible in the M1 MyGo generation; it now renders on MyGo v1.0.0-beta.14 (ADR 0005
+      amendment, 2026-12-20).
 - [x] Links open on Cmd+click for http/https/mailto, in every form Markdown writes them — inline,
       titled, reference, angle autolink, mail address and bare URL (ADR 0009), proven with
       `ui.Tester` over section 10 of `all-features.md`.
@@ -90,6 +91,9 @@ documented kernel limits and polish items.
 - [x] Inline HTML script baseline batch: paired simple `<sup>/<sub>` spans render as measured,
       baseline-shifted native text objects outside selection and reveal source on caret entry,
       including table-cell inactive styling (ADR 0027, `docs/issues/0013-inline-html-script.md`).
+- [x] Strikethrough rendering and MyGo v1.0.0-beta.14 pin bump: `~~x~~`/`~x~` parse as
+      `Strikethrough` nodes, project as runs and draw through `TokenDeleted`'s strikethrough
+      style in document and table cells (ADR 0005 amendment, 2026-12-20).
 
 ## M3 — Parser and performance
 

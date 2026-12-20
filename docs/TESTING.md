@@ -73,6 +73,18 @@ measured object width/labels and source-preserving reveal, and table-cell inner-
 plus inactive-cell shifted RichText spans. Screenshot evidence `docs/images/k2b-html.png` shows
 raised superscript and lowered subscript text.
 
+Strikethrough/inline-face tests cover `~~x~~` / `~x~` parsing and exact tilde markers (nesting,
+CJK, incomplete input), composable projection `Style` masks (`***x***`, `~~**x**~~`,
+`**~~x~~**`, `~~*x*~~`, `~~***x***~~`; code atomic), rendered-copy marker stripping with
+partial-selection source preservation, outline label masking, all seven prose token-kind/theme
+combinations with `Palette.Text`, fenced-code token remapping, active and inactive combined
+table-cell styling, headless pixel checks that strike paints and that bold+strikethrough paints
+both faces together, `ToggleStrikethrough` as one undo step, the `Ctrl/Cmd+Shift+X` shortcut in
+the editor and active cell, and the fixture corpus node. Real-window light-theme screenshots
+(900×700, XWayland): `docs/images/strikethrough-rendered.png`,
+`docs/images/strikethrough-revealed.png`, `docs/images/strikethrough-active-cell.png`,
+`docs/images/strikethrough-command.png`.
+
 Image revalidation tests cover off-UI file stat (blocking stat hook), cached-snapshot while
 rechecking, size/mtime/existence reload, delete/recreate ready->failed->ready, same-size
 same-mtime content revalidation after the injected cooldown (digest change decodes, identical
@@ -139,20 +151,23 @@ below rather than pretending a headless runner is a desktop.
 
 ## Manual UI matrix
 
-Use `all-features.md` as the document. Run the same checklist on Linux, macOS
-and Windows when changing the shell, MyGo pin or platform code.
+Use `all-features.md` (launch it with `./paper all-features.md`) as the document. Opening a
+file is a launch argument only — there is no in-app open command or `Ctrl/Cmd+O` shortcut.
+Run the same checklist on Linux, macOS and Windows when changing the shell, MyGo pin or
+platform code.
 
 | Area | Check |
 |---|---|
-| open/save | Ctrl/Cmd+O opens the fixture; edit; Ctrl/Cmd+S writes; filename and modified dot update; no source normalization |
+| open/save | launch `./paper all-features.md` (opening is a launch argument; no in-app open dialog or `Ctrl/Cmd+O`); edit; Ctrl/Cmd+S writes; status shows `Saved` and the modified dot clears; no source normalization; a file changed/removed on disk refuses to save with `Not saved: …` |
 | rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments (simple `<sup>/<sub>` raised/lowered and smaller; entering the span reveals source), hard breaks, entities, links |
+| strikethrough/inline faces | **Checked 2026-12-20, Linux light theme, real 900×700 window**: `~~x~~`/`~x~` render struck in ordinary text colour with tildes hidden; bold, italic and strikethrough compose (`***Bold Italic***`, `~~**Bold Strike**~~`, `**~~Strike Bold~~**`, `~~*Italic Strike*~~`, `~~***All Three***` plus CJK forms) in document and table cells; clicking inside a combined span reveals its inner and outer markers while neighbors stay rendered/struck; clicking a combined table cell activates it and keeps bold+strike with markers hidden; inline code keeps `~~` literal; real `Ctrl+Shift+X` on a caret inserts `~~~~`, typing yields `~~strike~~abc def`, and `Ctrl+S` saves that exact source. Screenshots: `docs/images/strikethrough-rendered.png`, `docs/images/strikethrough-revealed.png`, `docs/images/strikethrough-active-cell.png`, `docs/images/strikethrough-command.png`; dark theme and other platforms remain unchecked |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), bold, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
 | tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; drag a row gutter handle to reorder body rows (one undo, header fixed); drag a header grip to reorder a column (one undo, alignment follows); drag a header border to resize that column without changing the source and clamped to 88–1200 DIPs; in a narrow window with many columns the table scrolls sideways with horizontal wheel or Shift+wheel (clamped, yielding at ends) and far cells remain clickable; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |
 | find/replace | Cmd/Ctrl+F, Cmd/Ctrl+Alt+F (Ctrl+H fallback), next/previous, one replace, Replace All, Escape, one undo |
 | outline | Cmd/Ctrl+Shift+O and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
-| clipboard | Cmd/Ctrl+C selected source pieces, Cmd/Ctrl+Shift+C rendered copy; a whole table copies as TSV; link/HTML/image lines behave as documented |
+| clipboard | Cmd/Ctrl+C copies rendered text (complete constructs lose markers; whole table as TSV; Mermaid keeps fenced source); Cmd/Ctrl+Shift+C copies the source selection (LF-normalized snapshot for CRLF/CR files); link/HTML/image lines behave as documented; Ctrl/Cmd+V pastes plain text; active table cells use their own cell Cut/Copy/Paste |
 | links | real OS Ctrl/Cmd+click a web/mail link opens it; F12; a relative path is left alone |
 | Mermaid | caret outside a `mermaid` fence shows the diagram; the whole fence (opening through closing line) is hidden; click the diagram once: caret at the block start and the source appears below the still-visible diagram; while revealed, pressing the diagram does not move the caret into the fence info string; leaving the block hides the source again |
 | Mermaid zoom/full screen | inline zoom out/in, percentage text, Reset 100% and the full-screen button sit at the text-column top-right and do not change block height; Ctrl/Cmd+wheel zooms only the hovered diagram while plain wheel scrolls the document; drag pans only while zoomed and stays inside bounds; full screen opens from the control, zooms/pans/Ctrl/Cmd+wheels, closes by Close/Escape/backdrop and returns focus; the Markdown bytes and caret are unchanged throughout |

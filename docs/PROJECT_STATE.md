@@ -7,29 +7,39 @@
 
 - Project: Native Source-First Markdown editor (working title TBD; binary `paper`)
 - Product model: Typora-style Live Preview; Markdown source is the only authoritative document.
-- UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.12`** (1.0 engine).
+- UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.14`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-20, after implementing Untie-backed native math rendering on
-  `feat/math-rendering` (ADR 0028, `docs/issues/0015-math-rendering.md`): embedded STIX Two
-  Math font with SIL OFL license, Markdown `MathBlock`/`Math` nodes, projection reveal
-  descriptors, async bounded loader and native Painter/Path display-list rendering for display
-  and inline formulas, with headless screenshots. Full gates, focused `-race`, `gofmt`,
-  `go build ./...`, `go vet ./...` and `go mod tidy -diff` are clean. Prior work: Math
-  selection research (`docs/research/MATH_RENDERING_RESEARCH.md`), headless UI CI job, inline
-  HTML script baseline (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025),
-  Mermaid interaction (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
+- Last verified: 2026-12-20, after upgrading MyGo from `v1.0.0-beta.12` to `v1.0.0-beta.14`
+  and completing inline formatting on local `main` (ADR 0005 amendment): `Strikethrough` nodes
+  and composable projection `Style` masks (bold/italic/strikethrough combine; code spans atomic),
+  combined token kinds/theme flags, code-token remapping to keep syntax colours, table active and
+  inactive combined styles, outline/copy support, `ToggleStrikethrough` (`Ctrl/Cmd+Shift+X` plus
+  menu items) for the editor and active table cells, and fixture updates. Full gates (`gofmt -l .`,
+  `go build ./...`, `go vet ./...`, `env -u DISPLAY go test -count=1 ./...`), focused
+  `-race` and `go mod tidy -diff` are clean. Real-window manual check (2026-12-20, light theme,
+  900×700 GTK window via XWayland) confirmed composed styles, span reveal, combined active-cell
+  styling and the shortcut command (source `~~strike~~abc def`); screenshots
+  `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`,
+  `strikethrough-active-cell.png`, `strikethrough-command.png`. Prior work: Untie-backed native
+  math rendering (ADR 0028,
+  `docs/issues/0015-math-rendering.md`), math selection research
+  (`docs/research/MATH_RENDERING_RESEARCH.md`), headless UI CI job, inline HTML script baseline
+  (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025), Mermaid interaction
+  (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
 
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
   interaction polish; kernel completion, code highlighting, deferred cleanup batch 1, table
-  drag/scroll, image revalidation, inline HTML script baseline and Untie-backed math rendering
-  merged into local `main`.** M5d real-window manual checks and later deferred batches remain.
-- Active milestone: post-M5 deferred cleanup + math rendering. Untie display/inline math
-  rendering (ADR 0028, issue 0015), Mermaid interaction, table drag/scroll, image revalidation,
-  inline script baseline and headless UI CI are done; M5d manual matrix and remaining deferred
-  items below.
+  drag/scroll, image revalidation, inline HTML script baseline, Untie-backed math rendering and
+  MyGo v1.0.0-beta.14 complete inline formatting (composed bold/italic/strikethrough faces and
+  `ToggleStrikethrough`) are in the local `main` working tree.** M5d real-window manual checks
+  and later deferred batches remain.
+- Active milestone: post-M5 deferred cleanup + math rendering + MyGo beta.14/inline faces.
+  Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid interaction, table
+  drag/scroll, image revalidation, inline script baseline, headless UI CI and complete strikethrough
+  formatting (ADR 0005 amendment) are done; M5d manual matrix and remaining deferred items below.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -50,8 +60,9 @@
   (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
   `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
   (resolved locally; not created on GitHub).
-- Working tree: clean on `main` after the merge and docs commit. The built `paper` binary is
-  ignored.
+- Working tree: uncommitted changes on `main` from the prior docs/fixture session plus this
+  session's MyGo beta.14 upgrade, strikethrough implementation, tests and docs. The built
+  `paper` binary is ignored. No commit, push or GitHub mutation was made by this session.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
 ## What exists
 
@@ -65,6 +76,8 @@ internal/mermaid/            Pele 1.13 in goja behind the backend-neutral Engine
 internal/math/               Untie v0.5.1 behind the backend-neutral Engine, embedded STIX Two Math (ADR 0028)
 internal/shell/              the only package importing ui/style/editor.View
 internal/boundary/           a test that fails if that boundary is crossed
+docs/USER_MANUAL.md          user-facing 100% operation manual + kernel design (2026-12-20)
+all-features.md              current-feature demo / regression fixture (launch with ./paper all-features.md)
 ```
 
 Verified by tests: span precision (fresh parse of every construct, CJK included), byte-exact
@@ -76,8 +89,8 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
 
 1. Markdown source is the single source of truth (ADR 0001).
 2. Typora-style Live Preview, not a canonical rich-text model (ADR 0001, `docs/PRODUCT.md`).
-3. MyGo Native UI is the platform; M0 pins `v1.0.0-beta.12`, the product baseline waits for
-   `v1.0.0` (ADR 0002 verification section).
+3. MyGo Native UI is the platform; the current pin is `v1.0.0-beta.14` (M0 started at
+   `v1.0.0-beta.12`), the product baseline waits for `v1.0.0` (ADR 0002 verification section).
 4. Only the app shell may import `ui`, `style` or `editor.View`; `markdown`, `projection`,
    `document` and `editing` stay independent of the UI generation (ARCHITECTURE §3, enforced by
    `internal/boundary`).
@@ -96,6 +109,15 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
    with an embedded unmodified STIX Two Math font (SIL OFL 1.1); `internal/math` is the only
    Untie importer and exposes no MyGo types. Formula bytes remain source; table cells stay source;
    selections reveal source; failed/loading formulas show editable source.
+10. **Inline faces compose through MyGo token styles** (ADR 0005 amendment): projection runs carry
+    a `Style` bitmask (`Bold`, `Italic`, `Strikethrough`, `Code`); `resolveRuns` unions every
+    covering face so `***x***`, `~~**x**~~`, `~~*x*~~` and `~~***x***~~` draw all faces together
+    (code spans stay atomic). The shell maps the seven non-code combinations to theme token kinds
+    (`Strong/Emphasis/Deleted/Variable/Punctuation/Regexp/Invalid`) with `Palette.Text` and
+    matching flags, remaps `Variable/Punctuation` code tokens to `TokenText` and `Regexp` to
+    `Tag` to preserve syntax colours; `ToggleStrikethrough` adds `Ctrl/Cmd+Shift+X` and menu
+    items for the editor and active cells. Source markers stay in the buffer and hide/reveal span by
+    span.
 
 ## Acceptance status for issue #1
 
@@ -513,12 +535,71 @@ focused `-race` clean.
 | evidence | `internal/math/math_test.go`, `internal/markdown/math_test.go`, `internal/projection/math_test.go`, `internal/shell/math_test.go`; screenshots `docs/images/math-rendering.png`, `docs/images/math-revealed.png`; real Untie integration test; CI includes `internal/math` |
 | limits | table-cell math stays raw source; no CJK font fallback (`\text{中文}` uses Untie visible recovery); inline tall formulas stay one row; no display height clamp; single-dollar math uses MyGo heuristics; cache bounded by entry count; worker not joined; TeX dialect only |
 
+## MyGo v1.0.0-beta.14 upgrade and strikethrough (2026-12-20)
+
+Status: implemented on local `main` (uncommitted with the prior docs/fixture changes); ADR 0005
+amended, full gates clean.
+
+| Check | Status |
+|---|---|
+| MyGo pin bump | `go get github.com/egoist/mygo@v1.0.0-beta.14`; `go.mod`/`go.sum` updated; `go build ./...` clean |
+| markdown | `Kind` `Strikethrough` parsed from `parser.Strikethrough` via `inlineWithChildren`; `~` added to delimiter runs; markers exact for `~~x~~`, `~x~`, CJK, nesting and incomplete source; `TestMarkers` |
+| projection/copy/outline | Runs carry a `Style` bitmask; `resolveRuns` unions bold/italic/strikethrough and makes code atomic; fuzz invariant checks valid/non-zero styles; `RenderedText` strips markers for whole spans and keeps partial source; outline labels mask markers; `TestRuns`, `TestResolveRunsComposesFaces`, `FuzzProjection`, `TestRenderedText`, `TestOutlineMarkerShapes` |
+| editor/token face | `tokenKind` maps seven non-code style combinations to `TokenStrong/Emphasis/Deleted/Variable/Punctuation/Regexp/Invalid`; `editorTheme` sets `Palette.Text` with the matching Bold/Italic/Strikethrough flags; `codeTokenKind` remaps `TokenVariable/Punctuation` to `TokenText` and `TokenRegexp` to `TokenTag`; document editor and active cell use the same template; `TestTokenRuns`, `TestProseThemeCombinesFaces`, `TestCodeTokensAvoidProseCombinationKinds`, `TestCombinedStrikethroughBoldReachesEditor`, `TestCombinedBoldStrikethroughPaintsTogether` |
+| commands/menus | `App.ToggleStrikethrough` wraps/unwraps `~~` via `editing.ToggleEmphasis` as one undo step; `Ctrl/Cmd+Shift+X` in editor and active cell; `Strikethrough` items in main and cell context menus; `TestToggleStrikethroughIsOneUndoStep`, `TestStrikethroughShortcutTogglesSelection`, `TestTableStrikethroughShortcutEditsCellNotEditor` |
+| table cells | active cells project combined runs and use `cellFaces.Tokens`; inactive cells apply every face in `cellRunStyle`; `TestCellSpansRenderInlineStyles`, `TestActiveCellStrikethroughProjectionAndTheme` |
+| fixture | `all-features.md` section 3 shows composed examples (`***x***`, `~~**x**~~`, `**~~x~~**`, `~~*x*~~`, `~~***x***~~`) and the command; `TestCorpusAllFeatures` requires a `Strikethrough` node |
+| real-window manual check (2026-12-20) | Linux light theme, 900×700 real `paper` window (GNOME Wayland; run with `GDK_BACKEND=x11` and captured over XWayland because GNOME denied grim/Shell screenshots): rendered state showed bold+italic, bold+strikethrough, italic+strikethrough, all-three, CJK and table-cell combinations with markers hidden; clicking inside `~~**Bold Strike**~~` revealed both outer/inner markers while neighbors stayed rendered; clicking the combined table cell kept bold+strike with markers hidden; real `Ctrl+Shift+X` inserted `~~~~`, typing produced `~~strike~~abc def` and `Ctrl+S` saved that exact source. Screenshots: `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`, `strikethrough-active-cell.png`, `strikethrough-command.png`. Dark theme and other platforms were not checked manually |
+| limits | inline code is atomic (its own monospace/code face wins over surrounding bold/italic/strikethrough); combined kinds use slots also named by MyGo syntax tokens, so code tokens are remapped to avoid inheriting prose styles (diff `TokenDeleted` lines still inherit `Palette.Text` + strikethrough); single- and double-tilde matching follows MyGo's `ExtStrikethrough` |
+
+## User manual (2026-12-20)
+
+Docs-only session produced `docs/USER_MANUAL.md`: a Chinese user-facing 100% operation manual
+covering the current implementation (intro/quick reference, window/CLI, kernel design, editing,
+Live Preview rules, every Markdown feature, full table/code/image/math/Mermaid guides, find/
+outline/clipboard, menus and shortcut tables, save/exit/recovery, status/troubleshooting, known
+limits, test/verification map, and appendices). It was written from current source and ADRs,
+cross-checked against docs, and did not modify production code or ADRs. Verification actually
+run this session (2026-12-20, `main`, DISPLAY unset for tests): `gofmt -l .` (no output),
+`go build ./...`, `go vet ./...`, and `env -u DISPLAY go test -count=1 ./...` (all 11
+packages ok, exit 0). Race, screenshot, CI-on-GitHub and real-window manual checks were not
+re-run. A same-day follow-up refreshed `all-features.md` to the current implementation and
+corrected the stale `docs/TESTING.md` rows (launch-argument opening; rendered vs source copy
+shortcuts) and the manual's documentation note.
+
+## Fixture and docs correction (2026-12-20)
+
+`all-features.md` was rewritten from the current source/ADR behavior: launch via
+`./paper all-features.md`; real relative images under `docs/images/`; 12 tested Mermaid families
+(Pele/goja); math examples (Untie/STIX); current tables/code/HTML/links/outline/edit checks;
+old Rust/gpui/mermaid-render descriptions removed. Fixture-dependent tests were updated:
+- `internal/markdown/image_test.go` — new image alts/destinations under `docs/images/`
+  (still exactly 7 section-9 block images).
+- `internal/markdown/corpus_test.go` — hard-break check now ORs multiple section-2 hard breaks
+  instead of letting the backslash form overwrite the two-space form.
+- `internal/shell/link_click_test.go` — waits for images, diagrams, and math before measuring
+  links in the richer fixture.
+- `docs/TESTING.md` — corrected open/save row (launch argument; no Ctrl/Cmd+O) and clipboard
+  row (Cmd/Ctrl+C rendered, Cmd/Ctrl+Shift+C source with LF snapshot).
+- `docs/USER_MANUAL.md` — 19.5 updated to state the fixture/rows are now current.
+
+Verification on 2026-12-20: `gofmt -l .` (no output), `go build ./...`, `go vet ./...`,
+`env -u DISPLAY go test -count=1 ./...` (all 11 packages ok, exit 0), `git diff --check` clean.
+Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-run.
+
 ## Next Action
 
 Math rendering (ADR 0028, issue 0015), deferred cleanup batch 1, kernel completion, Mermaid
-interaction, table drag/scroll, image revalidation, inline HTML script baseline and headless UI
-CI are merged into local `main`; all automated gates and focused race pass. Next steps:
+interaction, table drag/scroll, image revalidation, inline HTML script baseline, headless UI CI
+and the MyGo v1.0.0-beta.14 strikethrough implementation are in the local `main` working tree;
+all automated gates and focused `-race` pass (headless full suite, `go mod tidy -diff`). Next
+steps:
 
+- Review and commit the accumulated uncommitted docs/fixture and MyGo beta.14/inline-face
+  changes on `main` (owner decision; no commit was made).
+- Real-window check (Linux light theme: composed styles, reveal, combined active table cell and
+  `Ctrl/Cmd+Shift+X` command) is recorded in `docs/TESTING.md` and this file; dark theme,
+  fenced diff code blocks and other platforms were not checked manually.
 - Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
   EOF fence, MyGo soft-wrap quote border (upstream change), real-window manual matrix.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
@@ -544,7 +625,7 @@ CI are merged into local `main`; all automated gates and focused race pass. Next
 - **A clean exit saves; a crash recovers.** `finish` writes unsaved edits when the window closes
   normally and then drops the recovery copy. If the save is refused because the file changed
   underneath, the copy stays for the next launch. There is no close prompt yet.
-- **Beta pin**: `v1.0.0-beta.12` is a beta with near-daily releases; the shell boundary keeps a
+- **Beta pin**: `v1.0.0-beta.14` is a beta with near-daily releases; the shell boundary keeps a
   bump to `v1.0.0` cheap. Re-check for the final release before any MyGo bump.
 - **Recovery keeper follow-ups** (non-blocking): `Stop` from inside `OnError` self-deadlocks and is
   only documented as forbidden; `internal/boundary` does not include `recovery`; quiet/maxWait have
@@ -619,8 +700,15 @@ CI are merged into local `main`; all automated gates and focused race pass. Next
   pinned) not bytes; window close cancels but does not join the worker; loading depends on an
   editor-column width and re-renders on resize; only the TeX dialect is enabled; `$$...$$`
   inline parses as a display-flagged inline formula; no math source-map/caret editing or
-  persistent cross-launch cache; MyGo beta.12 does not repaint a row for a Content replacement
-  width change alone, so inline objects are inserted only when ready.
+  persistent cross-launch cache; MyGo's row paint cache (observed on beta.12, not re-audited on
+  beta.14) did not repaint a row for a Content replacement width change alone, so inline objects
+  are inserted only when ready.
+- **Strikethrough/inline-face limits**: bold, italic and strikethrough compose arbitrarily, but
+  inline code remains atomic (code face wins over surrounding faces); combined prose kinds reuse
+  MyGo token-kind slots, so fenced-code syntax tokens are remapped (`Variable/Punctuation` to
+  `TokenText`, `Regexp` to `TokenTag`); fenced diff `TokenDeleted` lines inherit the strikethrough
+  face in `Palette.Text`; single- and double-tilde matching follows MyGo's `ExtStrikethrough`.
+  `ToggleStrikethrough` is bound to `Ctrl/Cmd+Shift+X`; no italic toggle shortcut exists yet.
 - **M4 advanced limits** (by design/deferred): raw HTML blocks source (math landed post-M5 in
   ADR 0028);
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite

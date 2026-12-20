@@ -74,7 +74,7 @@ func tokenizeCodeBlock(doc *markdown.Doc, n markdown.Node, lang *editor.Language
 			if end <= at {
 				continue
 			}
-			dst = append(dst, editor.Token{End: end, Kind: t.Kind})
+			dst = append(dst, editor.Token{End: end, Kind: codeTokenKind(t.Kind)})
 			at = end
 		}
 		if at < width {
@@ -85,6 +85,20 @@ func tokenizeCodeBlock(doc *markdown.Doc, n markdown.Node, lang *editor.Language
 		toks[k] = dst
 	}
 	return toks, true
+}
+
+// codeTokenKind keeps fenced-code syntax tokens off the token kinds whose
+// theme slots carry paper's combined prose faces. Variable and Punctuation
+// draw as ordinary text in MyGo's default theme, and Regexp shares Tag's
+// colour, so these aliases leave code blocks looking the same.
+func codeTokenKind(k editor.TokenKind) editor.TokenKind {
+	switch k {
+	case editor.TokenVariable, editor.TokenPunctuation:
+		return editor.TokenText
+	case editor.TokenRegexp:
+		return editor.TokenTag
+	}
+	return k
 }
 
 // codeBlockKey identifies the tokenizer input of one block: its language, and
