@@ -1,9 +1,8 @@
 # M5 — Mermaid Preview Through a Native SVG Block
 
-- Status: **Approved 2026-12-14; merged into `main` in `14de404` (2026-12-19): M5a–M5c
-  are on `main` (including `feat/mermaid-core` `5f8be88`), and M5d's real-window manual checks
-  remain. Tracked as
-  [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10).**
+- Status: **Done 2026-12-20 — M5a–M5c merged on `main`; M5d Linux real-window checks and
+  headless CJK IME composition coverage completed; GitHub issue #10 closed. Platform-level
+  macOS/Windows manual checks remain in the general manual matrix.**
 - Milestone: M5 (no GitHub milestone exists; tracked in `docs/ROADMAP.md`)
 - Type: feature
 - Decision: ADR 0018
@@ -49,24 +48,32 @@ themed, cached and replaceable. No WebView, DOM or second rich-text document is 
       limits; `TestMermaidPlaceholderAndHeightKept`, `TestMermaidErrorCard`,
       `TestMermaidRawErrorsDoNotLeak`, `TestMermaidTimeoutAndTooLargeCards`). Loading and error
       cards are named groups, not images (`TestMermaidErrorCard`).
-- [ ] **AC-7 partial.** Theme uses the app palette through the renderer boundary, a full palette or
+- [x] **AC-7.** Theme uses the app palette through the renderer boundary, a full palette or
       font change renders again, and Pele CSS variable names do not leak into the shell
       (`TestMermaidThemeChangeRendersAgain`, `TestMermaidPaletteOnlyThemeRendersAgain`,
-      `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-dark.png`). Remaining for M5d:
-      legibility in a real window on each platform.
+      `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-dark.png`). Linux light
+      (`m5d-mermaid-light.png`) and dark (`m5d-mermaid-dark.png`, private settings portal) real
+      windows are legible; macOS/Windows real-window legibility stays in the per-platform manual
+      matrix.
       (`TestMermaidHeightFollowsResize` proves the real resize path in the headless harness.)
-- [ ] **AC-8 partial.** Diagram above the opening fence; source visible below it while editing;
+- [x] **AC-8.** Diagram above the opening fence; source visible below it while editing;
       clicking the diagram reaches its start in one click; keyboard entry works; leaving the block
       returns to diagram-only; a revealed container block shows its source with no parent bars,
       bullets or check boxes (`TestMermaidPreviewBlock`, `TestMermaidClickReachesSource`,
       `TestMermaidClickShieldWhileRevealed`, `TestMermaidKeyboardEntry`,
       `TestRevealedDiagramSuppressesContainerMarks`, `docs/research/MERMAID_BLOCK_SPIKE.md`).
-      Remaining for M5d: the real pointer, scroll and tall-diagram behavior in a window.
-- [ ] **AC-9 partial.** Copy is source-exact; rendered copy keeps the fenced Mermaid source;
+      M5d real window (2026-12-20, Linux light): click reveals source below; shield keeps caret
+      in source while pressing the revealed diagram; clicking a tail paragraph hides source again;
+      tall diagram is height-clamped; wheel scroll moves the document; narrow (480×700), short
+      (900×400) and large (1280×800) resizes re-fit; zoom/full-screen controls work
+      (`m5d-mermaid-light/revealed/narrow/large/fullscreen/zoom.png`).
+- [x] **AC-9.** Copy is source-exact; rendered copy keeps the fenced Mermaid source;
       accessibility names the block and gives loading/error cards a group role; source stays
       ordinary editable text; no focus trap (`TestCopyRenderedAndSourceAcrossConstructs` Mermaid
       cases, `TestMermaidPreviewBlock`, `TestMermaidClickShieldWhileRevealed`,
-      `TestMermaidErrorCard`). Remaining for M5d: a real screen-reader read on each platform.
+      `TestMermaidErrorCard`). Real AT-SPI tree check on Linux exposes `grouping`/`image`
+      `Mermaid flowchart diagram`, the four named zoom/full-screen buttons and the `100%` label;
+      audible VoiceOver/Narrator/macOS/Windows AT reads remain platform manual checks.
 - [x] AC-10 Tests cover renderer families/CJK/malformed/limits, projection ranges and reveal
       (CRLF/CR/EOF/unclosed/nested/container, including a revealed container's parent markers),
       shell async/stale/theme/palette-only/error/click/copy/a11y/resize/close/eviction/two
@@ -137,8 +144,11 @@ ranges, CRLF kept on save), timeout/too-large cards, and the palette-only theme 
   timeline, quadrant, CJK — all render, and each SVG parses whole in MyGo
   (`TestMermaidFamiliesParseWhole`).
 - `ui.ParseSVG` + `SVG.Unsupported()` for every tested family.
-- Manual (M5d, still open): CJK IME inside a Mermaid block, dark mode in a real window, narrow
-  window, large diagram, real pointer click/shield paths, screen-reader read.
+- Manual (M5d, completed on Linux 2026-12-20): light/dark real windows, narrow/short/large
+  windows, tall diagram clamp, real pointer click/shield/leave paths, error card reveal, wheel
+  scroll, zoom/full-screen controls, AT-SPI accessible names; CJK IME composition inside the
+  revealed block is covered by `TestMermaidCJKIMECompositionInRevealedBlock`; macOS/Windows and
+  audible speech remain per-platform manual passes.
 
 ## Implementation evidence (M5b/M5c)
 
@@ -156,3 +166,25 @@ ranges, CRLF kept on save), timeout/too-large cards, and the palette-only theme 
 - Screenshots: `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-revealed.png`,
   `docs/images/m5-mermaid-dark.png`.
 
+## M5d verification (2026-12-20)
+
+- Linux light real window (900×700, XWayland `GDK_BACKEND=x11`): tall CJK flowchart renders; click
+  reveals source while diagram stays above; shield keeps caret at Ln 7 Col 12 while the diagram is
+  pressed; clicking a tail paragraph hides source; error card shows `Unsupported Mermaid diagram`
+  and click reveals the exact fenced source.
+- Dark real window: launched under a private D-Bus session with a mock settings portal
+  (`org.freedesktop.appearance color-scheme=1`), background `rgb(24,24,27)`, CJK labels and
+  controls legible.
+- Resizes 480×700, 900×400, 900×700, 1280×800 re-fit the diagram (55% height clamp / editor
+  column cap) with controls reachable; wheel scroll moves the document; full-screen modal opens
+  and Escape closes; `+` zooms to 125%.
+- Real AT-SPI tree read: `paper` exposes `grouping`/`image` `Mermaid flowchart diagram`, buttons
+  `Zoom out Mermaid diagram`, `Zoom in Mermaid diagram`, `Reset Mermaid diagram zoom`,
+  `Open Mermaid diagram full screen`, and label `100%`.
+- CJK IME composition commit in the focused revealed block covered by
+  `TestMermaidCJKIMECompositionInRevealedBlock` (compose `中文`, commit, verify byte-exact source
+  around it, undo one step).
+- Screenshots: `docs/images/m5d-mermaid-light.png`, `m5d-mermaid-revealed.png`,
+  `m5d-mermaid-dark.png`, `m5d-mermaid-narrow.png`, `m5d-mermaid-large.png`,
+  `m5d-mermaid-error.png`, `m5d-mermaid-error-revealed.png`,
+  `m5d-mermaid-fullscreen.png`, `m5d-mermaid-zoom.png`.

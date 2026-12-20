@@ -168,6 +168,28 @@ func TestTableCellSanitizesPipeAndCJK(t *testing.T) {
 	}
 }
 
+func TestTableCellCJKIMEComposition(t *testing.T) {
+	a, tr := blockApp(t, interactiveTable)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+	tr.Frame()
+	tr.Compose("中文", 2)
+	tr.Type("中文")
+	tr.Frame()
+	if got := a.Document().Buffer().String(); !strings.Contains(got, "| 1中文 | 2 |") {
+		t.Fatalf("cell source after CJK IME commit %q", got)
+	}
+	if !tr.Focused("Row 2, column 1") {
+		t.Fatalf("CJK IME commit left the cell field: %v", tr.Texts())
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != interactiveTable {
+		t.Fatalf("one undo after CJK IME commit left %q", got)
+	}
+}
+
 func TestTableCellUndoAndEscape(t *testing.T) {
 	a, tr := blockApp(t, interactiveTable)
 	if err := tr.Click("1"); err != nil {

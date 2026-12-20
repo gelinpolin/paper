@@ -141,12 +141,12 @@ landed post-M5 after the selection research (ADR 0028).
 
 ## M5 — Mermaid preview
 
-Status: In Progress — M5a–M5c merged into `main` in `14de404` (2026-12-19; includes
+Status: Complete — M5a–M5c merged into `main` in `14de404` (2026-12-19; includes
 `feat/mermaid-core` `5f8be88` and preview `a44f429`). Post-M5 interaction polish (responsive fit,
 inline zoom/pan controls, Ctrl/Cmd+wheel zoom, full-screen viewer) is merged into local `main`
-(ADR 0024, `docs/issues/0010-mermaid-interaction.md`). M5d's real-window manual checks remain.
-Tracked as [gelinpolin/paper#10](https://github.com/gelinpolin/paper/issues/10); decisions in
-ADR 0018 and ADR 0024.
+(ADR 0024, `docs/issues/0010-mermaid-interaction.md`). M5d Linux real-window checks and CJK IME
+composition coverage completed 2026-12-20; issue #10 closed. macOS/Windows real-window and audible
+speech checks remain in the general manual matrix. Decisions in ADR 0018 and ADR 0024.
 
 - [x] M5a — `internal/mermaid` Pele/goja engine, contract, limits and golden tests (`5f8be88`,
       merged in `14de404`).
@@ -160,8 +160,10 @@ ADR 0018 and ADR 0024.
       clamp), inline zoom/pan/reset controls that do not change block height, Ctrl/Cmd+wheel zoom,
       one-click source reveal preserved, full-screen modal viewer with zoom/pan/wheel/close and
       accessibility labels (ADR 0024, `docs/issues/0010-mermaid-interaction.md`).
-- [ ] M5d — CJK/dark/copy/accessibility/error hardening in a real window and the remaining manual
-      matrix.
+- [x] M5d — CJK/dark/accessibility/error hardening: light/dark real windows, narrow/short/large
+      resize, tall clamp, click/shield/leave, wheel scroll, zoom/full-screen controls, error card
+      reveal, AT-SPI names and CJK IME composition regression tests completed on Linux 2026-12-20
+      (macOS/Windows and audible speech remain per-platform manual matrix items).
 
 Exit condition: a fenced `mermaid` block previews as native SVG, reveals its exact source while
 editing, survives malformed input and stale async results, and leaves the Markdown buffer

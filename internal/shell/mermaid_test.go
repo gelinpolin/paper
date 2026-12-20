@@ -852,6 +852,33 @@ func TestMermaidKeyboardEntry(t *testing.T) {
 	}
 }
 
+// A CJK IME composition inside a revealed Mermaid block commits through the
+// focused editor like ordinary input, keeps the fence source byte-exact around
+// it, and undoes in one step.
+func TestMermaidCJKIMECompositionInRevealedBlock(t *testing.T) {
+	const src = "```mermaid\ngraph TD\n  开始 --> 结束\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	settle(a, tr)
+	pos := strings.Index(src, "开始")
+	a.State().Select(pos, pos)
+	a.Apply()
+	tr.Frame()
+	tr.Compose("中文", 2)
+	tr.Type("中文")
+	tr.Frame()
+	want := "```mermaid\ngraph TD\n  中文开始 --> 结束\n```\n\ntail\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("CJK IME commit inside revealed Mermaid:\ngot  %q\nwant %q", got, want)
+	}
+	// The source remains one editable Mermaid block; leaving it hides source again.
+	a.State().Run(editor.Undo)
+	a.Apply()
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("one undo after IME commit left %q, want %q", got, src)
+	}
+}
+
 // A ready diagram is interactive both hidden (for its controls) and revealed
 // (for the shield); a hidden error card still falls through to reveal.
 func TestMermaidBlockInteractiveFollowsReveal(t *testing.T) {

@@ -22,7 +22,12 @@
   bold/italic/strikethrough styles, span reveal, combined active-cell styling and the strike
   command; screenshots `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`,
   `strikethrough-active-cell.png`, `strikethrough-command.png` and new `docs/images/source-mode.png`
-  were captured in this session (see the manual matrix for details). Prior work: Untie-backed native math rendering (ADR 0028,
+  were captured in this session (see the manual matrix for details). On 2026-12-20 the issue audit
+  resolved GitHub #10–#13: #11/#12/#13 acceptance was re-verified on `main`, CJK IME composition
+  tests cover a revealed Mermaid block and an active table cell, and M5d Linux real-window checks
+  (light/dark via mock settings portal, narrow/large/short windows, click/shield/leave, error
+  card, scroll, zoom/full-screen, AT-SPI names) completed with `docs/images/m5d-mermaid-*.png`.
+  All four issues were closed on GitHub; no push was made. Prior work: Untie-backed native math rendering (ADR 0028,
   `docs/issues/0015-math-rendering.md`), math selection research
   (`docs/research/MATH_RENDERING_RESEARCH.md`), headless UI CI job, inline HTML script baseline
   (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025), Mermaid interaction
@@ -35,18 +40,18 @@
   drag/scroll, image revalidation, inline HTML script baseline, Untie-backed math rendering,
   complete inline formatting (15 bold/italic/strikethrough/code combinations plus underline) and
   Typora-aligned shortcuts/Source Code Mode (ADR 0029) are complete on local `main`.** M5d
-  real-window manual checks and later deferred batches remain.
+  Linux real-window checks are complete; macOS/Windows manual checks and later deferred batches remain.
 - Active milestone: post-M5 deferred cleanup + math rendering + complete editing kernel and
   Typora shortcut alignment. Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid
   interaction, table drag/scroll, image revalidation, inline script baseline, headless UI CI,
   complete inline formatting (ADR 0005 amendment) and Typora shortcuts (ADR 0029) are done; M5d
-  manual matrix and remaining deferred items below.
-- GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
+  Linux real-window checks are complete; remaining deferred items and platform-level manual checks are below.
+- GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (Mermaid M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
-  [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown) remain open in
-  the tracker; their code is merged locally. No GitHub mutation was made by this session. Local
-  issues `docs/issues/0008-kernel-completion.md` and `docs/issues/0009-deferred-items.md` record
+  [#13](https://github.com/gelinpolin/paper/issues/13) (active cell raw Markdown) were audited
+  against current `main`, their evidence recorded and closed on 2026-12-20. No push was made.
+  Local issues `docs/issues/0008-kernel-completion.md` and `docs/issues/0009-deferred-items.md` record
   local work; they were not created on GitHub.
 - Branches: `main` contains merged `feat/table-interaction`, `feat/mermaid-preview`,
   `feat/code-syntax-highlighting`, `feat/kernel-completion`, `feat/deferred-items`,
@@ -61,9 +66,9 @@
   (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
   `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
   (resolved locally; not created on GitHub).
-- Working tree: clean on `main`; this session's MyGo beta.14 upgrade, complete inline
-  formatting, Typora shortcut/source-mode/editing-kernel implementation, tests and docs are
-  committed locally. The built `paper` binary is ignored. No push or GitHub mutation was made.
+- Working tree: clean on `main`; the issue-resolution audit, CJK IME regression tests, M5d
+  evidence, screenshots and docs are committed locally. The built `paper` binary is ignored. No
+  push or merge was made; GitHub issues #10–#13 were closed after verification.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
 ## What exists
 
@@ -445,7 +450,7 @@ clean, merged into local `main` as merge commit `286db30`. GitHub Issue not crea
 | full-screen dialog | done — `ui.DialogBase` modal from the inline control, fresh upscale fit, zoom/pan/Ctrl/Cmd+wheel/Close, Escape/backdrop close, focus restoration; caret and source unchanged (`TestMermaidFullScreenViewer`, `TestMermaidFullScreenFit`) |
 | accessibility | done — outer `RoleGroup` named `Mermaid <kind> diagram`, inner `RoleImage` and named `RoleButton` controls with tooltips/`KeepFocus`; modal panel labelled and image named |
 | evidence/docs | done — ADR 0024; refreshed `m5-mermaid-block/dark/revealed.png` plus `m5-mermaid-fullscreen.png`; full gates and focused `-race` clean |
-| remaining limits | clickable Mermaid nodes and EOF closing fence without trailing newline remain; inline motion map is process-lifetime UI state keyed by source; real-window visual/AT checks remain in the M5d manual matrix |
+| remaining limits | clickable Mermaid nodes and EOF closing fence without trailing newline remain; inline motion map is process-lifetime UI state keyed by source; Linux real-window visual/AT checks completed 2026-12-20 (`m5d-mermaid-*.png`); macOS/Windows and audible speech remain manual |
 ## Table drag/scroll batch (ADR 0025, docs/issues/0011)
 
 Status: implemented on `feat/table-drag-scroll` (commit `dc37e44`), all gates and focused race
@@ -559,6 +564,21 @@ full gates clean (automated results in `docs/HANDOFF.md` and the manual §18.1).
 | real-window manual check (2026-12-20) | Light-theme 900×700 real `paper` window (GNOME Wayland, XWayland capture) verified composed styles, span reveal, combined active-cell styling and the strike command; screenshots `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`, `strikethrough-active-cell.png`, `strikethrough-command.png`. Dark theme and other platforms remain unchecked manually |
 | limits | Bold/italic/strikethrough/inline-code combinations are complete; underline uses the single spare `TokenInvalid` slot, so underline composed with other faces renders underline only (25 MyGo token kinds; inactive table cells can stack all RichText faces); `<u>/<ins>` inner must be plain text; Source Code Mode is plain source without syntax colouring; Typora File/Article/FileTree/Focus/Typewriter/Fullscreen/Zoom/Doc-switch/DevTools shortcuts have no feature and are listed as unimplemented; single- and double-tilde matching follows MyGo's `ExtStrikethrough` |
 
+
+## Issue resolution audit (2026-12-20)
+
+All four open GitHub issues were audited against current `main` and closed after verification:
+
+| Issue | Evidence on current `main` |
+|---|---|
+| #10 Mermaid preview (M5d) | Light/dark real windows, narrow/short/large resize, tall clamp, click/shield/leave, wheel scroll, error-card reveal, zoom/full-screen controls and real AT-SPI names checked on Linux 2026-12-20; CJK IME composition added (`TestMermaidCJKIMECompositionInRevealedBlock`); screenshots `docs/images/m5d-mermaid-{light,revealed,dark,narrow,large,error,error-revealed,fullscreen,zoom}.png`; `docs/issues/0006-mermaid-preview.md` AC-7/8/9 checked; macOS/Windows and audible speech remain per-platform manual matrix items |
+| #11 Interactive tables | All acceptance criteria checked in ADR 0019/0020 and shell tests; later ADR 0025/0023 added drag reorder, resize, multi-cell selection and inner scroll; active-cell rendering is covered by #13; `TestTableClickKeepsGridAndEditsOneCell`, `TestTableMoveCommandsAndUndo`, `TestTableMultiCellSelectionAndDelete`, `TestTableTabMovesCellsAndAppendsRow`, `TestTableToolbarDeletesRowAndColumn` |
+| #12 Modifier keys leave cell | `TestTableModifierKeysStayInCell`, `TestTableBoldShortcutEditsCellNotEditor`, `TestTableFocusLeavesToOutlineEndsCell` pass; `onInput` only ends the cell on editor pointer press or key/text/command when the editor itself has focus |
+| #13 Active cell raw Markdown | Active cell embedded editor projection tests `TestActiveCellShowsInlineProjection`, `TestActiveCellKeepsSourceSpelling`, `TestCellSourceSpellingRoundTrip`, `TestCellSpansRenderInlineStyles`, `TestTableCellCJKIMEComposition`; real-window active-cell screenshot `docs/images/strikethrough-active-cell.png` |
+
+Additional regression coverage added in this session: `TestMermaidCJKIMECompositionInRevealedBlock`
+and `TestTableCellCJKIMEComposition` (Tester.Compose + Type commits `中文`, source stays exact,
+one undo restores). Full gates are recorded in `docs/HANDOFF.md` and the user manual §18.1.
 ## User manual (2026-12-20)
 
 Docs-only session produced `docs/USER_MANUAL.md`: a Chinese user-facing 100% operation manual
@@ -596,34 +616,30 @@ Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-r
 
 ## Next Action
 
-Math rendering (ADR 0028, issue 0015), deferred cleanup batch 1, kernel completion, Mermaid
-interaction, table drag/scroll, image revalidation, inline HTML script baseline, headless UI CI,
-complete inline formatting (ADR 0005 second amendment) and Typora-aligned shortcuts/Source Code
-Mode (ADR 0029) are committed on local `main`; all automated gates and focused `-race` pass,
-and real-window Linux light-theme screenshots were refreshed. Next steps are optional/deferred:
+All prior kernel, docs, CI and issue-resolution work is committed on local `main`; all automated
+gates and focused `-race` pass; #10–#13 are closed and M5d Linux real-window evidence is recorded.
+Next steps are optional/deferred:
 
 - Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
-  EOF fence, MyGo soft-wrap quote border (upstream change), real-window manual matrix.
-- Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
-  pointer/click shield, copy/paste, screen-reader names) plus a math manual pass (display/inline
-  rendering, source reveal, column resize/wrap, table-cell raw math, currency, light/dark,
-  CJK recovery, copy and screen-reader names) and the code/highlighting/kernel/table/HTML visual
-  checks on dark theme and macOS/Windows; record results in `docs/TESTING.md` or an issue note.
+  EOF fence, MyGo soft-wrap quote border (upstream change).
+- Run the per-platform manual matrix on macOS/Windows (real-window light/dark legibility, Mermaid
+  pointer/shield/resize, audible screen-reader output, physical OS IME composition, math manual
+  pass and shell/clipboard/IME checks) when those platforms are available; Linux M5d rows and
+  headless composition tests are already recorded in `docs/TESTING.md`.
 - If underline composed with bold/italic/strikethrough/code in the editor becomes required,
   extend MyGo `ui/syntax.TokenKind`/token style upstream or introduce a documented local
   extension; the current 25-kind limit is recorded in ADR 0005/0029.
-- Optionally update/close GitHub #10–#13 as appropriate (requires owner approval; no GitHub
-  mutation was done by this session).
 - Later: re-check MyGo `v1.0.0` before any pin bump; re-evaluate the replacement width repaint
   workaround and math limits when moving to a newer MyGo. Clean up merged local
   branches/worktrees if desired.
 
 ## Blockers / Unknowns
 
-- **CJK IME is verified by a human only.** No automated test can drive a system IME; the
-  editor's own composition behaviour is covered upstream (`TestCodeEditorComposition`).
-  Composition inside an active table cell and a revealed Mermaid block remains part of the M5d
-  manual matrix.
+- **Physical OS CJK IME still needs a desktop.** Headless `Tester.Compose` + `Type` now covers
+  composition inside a revealed Mermaid block and an active table cell
+  (`TestMermaidCJKIMECompositionInRevealedBlock`, `TestTableCellCJKIMEComposition`), and MyGo
+  covers editor composition upstream; a physical input method on each platform remains a manual
+  matrix item.
 - **Reload has no UI shortcut.** The owner asked for Ctrl+Shift+R to be removed, together with the
   "Opening …" status after Ctrl+click. An external change plus local edits therefore has no in-app
   resolution; the buffer and the .md are left alone. Revisit if a conflict dialog is wanted.
