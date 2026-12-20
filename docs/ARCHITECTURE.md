@@ -136,14 +136,19 @@ block-granularity were implemented and compared (`projection.RevealLine`,
 (`TestCopyCarriesSourceMarkers`). Typora copies rendered text. Decide in M1, without changing the
 source.
 
-**Decided — inline faces (ADR 0005).** The projection also returns runs for strong, emphasis,
-strikethrough and code in source bytes, delimiters included, and the shell turns them into tokens
-of a Markdown `editor.Language`. The editor maps a token's end from source bytes to displayed
-bytes, so the face survives hidden markers. On the pinned MyGo v1.0.0-beta.14, `TokenStyle` carries
-colour, bold, italic, underline, strikethrough, font family, size scale and baseline shift
-(ADR 0005 amendment); strikethrough uses `TokenDeleted` with `style.Palette.Text` as its colour and
-renders in document and table-cell text. Code backgrounds and monospace code spans are drawn by
-the app, not by the token style.
+**Decided — inline faces (ADR 0005, 0029).** The projection returns runs for strong, emphasis,
+strikethrough, inline code and `<u>/<ins>` underline, in source bytes with delimiters included,
+and `resolveRuns` unions every covering face into one `Style` bitmask (15 combinations of
+bold/italic/strike/code, plus underline). `internal/shell` maps each non-underline combination to a
+dedicated `editor.TokenKind` and an `editorTheme` `TokenStyle` with matching Bold/Italic/
+Strikethrough/Font flags and prose or code colour; `TokenCode` and code combinations use
+monospace. MyGo v1.0.0-beta.14 has only 25 token kinds, so underline uses the single spare slot
+(`TokenInvalid`, `Palette.Text` + Underline) and underline compositions with other faces cannot
+render simultaneously; inactive table cells use `ui.RichText` runs that can stack all faces.
+Fenced-code syntax tokens are remapped by `codeTokenKind` into a category palette that keeps
+MyGo's default colours and leaves prose combination slots free. `TokenDeleted` keeps its diff red.
+The editor maps token ends from source bytes to displayed bytes, so faces survive hidden markers.
+Shortcut alignment, Source Code Mode and the editing command layer are recorded in ADR 0029.
 
 ## 7. Editing Transactions
 

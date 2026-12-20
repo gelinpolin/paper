@@ -147,7 +147,7 @@ func TestActiveCellStrikethroughProjectionAndTheme(t *testing.T) {
 	if !strike {
 		t.Fatalf("no strikethrough run in active cell: %+v", a.cellRuns)
 	}
-	if theme := a.cellState.Theme; theme == nil || !theme.Tokens[editor.TokenDeleted].Strikethrough {
+	if theme := a.cellState.Theme; theme == nil || !theme.Tokens[editor.TokenVariable].Strikethrough {
 		t.Fatal("active cell editor theme has no strikethrough")
 	}
 }

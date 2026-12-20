@@ -1,7 +1,8 @@
 # Paper 用户操作说明书与内核设计（100% 当前实现版）
 
-> 适用基线：本地 `main` 分支（`aa9599e docs: record math rendering merge` 之后的 2026-12-20 工作树，
-> 含 MyGo `v1.0.0-beta.14` 升级、删除线渲染及粗体/斜体/删除线组合与切换命令），
+> 适用基线：本地 `main` 分支（2026-12-20 工作树，含 MyGo `v1.0.0-beta.14` 升级、
+> 完整行内格式（粗体/斜体/删除线/行内代码及 15 种组合、`<u>/<ins>` 下划线）、
+> Typora 官方对齐快捷键、段落/格式编辑命令与 Source Code Mode），
 > Go 1.27.3，MyGo `v1.0.0-beta.14`，Untie `v0.5.1`，Pele `1.13.0`（goja）。
 > 本文档只描述**已经实现并有源码/测试证据**的行为；未实现、受限或仅计划中的能力会在“已知限制”
 > 与各节“限制”中明确标出。因此“100%”指覆盖当前实现提供的全部用户可见功能与全部主要内核逻辑，
@@ -39,16 +40,30 @@
 启动：          go run . 文档.md       或   ./paper 文档.md
 无参数启动：    ./paper                打开一个无路径的 Untitled 缓冲区（不能保存）
 保存：          Ctrl/Cmd + S
-粗体切换：      Ctrl/Cmd + B            把选中文本包上/去掉 **
-删除线切换：    Ctrl/Cmd + Shift + X    把选中文本包上/去掉 ~~
+粗体/斜体/下划线：Ctrl/Cmd + B / I / U
+行内代码切换：  Ctrl/Cmd + Shift + `    （macOS 同；空光标成对插入并停在中间）
+删除线切换：    Alt+Shift+5            （macOS：Ctrl+Shift+`）
+链接/图片：     Ctrl/Cmd + K / Ctrl/Cmd+Shift+I（macOS 图片：Cmd+Ctrl+I）
+清除格式：      Ctrl/Cmd + \           移除粗体/斜体/删除线/代码/链接/<u> 标记
+标题 1-6 / 段落：Ctrl/Cmd + 1…6 / 0
+提升/降低标题： Ctrl/Cmd + = / -
+引用：          Ctrl+Shift+Q           （macOS：Cmd+Alt+Q）
+有序/无序列表： Ctrl+Shift+[ / ]       （macOS：Cmd+Alt+O / Cmd+Alt+U）
+代码围栏/数学块：Ctrl+Shift+K / M       （macOS：Cmd+Alt+C / Cmd+Alt+B）
+插入表格：      Ctrl+T                 （macOS：Cmd+Alt+T）
+Source Code Mode：Ctrl/Cmd + /
+大纲开关：      Ctrl+Shift+1（macOS Cmd+Ctrl+1）或 Ctrl/Cmd+Shift+L；也可点 Outline 按钮
+选择/删除词：   Ctrl/Cmd + D / Shift+D
+选择行/作用域： Ctrl/Cmd + L / E       （L 为 MyGo 默认 SelectLine）
+跳转到选区：    Ctrl/Cmd + J
+缩进/反缩进：   Ctrl/Cmd + [ / ] 或列表行 Tab / Shift+Tab
+粘贴纯文本：    Ctrl/Cmd + Shift + V
 查找：          Ctrl/Cmd + F
-替换：          Ctrl/Cmd + Alt + F      或平台默认（macOS Option+Cmd+F / Cmd+Shift+H；其它 Ctrl+H）
-大纲开关：      Ctrl/Cmd + Shift + O    也可点状态栏右侧 Outline 按钮
+替换：          Ctrl+H（macOS：Cmd+H），另有通用 Ctrl/Cmd+Alt+F
 复制渲染文本：  Ctrl/Cmd + C            去掉选区内部完整结构的 Markdown 标记
 复制选区源码：  Ctrl/Cmd + Shift + C    复制选区源文本（LF 快照；CRLF/CR 换行会规范为 LF）
 块内拆分：      Ctrl/Cmd + Enter        在光标处拆分段落/标题/列表项/引用/围栏代码
-列表缩进：      Tab / Shift+Tab         仅当光标单独停在列表项所在行时接管
-文档强制换行：  Ctrl/Cmd + Shift + Enter（编辑器默认“在上方新建行”）
+文档硬换行：    Shift+Enter            插入反斜杠硬换行（代码/数学/源码模式内为普通换行）
 任务勾选：      鼠标点击复选框        [ ] ↔ [x]，一步撤销
 打开链接：      Ctrl/Cmd + 单击        http/https/mailto；#锚点滚动到标题
 当前链接定义：  F12                    打开光标处链接目标
@@ -168,7 +183,7 @@ shell.Apply()
         ├─ 生成 editor.Replacements（隐藏标记、引用条、任务框、<sup>/<sub>、数学内联对象）
         ├─ 生成 editor.Blocks（表格、分隔线、图片、Mermaid、数学块）
         ├─ 生成 editor.LineStyles（标题字号、代码等宽）与 LineBackgrounds（代码底色）
-        ├─ 生成每行 token face（粗体/斜体/删除线及组合/行内代码/引用弱化/代码高亮）
+        ├─ 生成每行 token face（粗体/斜体/删除线/行内代码及 15 种组合、下划线、引用弱化、代码高亮；源码模式清空）
         ▼
 MyGo 编辑器布局/绘制；源缓冲区从不被投影写入
 ```
@@ -241,14 +256,14 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 `App` 持有：
 
 - `doc *document.Document`：文件 + 缓冲区；`st *editor.State`：MyGo 编辑器状态（绑定同一 `Buffer`，`SoftWrap: true`、`LineNumbersOff`）。
-- `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存。
+- `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存；`sourceMode bool` 是 Source Code Mode 的纯派生 UI 状态（不改源）。
 - 查找、大纲、链接悬停、表格单元格、图片/图表/数学加载器、滚动状态、尺寸效应等交互状态。
 
 `App.Mount` 做这些事：
 
 1. 注册编辑器语言 `Markdown`（`editor.Language` + `HighlighterFunc` 返回 `faces` tokenizer）。
 2. 图片/Mermaid/数学加载器完成时通过 `ctx.Post` 回调 `Apply + Relayout`（只做一次合并刷新）。
-3. 注册快捷键：`Cmd+S` 保存、`Cmd+B` 粗体、`Cmd+Shift+X` 删除线、`Cmd+Alt+F` 替换、`Cmd+Shift+O` 大纲开关。
+3. 注册 Typora 对齐快捷键（格式/段落/编辑/视图，详见 14.3），并通过 `ui.Shortcut` 提供编辑器外焦点回退；`App.handleShortcutKey` 在 `onInput` 与 `cellInput` 最前面拦截与 MyGo 默认键位冲突的 Typora 键位并消费事件。
 4. 建立两个 `ui.Effect`：一个跟踪活动单元格编辑器；一个跟踪主编辑器 `Version/Selections` 并调用 `Apply`（单元格激活期间仅重解析派生数据）。
 5. 布局：`Column(workspace Row[outline (可显隐), editorCol Column[editor, statusBar]])`；设置 `OnInput`、`OnDefinition`、`NoDefinitionLink`、右键菜单和焦点。
 6. 监听窗口尺寸变化：编辑器高度/宽度变化时重建投影并 `Relayout`（单元格激活时暂缓重建，避免丢焦点）；图表主题签名变化时重绘。
@@ -267,8 +282,10 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 
 | 命令 | 源码行为 | 撤销 |
 |---|---|---|
-| 粗体切换（Ctrl/Cmd+B） | 在选区两侧插入/删除 `**`；空光标插入 `****` 且光标放中间；若标记就在选区外侧或包含在选区内也能识别并去除 | 一步 |
-| 删除线切换（Ctrl/Cmd+Shift+X） | 在选区两侧插入/删除 `~~`；空光标插入 `~~~~` 且光标放中间；若标记在选区外侧或包含在选区内也能识别并去除；活动单元格改作用于单元格 | 一步 |
+| 粗体/斜体/删除线切换（Ctrl/Cmd+B、Ctrl/Cmd+I、Alt+Shift+5 或 mac Ctrl+Shift+`） | 在选区两侧插入/删除 `**`/`*`/`~~`；空光标成对插入并把光标放中间；若标记在选区外侧或包含在选区内也能识别并去除；活动单元格改作用于单元格 | 一步 |
+| 下划线/行内代码/链接/图片/清除格式（4.9） | `<u>…</u>`、反引号定界符（自动升长、空光标成对）、`[text]()`/`[]()`、`![alt]()`/`![]()`、移除与选区重叠的标记与 `<u>/<ins>` 标签（嵌套范围合并） | 一步 |
+| 段落命令（4.9） | `Ctrl/Cmd+1…6`/`0` 设置 ATX 标题/段落（保留引用 `>` 容器前缀）；`Ctrl/Cmd+=`/`-` 提升/降低级别；引用/有序/无序列表逐行增删/转换（保留引用前缀）；代码/数学围栏包裹或移除；2×2 表格在独立行插入 | 一步 |
+| 编辑辅助（4.9） | SelectWord/DeleteWord（Unicode 含 CJK）、SelectScope（当前行/单元格）、Indent/Outdent、JumpToSelection、PastePlain、文档 `Shift+Enter` 硬换行 | 一步 |
 | 列表缩进（Tab / Shift+Tab） | 光标所在列表项行首插入/删除最多 2 个空格；不到行首或无空格不破坏内容 | 一步 |
 | 块拆分（Ctrl/Cmd+Enter） | 在空光标处拆段落/引用/列表项/标题/围栏代码，见第 4.4 节 | 一步 |
 | emoji 短代码 | 在正文输入 `:name:` 结束时替换为 emoji，见第 4.5 节 | 两步（先撤 emoji，再撤输入） |
@@ -332,7 +349,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 ### 3.12 渲染子系统要点
 
 - **排版**：标题 H1–H6 行内字号 `28/24/21/18/16/14` DIP、字重 700（`shell.headingSize`）；普通编辑器基准字号由 MyGo 主题提供。
-- **行内 face**：`Strong/Emphasis/Strikethrough/Code` 通过每行 `projection.Run` 的 `Style` 位掩码转为 token；粗体/斜体/删除线可任意组合（7 种非代码组合分别占用 `TokenStrong`、`TokenEmphasis`、`TokenDeleted`、`TokenVariable`、`TokenPunctuation`、`TokenRegexp`、`TokenInvalid`，主题模板统一设为 `Palette.Text` 并打开对应 Bold/Italic/Strikethrough flag）。行内代码保持 `TokenCode` 原子 face。围栏代码高亮在 `codeTokenKind` 中把 `TokenVariable`/`TokenPunctuation` 映射为 `TokenText`、`TokenRegexp` 映射为 `TokenTag`，保持与 MyGo 默认主题相同的颜色，避免占用组合 face 槽位；`<mark>` 用文本背景色 `rgba(255,214,0,0.35)` 自绘，链接悬停高亮用 `Palette.Accent` 18% alpha。
+- **行内 face**：`Strong/Emphasis/Strikethrough/Code/Underline` 通过每行 `projection.Run` 的 `Style` 位掩码转为 token；`resolveRuns` 合并所有覆盖同一区间的 face，粗体/斜体/删除线/行内代码可任意组合（15 种非下划线组合分别占用 `TokenStrong`、`TokenEmphasis`、`TokenVariable`、`TokenPunctuation`、`TokenConstant`、`TokenNumber`、`TokenString`、`TokenCode`、`TokenEscape`、`TokenOperator`、`TokenTag`、`TokenAttribute`、`TokenMeta`、`TokenLink`、`TokenInserted`；主题模板用 `Palette.Text` 或行内代码色并打开对应 Bold/Italic/Strikethrough/Font 设置）。`TokenDeleted` 恢复 MyGo 默认 diff 红色；围栏代码高亮在 `codeTokenKind` 中把语法 token 归并到保留默认颜色的类别槽（Text/Keyword/Type/Function/Property/Code/Regexp/Comment/Heading/Deleted/Strong/Emphasis），避免与组合 face 冲突。`<u>/<ins>` 下划线节点使用唯一备用槽 `TokenInvalid`（主题为 `Palette.Text` + Underline）；由于 MyGo 只有 25 个 `TokenKind`，下划线与其它 face 的组合无法全部同时呈现（详见 17.3 与 ADR 0005/0029 修订）。`<mark>` 用文本背景色 `rgba(255,214,0,0.35)` 自绘，链接悬停高亮用 `Palette.Accent` 18% alpha。Source Code Mode 时 `Apply` 清空 replacements/blocks/行样式/背景/runs/token，不改源码。
 - **引用**：引用前缀 `>` 隐藏，换成左侧 4 DIP 边框 + 15 DIP 内边距（总替换宽 19 DIP），逐层嵌套逐条绘制；引用内普通文本使用 `TokenComment` 基础 face 变弱（代码行/围栏/缩进代码除外）。
 - **列表**：无序列表 marker 隐藏并显示 `• `；有序列表数字保留源码原样（不自动重排编号）；嵌套缩进保留；任务列表 marker 换成 14×14 复选框（20 DIP 占位），可点击切换源。
 - **分隔线**：`***`/`---`/`___` 整行替换为 17 DIP 高的线条块。
@@ -386,6 +403,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0026 | 图片重验证（无 UI 线程 I/O） |
 | 0027 | 行内 HTML `<sup>/<sub>` 基线脚本 |
 | 0028 | 基于 Untie 的原生数学渲染 |
+| 0029 | Typora 对齐快捷键、编辑命令与 Source Code Mode |
 
 ---
 ## 4. 编辑基础操作
@@ -395,7 +413,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 - 打开文档后，编辑器获得键盘焦点。整个文档就是一个 Markdown 文本缓冲区；所见即源码（隐藏只是视觉投影）。
 - 编辑器基于 MyGo `ui/editor`：支持选区、软换行、IME、撤销/重做、多选区基础能力、查找替换条、转到行、右键菜单。应用层只补充 Markdown 专用命令。
 - 主光标/选区以字节偏移保存；状态栏显示 1 基行列。
-- **多光标/多选区**：MyGo 编辑器自带 `Ctrl/Cmd+D`（选择下一个匹配）、`Ctrl/Cmd+Alt+↑/↓`（上/下加光标）、`Ctrl/Cmd+Shift+L`（选择所有匹配）等命令（平台映射见第 14 节）。注意：应用级 Markdown 命令（粗体、`Ctrl/Cmd+Enter`、emoji 短代码）以主选区/单光标为准：`Ctrl/Cmd+Enter` 要求恰好一个空选区，emoji 转换要求恰好一个空选区。
+- **多光标/多选区**：MyGo 编辑器仍支持 `Ctrl/Cmd+Alt+↑/↓`（上/下加光标）以及右键菜单 Selection 子项（Select Next Occurrence / Select All Occurrences / Expand Selection）；原 MyGo 默认 `Ctrl/Cmd+D` 与 `Ctrl/Cmd+Shift+L` 已分别改绑 Typora 的 Select Word 与 Toggle Sidebar，因此这两个快捷键不再触发多选区。注意：应用级 Markdown 命令（格式/段落命令、`Ctrl/Cmd+Enter`、emoji 短代码）以主选区/单光标为准；`Ctrl/Cmd+Enter` 要求恰好一个空选区，emoji 转换要求恰好一个空选区。
 
 ### 4.2 光标、选区、输入法与撤销
 
@@ -474,7 +492,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 
 实现用“在选区边界做两次插入/删除”的原子事务，使撤销时选区能精确映射回原位。整个操作一步撤销。表格单元格激活时，`Ctrl/Cmd+B` 改作用于**当前单元格的小编辑器**（`toggleCellBold`），不会误改主编辑器隐藏的表格源码选区。
 
-### 4.8 删除线切换：`Ctrl/Cmd+Shift+X`
+### 4.8 删除线切换：`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）
 
 `shell.ToggleStrikethrough` 与粗体共用 `editing.ToggleEmphasis`，标记为 `~~`：
 
@@ -483,9 +501,16 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 3. 若选区自身以 `~~` 开头且以 `~~` 结尾（长度至少 4）：删除选区首尾标记；
 4. 否则在选区首尾各插入 `~~`，选区包含原文字。
 
-一步撤销。活动表格单元格内由 `toggleCellStrikethrough` 作用于单元格小编辑器；主编辑器与单元格右键菜单都提供 `Strikethrough` 项。
+一步撤销。活动表格单元格内由 `toggleCellStrikethrough` 作用于单元格小编辑器；主编辑器与单元格右键菜单都提供 `Strikethrough` 项（菜单显示当前平台的 Typora 键位）。
 
-注意：当前**没有**斜体、标题级别、插入链接、插入表格等应用级快捷键/工具栏按钮；这些通过直接输入 Markdown 语法、菜单命令或直接编辑源码完成。
+### 4.9 其它 Typora 对齐格式与段落命令
+
+- **行内**（主编辑器与活动单元格小编辑器均可用）：`Ctrl/Cmd+I` 斜体（`*`）；`Ctrl/Cmd+U` 下划线（`<u>…</u>`，支持成对插入/删除）；``Ctrl/Cmd+Shift+` `` 行内代码（自动选择比内容更长的反引号定界符，空光标插入成对反引号并停在中间）；`Ctrl/Cmd+K` 链接（空光标 `[]()`，选区包成 `[text]()` 并把光标放到目标括号；整段 `[text](dest)` 选区再次触发会移除链接语法）；图片（Windows/Linux `Ctrl+Shift+I`，macOS `Cmd+Ctrl+I`）；`Ctrl/Cmd+\` 清除格式（移除与选区重叠的粗体/斜体/删除线/代码/链接以及成对 `<u>`/`<ins>` 标记；空光标先自动选中所在词；嵌套标记的删除区间会合并，一步撤销）。
+- **块级**（仅主文档；活动单元格激活时块级快捷键忽略）：`Ctrl/Cmd+1…6` 设置 ATX 标题、`Ctrl/Cmd+0` 转回段落（保留最多 3 个前导空格与 `>` 引用容器前缀）；`Ctrl/Cmd+=` / `Ctrl/Cmd+-` 提升/降低标题级别（段落 → H1、H3 → H2、H1 保持；降低 H1 → H2 … H6 → 段落）；`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用；`Ctrl+Shift+[` / `]`（macOS `Cmd+Alt+O/U`）有序/无序列表（转换已有列表并保留引用容器前缀，逐行编号）；`Ctrl+Shift+K`（macOS `Cmd+Alt+C`）代码围栏；`Ctrl+Shift+M`（macOS `Cmd+Alt+B`）数学块围栏；`Ctrl+T`（macOS `Cmd+Alt+T`）在独立行插入 2×2 表格模板（替换选区、行中插入会先断行）。围栏/数学块命令在对应围栏内部再次触发会移除围栏行。
+- **编辑与视图**（主编辑器）：`Ctrl/Cmd+D` 选中光标所在词（Unicode 字母/数字/组合标记/下划线，含 CJK）；`Ctrl/Cmd+Shift+D` 删除选区或光标所在词；`Ctrl/Cmd+E` 选中当前活动单元格全部或当前行文本；`Ctrl/Cmd+J` 把光标行滚动到视口中央；`Ctrl/Cmd+Shift+V` 粘贴纯文本（活动单元格内走单元格粘贴路径）；`Ctrl/Cmd+[` / `]` 缩进/反缩进列表项（否则执行编辑器 Indent/Outdent）；`Ctrl/Cmd+/` 切换 Source Code Mode；`Ctrl/Cmd+L` 使用 MyGo 默认 `SelectLine`（与 Typora 的 Select Line/Sentence 对应）。
+- **表格单元格内**：`Shift+Enter` 仍由单元格路径处理为本地换行并写回 `<br>`（不是文档硬换行）；`Ctrl/Cmd+Shift+Backspace` 删除当前数据行；`Ctrl/Cmd+B` 等行内快捷键作用于单元格小编辑器。
+- **硬换行**：主文档（非源码模式、非代码/数学节点内）按 `Shift+Enter` 在选区处插入 `\`+换行的 Markdown 硬换行标记，一步撤销；代码块、行内代码、数学与 Source Code Mode 内回退为编辑器普通换行，避免把反斜杠写成代码内容。
+- 所有命令统一在 `internal/editing/commands.go` 中以 `editor.Buffer` + `editor.Selection` 操作，使用单次 `Transact` 保证一步撤销，选区通过 `applyEdits` 映射；命令只改源缓冲区，不写渲染层。
 
 ---
 
@@ -505,7 +530,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 结构 | 平时（未触及） | 触及/进入时 | 粒度 |
 |---|---|---|---|
 | ATX/Setext 标题 | `#`/闭合 `#` 或下划线隐藏；行按标题字号显示 | 原来字节可见，标题样式保留 | 标题结构区间（通常为标题所在行；Setext 含下划线行） |
-| 粗体/斜体/删除线及组合/行内代码 | 分隔符隐藏；文本按组合 face 显示 | 分隔符显示为源码，样式保留 | 每个 span |
+| 粗体/斜体/删除线/下划线/行内代码及组合 | 分隔符与 `<u>`/`<ins>` 标签隐藏；文本按组合 face 显示（下划线仅支持简单纯文本） | 分隔符/标签显示为源码，样式保留 | 每个 span |
 | 链接（内联/引用/自动/裸 URL） | 方括号、目标、标题等隐藏；只显示链接文本 | 整个链接源码显示 | 每个链接 span |
 | 无序列表 bullet | `- `/`* `/`+ ` 隐藏，显示 `• ` | 原 marker 显示，bullet 替换消失 | 每个 item marker（受块级替换优先级影响） |
 | 有序列表编号 | **不隐藏**，始终按源数字显示 | 同左（无变化） | — |
@@ -516,6 +541,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 表格 | 整个表格源块隐藏，显示原生网格 | 单元格编辑是在网格内进行（不整体变源码）；若主编辑器选区严格落在表格内部，会回退显示表格源码 | 表格块（特殊，见第 7 节） |
 | 块级图片 | 独占一行的图片整行隐藏，显示图片块/占位 | 光标位于该行时显示 `![alt](src)` 源行 | 该行（line 级） |
 | 硬换行（行尾两空格/反斜杠） | 尾部标记隐藏，保留换行 | 光标在该行时显示标记 | 该行 |
+| 下划线 `<u>/<ins>` | 标签隐藏，纯文本内容按下划线显示 | 标签显示为源码，下划线样式保留 | 每个标签对 |
 | 块 HTML 注释 | 注释块整行隐藏 | 光标位于任何一行时显示源码 | 注释块行范围 |
 | 行内 HTML 标签 | 可绘制的普通标签隐藏（保留内部文字） | 光标触及标签/内容时显示整个标签源码 | span/标签区间 |
 | 实体 `&amp;` | 显示解码后的字符（如 `&`） | 光标触及时显示实体源码 | span |
@@ -577,20 +603,23 @@ Setext 二级
 - 硬换行的换行字节本身永远不会被删除或改动。
 - 主题中普通正文自动软换行（编辑器 `SoftWrap: true`）。
 
-### 6.3 行内样式：粗体、斜体、粗斜体、行内代码、删除线
+### 6.3 行内样式：粗体、斜体、删除线、行内代码、下划线及组合
 
 ```markdown
-**粗体** · *斜体* · ***粗斜体*** · `行内代码` · ~~删除线~~
+**粗体** · *斜体* · ***粗斜体*** · `行内代码` · ~~删除线~~ · <u>下划线</u>
+**粗体 `代码`** · ~~删除线 `代码`~~ · *斜体 `代码`* · **~~粗体删除线~~**
 转义：\*不是斜体\*、\# 不是标题、\`不是代码\`
 ```
 
 - 支持 `*`/`_` 的强调与 `**`/`__` 的加粗，以及组合（如 `***`）；MyGo 解析器按 CommonMark 定界规则匹配。
 - 删除线支持 `~~删除线~~` 与单波浪号 `~删除线~`（MyGo `ExtStrikethrough`）；渲染为普通文字颜色加删除线。表格的活动单元格与静态单元格同样渲染。
-- **组合样式完整叠加**：`***粗斜体***` 为粗体+斜体；`~~**x**~~`、`**~~x~~**` 为粗体+删除线；`~~*x*~~` 为斜体+删除线；`~~***x***~~` 同时为粗体+斜体+删除线。投影用 `Style` 位掩码合并所有覆盖同一区间的 face，`resolveRuns` 不再只取最内层。
-- 行内代码支持单个/多个反引号定界，内容按等宽 token 显示；代码 span 的 face 是原子的，内部文字优先显示为代码（不被外层粗体/斜体/删除线覆盖）；代码内部不解析强调、链接、emoji 短代码或 Mermaid 等。
-- 分隔符在未触及时隐藏；光标进入该 span 时显示原文。粗体/斜体/删除线及组合/行内代码的 token face 在标记隐藏后继续覆盖显示文字（token 终点由源字节映射到显示文本）。
-- 格式切换：`Ctrl/Cmd+B` 粗体、`Ctrl/Cmd+Shift+X` 删除线，均支持选区与空光标；表格活动单元格中同样生效（详见 4.7/4.8）。
-- MyGo token 面支持颜色、粗体、斜体、删除线、下划线与字体族/缩放/基线偏移；代码背景由应用自绘，代码字体切换由行样式 `Font{Family:"monospace"}` 提供。
+- 下划线支持行内 HTML `<u>…</u>` 与 `<ins>…</ins>`（属性允许，例如 `<u class="x">`），标签本身作为行内 HTML 标记平时隐藏，内层纯文本带下划线显示；光标进入对应 span 时显示源码标签。当前只接受简单纯文本 inner（无嵌套节点/尖括号/换行）；`<u>**x**</u>` 这类嵌套写法回退为普通行内 HTML，不产生下划线节点。
+- **15 种组合完整叠加**：粗体、斜体、删除线、行内代码四个面可任意组合（`***粗斜体***`、`~~**x**~~`、`**~~x~~**`、`~~*x*~~`、`~~***x***~~`、`**`+行内代码、`~~`+行内代码、`**~~`+行内代码 等）。投影用 `Style` 位掩码合并所有覆盖同一区间的 face（`resolveRuns` 联合所有 face，不再只取最内层，行内代码也不再原子胜出）；`internal/shell` 为 15 种组合各分配一个 token kind 并设置对应主题 flags，代码组合使用等宽 + 代码色 + 对应粗体/斜体/删除线。
+- **下划线组合边界**：`Underline` 是第五个位，但 MyGo 只有 25 个 `TokenKind`（15 个已用于上述组合、8 个代码高亮默认类别、1 个正文 `TokenText`、1 个备用槽）。因此单独的下划线使用备用槽 `TokenInvalid` 渲染；下划线与粗体/斜体/删除线/行内代码同时出现时，编辑器只能落到下划线槽（显示下划线、丢失其它面），源码仍是完整的组合标记。表格非活动单元格用 `ui.RichText` runs，可同时叠加粗体/斜体/删除线/下划线/行内代码；活动单元格与主编辑器同一限制。详见 17.3 与 ADR 0005/0029。
+- 行内代码支持单个/多个反引号定界，内容按等宽 token 显示；代码内部不解析强调、链接、emoji 短代码或 Mermaid 等。
+- 分隔符在未触及时隐藏；光标进入该 span 时显示原文。粗体/斜体/删除线/下划线/行内代码及组合的 token face 在标记隐藏后继续覆盖显示文字（token 终点由源字节映射到显示文本）。
+- 格式切换（详见 4.7–4.9）：`Ctrl/Cmd+B` 粗体、`Ctrl/Cmd+I` 斜体、`Ctrl/Cmd+U` 下划线（`<u>…</u>`）、`Ctrl/Cmd+Shift+反引号` 行内代码、`Alt+Shift+5`（macOS `Ctrl+Shift+反引号`）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；均支持选区与空光标，一步撤销。
+- MyGo token 面支持颜色、粗体、斜体、删除线、下划线与字体族/缩放/基线偏移；代码背景由应用自绘，代码字体切换行样式 `Font{Family:"monospace"}` 与组合 token 的 `Font:"monospace"` 共同提供。
 - 支持中日韩文字与 emoji 混排；字节偏移按 UTF-8 计算。
 
 ### 6.4 链接、引用定义与锚点
@@ -696,7 +725,7 @@ ___
 
 - 必须包含表头行和分隔行（由 MyGo GFM 解析器识别）；可选左右外边框 `|`，对齐由分隔行中的 `:---`、`:---:`、`---:` 决定。
 - 平时整个表格源块隐藏，显示原生网格块；详细交互见第 7 节。
-- 表格内公式保持原始源码；表格单元格的局部 Markdown 渲染支持强调/粗体/删除线及组合/行内代码/实体/`<sup>/<sub>` 等，引用定义从文档 `DefinitionsText` 注入。
+- 表格内公式保持原始源码；表格单元格的局部 Markdown 渲染支持强调/粗体/删除线及组合/下划线（`<u>/<ins>` 纯文本）/行内代码及组合/实体/`<sup>/<sub>` 等，引用定义从文档 `DefinitionsText` 注入。
 
 ### 6.10 围栏代码块（含语法高亮）
 
@@ -817,7 +846,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
   - 最多显示 10 行高度（280 DIP），更多数据行在块内垂直滚动；
   - 左侧有 18 DIP 的行拖拽装订槽；
   - 列宽是派生的（默认把编辑器内容宽度减去 18 DIP 槽后平分，最小 88 DIP；所以列多时会横向溢出并可滚动，而不是把列压扁）。
-- 非活动单元格用 `ui.RichText` 显示行内渲染结果（粗体/斜体/删除线及组合/行内代码/实体/`<sup>/<sub>` 等；表格单元格投影不渲染数学公式，保持源码）；空单元格的无障碍标签为 `Empty cell`。
+- 非活动单元格用 `ui.RichText` 显示行内渲染结果（粗体/斜体/删除线/下划线/行内代码及可叠加组合/实体/`<sup>/<sub>` 等；表格单元格投影不渲染数学公式，保持源码）；空单元格的无障碍标签为 `Empty cell`。
 - 表格区域带无障碍语义：`RoleTable`（标签 `Table`）、`RoleRow`、`RoleColumnHeader`/`RoleCell`（标签为单元格显示文本或 `Empty cell`）。
 
 ### 7.2 编辑一个单元格
@@ -845,8 +874,8 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | `Ctrl/Cmd+Shift+Backspace` | 删除当前数据行（表头行不可删；表体至少保留一行；行数 ≤ 2 时禁用） |
 | `Esc` | 结束单元格编辑，焦点回到主编辑器 |
 | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` | 主缓冲区撤销/重做，然后按新源重建活动单元格字段（共用一份历史） |
-| `Ctrl/Cmd+B` | 在单元格选区上切换 `**` 粗体（空光标插入 `****` 并置中） |
-| `Ctrl/Cmd+Shift+X` | 在单元格选区上切换 `~~` 删除线（空光标插入 `~~~~` 并置中） |
+| `Ctrl/Cmd+B/I/U` / `Ctrl/Cmd+Shift+反引号` / `Alt+Shift+5`（macOS `Ctrl+Shift+反引号`） | 在单元格选区上切换粗体/斜体/下划线/行内代码/删除线（空光标成对插入并置中） |
+| `Ctrl/Cmd+K` / `Ctrl/Cmd+\` | 单元格内切换链接 / 清除选区重叠的行内标记（marker 与 `<u>/<ins>` 标签） |
 | `Ctrl/Cmd+C` / `X` / `V` | 单元格级复制/剪切/粘贴（见下） |
 | `Ctrl/Cmd+A` | 选中该单元格全部文本 |
 | `Delete` / `Backspace` | 单元格内正常删除（有选区时先删选区；无选区时走编辑器删除命令）；注意表格**多单元格选区**存在且无活动单元格时，这两个键改为清空选中单元格（7.7） |
@@ -1154,7 +1183,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 #### 打开
 
 - 查找：`Ctrl/Cmd+F`。
-- 替换：`Ctrl/Cmd+Alt+F`（应用在所有平台额外注册了此快捷键）；平台默认也有效：macOS `Option+Cmd+F` 或 `Cmd+Shift+H`；Linux/Windows `Ctrl+H`。
+- 替换：Typora 键位 `Ctrl+H`（macOS `Cmd+H`，本应用在 macOS 额外注册；Linux/Windows 由编辑器默认 `Ctrl+H` 提供）；同时保留应用额外注册的 `Ctrl/Cmd+Alt+F`（全平台）及 MyGo 默认的 macOS `Option+Cmd+F` / `Cmd+Shift+H`。
 - 查找栏出现在编辑器上部；查找输入框自动获得焦点并选中当前查询。
 - 查找/替换只通过编辑器命令操作缓冲区；替换是撤销历史的一部分，不改源码之外的东西（渲染标记永远不会被写回）。
 
@@ -1205,7 +1234,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 ### 12.3 大纲侧栏（Outline）
 
 - **开关**：
-  - 快捷键 `Ctrl/Cmd+Shift+O`；
+  - 快捷键 `Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`（Toggle Sidebar，本应用映射到同一个大纲侧栏）；
   - 状态栏右侧 `Outline` 按钮（`RoleButton`，带按下态 `Checked`）。
 - 默认隐藏；显示状态与所选行只属于当前会话（不写偏好、不跨启动保存）。
 - **内容**：每个 ATX/Setext 标题一行（含引用/列表容器里的标题），按文档顺序列出；行首内边距按级别加深：`8 + (level-1)*12` DIP（1 级 8，6 级 68）；无障碍读取为平坦列表但保留 `Level` 1–6；文档没有标题时显示 `No headings`。
@@ -1312,61 +1341,66 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | `Move column N` | 表头单元格左侧，`RoleButton`，tooltip `Drag to move column N` |
 | `Resize column N` | 表头单元格右边缘，`RoleButton`，tooltip `Drag to resize column N` |
 
-### 14.3 应用与编辑器快捷键总表
+### 14.3 快捷键总表（对齐 Typora 官方表）
 
-约定：**Cmd** 在 macOS 指 ⌘；Linux/Windows 对应 Ctrl。下表按 MyGo 默认键位（macOS 为 Zed 风格，Linux/Windows 为 VS Code 风格）整理，仅列出当前 Markdown 使用最相关的绑定。
+权威来源：Typora 官方快捷键表（<https://support.typora.io/Shortcut-Keys/>，2026-12-20 读取）。下表列出**本应用已实现并可用**的键位；`ui.Cmd` 在 macOS 指 Command，在 Linux/Windows 指 Ctrl。平台专有键位按 Typora 官方表分列。
 
-#### 应用级（仓库自定义/注册）
+#### 已实现（Typora 键位）
 
-| 操作 | macOS | Linux / Windows |
-|---|---|---|
-| 保存 | `Cmd+S` | `Ctrl+S` |
-| 切换粗体 | `Cmd+B` | `Ctrl+B` |
-| 切换删除线 | `Cmd+Shift+X` | `Ctrl+Shift+X` |
-| 查找替换 | `Cmd+Alt+F`（另有 `Option+Cmd+F` / `Cmd+Shift+H`） | `Ctrl+Alt+F` / `Ctrl+H` |
-| 切换大纲 | `Cmd+Shift+O` | `Ctrl+Shift+O` |
-| 查找 | `Cmd+F` | `Ctrl+F` |
-| 查找下一个 / 上一个 | `Cmd+G` / `Cmd+Shift+G`（查找栏打开时同样有效） | `F3` / `Shift+F3` |
-| 转到行 | `Ctrl+G` | `Ctrl+G` |
-| 复制渲染文本 | `Cmd+C` | `Ctrl+C` |
-| 复制源码文本 | `Cmd+Shift+C` | `Ctrl+Shift+C` |
-| 块拆分 | `Cmd+Enter` | `Ctrl+Enter` |
-| 列表项缩进/反缩进 | `Tab` / `Shift+Tab`（光标单独在列表项行时） | 同左 |
-| 打开链接 / 定义 | `Cmd+单击` 或 `F12` | `Ctrl+单击` 或 `F12` |
+| 类别 | 操作 | macOS | Linux / Windows |
+|---|---|---|---|
+| 格式 | 粗体 Strong | `Cmd+B` | `Ctrl+B` |
+| 格式 | 斜体 Emphasis | `Cmd+I` | `Ctrl+I` |
+| 格式 | 下划线 Underline（`<u>…</u>`） | `Cmd+U` | `Ctrl+U` |
+| 格式 | 行内代码 Code | ``Cmd+Shift+` `` | ``Ctrl+Shift+` `` |
+| 格式 | 删除线 Strike | ``Ctrl+Shift+` `` | `Alt+Shift+5` |
+| 格式 | 链接 Hyperlink | `Cmd+K` | `Ctrl+K` |
+| 格式 | 图片 Image | `Cmd+Ctrl+I` | `Ctrl+Shift+I` |
+| 格式 | 清除格式 Clear Format | `Cmd+\` | `Ctrl+\` |
+| 段落 | 标题 1–6 / 段落 | `Cmd+1…6` / `Cmd+0` | `Ctrl+1…6` / `Ctrl+0` |
+| 段落 | 提升 / 降低标题级别 | `Cmd+=` / `Cmd+-` | `Ctrl+=` / `Ctrl+-` |
+| 段落 | 表格 | `Cmd+Alt+T` | `Ctrl+T` |
+| 段落 | 代码围栏 | `Cmd+Alt+C` | `Ctrl+Shift+K` |
+| 段落 | 数学块 | `Cmd+Alt+B` | `Ctrl+Shift+M` |
+| 段落 | 引用 Quote | `Cmd+Alt+Q` | `Ctrl+Shift+Q` |
+| 段落 | 有序列表 | `Cmd+Alt+O` | `Ctrl+Shift+[` |
+| 段落 | 无序列表 | `Cmd+Alt+U` | `Ctrl+Shift+]` |
+| 段落 | 缩进 / 反缩进 | `Cmd+[` / `Cmd+]`，或列表行 `Tab` / `Shift+Tab` | `Ctrl+[` / `Ctrl+]`，或列表行 `Tab` / `Shift+Tab` |
+| 编辑 | 新段落（自动续列表/引用） | `Enter` | `Enter` |
+| 编辑 | 新行（文档硬换行 `\`+LF；单元格 `<br>`） | `Shift+Enter` | `Shift+Enter` |
+| 编辑 | 剪切 / 复制 / 粘贴 | `Cmd+X/C/V` | `Ctrl+X/C/V` |
+| 编辑 | 复制为 Markdown / 复制源码 | `Cmd+Shift+C`（另 `Cmd+C` 复制渲染文本） | `Ctrl+Shift+C`（另 `Ctrl+C` 复制渲染文本） |
+| 编辑 | 粘贴为纯文本 | `Cmd+Shift+V` | `Ctrl+Shift+V` |
+| 编辑 | 全选 | `Cmd+A` | `Ctrl+A` |
+| 编辑 | 选择行/句（MyGo SelectLine） | `Cmd+L` | `Ctrl+L` |
+| 编辑 | 删除行（表格活动单元格） | `Cmd+Shift+Backspace` | `Ctrl+Shift+Backspace` |
+| 编辑 | 选择样式作用域 / 单元格 | `Cmd+E` | `Ctrl+E` |
+| 编辑 | 选择词 Select Word | `Cmd+D` | `Ctrl+D` |
+| 编辑 | 删除词 Delete Word | `Cmd+Shift+D` | `Ctrl+Shift+D` |
+| 编辑 | 跳到文首 / 文末 | `Cmd+↑/↓` 或 `Cmd+Home/End` | `Ctrl+Home/End` |
+| 编辑 | 跳转到选区（居中光标行） | `Cmd+J` | `Ctrl+J` |
+| 编辑 | 查找 | `Cmd+F` | `Ctrl+F` |
+| 编辑 | 查找下一个 / 上一个 | `Cmd+G` / `Cmd+Shift+G`（查找框内 `Enter` / `Shift+Enter`） | `F3` / `Shift+F3`（查找框内 `Enter` / `Shift+Enter`） |
+| 编辑 | 替换 | `Cmd+H`（另 `Cmd+Alt+F` / `Option+Cmd+F` / `Cmd+Shift+H`） | `Ctrl+H`（另 `Ctrl+Alt+F`） |
+| 视图 | Toggle Sidebar（本应用仅大纲侧栏） | `Cmd+Shift+L` | `Ctrl+Shift+L` |
+| 视图 | Outline | `Cmd+Ctrl+1` | `Ctrl+Shift+1` |
+| 视图 | Source Code Mode | `Cmd+/` | `Ctrl+/` |
+| 应用 | 保存 | `Cmd+S` | `Ctrl+S` |
+| 应用 | 块内拆分（段落/标题/列表/引用/围栏） | `Cmd+Enter` | `Ctrl+Enter` |
+| 应用 | 打开链接 / 定义 | `Cmd+单击` 或 `F12` | `Ctrl+单击` 或 `F12` |
+| 应用 | 正常退出自动保存有路径的修改 | 关闭窗口 | 关闭窗口 |
 
-#### 编辑器默认（与具体选区/平台相关）
+表格活动单元格模式下的覆盖键位：`Tab`/`Shift+Tab` 切格、`Enter` 下一行、`Ctrl/Cmd+Enter` 加行、`Shift+Enter` 单元格换行（写回 `<br>`）、`Ctrl/Cmd+Shift+Backspace` 删行、`Ctrl/Cmd+B/I/U`/行内代码/删除线/链接/清除格式作用于单元格缓冲区、`Ctrl/Cmd+Z/Shift+Z` 缓冲区撤销/重做、`Esc` 退出单元格；块级快捷键在单元格激活时忽略。详见 7.3。
 
-| 操作 | macOS | Linux / Windows |
-|---|---|---|
-| 撤销 / 重做 | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` 或 `Ctrl+Y` |
-| 剪切/复制/粘贴 | `Cmd+X/C/V` | `Ctrl+X/C/V` |
-| 全选 / 选择整行 | `Cmd+A` / `Cmd+L` | `Ctrl+A` / `Ctrl+L` |
-| 选择下一个同词 / 所有匹配 | `Cmd+D` / `Cmd+Shift+L` | `Ctrl+D` / `Ctrl+Shift+L` |
-| 添加光标上/下 | `Cmd+Alt+↑/↓` | `Ctrl+Alt+↑/↓` |
-| 扩大/缩小选区 | `Ctrl+Shift+→/←` 或 `Ctrl+Cmd+→/←` | `Alt+Shift+→/←` |
-| 按词移动/选择 | `Option+←/→` / `Option+Shift+←/→` | `Ctrl+←/→` / `Ctrl+Shift+←/→` |
-| 行首/行尾 | `Cmd+←/→` 或 `Home/End` | `Home/End` |
-| 文档首/尾 | `Cmd+↑/↓` 或 `Cmd+Home/End` | `Ctrl+Home/End` |
-| 段落上/下（mac） | `Ctrl+↑/↓` | — |
-| 上/下翻页 | `PageUp/PageDown` | 同左 |
-| 删除到行首/行尾 | `Cmd+Backspace` / `Cmd+Delete` | `Ctrl+Shift+Backspace` / `Ctrl+Shift+Delete` |
-| 按词删除 | `Option+Backspace/Delete`（另有 `Ctrl+Alt+Backspace/Delete` 删除子词） | `Ctrl+Backspace/Delete`（`Alt+Backspace/Delete` 子词） |
-| 移动当前行上/下 | `Alt+↑/↓` | `Alt+↑/↓` |
-| 复制当前行上/下 | `Alt+Shift+↑/↓` | `Alt+Shift+↑/↓` |
-| 合并行 | `Ctrl+J` | `Ctrl+J` |
-| 切换注释 | `Cmd+/` | `Ctrl+/` |
-| 切换块注释 | `Cmd+K` 然后 `Cmd+/` | `Ctrl+Shift+A` |
-| 在下方新建行 | `Cmd+Enter`（被本应用改为块拆分） | `Ctrl+Enter`（被本应用改为块拆分） |
-| 在上方新建行 | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
-| 删除行 | `Cmd+Shift+K` | `Ctrl+Shift+K` |
-| 折叠/展开 | `Cmd+Alt+[` / `Cmd+Alt+]` | `Ctrl+Shift+[` / `Ctrl+Shift+]` |
-| 全部折叠/展开 | `Cmd+K` `Cmd+0` / `Cmd+K` `Cmd+J` | `Ctrl+K` `Ctrl+0` / `Ctrl+K` `Ctrl+J` |
-| 关闭查找栏 / 结束单元格 | `Esc` | `Esc` |
+MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文菜单查看）：撤销/重做、剪切/复制/粘贴、按词移动/选择、行首/行尾、上/下翻页、复制/移动当前行（`Alt+↑/↓`、`Alt+Shift+↑/↓`）、多光标 `Ctrl/Cmd+Alt+↑/↓`、折叠/展开等；没有用户可编辑的快捷键配置界面。`Toggle Comment` 仍在编辑器右键菜单中，但不再占用 `Ctrl/Cmd+/`（已改为 Source Code Mode）。
 
-表格单元格模式下的快捷键覆盖：`Tab`/`Shift+Tab` 切格、`Enter` 下一行、`Ctrl/Cmd+Enter` 加行、`Shift+Enter` `<br>`、`Ctrl/Cmd+Shift+Backspace` 删行、`Ctrl/Cmd+B` 粗体、`Ctrl/Cmd+Shift+X` 删除线、`Ctrl/Cmd+Z/Shift+Z` 缓冲区撤销/重做、`Esc` 退出单元格；详见第 7.3 节。
+#### 未实现的 Typora 快捷键（本应用无对应功能）
 
-其它编辑器命令（未列出的缓存/折叠/选区变换等）可通过右键菜单看到；未绑定菜单/快捷键的也不在本文档承诺范围内。没有用户可编辑的快捷键配置界面。
+- **File**：New `Ctrl/Cmd+N`、New Window `Ctrl/Cmd+Shift+N`、New Tab `Cmd+T`（macOS）、Open `Ctrl/Cmd+O`、Open Quickly `Ctrl/Cmd+P`（macOS `Cmd+Shift+O`）、Reopen Closed File `Ctrl/Cmd+Shift+T`、Save As `Ctrl/Cmd+Shift+S`、Preference `Ctrl/Cmd+,`、Close `Ctrl/Cmd+W`。本应用单进程单窗口单文档，文件路径只由启动参数传入；仅 `Save` 已实现。
+- **View**：Articles `Ctrl+Shift+2`（macOS `Cmd+Ctrl+2`）、File Tree `Ctrl+Shift+3`（macOS `Cmd+Ctrl+3`）、Focus Mode `F8`、Typewriter Mode `F9`、Toggle Fullscreen `F11`（macOS `Cmd+Opt+F`）、Actual Size `Ctrl+Shift+0`、Zoom In `Ctrl+Shift+=`、Zoom Out `Ctrl+Shift+-`、Switch Between Opened Documents `Ctrl+Tab`（macOS ``Cmd+` ``）、Toggle DevTools `Shift+F12`。本应用没有 Articles/File Tree 面板、专注/打字机模式、缩放、全屏或 DevTools 集成。
+- 这些未实现项没有注册空快捷键，也没有用同名近似的空动作假装支持；需要时直接在源码中编辑 Markdown。
 
+实现说明：由于 MyGo 编辑器默认键位在 `ui.Shortcut` 之前处理冲突按键，应用在 `App.handleShortcutKey`（主编辑器 `onInput` 与活动单元格 `cellInput` 的最前面）统一拦截 Typora 键位并消费事件；`ui.Shortcut` 仍注册同名键位以便编辑器外获得焦点时也能工作。测试见 `internal/shell/shortcuts_test.go`。
 ---
 
 ## 15. 文件保存、退出与崩溃恢复
@@ -1467,7 +1501,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | 公式/图表揭示后点击没反应 | 揭示状态有 shield 保护，避免光标跳进隐藏结构 | 要移动光标请点源码区/用键盘；shield 只在揭示时覆盖图表/公式本体 |
 | Mermaid 显示错误卡 | 语法错误/不支持类型/超时/过大/含 MyGo 不支持 SVG 元素 | 看卡片文案；语法/不支持类型点击图表揭示源码；其它类型直接露出源码；修正围栏内容 |
 | Mermaid 最后一个围栏没渲染 | 关闭围栏是文件最后字节且无尾随换行 | 在文件末尾加一个换行（应用不会自动改源） |
-| 找不到替换入口 | 平台快捷键不同 | 通用 `Ctrl/Cmd+Alt+F`；macOS 也可 `Option+Cmd+F` 或 `Cmd+Shift+H`；Windows/Linux 也可 `Ctrl+H` |
+| 找不到替换入口 | 平台快捷键不同 | Typora 键位 `Ctrl+H`（macOS `Cmd+H`）已接入；另有通用 `Ctrl/Cmd+Alt+F`；macOS 也可 `Option+Cmd+F` 或 `Cmd+Shift+H` |
 | 查找结果包含看不到的标记 | 查找在源缓冲区文本上执行，隐藏标记也是缓冲区内容 | 这是预期行为；搜索会在定位时通过选择/揭示显示对应源码 |
 | 找不到“打开文件/另存为/设置/主题” | 当前没有这些 UI | 文件通过启动参数打开；主题跟随 MyGo；无设置面板 |
 
@@ -1495,7 +1529,9 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 ### 17.3 预览与语法
 
 - 揭示粒度为 span 级；没有行级/块级揭示模式选项（代码保留但未暴露）。
-- 行内代码的 face 是原子的，代码 span 内部不叠加外层粗体/斜体/删除线；没有自定义主题、颜色、字体设置；行内 face 支持粗体/斜体/删除线及任意组合与 token 默认颜色。
+- 粗体/斜体/删除线/行内代码 15 种组合完整支持；没有自定义主题、颜色、字体设置；行内 face 使用 token 默认颜色（正文 `Palette.Text`，代码组合用代码色 + 等宽）。
+- 下划线（`<u>/<ins>`）只支持简单纯文本 inner；与粗体/斜体/删除线/行内代码的组合受 MyGo 25 个 `TokenKind` 限制无法同时渲染（15 个组合槽 + 8 个代码高亮类别 + `TokenText` + 备用 `TokenInvalid` 已满），编辑器显示下划线时其它面丢失；非活动表格单元格由 RichText 可叠加，活动单元格受同一限制。
+- Source Code Mode 清空全部投影、替换、块、行样式、行背景、文本背景与 token face，因此显示纯源码，不做 Markdown/代码语法着色，也不保留标题字号或引用条；切换不改源码，切换时先退出活动表格单元格。
 - 引用块的软换行左边框仅画在源行第一视觉行（MyGo `wrapIndent` 限制）；懒续行、列表内四空格字面 `>`、引用内分隔线、任务开头引用的续行无正确边框/对齐；引用文字弱化已实现。
 - 列表项首块为围栏/表格时，整行替换优先可能吞掉 bullet/任务复选框；`- [ ]` 在行尾未完成（如无尾随空格）可能保持源码；任务名相同且状态相同时无障碍标签重复。
 - 无序列表 bullet 渲染为 `• `，不保留原始字符外观（隐藏），但源字节不变；有序列表编号保持源文字且不自动重排。
@@ -1563,34 +1599,46 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 ## 18. 测试、验收与开发验证命令
 
-### 18.1 本次文档会话实际执行的验证
+### 18.1 本次会话实际执行的验证
 
 以下命令在仓库根目录 `/home/nikki/Documents/go/paper`、`main` 分支执行（2026-12-20），实际输出摘要：
 
 ```sh
-gofmt -l .                              # 无输出，退出码 0
-go build ./...                          # 退出码 0
-go vet ./...                            # 退出码 0
-env -u DISPLAY go test -count=1 ./...   # 全部通过，退出码 0
+gofmt -l .                                                  # 无输出，退出码 0
+go build ./...                                              # 退出码 0
+go vet ./...                                                # 退出码 0
+env -u DISPLAY go test -count=1 ./...                       # 全部 11 个包 ok，退出码 0
+env -u DISPLAY go test -race -count=1 ./internal/markdown ./internal/projection ./internal/editing ./internal/shell
+                                                            # 全部 ok，退出码 0
+go mod tidy -diff                                           # 无差异，退出码 0
+git diff --check                                            # 无输出，退出码 0
 ```
 
 `go test` 实际输出（11 个测试包；无 DISPLAY 的无头 UI 测试）：
 
 ```text
-ok  github.com/gelinpolin/paper                       0.009s
-ok  github.com/gelinpolin/paper/internal/boundary     0.009s
-ok  github.com/gelinpolin/paper/internal/document     0.009s
-ok  github.com/gelinpolin/paper/internal/editing      0.025s
-ok  github.com/gelinpolin/paper/internal/markdown     0.044s
-ok  github.com/gelinpolin/paper/internal/markdowntest 0.018s
-ok  github.com/gelinpolin/paper/internal/math         0.191s
-ok  github.com/gelinpolin/paper/internal/mermaid      0.421s
-ok  github.com/gelinpolin/paper/internal/projection   0.631s
-ok  github.com/gelinpolin/paper/internal/recovery     0.594s
-ok  github.com/gelinpolin/paper/internal/shell        1.930s
+ok  github.com/gelinpolin/paper                       0.010s
+ok  github.com/gelinpolin/paper/internal/boundary     0.008s
+ok  github.com/gelinpolin/paper/internal/document     0.008s
+ok  github.com/gelinpolin/paper/internal/editing      0.026s
+ok  github.com/gelinpolin/paper/internal/markdown     0.047s
+ok  github.com/gelinpolin/paper/internal/markdowntest 0.016s
+ok  github.com/gelinpolin/paper/internal/math         0.187s
+ok  github.com/gelinpolin/paper/internal/mermaid      0.432s
+ok  github.com/gelinpolin/paper/internal/projection   0.525s
+ok  github.com/gelinpolin/paper/internal/recovery     0.587s
+ok  github.com/gelinpolin/paper/internal/shell        2.002s
 ```
 
-本次**未执行**（不能声称通过）：`go test -race ./...`、截图生成（`PAPER_SCREENSHOT=1 ...`）、真实窗口人工矩阵、GitHub Actions 远端运行。这些在 `docs/TESTING.md` / 既往会话记录中有命令与结果，但不在本次实际输出内。
+真实窗口验证（Linux light theme、900×700、GNOME Wayland 下以 `GDK_BACKEND=x11` 启动并用 XWayland `XGetImage` 抓图、`XTest` 发送输入）：
+
+- 渲染组合（粗斜体、粗体删除线、斜体删除线、三重组合、粗体/斜体/删除线+行内代码、下划线、CJK、表格）完整显示，且表格末行不再被裁切；截图 `docs/images/strikethrough-rendered.png`。
+- 点击 `**~~粗体删除线~~**` 内部显示内/外 marker，相邻组合保持隐藏；截图 `docs/images/strikethrough-revealed.png`。
+- 点击表格组合单元格激活单元格，粗体+删除线保持、marker 隐藏；截图 `docs/images/strikethrough-active-cell.png`。
+- 新文档 caret 0 按 `Alt+Shift+5` 插入 `~~~~`，输入 `strike` 得到源 `~~strike~~abc def`，`Ctrl+S` 后 `od -c` 确认为精确字节；截图 `docs/images/strikethrough-command.png`。
+- `Ctrl+/` 切到 Source Code Mode：显示原始源码（标题标记、`<u>` 标签、表格管道均可见）且未改字节；截图 `docs/images/source-mode.png`（往返恢复由无头测试覆盖）。
+
+未执行（不能声称通过）：`PAPER_SCREENSHOT=1` 自动截图测试、GitHub Actions 远端运行、dark theme 真实窗口、macOS/Windows 真机检查。临时目录与测试文件已用 `mavis-trash` 清理。
 
 ### 18.2 常用开发验证命令
 
@@ -1619,12 +1667,12 @@ go build -o paper . && ./paper all-features.md
 |---|---|
 | `internal/markdown` | 解析 span 精度（分隔符包含）、行/字节范围、ATX/Setext、引用/列表/任务、围栏与语言、表格、图片/Alt、HTML/注释/实体/硬换行、数学节点/定界/货币启发式、定义/大纲/锚点、CRLF/CR/无末尾换行/CJK/emoji/无效 UTF-8、语料与模糊种子（`fuzz_test.go`、`fuzz_regression_test.go`、`corpus_test.go`） |
 | `internal/projection` | `Build` 纯函数/确定性、三种揭示模式比较、span 揭示、替换排序与不重叠、描述符过滤、引用条/任务框/表格/图片/图表/公式/脚本、空引用/嵌套、模糊与恢复、大文档不变量 |
-| `internal/editing` | `ToggleEmphasis`、`IndentItem`、`SplitBlock`（段落/标题/列表/引用/围栏/拒绝结构）、`RenderedText` 复制过滤/TSV、`InsertEmojiForInput`、表格增删改/移动/清空/对齐/单元格转义（`table_test.go` 等） |
+| `internal/editing` | `ToggleEmphasis`、`IndentItem`、`SplitBlock`（段落/标题/列表/引用/围栏/拒绝结构）、`RenderedText` 复制过滤/TSV、`InsertEmojiForInput`、表格增删改/移动/清空/对齐/单元格转义（`table_test.go` 等）、`commands.go` 的 SetHeading/AdjustHeading/ToggleQuote/ToggleList/ToggleFence/ToggleWrap/ToggleCode/ToggleLink/InsertImage/ToggleUnderline/SelectWord/DeleteWord/ClearInlineFormat/InsertTable/InsertHardBreak |
 | `internal/document` | 新建/打开/保存、行尾逐字节保留（LF/CRLF/CR/无末尾）、原子保存、外部修改/删除拒绝、`Reload`、快照版本缓存 |
 | `internal/recovery` | Store 原子写/权限、Key/Stamp/Matches、Keeper 写入/清除/竞态、Restore 匹配/拒绝、故障注入（坏副本/写失败）、生命周期 |
 | `internal/math` | 真实 Untie 集成、行内/显示、Unicode/CJK、非法公式诊断、MaxWidth 折行/对齐、Engine 边界、Key 区分请求 |
 | `internal/mermaid` | 12 类图族渲染、CJK 流图度量、主题/字体注入、畸形源码/不支持类型错误码、资源限制、超时恢复、并发/重复渲染、Close、bundle 摘要 |
-| `internal/shell` | 无头 `ui.Tester` 集成：Live Preview 揭示与编辑、IME 语义相关输入、复制过滤、emoji、查找/替换/撤销、大纲/锚点/无障碍、代码高亮与缓存、HTML/实体/硬换行/`<sup>/<sub>`、图片加载/缓存/重验证/异步、数学加载/缓存/揭示/回退/表格源码、Mermaid 交互/全屏/缩放/错误/缓存/主题、表格全部交互/拖拽/滚动/选区/撤销、快捷键/焦点/保存 flush、截图测试 |
+| `internal/shell` | 无头 `ui.Tester` 集成：Live Preview 揭示与编辑、IME 语义相关输入、复制过滤、emoji、查找/替换/撤销、大纲/锚点/无障碍、代码高亮与缓存、HTML/实体/硬换行/`<sup>/<sub>`/`<u>/<ins>` 下划线、图片加载/缓存/重验证/异步、数学加载/缓存/揭示/回退/表格源码、Mermaid 交互/全屏/缩放/错误/缓存/主题、表格全部交互/拖拽/滚动/选区/撤销、Typora 对齐快捷键（格式/段落/编辑/视图/硬换行/源码模式）/焦点/保存 flush、截图测试 |
 | `internal/boundary` | 导入边界守护：ui/style/editor.View 只允许 shell；goja 只允许 mermaid；Untie 只允许 math；markdown/projection 等不引入 UI |
 | `internal/markdowntest` | 测试辅助工具自身测试 |
 
@@ -1665,21 +1713,22 @@ go build -o paper . && ./paper all-features.md
 |---|---|
 | `main.go` | `open(args)`、`startRecovery`、`finish`、窗口创建（900×700）、退出保存/恢复协作者 |
 | `internal/document/document.go` | `Document`、`New/Open/Path/Buffer/Version/Src/SrcVersion/Bytes/Ending/Modified/Replace/CanSave/Reload/Save` |
-| `internal/markdown/markdown.go` | `Kind` 枚举、`Node/Doc`、`Parse`、`LineOf/LineStart/LineEnd/LineTextEnd`、`LinkAt/LinkRangeAt`、`DefinitionsText`、`Outline`（`outline.go`）、`AnchorLine`、表格/引用/列表/任务/代码/HTML/图片/数学节点构建 |
+| `internal/markdown/markdown.go` | `Kind` 枚举（含 `Strikethrough`/`Underline`）、`Node/Doc`、`Parse`、`LineOf/LineStart/LineEnd/LineTextEnd`、`LinkAt/LinkRangeAt`、`DefinitionsText`、`Outline`（`outline.go`）、`AnchorLine`、表格/引用/列表/任务/代码/HTML/图片/数学节点构建；`html.go` 配对 `<sup>/<sub>` 与 `<u>/<ins>` |
 | `internal/projection/projection.go` | `Mode`、`Selection`、各类描述符、`Result`、`Build`、`revealed/lineRevealed/linesRevealed`、`resolveRuns`、`filterDescriptors`、`diagramBlock/mathBlock/quoteBars` |
 | `internal/editing/emphasis.go` | `ToggleEmphasis` |
 | `internal/editing/list.go` | `IndentItem` |
 | `internal/editing/split.go` | `SplitBlock` 及围栏/Setext/容器前缀处理 |
 | `internal/editing/copy.go` | `RenderedText`、`renderedFill`、`tableText` |
 | `internal/editing/emoji.go` | `EmojiShortcode`、`InsertEmojiForInput`、短代码表 |
+| `internal/editing/commands.go` | `SetHeading`、`AdjustHeading`、`ToggleQuote`、`ToggleList`、`ToggleFence`、`ToggleWrap`、`ToggleCode`、`ToggleLink`、`InsertImage`、`ToggleUnderline`、`SelectWord`、`DeleteWord`、`ClearInlineFormat`、`InsertTable`、`InsertHardBreak`、`applyEdits` |
 | `internal/editing/table.go` | `SanitizeCellText`、`Insert/Delete/MoveTableRow/Column`、`SetTableColumnAlign`、`ClearTableCells`、`TableRowStyle` |
-| `internal/shell/shell.go` | `App` 状态、`New/Mount/Apply/ensureParsed/ToggleBold/ToggleStrikethrough/Save/openLink/ToggleOutline/drawTaskBox/toggleTask/scriptReplacement/faces` |
+| `internal/shell/shell.go` | `App` 状态、`New/Mount/Apply/ensureParsed/handleShortcutKey/applyInlineEdit/applyBlockEdit/全部 Toggle*/SetHeading/AdjustHeading/Insert*/Select*/Delete*/Clear*/Indent/Outdent/JumpToSelection/PastePlain/ToggleSourceMode/Save/openLink/ToggleOutline/drawTaskBox/toggleTask/scriptReplacement/tokenKind/editorTheme/faces` |
 | `internal/shell/input.go` | `onInput`、`inCodeRange`、`hover/highlight/refreshTextBackgrounds`、`clickLink`、`copySelection`、`indentList` |
 | `internal/shell/table.go` | `tableCursor/tableSelection`、表格网格/工具栏绘制、`beginCell/activateCursor/endCell/flushCell`、`cellInput`、`tableOp/tableMenu`、拖拽/滚动/多选/清空 |
 | `internal/shell/images.go` | `imageLoader`、`imageTarget`、`decodeDataURL`、`imageFit/imageFitTo`、`imageBlock`、缓存/重验证 |
 | `internal/shell/mermaid.go` | `diagramLoader`、`diagramFitTo/diagramFitFull`、`diagramMotion`、`diagramBlock/drawDiagram/diagramViewport/diagramControls`、全屏、错误文案、主题映射 |
 | `internal/shell/math.go` | `mathLoader`、`mathView`、`mathInlineReplacement`、`mathBlockFor`、`drawMathResult`、`mathLabel`、缓存/关闭 |
-| `internal/shell/highlight.go` | `codeTokenCache`、`tokenizeCodeBlock`、`codeBlockKey` |
+| `internal/shell/highlight.go` | `codeTokenCache`、`tokenizeCodeBlock`、`codeBlockKey`、`codeTokenKind`（代码语法 token 类别归并） |
 | `internal/shell/outline_test.go` 等 | 交互与截图测试，见 `docs/TESTING.md` |
 | `internal/math/math.go` | `Version`、`Mode/Align/PaintRole/Engine/Request/Result`、`Key`、内嵌字体、Untie 适配 |
 | `internal/mermaid/engine.go`、`mermaid.go`、`theme.go` | `Engine/Render/Request/Result/Limits/Theme`、Pele bundle、goja runtime、SVG 提取、错误码映射、主题变量 |
@@ -1716,7 +1765,7 @@ go build -o paper . && ./paper all-features.md
 
 ### 19.4 ADR 索引
 
-全部 28 篇 ADR 位于 `docs/decisions/0001…0028`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
+全部 29 篇 ADR 位于 `docs/decisions/0001…0029`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
 
 ### 19.5 文档可信度与已知过期内容
 
@@ -1728,4 +1777,4 @@ go build -o paper . && ./paper all-features.md
 
 ---
 
-*文档版本：2026-12-20 · 对应本地 `main`（math rendering merge 之后）· 维护角色：Architect*
+*文档版本：2026-12-20 · 对应本地 `main`（完整内联格式、Typora 快捷键对齐与 Source Code Mode 更新之后）· 维护角色：Architect*

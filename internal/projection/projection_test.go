@@ -115,7 +115,11 @@ func TestRuns(t *testing.T) {
 		{"italic inside strikethrough", "~~*x*~~", "strikethrough@0:2 italic+strikethrough@2:5 strikethrough@5:7"},
 		{"strikethrough bold italic cjk", "~~**粗体**~~", "strikethrough@0:2 bold+strikethrough@2:12 strikethrough@12:14"},
 		{"nested", "***a***", "italic@0:1 bold+italic@1:6 italic@6:7"},
-		{"code is atomic", "**`c`**", "bold@0:2 code@2:5 bold@5:7"},
+		{"bold code", "**`c`**", "bold@0:2 bold+code@2:5 bold@5:7"},
+		{"strike code", "~~`c`~~", "strikethrough@0:2 strikethrough+code@2:5 strikethrough@5:7"},
+		{"triple code", "***`c`***", "italic@0:1 bold+italic@1:3 bold+italic+code@3:6 bold+italic@6:8 italic@8:9"},
+		{"underline", "<u>x</u>", "underline@3:4"},
+		{"strike underline", "~~<u>x</u>~~", "strikethrough@0:5 strikethrough+underline@5:6 strikethrough@6:12"},
 		{"cjk", "**粗体**", "bold@0:10"},
 		{"none", "plain text", ""},
 	} {

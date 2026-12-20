@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -129,7 +130,8 @@ func TestToggleStrikethroughIsOneUndoStep(t *testing.T) {
 	}
 }
 
-// Cmd/Ctrl+Shift+X toggles strikethrough on the editor selection.
+// Typora's Strike chord toggles strikethrough on the editor selection:
+// Alt+Shift+5 on Linux/Windows and Ctrl+Shift+` on macOS.
 func TestStrikethroughShortcutTogglesSelection(t *testing.T) {
 	a := shell.New(document.New("t.md", "abc"))
 	tr := ui.NewTester(a.Mount, 900, 700)
@@ -138,10 +140,14 @@ func TestStrikethroughShortcutTogglesSelection(t *testing.T) {
 	a.State().Select(0, 3)
 	a.Apply()
 	tr.Frame()
-	tr.Key(ui.Cmd|ui.Shift, ui.KeyX)
+	if runtime.GOOS == "darwin" {
+		tr.Key(ui.Ctrl|ui.Shift, ui.KeyBackquote)
+	} else {
+		tr.Key(ui.Alt|ui.Shift, ui.Key5)
+	}
 	tr.Frame()
 	if got := a.Document().Buffer().String(); got != "~~abc~~" {
-		t.Fatalf("Cmd/Ctrl+Shift+X left %q", got)
+		t.Fatalf("Typora Strike shortcut left %q", got)
 	}
 }
 

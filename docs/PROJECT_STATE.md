@@ -10,19 +10,19 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.14`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-20, after upgrading MyGo from `v1.0.0-beta.12` to `v1.0.0-beta.14`
-  and completing inline formatting on local `main` (ADR 0005 amendment): `Strikethrough` nodes
-  and composable projection `Style` masks (bold/italic/strikethrough combine; code spans atomic),
-  combined token kinds/theme flags, code-token remapping to keep syntax colours, table active and
-  inactive combined styles, outline/copy support, `ToggleStrikethrough` (`Ctrl/Cmd+Shift+X` plus
-  menu items) for the editor and active table cells, and fixture updates. Full gates (`gofmt -l .`,
-  `go build ./...`, `go vet ./...`, `env -u DISPLAY go test -count=1 ./...`), focused
-  `-race` and `go mod tidy -diff` are clean. Real-window manual check (2026-12-20, light theme,
-  900×700 GTK window via XWayland) confirmed composed styles, span reveal, combined active-cell
-  styling and the shortcut command (source `~~strike~~abc def`); screenshots
-  `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`,
-  `strikethrough-active-cell.png`, `strikethrough-command.png`. Prior work: Untie-backed native
-  math rendering (ADR 0028,
+- Last verified: 2026-12-20, after upgrading MyGo to `v1.0.0-beta.14` and completing the editing
+  kernel on local `main` (ADR 0005 second amendment, ADR 0029): full inline formatting (15
+  combinations of bold/italic/strikethrough/inline code plus `<u>/<ins>` underline), Typora
+  official-table shortcut alignment (format, paragraph, edit, view, source mode, hard break),
+  `internal/editing/commands.go` source-edit commands (headings, quote, lists, fences, code, link,
+  image, underline, clear format, select/delete word, table insertion, hard break) and Source
+  Code Mode. Full gates (`gofmt -l .`, `go build ./...`, `go vet ./...`, `env -u DISPLAY go test
+  -count=1 ./...`), focused `-race` and `go mod tidy -diff` are clean; changes are committed on
+  local `main`. The earlier 2026-12-20 light-theme real-window check confirmed composed
+  bold/italic/strikethrough styles, span reveal, combined active-cell styling and the strike
+  command; screenshots `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`,
+  `strikethrough-active-cell.png`, `strikethrough-command.png` and new `docs/images/source-mode.png`
+  were captured in this session (see the manual matrix for details). Prior work: Untie-backed native math rendering (ADR 0028,
   `docs/issues/0015-math-rendering.md`), math selection research
   (`docs/research/MATH_RENDERING_RESEARCH.md`), headless UI CI job, inline HTML script baseline
   (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025), Mermaid interaction
@@ -32,14 +32,15 @@
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
   interaction polish; kernel completion, code highlighting, deferred cleanup batch 1, table
-  drag/scroll, image revalidation, inline HTML script baseline, Untie-backed math rendering and
-  MyGo v1.0.0-beta.14 complete inline formatting (composed bold/italic/strikethrough faces and
-  `ToggleStrikethrough`) are in the local `main` working tree.** M5d real-window manual checks
-  and later deferred batches remain.
-- Active milestone: post-M5 deferred cleanup + math rendering + MyGo beta.14/inline faces.
-  Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid interaction, table
-  drag/scroll, image revalidation, inline script baseline, headless UI CI and complete strikethrough
-  formatting (ADR 0005 amendment) are done; M5d manual matrix and remaining deferred items below.
+  drag/scroll, image revalidation, inline HTML script baseline, Untie-backed math rendering,
+  complete inline formatting (15 bold/italic/strikethrough/code combinations plus underline) and
+  Typora-aligned shortcuts/Source Code Mode (ADR 0029) are complete on local `main`.** M5d
+  real-window manual checks and later deferred batches remain.
+- Active milestone: post-M5 deferred cleanup + math rendering + complete editing kernel and
+  Typora shortcut alignment. Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid
+  interaction, table drag/scroll, image revalidation, inline script baseline, headless UI CI,
+  complete inline formatting (ADR 0005 amendment) and Typora shortcuts (ADR 0029) are done; M5d
+  manual matrix and remaining deferred items below.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
   [#12](https://github.com/gelinpolin/paper/issues/12) (modifier-key cell regression) and
@@ -60,9 +61,9 @@
   (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
   `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
   (resolved locally; not created on GitHub).
-- Working tree: uncommitted changes on `main` from the prior docs/fixture session plus this
-  session's MyGo beta.14 upgrade, strikethrough implementation, tests and docs. The built
-  `paper` binary is ignored. No commit, push or GitHub mutation was made by this session.
+- Working tree: clean on `main`; this session's MyGo beta.14 upgrade, complete inline
+  formatting, Typora shortcut/source-mode/editing-kernel implementation, tests and docs are
+  committed locally. The built `paper` binary is ignored. No push or GitHub mutation was made.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
 ## What exists
 
@@ -109,14 +110,18 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
    with an embedded unmodified STIX Two Math font (SIL OFL 1.1); `internal/math` is the only
    Untie importer and exposes no MyGo types. Formula bytes remain source; table cells stay source;
    selections reveal source; failed/loading formulas show editable source.
-10. **Inline faces compose through MyGo token styles** (ADR 0005 amendment): projection runs carry
-    a `Style` bitmask (`Bold`, `Italic`, `Strikethrough`, `Code`); `resolveRuns` unions every
-    covering face so `***x***`, `~~**x**~~`, `~~*x*~~` and `~~***x***~~` draw all faces together
-    (code spans stay atomic). The shell maps the seven non-code combinations to theme token kinds
-    (`Strong/Emphasis/Deleted/Variable/Punctuation/Regexp/Invalid`) with `Palette.Text` and
-    matching flags, remaps `Variable/Punctuation` code tokens to `TokenText` and `Regexp` to
-    `Tag` to preserve syntax colours; `ToggleStrikethrough` adds `Ctrl/Cmd+Shift+X` and menu
-    items for the editor and active cells. Source markers stay in the buffer and hide/reveal span by
+10. **Inline faces compose through MyGo token styles** (ADR 0005 second amendment, ADR 0029):
+    projection runs carry a `Style` bitmask (`Bold`, `Italic`, `Strikethrough`, `Code`,
+    `Underline`); `resolveRuns` unions every covering face (including code) so all 15 non-underline
+    combinations and underline draw together where slots permit. The shell maps each non-underline
+    combination to a dedicated token kind and `editorTheme` flags (prose `Palette.Text`, code
+    colour + `monospace` + matching flags; `TokenDeleted` keeps diff red); fenced-code syntax
+    tokens are remapped by `codeTokenKind` into a category palette. `<u>/<ins>` uses the single
+    spare `TokenInvalid` underline slot; because MyGo has only 25 token kinds, underline combined
+    with other faces renders underline only. `internal/editing/commands.go` holds the source-edit
+    commands and Typora shortcuts are intercepted in `App.handleShortcutKey`/`ui.Shortcut`
+    (`docs/decisions/0029-typora-shortcuts.md`); Source Code Mode is a derived flag that clears
+    projection without editing source. Source markers stay in the buffer and hide/reveal span by
     span.
 
 ## Acceptance status for issue #1
@@ -246,7 +251,7 @@ hide-focus; final Approve).
 
 | Check | Status |
 |---|---|
-| outline | 220 DIP sidebar, ATX/setext/CJK headings, level indentation, empty note; hidden by default; status switch + Cmd+Shift+O |
+| outline | 220 DIP sidebar, ATX/setext/CJK headings, level indentation, empty note; hidden by default; status switch + Ctrl+Shift+1 (macOS Cmd+Ctrl+1) + Ctrl/Cmd+Shift+L |
 | labels | derived from the parsed heading nodes: marker ranges masked, image Alt, entities decoded, bare URLs/emails kept; empty fallback `(empty heading)`; no source writes |
 | navigation | click scrolls the heading to the top, highlights it, keeps the caret/selection/buffer/modified state, focuses the editor; keyboard browsing keeps the sidebar focused; hide returns the keyboard |
 | update | one reactive frame after typing/add/remove/setext↔ATX/level/CJK; line-keyed selection |
@@ -535,22 +540,24 @@ focused `-race` clean.
 | evidence | `internal/math/math_test.go`, `internal/markdown/math_test.go`, `internal/projection/math_test.go`, `internal/shell/math_test.go`; screenshots `docs/images/math-rendering.png`, `docs/images/math-revealed.png`; real Untie integration test; CI includes `internal/math` |
 | limits | table-cell math stays raw source; no CJK font fallback (`\text{中文}` uses Untie visible recovery); inline tall formulas stay one row; no display height clamp; single-dollar math uses MyGo heuristics; cache bounded by entry count; worker not joined; TeX dialect only |
 
-## MyGo v1.0.0-beta.14 upgrade and strikethrough (2026-12-20)
+## MyGo v1.0.0-beta.14, complete inline formatting and Typora shortcuts (2026-12-20)
 
-Status: implemented on local `main` (uncommitted with the prior docs/fixture changes); ADR 0005
-amended, full gates clean.
+Status: implemented and committed on local `main`; ADR 0005 second amendment and ADR 0029 added;
+full gates clean (automated results in `docs/HANDOFF.md` and the manual §18.1).
 
 | Check | Status |
 |---|---|
 | MyGo pin bump | `go get github.com/egoist/mygo@v1.0.0-beta.14`; `go.mod`/`go.sum` updated; `go build ./...` clean |
-| markdown | `Kind` `Strikethrough` parsed from `parser.Strikethrough` via `inlineWithChildren`; `~` added to delimiter runs; markers exact for `~~x~~`, `~x~`, CJK, nesting and incomplete source; `TestMarkers` |
-| projection/copy/outline | Runs carry a `Style` bitmask; `resolveRuns` unions bold/italic/strikethrough and makes code atomic; fuzz invariant checks valid/non-zero styles; `RenderedText` strips markers for whole spans and keeps partial source; outline labels mask markers; `TestRuns`, `TestResolveRunsComposesFaces`, `FuzzProjection`, `TestRenderedText`, `TestOutlineMarkerShapes` |
-| editor/token face | `tokenKind` maps seven non-code style combinations to `TokenStrong/Emphasis/Deleted/Variable/Punctuation/Regexp/Invalid`; `editorTheme` sets `Palette.Text` with the matching Bold/Italic/Strikethrough flags; `codeTokenKind` remaps `TokenVariable/Punctuation` to `TokenText` and `TokenRegexp` to `TokenTag`; document editor and active cell use the same template; `TestTokenRuns`, `TestProseThemeCombinesFaces`, `TestCodeTokensAvoidProseCombinationKinds`, `TestCombinedStrikethroughBoldReachesEditor`, `TestCombinedBoldStrikethroughPaintsTogether` |
-| commands/menus | `App.ToggleStrikethrough` wraps/unwraps `~~` via `editing.ToggleEmphasis` as one undo step; `Ctrl/Cmd+Shift+X` in editor and active cell; `Strikethrough` items in main and cell context menus; `TestToggleStrikethroughIsOneUndoStep`, `TestStrikethroughShortcutTogglesSelection`, `TestTableStrikethroughShortcutEditsCellNotEditor` |
-| table cells | active cells project combined runs and use `cellFaces.Tokens`; inactive cells apply every face in `cellRunStyle`; `TestCellSpansRenderInlineStyles`, `TestActiveCellStrikethroughProjectionAndTheme` |
-| fixture | `all-features.md` section 3 shows composed examples (`***x***`, `~~**x**~~`, `**~~x~~**`, `~~*x*~~`, `~~***x***~~`) and the command; `TestCorpusAllFeatures` requires a `Strikethrough` node |
-| real-window manual check (2026-12-20) | Linux light theme, 900×700 real `paper` window (GNOME Wayland; run with `GDK_BACKEND=x11` and captured over XWayland because GNOME denied grim/Shell screenshots): rendered state showed bold+italic, bold+strikethrough, italic+strikethrough, all-three, CJK and table-cell combinations with markers hidden; clicking inside `~~**Bold Strike**~~` revealed both outer/inner markers while neighbors stayed rendered; clicking the combined table cell kept bold+strike with markers hidden; real `Ctrl+Shift+X` inserted `~~~~`, typing produced `~~strike~~abc def` and `Ctrl+S` saved that exact source. Screenshots: `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`, `strikethrough-active-cell.png`, `strikethrough-command.png`. Dark theme and other platforms were not checked manually |
-| limits | inline code is atomic (its own monospace/code face wins over surrounding bold/italic/strikethrough); combined kinds use slots also named by MyGo syntax tokens, so code tokens are remapped to avoid inheriting prose styles (diff `TokenDeleted` lines still inherit `Palette.Text` + strikethrough); single- and double-tilde matching follows MyGo's `ExtStrikethrough` |
+| markdown | `Kind` adds `Strikethrough` and `Underline`; `Strikethrough` from `parser.Strikethrough` with `~` delimiter runs; `<u>/<ins>` pairs in `html.go` become `Underline` nodes over plain-text inner ranges (attributes allowed; nested/markup/multiline fall back to ordinary inline HTML); markers exact for `~~x~~`, `~x~`, CJK, nesting and incomplete source; `TestMarkers`, `TestInlineUnderlinePairs` |
+| projection/copy/outline | Runs carry a five-bit `Style` (`Bold/Italic/Strikethrough/Code/Underline`); `resolveRuns` unions every covering face including code (15 combinations + underline); fuzz invariant checks valid/non-zero styles; `RenderedText` strips markers for whole spans and keeps partial source; outline labels mask markers; `TestRuns`, `TestResolveRunsComposesFaces`, `FuzzProjection`, `TestRenderedText`, `TestOutlineMarkerShapes` |
+| editor/token face | `tokenKind` maps all 15 non-underline combinations to `Strong/Emphasis/Variable/Punctuation/Constant/Number/String/Code/Escape/Operator/Tag/Attribute/Meta/Link/Inserted`; `editorTheme` sets prose `Palette.Text` or code colour + `Font:"monospace"` with matching Bold/Italic/Strikethrough flags; `TokenDeleted` restored to MyGo default diff red; `TokenInvalid` = underline; `codeTokenKind` remaps fenced syntax tokens into a colour-preserving category palette; document editor and active cell share the template; `TestTokenRuns`, `TestProseThemeCombinesFaces`, `TestCodeTokensUseCategoryPalette`, `TestBoldCode…`, `TestUnderline…` |
+| commands/menus | `internal/editing/commands.go` adds SetHeading/AdjustHeading/ToggleQuote/ToggleList/ToggleFence/ToggleWrap/ToggleCode/ToggleLink/InsertImage/ToggleUnderline/SelectWord/DeleteWord/ClearInlineFormat/InsertTable/InsertHardBreak, all single-transaction and selection-mapped; inline commands route to active cells, block commands ignore cells; `Strikethrough` menu items use platform Typora chord; `Test…` in `commands_test.go` and `shortcuts_test.go` |
+| Typora shortcuts & source mode | `Mount` and `App.handleShortcutKey` implement Typora's official format/paragraph/edit/view table with platform branches (Strike Alt+Shift+5 / mac Ctrl+Shift+`; Image Ctrl+Shift+I / mac Cmd+Ctrl+I; Ordered/Unordered etc.), replacing old `Ctrl/Cmd+Shift+X` Strike and `Cmd+Shift+O` Outline bindings and taking `Ctrl/Cmd+/` from Toggle Comment for Source Code Mode; Source Code Mode clears derived projection/runs/tokens without editing source; `Shift+Enter` inserts a document hard break (plain newline in code/math/source mode and active cells); `TestTypora*`, `TestTyporaSourceModeShortcut`, `TestTyporaHardBreakShortcut` |
+| table cells | active cells project combined runs and use `cellFaces.Tokens` (including underline slot); inactive cells apply every face in `cellRunStyle` including Underline; keyboard shortcuts intercept first; `TestCellSpansRenderInlineStyles`, `TestActiveCellStrikethroughProjectionAndTheme` |
+| table block clip fix | removed the extra vertical padding on the table block content so the block's allocated height matches its toolbar + rows; the last row is no longer clipped (verified in the refreshed screenshots and table tests) |
+| fixture | `all-features.md` section 3 shows composed examples including code combinations and `<u>/<ins>` underline; `TestCorpusAllFeatures` covers Strikethrough/Underline nodes |
+| real-window manual check (2026-12-20) | Light-theme 900×700 real `paper` window (GNOME Wayland, XWayland capture) verified composed styles, span reveal, combined active-cell styling and the strike command; screenshots `docs/images/strikethrough-rendered.png`, `strikethrough-revealed.png`, `strikethrough-active-cell.png`, `strikethrough-command.png`. Dark theme and other platforms remain unchecked manually |
+| limits | Bold/italic/strikethrough/inline-code combinations are complete; underline uses the single spare `TokenInvalid` slot, so underline composed with other faces renders underline only (25 MyGo token kinds; inactive table cells can stack all RichText faces); `<u>/<ins>` inner must be plain text; Source Code Mode is plain source without syntax colouring; Typora File/Article/FileTree/Focus/Typewriter/Fullscreen/Zoom/Doc-switch/DevTools shortcuts have no feature and are listed as unimplemented; single- and double-tilde matching follows MyGo's `ExtStrikethrough` |
 
 ## User manual (2026-12-20)
 
@@ -590,29 +597,27 @@ Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-r
 ## Next Action
 
 Math rendering (ADR 0028, issue 0015), deferred cleanup batch 1, kernel completion, Mermaid
-interaction, table drag/scroll, image revalidation, inline HTML script baseline, headless UI CI
-and the MyGo v1.0.0-beta.14 strikethrough implementation are in the local `main` working tree;
-all automated gates and focused `-race` pass (headless full suite, `go mod tidy -diff`). Next
-steps:
+interaction, table drag/scroll, image revalidation, inline HTML script baseline, headless UI CI,
+complete inline formatting (ADR 0005 second amendment) and Typora-aligned shortcuts/Source Code
+Mode (ADR 0029) are committed on local `main`; all automated gates and focused `-race` pass,
+and real-window Linux light-theme screenshots were refreshed. Next steps are optional/deferred:
 
-- Review and commit the accumulated uncommitted docs/fixture and MyGo beta.14/inline-face
-  changes on `main` (owner decision; no commit was made).
-- Real-window check (Linux light theme: composed styles, reveal, combined active table cell and
-  `Ctrl/Cmd+Shift+X` command) is recorded in `docs/TESTING.md` and this file; dark theme,
-  fenced diff code blocks and other platforms were not checked manually.
 - Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
   EOF fence, MyGo soft-wrap quote border (upstream change), real-window manual matrix.
 - Run the M5d real-window manual matrix (Mermaid CJK/IME, light/dark, clamp/narrow letterboxing,
   pointer/click shield, copy/paste, screen-reader names) plus a math manual pass (display/inline
   rendering, source reveal, column resize/wrap, table-cell raw math, currency, light/dark,
   CJK recovery, copy and screen-reader names) and the code/highlighting/kernel/table/HTML visual
-  checks; record results in `docs/TESTING.md` or an issue note. These cannot be verified
-  headlessly here.
+  checks on dark theme and macOS/Windows; record results in `docs/TESTING.md` or an issue note.
+- If underline composed with bold/italic/strikethrough/code in the editor becomes required,
+  extend MyGo `ui/syntax.TokenKind`/token style upstream or introduce a documented local
+  extension; the current 25-kind limit is recorded in ADR 0005/0029.
 - Optionally update/close GitHub #10–#13 as appropriate (requires owner approval; no GitHub
   mutation was done by this session).
 - Later: re-check MyGo `v1.0.0` before any pin bump; re-evaluate the replacement width repaint
   workaround and math limits when moving to a newer MyGo. Clean up merged local
   branches/worktrees if desired.
+
 ## Blockers / Unknowns
 
 - **CJK IME is verified by a human only.** No automated test can drive a system IME; the
@@ -703,12 +708,17 @@ steps:
   persistent cross-launch cache; MyGo's row paint cache (observed on beta.12, not re-audited on
   beta.14) did not repaint a row for a Content replacement width change alone, so inline objects
   are inserted only when ready.
-- **Strikethrough/inline-face limits**: bold, italic and strikethrough compose arbitrarily, but
-  inline code remains atomic (code face wins over surrounding faces); combined prose kinds reuse
-  MyGo token-kind slots, so fenced-code syntax tokens are remapped (`Variable/Punctuation` to
-  `TokenText`, `Regexp` to `TokenTag`); fenced diff `TokenDeleted` lines inherit the strikethrough
-  face in `Palette.Text`; single- and double-tilde matching follows MyGo's `ExtStrikethrough`.
-  `ToggleStrikethrough` is bound to `Ctrl/Cmd+Shift+X`; no italic toggle shortcut exists yet.
+- **Inline-face limits**: bold, italic, strikethrough and inline code compose across all 15
+  non-underline combinations; `<u>/<ins>` underline uses the remaining `TokenInvalid` slot, so
+  underline with other faces draws underline only in the editor/active cell (inactive table cells
+  can stack all RichText faces), and nested/markup `<u>` inner falls back to ordinary inline HTML.
+  MyGo has only 25 token kinds; lifting the underline composition limit needs an upstream change.
+  Fenced-code syntax tokens are remapped into a default-colour category palette; `TokenDeleted`
+  keeps its diff red; single- and double-tilde matching follows MyGo's `ExtStrikethrough`.
+- **Shortcut/source-mode limits** (ADR 0029): Typora File/Articles/FileTree/Focus/Typewriter/
+  Fullscreen/Zoom/Actual Size/document-switch/DevTools shortcuts have no feature in this
+  single-document app (only Save exists); Source Code Mode renders plain source without syntax
+  colours; `Ctrl+Tab` is not document switching; the menu `Toggle Comment` item has no shortcut.
 - **M4 advanced limits** (by design/deferred): raw HTML blocks source (math landed post-M5 in
   ADR 0028);
   LF-normalized copy for CRLF/CR files; duplicate task names for identical text/state; the UI suite

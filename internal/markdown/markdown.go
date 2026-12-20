@@ -26,6 +26,8 @@ const (
 	Emphasis
 	// Strikethrough is ~~text~~ or ~text~.
 	Strikethrough
+	// Underline is a simple paired inline <u>...</u> or <ins>...</ins> span.
+	Underline
 	// Code is a `code span`.
 	Code
 	// Link is [text](destination), its markers the brackets and destination.
@@ -554,6 +556,8 @@ func (k Kind) String() string {
 		return "emphasis"
 	case Strikethrough:
 		return "strikethrough"
+	case Underline:
+		return "underline"
 	case Code:
 		return "code"
 	case Link:

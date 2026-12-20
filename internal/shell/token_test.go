@@ -28,24 +28,42 @@ func TestTokenRuns(t *testing.T) {
 		{"to the end", "a *b*", []projection.Run{{Start: 2, End: 5, Style: projection.Italic}},
 			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 5, Kind: editor.TokenEmphasis}}},
 		{"strikethrough", "~~gone~~", []projection.Run{{Start: 0, End: 8, Style: projection.Strikethrough}},
-			[]editor.Token{{End: 8, Kind: editor.TokenDeleted}}},
+			[]editor.Token{{End: 8, Kind: editor.TokenVariable}}},
 		{"strikethrough after text", "a ~~b~~", []projection.Run{{Start: 2, End: 7, Style: projection.Strikethrough}},
-			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 7, Kind: editor.TokenDeleted}}},
+			[]editor.Token{{End: 2, Kind: editor.TokenText}, {End: 7, Kind: editor.TokenVariable}}},
+		{"underline", "<u>x</u>", []projection.Run{{Start: 3, End: 4, Style: projection.Underline}},
+			[]editor.Token{{End: 3, Kind: editor.TokenText}, {End: 4, Kind: editor.TokenInvalid}, {End: 8, Kind: editor.TokenText}}},
 		{"bold italic", "**x**", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Italic}},
-			[]editor.Token{{End: 5, Kind: editor.TokenVariable}}},
-		{"bold strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Strikethrough}},
 			[]editor.Token{{End: 5, Kind: editor.TokenPunctuation}}},
+		{"bold strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Strikethrough}},
+			[]editor.Token{{End: 5, Kind: editor.TokenConstant}}},
 		{"italic strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Italic | projection.Strikethrough}},
-			[]editor.Token{{End: 5, Kind: editor.TokenRegexp}}},
+			[]editor.Token{{End: 5, Kind: editor.TokenNumber}}},
 		{"bold italic strikethrough", "~~x~~", []projection.Run{{Start: 0, End: 5, Style: projection.Bold | projection.Italic | projection.Strikethrough}},
-			[]editor.Token{{End: 5, Kind: editor.TokenInvalid}}},
+			[]editor.Token{{End: 5, Kind: editor.TokenString}}},
+		{"code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenCode}}},
+		{"bold code", "**`x`**", []projection.Run{{Start: 0, End: 7, Style: projection.Bold | projection.Code}},
+			[]editor.Token{{End: 7, Kind: editor.TokenEscape}}},
+		{"italic code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Italic | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenOperator}}},
+		{"strike code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Strikethrough | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenTag}}},
+		{"bold italic code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Bold | projection.Italic | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenAttribute}}},
+		{"bold strike code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Bold | projection.Strikethrough | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenMeta}}},
+		{"italic strike code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Italic | projection.Strikethrough | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenLink}}},
+		{"all three code", "`x`", []projection.Run{{Start: 0, End: 3, Style: projection.Bold | projection.Italic | projection.Strikethrough | projection.Code}},
+			[]editor.Token{{End: 3, Kind: editor.TokenInserted}}},
 		{"combined turns", "A ~~**b**~~ c", []projection.Run{
 			{Start: 2, End: 4, Style: projection.Strikethrough},
 			{Start: 4, End: 9, Style: projection.Bold | projection.Strikethrough},
 			{Start: 9, End: 11, Style: projection.Strikethrough},
 		}, []editor.Token{
-			{End: 2, Kind: editor.TokenText}, {End: 4, Kind: editor.TokenDeleted},
-			{End: 9, Kind: editor.TokenPunctuation}, {End: 11, Kind: editor.TokenDeleted},
+			{End: 2, Kind: editor.TokenText}, {End: 4, Kind: editor.TokenVariable},
+			{End: 9, Kind: editor.TokenConstant}, {End: 11, Kind: editor.TokenVariable},
 			{End: 13, Kind: editor.TokenText},
 		}},
 		{"clipped", "ab", []projection.Run{{Start: 0, End: 10, Style: projection.Code}},
@@ -124,7 +142,7 @@ func TestLineRuns(t *testing.T) {
 }
 
 // Strikethrough is parsed, its markers hide, and its run reaches the editor
-// as MyGo's TokenDeleted with the theme's strikethrough face.
+// as the theme's strikethrough face.
 func TestStrikethroughReachesEditorTokens(t *testing.T) {
 	const src = "A ~~gone~~ word\n"
 	a := New(document.New("t.md", src))
@@ -137,7 +155,7 @@ func TestStrikethroughReachesEditorTokens(t *testing.T) {
 	toks, _ := f.Tokens(0, "A ~~gone~~ word", nil)
 	var strike bool
 	for _, tk := range toks {
-		if tk.Kind == editor.TokenDeleted {
+		if tk.Kind == editor.TokenVariable {
 			strike = true
 		}
 	}
@@ -154,53 +172,96 @@ func TestStrikethroughReachesEditorTokens(t *testing.T) {
 		t.Fatalf("strikethrough markers were not hidden: %+v", a.st.Replacements())
 	}
 	theme := a.st.Theme
-	if theme == nil || !theme.Tokens[editor.TokenDeleted].Strikethrough {
-		t.Fatal("editor theme has no strikethrough on TokenDeleted")
+	if theme == nil || !theme.Tokens[editor.TokenVariable].Strikethrough {
+		t.Fatal("editor theme has no strikethrough on its prose kind")
 	}
-	if theme.Tokens[editor.TokenDeleted].Color != s.Palette.Text {
-		t.Fatalf("strikethrough token colour %+v, want the window text colour", theme.Tokens[editor.TokenDeleted].Color)
+	if theme.Tokens[editor.TokenVariable].Color != s.Palette.Text {
+		t.Fatalf("strikethrough token colour %+v, want the window text colour", theme.Tokens[editor.TokenVariable].Color)
 	}
 }
 
-// Every combined face kind in the app's theme carries exactly its flags in
-// the window text colour, so nested styles compose rather than win one by one.
+// Every prose face and combination in the app's theme carries exactly its
+// flags and colour, so nested styles compose rather than win one by one.
 func TestProseThemeCombinesFaces(t *testing.T) {
 	th := editorTheme()
+	text := s.Palette.Text
+	code := s.LightDark(s.Hex("#0a3069"), s.Hex("#a5d6ff"))
 	for _, tc := range []struct {
-		kind                 editor.TokenKind
-		bold, italic, strike bool
+		kind                                  editor.TokenKind
+		bold, italic, strike, underline, mono bool
+		color                                 s.Color
 	}{
-		{editor.TokenStrong, true, false, false},
-		{editor.TokenEmphasis, false, true, false},
-		{editor.TokenDeleted, false, false, true},
-		{editor.TokenVariable, true, true, false},
-		{editor.TokenPunctuation, true, false, true},
-		{editor.TokenRegexp, false, true, true},
-		{editor.TokenInvalid, true, true, true},
+		{kind: editor.TokenStrong, bold: true, color: text},
+		{kind: editor.TokenEmphasis, italic: true, color: text},
+		{kind: editor.TokenVariable, strike: true, color: text},
+		{kind: editor.TokenPunctuation, bold: true, italic: true, color: text},
+		{kind: editor.TokenConstant, bold: true, strike: true, color: text},
+		{kind: editor.TokenNumber, italic: true, strike: true, color: text},
+		{kind: editor.TokenString, bold: true, italic: true, strike: true, color: text},
+		{kind: editor.TokenCode, mono: true, color: code},
+		{kind: editor.TokenEscape, bold: true, mono: true, color: code},
+		{kind: editor.TokenOperator, italic: true, mono: true, color: code},
+		{kind: editor.TokenTag, strike: true, mono: true, color: code},
+		{kind: editor.TokenAttribute, bold: true, italic: true, mono: true, color: code},
+		{kind: editor.TokenMeta, bold: true, strike: true, mono: true, color: code},
+		{kind: editor.TokenLink, italic: true, strike: true, mono: true, color: code},
+		{kind: editor.TokenInserted, bold: true, italic: true, strike: true, mono: true, color: code},
+		{kind: editor.TokenInvalid, underline: true, color: text},
 	} {
 		ts := th.Tokens[tc.kind]
-		if ts.Bold != tc.bold || ts.Italic != tc.italic || ts.Strikethrough != tc.strike {
-			t.Errorf("token %d style %+v, want bold=%v italic=%v strike=%v", tc.kind, ts, tc.bold, tc.italic, tc.strike)
+		if ts.Bold != tc.bold || ts.Italic != tc.italic || ts.Strikethrough != tc.strike || ts.Underline != tc.underline {
+			t.Errorf("token %d style %+v, want bold=%v italic=%v strike=%v underline=%v",
+				tc.kind, ts, tc.bold, tc.italic, tc.strike, tc.underline)
 		}
-		if ts.Color != s.Palette.Text {
-			t.Errorf("token %d colour %+v, want the window text colour", tc.kind, ts.Color)
+		if (ts.Font == "monospace") != tc.mono {
+			t.Errorf("token %d font %q, want mono=%v", tc.kind, ts.Font, tc.mono)
+		}
+		if ts.Color != tc.color {
+			t.Errorf("token %d colour %+v, want %+v", tc.kind, ts.Color, tc.color)
 		}
 	}
 }
 
-// Fenced-code syntax tokens never use the kinds reserved for combined prose
-// faces, so code highlighting keeps its own colours.
+// Fenced-code syntax tokens map into the category palette and never use a
+// prose combination kind, preserving MyGo's default syntax colours.
 func TestCodeTokensAvoidProseCombinationKinds(t *testing.T) {
-	for _, k := range []editor.TokenKind{
-		editor.TokenVariable, editor.TokenPunctuation, editor.TokenRegexp,
-	} {
-		got := codeTokenKind(k)
-		if got == k {
-			t.Errorf("codeTokenKind(%d) kept a prose combination kind", k)
+	want := map[editor.TokenKind]editor.TokenKind{
+		editor.TokenText:        editor.TokenText,
+		editor.TokenKeyword:     editor.TokenKeyword,
+		editor.TokenOperator:    editor.TokenKeyword,
+		editor.TokenType:        editor.TokenType,
+		editor.TokenFunction:    editor.TokenFunction,
+		editor.TokenMeta:        editor.TokenFunction,
+		editor.TokenProperty:    editor.TokenProperty,
+		editor.TokenConstant:    editor.TokenProperty,
+		editor.TokenNumber:      editor.TokenProperty,
+		editor.TokenAttribute:   editor.TokenProperty,
+		editor.TokenEscape:      editor.TokenProperty,
+		editor.TokenVariable:    editor.TokenText,
+		editor.TokenPunctuation: editor.TokenText,
+		editor.TokenInvalid:     editor.TokenText,
+		editor.TokenString:      editor.TokenCode,
+		editor.TokenLink:        editor.TokenCode,
+		editor.TokenRegexp:      editor.TokenRegexp,
+		editor.TokenTag:         editor.TokenRegexp,
+		editor.TokenInserted:    editor.TokenRegexp,
+		editor.TokenComment:     editor.TokenComment,
+		editor.TokenHeading:     editor.TokenHeading,
+		editor.TokenDeleted:     editor.TokenDeleted,
+		editor.TokenStrong:      editor.TokenStrong,
+		editor.TokenEmphasis:    editor.TokenEmphasis,
+		editor.TokenCode:        editor.TokenCode,
+	}
+	for k, wantKind := range want {
+		if got := codeTokenKind(k); got != wantKind {
+			t.Errorf("codeTokenKind(%d) = %d, want %d", k, got, wantKind)
 		}
-		switch got {
-		case editor.TokenVariable, editor.TokenPunctuation, editor.TokenRegexp, editor.TokenInvalid:
-			t.Errorf("codeTokenKind(%d) mapped to prose kind %d", k, got)
+		switch codeTokenKind(k) {
+		case editor.TokenVariable, editor.TokenPunctuation, editor.TokenNumber,
+			editor.TokenString, editor.TokenConstant, editor.TokenAttribute,
+			editor.TokenMeta, editor.TokenTag, editor.TokenInserted,
+			editor.TokenEscape, editor.TokenOperator, editor.TokenLink, editor.TokenInvalid:
+			t.Errorf("codeTokenKind(%d) produced prose combination kind %d", k, codeTokenKind(k))
 		}
 	}
 }
@@ -219,7 +280,7 @@ func TestCombinedStrikethroughBoldReachesEditor(t *testing.T) {
 	toks, _ := f.Tokens(0, "A ~~**bold**~~ word", nil)
 	var combined bool
 	for _, tk := range toks {
-		if tk.Kind == editor.TokenPunctuation {
+		if tk.Kind == editor.TokenConstant {
 			combined = true
 		}
 	}
@@ -234,6 +295,68 @@ func TestCombinedStrikethroughBoldReachesEditor(t *testing.T) {
 		if !hidden[start] {
 			t.Fatalf("marker at %d was not hidden: %+v", start, a.st.Replacements())
 		}
+	}
+}
+
+// A simple <u>...</u> span hides its tags and reaches the editor as the
+// underline token; the source bytes stay exact.
+func TestUnderlineReachesEditorTokens(t *testing.T) {
+	const src = "A <u>here</u> word\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	f := &faces{a: a}
+	toks, _ := f.Tokens(0, "A <u>here</u> word", nil)
+	var underlined bool
+	for _, tk := range toks {
+		if tk.Kind == editor.TokenInvalid {
+			underlined = true
+		}
+	}
+	if !underlined {
+		t.Fatalf("underline tokens %+v", toks)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("underline rendering changed source to %q", got)
+	}
+	theme := a.st.Theme
+	if theme == nil || !theme.Tokens[editor.TokenInvalid].Underline || theme.Tokens[editor.TokenInvalid].Strikethrough {
+		t.Fatalf("underline token theme %+v", theme.Tokens[editor.TokenInvalid])
+	}
+	// The underline decoration paints in the rendered window.
+	marked := renderPixelRows(t, "<u>xxxxxxxxxxxx</u>\n")
+	plain := renderPixelRows(t, "xxxxxxxxxxxx\n")
+	if pixelDiff(t, marked, plain) == 0 {
+		t.Fatal("underline painted no pixels different from plain text")
+	}
+}
+
+// Bold and inline code compose: the code span reaches the editor as the
+// bold+monospace token and still hides its backticks.
+func TestBoldCodeReachesEditorTokens(t *testing.T) {
+	const src = "A **`code`** word\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	a.Apply()
+	tr.Frame()
+	f := &faces{a: a}
+	toks, _ := f.Tokens(0, "A **`code`** word", nil)
+	var combined bool
+	for _, tk := range toks {
+		if tk.Kind == editor.TokenEscape {
+			combined = true
+		}
+	}
+	if !combined {
+		t.Fatalf("bold code tokens %+v", toks)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("bold code rendering changed source to %q", got)
 	}
 }
 

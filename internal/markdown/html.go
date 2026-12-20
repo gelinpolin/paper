@@ -259,11 +259,13 @@ func isHTMLNameByte(c byte) bool {
 	return isHTMLNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == ':'
 }
 
-// addScripts pairs inline <sup>/<sub> tags in one block and records a Script
-// node for each pair whose content is simple plain text: no nested nodes, no
-// markup characters and no line break. The tag nodes stay as they are, so
-// reveal and copy keep their existing behavior; an unsupported pair simply
-// falls back to hiding the tags and showing its text normally.
+// addScripts pairs inline <sup>/<sub> tags and <u>/<ins> underline tags in
+// one block. A <sup>/<sub> pair whose content is simple plain text becomes a
+// Script node over the whole span; a <u>/<ins> pair becomes an Underline node
+// over its inner text. Both require no nested nodes, no markup characters and
+// no line break. The tag nodes stay as they are, so reveal and copy keep their
+// existing behavior; an unsupported pair simply falls back to hiding the tags
+// and showing its text normally.
 func (d *Doc) addScripts(first int) {
 	if first >= len(d.nodes) {
 		return
@@ -280,7 +282,7 @@ func (d *Doc) addScripts(first int) {
 			continue
 		}
 		name, closing, selfClosing, ok := htmlTagParts(n.Text)
-		if !ok || selfClosing || (name != "sup" && name != "sub") ||
+		if !ok || selfClosing || (name != "sup" && name != "sub" && name != "u" && name != "ins") ||
 			strings.ContainsAny(n.Text, "\r\n") {
 			continue
 		}
@@ -302,6 +304,18 @@ func (d *Doc) addScripts(first int) {
 			continue
 		}
 		if d.nodeInside(first, innerStart, innerEnd) {
+			continue
+		}
+		if name == "u" || name == "ins" {
+			extra = append(extra, Node{
+				Kind:       Underline,
+				Start:      innerStart,
+				End:        innerEnd,
+				Text:       inner,
+				Line:       open.node.Line,
+				BlockStart: open.node.BlockStart,
+				BlockEnd:   open.node.BlockEnd,
+			})
 			continue
 		}
 		extra = append(extra, Node{

@@ -94,9 +94,8 @@ type TaskBox struct {
 	Checked    bool
 }
 
-// Style is the set of inline faces a Run draws. Bold, italic and strikethrough
-// compose, so `~~**text**~~` is both bold and struck; a code span is atomic and
-// wins over surrounding faces on its own bytes.
+// Style is the set of inline faces a Run draws. All faces compose, so
+// `~~**text**~~` is both bold and struck and `**\`code\`**` is bold code.
 type Style uint8
 
 const (
@@ -104,6 +103,7 @@ const (
 	Italic
 	Strikethrough
 	Code
+	Underline
 )
 
 // String names the style's faces in a stable order, for reports and tests.
@@ -120,6 +120,9 @@ func (s Style) String() string {
 	}
 	if s&Strikethrough != 0 {
 		parts = append(parts, "strikethrough")
+	}
+	if s&Underline != 0 {
+		parts = append(parts, "underline")
 	}
 	if s&Code != 0 {
 		parts = append(parts, "code")
@@ -698,6 +701,8 @@ func styleOf(k markdown.Kind) Style {
 		return Italic
 	case markdown.Strikethrough:
 		return Strikethrough
+	case markdown.Underline:
+		return Underline
 	case markdown.Code:
 		return Code
 	}
@@ -706,8 +711,8 @@ func styleOf(k markdown.Kind) Style {
 
 // resolveRuns cuts overlapping runs into non-overlapping ones and combines
 // the faces of every run covering an interval, so "***a***" is bold and
-// italic and "~~**a**~~" is bold and struck. A code span's face is atomic:
-// where a code run covers an interval it wins over surrounding faces.
+// italic, "~~**a**~~" is bold and struck and bold/italic/strikethrough compose
+// with a code span too.
 func resolveRuns(runs []Run) []Run {
 	if len(runs) == 0 {
 		return nil
@@ -751,9 +756,6 @@ func resolveRuns(runs []Run) []Run {
 			if runs[r].Start <= a && runs[r].End >= b {
 				style |= runs[r].Style
 			}
-		}
-		if style&Code != 0 {
-			style = Code
 		}
 		if style == 0 {
 			continue

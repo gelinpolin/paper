@@ -113,7 +113,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 		}
 		return layout.widths[col]
 	}
-	e.Style(s.Padding(6, 0), s.Height(tableBlockHeight(t))).Children(func() {
+	e.Style(s.Height(tableBlockHeight(t))).Children(func() {
 		ui.Column().Style(s.Of(tableWrap, s.Height(s.Fill))).Children(func() {
 			a.drawTableToolbar(t, index, active)
 			drawGrid := func() {
@@ -825,6 +825,9 @@ func cellRunStyle(style projection.Style) s.Attr {
 	if style&projection.Strikethrough != 0 {
 		attrs = append(attrs, s.Strikethrough(true))
 	}
+	if style&projection.Underline != 0 {
+		attrs = append(attrs, s.Underline(true))
+	}
 	return s.Of(attrs...)
 }
 
@@ -954,6 +957,9 @@ func tableToolButton(base ui.Element, name, label string, enabled bool, fn func(
 func (a *App) cellInput(ev editor.InputEvent, cur tableCursor, seq uint64) bool {
 	if a.cell == nil || a.cellSeq != seq || *a.cell != cur {
 		return false
+	}
+	if a.handleShortcutKey(ev) {
+		return true
 	}
 	switch ev.Kind {
 	case editor.InputCommand:
@@ -1229,7 +1235,8 @@ func (a *App) cellContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
 	m.Separator()
-	m.Item("Strikethrough").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() { a.toggleCellStrikethrough() })
+	strikeMods, strikeKey := typoraStrikeShortcut()
+	m.Item("Strikethrough").Shortcut(strikeMods, strikeKey).OnClick(func() { a.toggleCellStrikethrough() })
 	m.Separator()
 	a.tableMenu(m, *a.cell)
 }
@@ -1266,17 +1273,18 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
 	if !ro {
-		m.Item("Strikethrough").Shortcut(ui.Cmd|ui.Shift, ui.KeyX).OnClick(func() {
+		strikeMods, strikeKey := typoraStrikeShortcut()
+		m.Item("Strikethrough").Shortcut(strikeMods, strikeKey).OnClick(func() {
 			a.ToggleStrikethrough()
 			if a.mounted {
 				a.editor.Relayout()
 			}
 		})
-		m.Item("Toggle Comment").Shortcut(ui.Cmd, ui.KeySlash).OnClick(run(editor.ToggleComment))
+		m.Item("Toggle Comment").OnClick(run(editor.ToggleComment))
 	}
 	m.Submenu("Selection", func(m *ui.Menu) {
-		m.Item("Select Next Occurrence").Shortcut(ui.Cmd, ui.KeyD).OnClick(run(editor.SelectNext))
-		m.Item("Select All Occurrences").Shortcut(ui.Cmd|ui.Shift, ui.KeyL).OnClick(run(editor.SelectAllMatches))
+		m.Item("Select Next Occurrence").OnClick(run(editor.SelectNext))
+		m.Item("Select All Occurrences").OnClick(run(editor.SelectAllMatches))
 		m.Item("Expand Selection").OnClick(run(editor.SelectLarger))
 		m.Item("Split Into Lines").Disabled(!has).OnClick(run(editor.SplitSelectionIntoLines))
 	})

@@ -92,8 +92,15 @@ documented kernel limits and polish items.
       baseline-shifted native text objects outside selection and reveal source on caret entry,
       including table-cell inactive styling (ADR 0027, `docs/issues/0013-inline-html-script.md`).
 - [x] Strikethrough rendering and MyGo v1.0.0-beta.14 pin bump: `~~x~~`/`~x~` parse as
-      `Strikethrough` nodes, project as runs and draw through `TokenDeleted`'s strikethrough
-      style in document and table cells (ADR 0005 amendment, 2026-12-20).
+      `Strikethrough` nodes, project as composable runs and render bold/italic/strikethrough/code
+      across 15 combinations in document and table cells; `<u>/<ins>` underline nodes use the
+      spare token slot; `TokenDeleted` restored to MyGo diff red (ADR 0005 second amendment,
+      2026-12-20).
+- [x] Complete editing kernel and Typora shortcut alignment: `internal/editing/commands.go`
+      heading/quote/list/fence/code/link/image/underline/clear-format/table/hard-break commands,
+      Typora official-table format/paragraph/edit/view shortcuts on macOS and Linux/Windows
+      (intercepted before MyGo defaults), Source Code Mode, and a table block padding fix
+      (ADR 0029, 2026-12-20).
 
 ## M3 — Parser and performance
 
@@ -126,6 +133,7 @@ landed post-M5 after the selection research (ADR 0028).
       no math source-map editing or persistent cache.
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
+- [x] Complete editing kernel, Typora-aligned shortcuts and Source Code Mode (ADR 0029).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
 - [x] Cross-platform CI and manual test matrix (pure CI matrix plus Linux headless UI job
       for shell/mermaid/boundary suites and focused race, issue 0014; `docs/TESTING.md` manual

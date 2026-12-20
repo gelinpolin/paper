@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +17,16 @@ import (
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/shell"
 )
+
+// outlineShortcut presses Typora's Outline chord: Command+Control+1 on
+// macOS, Ctrl+Shift+1 elsewhere.
+func outlineShortcut(tr *ui.Tester) {
+	if runtime.GOOS == "darwin" {
+		tr.Key(ui.Cmd|ui.Ctrl, ui.Key1)
+		return
+	}
+	tr.Key(ui.Cmd|ui.Shift, ui.Key1)
+}
 
 // outlineApp opens a document with the outline shown: the sidebar starts
 // hidden, as Typora's does, so every test here switches it on explicitly.
@@ -254,7 +265,7 @@ func TestOutlineToggle(t *testing.T) {
 		t.Fatal("the switch is pressed while the outline is hidden")
 	}
 
-	tr.Key(ui.Cmd|ui.Shift, ui.KeyO)
+	outlineShortcut(tr)
 	tr.Frame()
 	if !a.OutlineVisible() || !tr.HasText("One") {
 		t.Fatalf("Cmd+Shift+O did not show the outline: visible=%v %q", a.OutlineVisible(), tr.Texts())
@@ -272,7 +283,7 @@ func TestOutlineToggle(t *testing.T) {
 		t.Fatal("the outline hid itself after an edit")
 	}
 
-	tr.Key(ui.Cmd|ui.Shift, ui.KeyO)
+	outlineShortcut(tr)
 	tr.Frame()
 	if a.OutlineVisible() || tr.HasText("One") {
 		t.Fatalf("Cmd+Shift+O did not hide the outline: visible=%v %q", a.OutlineVisible(), tr.Texts())
@@ -688,7 +699,7 @@ func TestOutlineHideReturnsKeyboard(t *testing.T) {
 		t.Fatal("browsing the outline took the keyboard to the editor")
 	}
 
-	tr.Key(ui.Cmd|ui.Shift, ui.KeyO)
+	outlineShortcut(tr)
 	tr.Frame()
 	if a.OutlineVisible() {
 		t.Fatal("Cmd+Shift+O did not hide the outline")

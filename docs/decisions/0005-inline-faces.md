@@ -65,7 +65,7 @@ characters rather than the rendered runs, so the app must install a language of 
 - `docs/images/m1a-faces.png`: the window with `# Title`, `A **bold** and *italic* and `code`
   word.` and a link, markers hidden, bold/italic/code in their faces.
 
-## Amendment (2026-12-20, MyGo v1.0.0-beta.14): strikethrough renders
+## Amendment (2026-12-20, MyGo v1.0.0-beta.14): strikethrough renders (superseded by the second amendment below; kept as history)
 
 MyGo beta.13 added `Underline`, `Strikethrough`, `Font`, `SizeScale` and `BaselineShift` to
 `ui/editor.TokenStyle`, and the editor paints token decorations over shaped text. Paper now pins
@@ -106,3 +106,42 @@ MyGo beta.13 added `Underline`, `Strikethrough`, `Font`, `SizeScale` and `Baseli
 The source stays authoritative: markers remain in the buffer and hide/reveal span by span. Nested
 marks therefore keep their inner and outer delimiters while rendering every combined face. This
 supersedes the M1 consequences above; the historical paragraph records the state before beta.13.
+
+## Second amendment (2026-12-20): complete inline combinations, underline and code combos
+
+The first amendment's mapping (`TokenDeleted` for prose strikethrough, seven non-code
+combinations, atomic inline code) is superseded by the current kernel:
+
+1. `projection.Style` has five bits: `Bold`, `Italic`, `Strikethrough`, `Code` and
+   `Underline`. `resolveRuns` unions every covering face, including code: the 15 non-underline
+   combinations (bold/italic/strikethrough/code) each render with all of their flags at once.
+   Inline code is no longer atomic; it composes with bold, italic and strikethrough (monospace
+   and the code colour stay, and the matching decoration is added).
+2. `internal/shell` allocates one `editor.TokenKind` per non-underline combination:
+   `TokenStrong`, `TokenEmphasis`, `TokenVariable`, `TokenPunctuation`, `TokenConstant`,
+   `TokenNumber`, `TokenString`, `TokenCode`, `TokenEscape`, `TokenOperator`, `TokenTag`,
+   `TokenAttribute`, `TokenMeta`, `TokenLink` and `TokenInserted`. `editorTheme` gives prose
+   kinds `Palette.Text` plus the matching Bold/Italic/Strikethrough flags, and code kinds use the
+   code colour (`#0a3069` light / `#a5d6ff` dark), `Font: "monospace"` and the same flags.
+   `TokenDeleted` is no longer used for prose strikethrough and keeps MyGo's default diff red.
+3. `codeTokenKind` remaps fenced-code syntax tokens into categories that preserve MyGo's default
+   theme colours and keep the prose slots free: Variable/Punctuation/Invalid to Text;
+   Operator to Keyword; Meta to Function; Constant/Number/Attribute/Escape to Property;
+   String/Link to Code; Tag/Inserted to Regexp; Strong/Emphasis keep bold/italic; Keyword, Type,
+   Function, Property, Regexp, Comment, Heading and Deleted keep their default styles.
+4. `internal/markdown` records paired `<u>…</u>` and `<ins>…</ins>` inline HTML tags as an
+   `Underline` node over the inner plain text only (attributes allowed, no nested nodes, tags
+   or line breaks; other shapes fall back to ordinary inline HTML). The tags stay as
+   `InlineHTML` markers for reveal/copy. Projection emits an Underline-style run for the node.
+5. MyGo's `ui/syntax` defines 25 token kinds, and 16 are already committed to plain text + the
+   15 non-underline combinations + 8 code syntax categories + the single spare slot; the
+   arithmetic cannot fit 31 non-empty combinations of five faces. Underline therefore uses the
+   spare `TokenInvalid` slot with `Palette.Text` + Underline; a source range carrying Underline
+   together with other faces renders only the underline in the editor. Inactive table cells use
+   `ui.RichText`, whose runs can stack Bold/Italic/Strikethrough/Underline/Code simultaneously;
+   active cells share the editor token limitation. Lifting this requires an upstream MyGo change
+   (more `TokenKind` slots or combined style runs), not another local slot shuffle.
+6. Table cells, document text, copy filtering and outline labels use the same `Style`/marker
+   model; code and math ranges and line endings are preserved by the non-mutating source edits.
+   Editing commands that apply these faces (`internal/editing/commands.go`) and the Typora
+   shortcut table are recorded in ADR 0029.

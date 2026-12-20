@@ -9,6 +9,7 @@ package shell
 import (
 	"fmt"
 	"net/url"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -192,6 +193,10 @@ type App struct {
 	suppressCellClick bool
 	// tableCells maps each rendered cell to its element for drag hit-testing.
 	tableCells map[tableCursor]ui.Element
+	// sourceMode shows the raw Markdown source without projection (Typora's
+	// Source Code Mode, Ctrl/Cmd+/). It is derived UI state; the buffer is
+	// unchanged and toggling it off rebuilds the same projection.
+	sourceMode bool
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -276,16 +281,81 @@ func (a *App) Mount() {
 		a.mermaid.close()
 		a.math.close()
 	})
+	// Shortcuts follow Typora's official shortcut table. ui.Cmd is Command
+	// on macOS and Ctrl elsewhere; the platform-specific entries branch where
+	// Typora itself uses different chords.
+	mac := runtime.GOOS == "darwin"
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
-	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.ToggleBold() })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyX, func() { a.ToggleStrikethrough() })
+	// Format: strong, emphasis, underline, code, strike, hyperlink, image,
+	// clear format.
+	ui.Shortcut(ui.Cmd, ui.KeyB, a.ToggleBold)
+	ui.Shortcut(ui.Cmd, ui.KeyI, a.ToggleItalic)
+	ui.Shortcut(ui.Cmd, ui.KeyU, a.ToggleUnderline)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackquote, a.ToggleInlineCode)
+	if mac {
+		ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyBackquote, a.ToggleStrikethrough)
+		ui.Shortcut(ui.Cmd|ui.Ctrl, ui.KeyI, a.InsertImage)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyQ, a.ToggleQuote)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyO, a.ToggleOrderedList)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyU, a.ToggleUnorderedList)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyC, a.ToggleCodeFence)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyB, a.ToggleMathBlock)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyT, a.InsertTable)
+		ui.Shortcut(ui.Cmd|ui.Ctrl, ui.Key1, a.ToggleOutline)
+	} else {
+		ui.Shortcut(ui.Alt|ui.Shift, ui.Key5, a.ToggleStrikethrough)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, a.InsertImage)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyQ, a.ToggleQuote)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, a.ToggleOrderedList)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, a.ToggleUnorderedList)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyK, a.ToggleCodeFence)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, a.ToggleMathBlock)
+		ui.Shortcut(ui.Cmd, ui.KeyT, a.InsertTable)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.Key1, a.ToggleOutline)
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyK, a.ToggleLink)
+	ui.Shortcut(ui.Cmd, ui.KeyBackslash, a.ClearInlineFormat)
+	// Paragraph: headings 1-6, paragraph, increase/decrease heading level.
+	for level := 1; level <= 6; level++ {
+		level := level
+		var key ui.Key
+		switch level {
+		case 1:
+			key = ui.Key1
+		case 2:
+			key = ui.Key2
+		case 3:
+			key = ui.Key3
+		case 4:
+			key = ui.Key4
+		case 5:
+			key = ui.Key5
+		case 6:
+			key = ui.Key6
+		}
+		ui.Shortcut(ui.Cmd, key, func() { a.SetHeading(level) })
+	}
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.SetHeading(0) })
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, a.IncreaseHeading)
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, a.DecreaseHeading)
+	// View: Toggle Sidebar and Outline, Typora's chords.
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, a.ToggleOutline)
+	// Editing helpers from Typora's table.
+	ui.Shortcut(ui.Cmd, ui.KeyD, a.SelectWord)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, a.DeleteWord)
+	ui.Shortcut(ui.Cmd, ui.KeyE, a.SelectScope)
+	ui.Shortcut(ui.Cmd, ui.KeyJ, a.JumpToSelection)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, a.PastePlain)
+	ui.Shortcut(ui.Cmd, ui.KeySlash, a.ToggleSourceMode)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, a.IndentBlock)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, a.OutdentBlock)
+	if mac {
+		ui.Shortcut(ui.Cmd, ui.KeyH, func() { a.st.Run(editor.FindReplace) })
+	}
 	// Cmd+Alt+F opens the editor's replace bar on every platform. The
 	// editor's own bindings use Cmd+Alt+F on macOS and Ctrl+H elsewhere,
 	// so this adds the one shortcut the app promises where it is missing.
 	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyF, func() { a.st.Run(editor.FindReplace) })
-	// Cmd+Shift+O is the outline's keyboard switch; the status bar's own
-	// control sits beside the hint.
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, a.ToggleOutline)
 	ui.Effect(func() {
 		a.cellEpoch.Get()
 		st := a.cellState
@@ -617,6 +687,20 @@ func (a *App) Apply() {
 	// pointer was last over: a context menu must not act on a stale table.
 	a.hoverCellSet = false
 	doc := a.ensureParsed()
+	if a.sourceMode {
+		// Source Code Mode: no markers hidden, no blocks, no faces or syntax
+		// colours. The parsed outline and definitions stay current so leaving
+		// the mode restores the live preview without another parse contract.
+		a.runs = nil
+		a.codeTokens = nil
+		a.st.SetReplacements(nil)
+		a.st.SetBlocks(nil)
+		a.st.SetLineStyles(nil)
+		a.st.LineBackgrounds = nil
+		a.st.TextBackgrounds = nil
+		a.st.Refresh()
+		return
+	}
 	sels := a.st.Selections()
 	selections := make([]projection.Selection, 0, len(sels))
 	for _, sel := range sels {
@@ -887,31 +971,365 @@ func lineCount(doc *markdown.Doc) int {
 	return doc.LineOf(len(doc.Src())) + 1
 }
 
-// ToggleBold wraps or unwraps the current selection in "**" as one undo step.
-// With a table cell focused it changes that cell's text instead of the
-// editor's hidden selection, so the app shortcut cannot corrupt the document
-// around the table.
-func (a *App) ToggleBold() {
+// handleShortcutKey consumes Typora's shortcut chords on a key-down before the
+// editor's own keymap: several Typora chords (Ctrl+U, Ctrl+K, Ctrl+J,
+// Ctrl+D, Ctrl+Shift+[/], Ctrl+Shift+K, Ctrl+Shift+L) collide with MyGo
+// defaults and would otherwise run the editor command instead. Returning true
+// stops the event here.
+func (a *App) handleShortcutKey(ev editor.InputEvent) bool {
+	if ev.Kind != editor.InputKeyDown {
+		return false
+	}
+	cmd := ui.Cmd
+	mac := runtime.GOOS == "darwin"
+	mods, key := ev.Mods, ev.Key
+	switch {
+	case mods == cmd && key == ui.KeyB:
+		a.ToggleBold()
+	case mods == cmd && key == ui.KeyI:
+		a.ToggleItalic()
+	case mods == cmd && key == ui.KeyU:
+		a.ToggleUnderline()
+	case mods == cmd|ui.Shift && key == ui.KeyBackquote:
+		a.ToggleInlineCode()
+	case mac && mods == ui.Ctrl|ui.Shift && key == ui.KeyBackquote:
+		a.ToggleStrikethrough()
+	case !mac && mods == ui.Alt|ui.Shift && key == ui.Key5:
+		a.ToggleStrikethrough()
+	case mods == cmd && key == ui.KeyK:
+		a.ToggleLink()
+	case mac && mods == cmd|ui.Ctrl && key == ui.KeyI:
+		a.InsertImage()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyI:
+		a.InsertImage()
+	case mods == cmd && key == ui.KeyBackslash:
+		a.ClearInlineFormat()
+	case mods == cmd && key == ui.Key1:
+		a.SetHeading(1)
+	case mods == cmd && key == ui.Key2:
+		a.SetHeading(2)
+	case mods == cmd && key == ui.Key3:
+		a.SetHeading(3)
+	case mods == cmd && key == ui.Key4:
+		a.SetHeading(4)
+	case mods == cmd && key == ui.Key5:
+		a.SetHeading(5)
+	case mods == cmd && key == ui.Key6:
+		a.SetHeading(6)
+	case mods == cmd && key == ui.Key0:
+		a.SetHeading(0)
+	case mods == cmd && key == ui.KeyEqual:
+		a.IncreaseHeading()
+	case mods == cmd && key == ui.KeyMinus:
+		a.DecreaseHeading()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyQ:
+		a.ToggleQuote()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyQ:
+		a.ToggleQuote()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyO:
+		a.ToggleOrderedList()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyBracketLeft:
+		a.ToggleOrderedList()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyU:
+		a.ToggleUnorderedList()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyBracketRight:
+		a.ToggleUnorderedList()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyC:
+		a.ToggleCodeFence()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyK:
+		a.ToggleCodeFence()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyB:
+		a.ToggleMathBlock()
+	case !mac && mods == cmd|ui.Shift && key == ui.KeyM:
+		a.ToggleMathBlock()
+	case mac && mods == cmd|ui.Alt && key == ui.KeyT:
+		a.InsertTable()
+	case !mac && mods == cmd && key == ui.KeyT:
+		a.InsertTable()
+	case mac && mods == cmd|ui.Ctrl && key == ui.Key1:
+		a.ToggleOutline()
+	case !mac && mods == cmd|ui.Shift && key == ui.Key1:
+		a.ToggleOutline()
+	case mods == cmd|ui.Shift && key == ui.KeyL:
+		a.ToggleOutline()
+	case mods == cmd && key == ui.KeyD:
+		a.SelectWord()
+	case mods == cmd|ui.Shift && key == ui.KeyD:
+		a.DeleteWord()
+	case mods == cmd && key == ui.KeyE:
+		a.SelectScope()
+	case mods == cmd && key == ui.KeyBracketLeft:
+		a.IndentBlock()
+	case mods == cmd && key == ui.KeyBracketRight:
+		a.OutdentBlock()
+	case mac && mods == cmd && key == ui.KeyH:
+		a.st.Run(editor.FindReplace)
+	case mods == cmd && key == ui.KeyJ:
+		a.JumpToSelection()
+	case mods == cmd|ui.Shift && key == ui.KeyV:
+		a.PastePlain()
+	case mods == cmd && key == ui.KeySlash:
+		a.ToggleSourceMode()
+	case a.cell == nil && !a.sourceMode && mods == ui.Shift && key == ui.KeyEnter:
+		if a.hardBreakAllowed() {
+			a.applyInlineEdit(editing.InsertHardBreak)
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+	return true
+}
+
+// hardBreakAllowed reports whether Shift+Enter should insert a Markdown hard
+// break at the selection: not inside code or math, where a backslash would be
+// literal source instead of a break marker. Inside those the editor's own
+// newline handles the key.
+func (a *App) hardBreakAllowed() bool {
+	doc := a.ensureParsed()
+	if doc == nil {
+		return true
+	}
+	sel := a.st.Selection()
+	a0, b0 := sel.Start(), sel.End()
+	for _, n := range doc.Nodes() {
+		switch n.Kind {
+		case markdown.CodeBlock, markdown.MathBlock, markdown.Code, markdown.Math:
+		default:
+			continue
+		}
+		if a0 == b0 {
+			if n.Start <= a0 && a0 <= n.End {
+				return false
+			}
+			continue
+		}
+		if a0 < n.End && b0 > n.Start {
+			return false
+		}
+	}
+	return true
+}
+
+// applyInlineEdit runs one source edit on the active table cell when a cell
+// is focused, else on the document buffer, then resyncs the view. Inline
+// formatting shortcuts use it so they never act on the document's hidden
+// table source while a cell is being edited.
+func (a *App) applyInlineEdit(fn func(*editor.Buffer, editor.Selection) editor.Selection) {
 	if a.cell != nil {
-		a.toggleCellBold()
+		if a.cellState == nil {
+			return
+		}
+		sel := fn(a.cellState.Buffer, a.cellState.Selection())
+		a.cellState.SetSelections(sel)
+		a.cellState.Refresh()
+		a.syncCellEditor(a.cellState)
 		return
 	}
-	sel := editing.ToggleEmphasis(a.doc.Buffer(), a.st.Selection(), "**")
+	sel := fn(a.doc.Buffer(), a.st.Selection())
 	a.st.SetSelections(sel)
 	a.Apply()
 }
 
-// ToggleStrikethrough wraps or unwraps the current selection in "~~" as one
-// undo step. With a table cell focused it changes that cell's text instead,
-// matching ToggleBold.
-func (a *App) ToggleStrikethrough() {
+// applyBlockEdit runs a block-level source edit on the document; block
+// shortcuts are ignored while a table cell has the keyboard.
+func (a *App) applyBlockEdit(fn func(*editor.Buffer, editor.Selection) editor.Selection) {
 	if a.cell != nil {
-		a.toggleCellStrikethrough()
 		return
 	}
-	sel := editing.ToggleEmphasis(a.doc.Buffer(), a.st.Selection(), "~~")
+	sel := fn(a.doc.Buffer(), a.st.Selection())
 	a.st.SetSelections(sel)
 	a.Apply()
+}
+
+// ToggleBold wraps or unwraps the current selection in "**" as one undo step.
+func (a *App) ToggleBold() {
+	a.applyInlineEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleEmphasis(b, s, "**")
+	})
+}
+
+// ToggleItalic wraps or unwraps the current selection in "*" as one undo step.
+func (a *App) ToggleItalic() {
+	a.applyInlineEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleEmphasis(b, s, "*")
+	})
+}
+
+// ToggleStrikethrough wraps or unwraps the current selection in "~~" as one
+// undo step.
+func (a *App) ToggleStrikethrough() {
+	a.applyInlineEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleEmphasis(b, s, "~~")
+	})
+}
+
+// ToggleUnderline wraps or unwraps the current selection in <u>...</u>.
+func (a *App) ToggleUnderline() { a.applyInlineEdit(editing.ToggleUnderline) }
+
+// ToggleInlineCode wraps or unwraps the current selection in backticks.
+func (a *App) ToggleInlineCode() { a.applyInlineEdit(editing.ToggleCode) }
+
+// ToggleLink wraps or unwraps the current selection as a Markdown link.
+func (a *App) ToggleLink() { a.applyInlineEdit(editing.ToggleLink) }
+
+// InsertImage inserts a Markdown image at the selection.
+func (a *App) InsertImage() { a.applyInlineEdit(editing.InsertImage) }
+
+// ClearInlineFormat removes inline markers overlapping the selection.
+func (a *App) ClearInlineFormat() { a.applyInlineEdit(editing.ClearInlineFormat) }
+
+// SetHeading sets an ATX heading level (0 for paragraph) on the selection's
+// lines.
+func (a *App) SetHeading(level int) {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.SetHeading(b, s, level)
+	})
+}
+
+// IncreaseHeading makes the selected heading/paragraph more prominent.
+func (a *App) IncreaseHeading() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.AdjustHeading(b, s, true)
+	})
+}
+
+// DecreaseHeading makes the selected heading less prominent.
+func (a *App) DecreaseHeading() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.AdjustHeading(b, s, false)
+	})
+}
+
+// ToggleQuote toggles block quote prefixes on the selected lines.
+func (a *App) ToggleQuote() { a.applyBlockEdit(editing.ToggleQuote) }
+
+// ToggleOrderedList toggles ordered list markers on the selected lines.
+func (a *App) ToggleOrderedList() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleList(b, s, true)
+	})
+}
+
+// ToggleUnorderedList toggles unordered list markers on the selected lines.
+func (a *App) ToggleUnorderedList() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleList(b, s, false)
+	})
+}
+
+// ToggleCodeFence wraps or unwraps the selected lines in a ``` code fence.
+func (a *App) ToggleCodeFence() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleFence(b, s, "```")
+	})
+}
+
+// ToggleMathBlock wraps or unwraps the selected lines in a $$ math fence.
+func (a *App) ToggleMathBlock() {
+	a.applyBlockEdit(func(b *editor.Buffer, s editor.Selection) editor.Selection {
+		return editing.ToggleFence(b, s, "$$")
+	})
+}
+
+// InsertTable inserts a Markdown table template at the caret.
+func (a *App) InsertTable() { a.applyBlockEdit(editing.InsertTable) }
+
+// SelectWord selects the word at the caret (Typora's Ctrl/Cmd+D).
+func (a *App) SelectWord() { a.applyInlineEdit(editing.SelectWord) }
+
+// DeleteWord deletes the selection or the word under the caret (Typora's
+// Ctrl/Cmd+Shift+D).
+func (a *App) DeleteWord() { a.applyInlineEdit(editing.DeleteWord) }
+
+// SelectScope selects the active table cell's text, or the caret's line in
+// the document (Typora's Ctrl/Cmd+E).
+func (a *App) SelectScope() {
+	if a.cell != nil {
+		a.selectAllCell()
+		return
+	}
+	if a.parsed == nil {
+		return
+	}
+	line := a.parsed.LineOf(a.st.Cursor())
+	start, end := a.parsed.LineStart(line), a.parsed.LineTextEnd(line)
+	a.st.SetSelections(editor.Selection{Anchor: start, Head: end})
+	a.Apply()
+}
+
+// IndentBlock indents list items by two spaces or runs the editor's indent
+// command on other lines (Typora's Ctrl/Cmd+[).
+func (a *App) IndentBlock() {
+	if a.cell != nil {
+		return
+	}
+	if a.indentList(1) {
+		a.Apply()
+	} else {
+		a.st.Run(editor.Indent)
+		a.Apply()
+	}
+	if a.mounted {
+		a.editor.Relayout()
+	}
+}
+
+// OutdentBlock outdents list items by two spaces or runs the editor's outdent
+// command on other lines (Typora's Ctrl/Cmd+]).
+func (a *App) OutdentBlock() {
+	if a.cell != nil {
+		return
+	}
+	if a.indentList(-1) {
+		a.Apply()
+	} else {
+		a.st.Run(editor.Outdent)
+		a.Apply()
+	}
+	if a.mounted {
+		a.editor.Relayout()
+	}
+}
+
+// ToggleSourceMode switches between the live preview and Typora's Source Code
+// Mode (Ctrl/Cmd+/); it never edits the source.
+func (a *App) ToggleSourceMode() {
+	a.sourceMode = !a.sourceMode
+	if a.cell != nil {
+		a.endCell(false)
+	} else {
+		a.Apply()
+	}
+	if a.mounted {
+		a.editor.Relayout()
+	}
+}
+
+// JumpToSelection scrolls the caret line into view (Typora's Ctrl/Cmd+J).
+func (a *App) JumpToSelection() {
+	if a.cell != nil {
+		return
+	}
+	a.st.Run(editor.ScrollCursorCenter)
+	a.Apply()
+	if a.mounted {
+		a.editor.Relayout()
+	}
+}
+
+// PastePlain pastes clipboard text as plain text (Typora's Ctrl/Cmd+Shift+V).
+func (a *App) PastePlain() {
+	if a.cell != nil {
+		a.pasteCell()
+		return
+	}
+	a.st.Run(editor.Paste)
+	a.Apply()
+	if a.mounted {
+		a.editor.Relayout()
+	}
 }
 
 // Save writes the document back, unless the file changed on disk under it.
@@ -1185,7 +1603,7 @@ func (f *faces) Edit(editor.Snapshot, editor.Snapshot, []editor.Change) {}
 func (f *faces) Highlight(int, time.Duration) bool { return true }
 
 func (f *faces) Tokens(i int, text string, dst []editor.Token) ([]editor.Token, bool) {
-	if i < 0 {
+	if f.a.sourceMode || i < 0 {
 		return dst[:0], true
 	}
 	base := editor.TokenText
@@ -1294,51 +1712,89 @@ func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base 
 	return dst
 }
 
-// tokenKind maps a projection style to the editor token kind whose theme
-// carries that face. MyGo gives a token one kind, so the combinations of bold,
-// italic and strikethrough use reserved kinds (Variable, Punctuation, Regexp,
-// Invalid); the code highlighter remaps its syntax tokens away from them.
-// A code span is atomic and draws as TokenCode.
-func tokenKind(style projection.Style) editor.TokenKind {
-	if style&projection.Code != 0 {
-		return editor.TokenCode
+// typoraStrikeShortcut is Typora's Strike chord: Alt+Shift+5 on
+// Linux/Windows and Ctrl+Shift+` on macOS.
+func typoraStrikeShortcut() (ui.Modifiers, ui.Key) {
+	if runtime.GOOS == "darwin" {
+		return ui.Ctrl | ui.Shift, ui.KeyBackquote
 	}
-	switch style & (projection.Bold | projection.Italic | projection.Strikethrough) {
+	return ui.Alt | ui.Shift, ui.Key5
+}
+
+// tokenKind maps a projection style to the editor token kind whose theme
+// carries that face. MyGo gives a token one kind, so every combination of
+// bold, italic, strikethrough and inline code owns a token slot; the code
+// highlighter remaps its syntax tokens into a small category palette
+// (codeTokenKind) so the remaining slots are free for composed prose.
+// Underline uses the one spare slot for plain underlines (see editorTheme).
+func tokenKind(style projection.Style) editor.TokenKind {
+	if style&projection.Underline != 0 {
+		return editor.TokenInvalid
+	}
+	switch style {
 	case projection.Bold:
 		return editor.TokenStrong
 	case projection.Italic:
 		return editor.TokenEmphasis
 	case projection.Strikethrough:
-		return editor.TokenDeleted
-	case projection.Bold | projection.Italic:
 		return editor.TokenVariable
-	case projection.Bold | projection.Strikethrough:
+	case projection.Bold | projection.Italic:
 		return editor.TokenPunctuation
+	case projection.Bold | projection.Strikethrough:
+		return editor.TokenConstant
 	case projection.Italic | projection.Strikethrough:
-		return editor.TokenRegexp
+		return editor.TokenNumber
 	case projection.Bold | projection.Italic | projection.Strikethrough:
-		return editor.TokenInvalid
+		return editor.TokenString
+	case projection.Code:
+		return editor.TokenCode
+	case projection.Bold | projection.Code:
+		return editor.TokenEscape
+	case projection.Italic | projection.Code:
+		return editor.TokenOperator
+	case projection.Strikethrough | projection.Code:
+		return editor.TokenTag
+	case projection.Bold | projection.Italic | projection.Code:
+		return editor.TokenAttribute
+	case projection.Bold | projection.Strikethrough | projection.Code:
+		return editor.TokenMeta
+	case projection.Italic | projection.Strikethrough | projection.Code:
+		return editor.TokenLink
+	case projection.Bold | projection.Italic | projection.Strikethrough | projection.Code:
+		return editor.TokenInserted
 	}
 	return editor.TokenText
 }
 
-// editorTheme is the editor's theme template: every prose face and combination
-// draws in the window's text colour (Palette.Text) with its decorations, so
-// struck or emphasised prose stays ordinary text colour and follows the
-// light/dark theme. Zero fields still resolve from MyGo's DefaultTheme.
+// editorTheme is the editor's theme template: prose faces and every
+// combination draw in the window's text colour (Palette.Text) or the inline
+// code colour, with matching decorations, so prose follows the light/dark
+// theme. Zero fields still resolve from MyGo's DefaultTheme.
 //
-// The combination kinds are shared with MyGo's syntax token names; fenced code
-// tokens are remapped in codeTokenKind so syntax highlighting keeps its own
-// palette. TokenDeleted's diff lines still inherit this face.
+// Combined prose uses token slots also named by MyGo's syntax tokens; fenced
+// code tokens are remapped in codeTokenKind into a category palette that keeps
+// their default colours. TokenKeyword, TokenType, TokenFunction, TokenProperty,
+// TokenRegexp, TokenComment, TokenHeading and TokenDeleted keep MyGo's default
+// styles (including the red fenced diff deletion lines).
 func editorTheme() *editor.Theme {
 	text := s.Palette.Text
+	code := s.LightDark(s.Hex("#0a3069"), s.Hex("#a5d6ff"))
 	th := &editor.Theme{}
 	th.Tokens[editor.TokenStrong] = editor.TokenStyle{Color: text, Bold: true}
 	th.Tokens[editor.TokenEmphasis] = editor.TokenStyle{Color: text, Italic: true}
-	th.Tokens[editor.TokenDeleted] = editor.TokenStyle{Color: text, Strikethrough: true}
-	th.Tokens[editor.TokenVariable] = editor.TokenStyle{Color: text, Bold: true, Italic: true}
-	th.Tokens[editor.TokenPunctuation] = editor.TokenStyle{Color: text, Bold: true, Strikethrough: true}
-	th.Tokens[editor.TokenRegexp] = editor.TokenStyle{Color: text, Italic: true, Strikethrough: true}
-	th.Tokens[editor.TokenInvalid] = editor.TokenStyle{Color: text, Bold: true, Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenVariable] = editor.TokenStyle{Color: text, Strikethrough: true}
+	th.Tokens[editor.TokenPunctuation] = editor.TokenStyle{Color: text, Bold: true, Italic: true}
+	th.Tokens[editor.TokenConstant] = editor.TokenStyle{Color: text, Bold: true, Strikethrough: true}
+	th.Tokens[editor.TokenNumber] = editor.TokenStyle{Color: text, Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenString] = editor.TokenStyle{Color: text, Bold: true, Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenCode] = editor.TokenStyle{Color: code, Font: "monospace"}
+	th.Tokens[editor.TokenEscape] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true}
+	th.Tokens[editor.TokenOperator] = editor.TokenStyle{Color: code, Font: "monospace", Italic: true}
+	th.Tokens[editor.TokenTag] = editor.TokenStyle{Color: code, Font: "monospace", Strikethrough: true}
+	th.Tokens[editor.TokenAttribute] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Italic: true}
+	th.Tokens[editor.TokenMeta] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Strikethrough: true}
+	th.Tokens[editor.TokenLink] = editor.TokenStyle{Color: code, Font: "monospace", Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenInserted] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Italic: true, Strikethrough: true}
+	th.Tokens[editor.TokenInvalid] = editor.TokenStyle{Color: text, Underline: true}
 	return th
 }

@@ -87,18 +87,42 @@ func tokenizeCodeBlock(doc *markdown.Doc, n markdown.Node, lang *editor.Language
 	return toks, true
 }
 
-// codeTokenKind keeps fenced-code syntax tokens off the token kinds whose
-// theme slots carry paper's combined prose faces. Variable and Punctuation
-// draw as ordinary text in MyGo's default theme, and Regexp shares Tag's
-// colour, so these aliases leave code blocks looking the same.
+// codeTokenKind maps fenced-code syntax tokens into the small category
+// palette that shares MyGo's default colours, keeping the remaining token
+// kinds free for composed prose faces. Every alias preserves the original
+// default-theme colour: Variable/Punctuation/Invalid are ordinary text;
+// Keyword/Operator red; Type orange; Function/Meta purple;
+// Property/Constant/Number/Attribute/Escape blue; String/Link/Code cyan;
+// Regexp/Tag/Inserted green; Comment gray; Heading blue bold; Deleted diff red;
+// Strong/Emphasis keep bold/italic.
 func codeTokenKind(k editor.TokenKind) editor.TokenKind {
 	switch k {
-	case editor.TokenVariable, editor.TokenPunctuation:
+	case editor.TokenVariable, editor.TokenPunctuation, editor.TokenInvalid:
 		return editor.TokenText
-	case editor.TokenRegexp:
-		return editor.TokenTag
+	case editor.TokenKeyword, editor.TokenOperator:
+		return editor.TokenKeyword
+	case editor.TokenType:
+		return editor.TokenType
+	case editor.TokenFunction, editor.TokenMeta:
+		return editor.TokenFunction
+	case editor.TokenProperty, editor.TokenConstant, editor.TokenNumber, editor.TokenAttribute, editor.TokenEscape:
+		return editor.TokenProperty
+	case editor.TokenString, editor.TokenLink:
+		return editor.TokenCode
+	case editor.TokenRegexp, editor.TokenTag, editor.TokenInserted:
+		return editor.TokenRegexp
+	case editor.TokenHeading:
+		return editor.TokenHeading
+	case editor.TokenDeleted:
+		return editor.TokenDeleted
+	case editor.TokenStrong, editor.TokenEmphasis:
+		return k
+	case editor.TokenComment:
+		return editor.TokenComment
+	case editor.TokenCode:
+		return editor.TokenCode
 	}
-	return k
+	return editor.TokenText
 }
 
 // codeBlockKey identifies the tokenizer input of one block: its language, and

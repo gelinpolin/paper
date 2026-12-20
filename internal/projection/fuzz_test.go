@@ -206,11 +206,8 @@ func checkProjection(t testing.TB, src string, d *markdown.Doc, res projection.R
 		if r.Start < 0 || r.End > len(src) || r.Start >= r.End {
 			t.Fatalf("run %+v, outside a %d-byte source", r, len(src))
 		}
-		if r.Style == 0 || r.Style&^(projection.Bold|projection.Italic|projection.Strikethrough|projection.Code) != 0 {
+		if r.Style == 0 || r.Style&^(projection.Bold|projection.Italic|projection.Strikethrough|projection.Code|projection.Underline) != 0 {
 			t.Fatalf("run %+v has invalid style %s", r, r.Style)
-		}
-		if r.Style&projection.Code != 0 && r.Style != projection.Code {
-			t.Fatalf("run %+v mixes an atomic code face with %s", r, r.Style)
 		}
 	}
 	for i := 1; i < len(res.Runs); i++ {

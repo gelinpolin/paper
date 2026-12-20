@@ -72,7 +72,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			line: 2,
 			want: map[string]editor.TokenKind{
 				"var": editor.TokenKeyword, "string": editor.TokenType,
-				"\"hi\"": editor.TokenString, "// 注释": editor.TokenComment,
+				"\"hi\"": editor.TokenCode, "// 注释": editor.TokenComment,
 			},
 		},
 		{
@@ -86,7 +86,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```rust\n// c\nlet mut x: usize = 1;\n```\n",
 			line: 2,
 			want: map[string]editor.TokenKind{
-				"let": editor.TokenKeyword, "usize": editor.TokenType, "1": editor.TokenNumber,
+				"let": editor.TokenKeyword, "usize": editor.TokenType, "1": editor.TokenProperty,
 			},
 		},
 		{
@@ -106,7 +106,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```python\ndef f(x):\n    s = \"hi\"  # c\n    return 1\n```\n",
 			line: 2,
 			want: map[string]editor.TokenKind{
-				"\"hi\"": editor.TokenString, "# c": editor.TokenComment,
+				"\"hi\"": editor.TokenCode, "# c": editor.TokenComment,
 			},
 		},
 		{
@@ -114,9 +114,9 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```js\nconst a = `x${b}`;\nconsole.log(a); // c\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"const": editor.TokenKeyword, "`x": editor.TokenString,
-				"${": editor.TokenEscape, "b": editor.TokenText,
-				"`": editor.TokenString,
+				"const": editor.TokenKeyword, "`x": editor.TokenCode,
+				"${": editor.TokenProperty, "b": editor.TokenText,
+				"`": editor.TokenCode,
 			},
 		},
 		{
@@ -124,7 +124,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```json\n{ \"kind\": \"Heading\", \"level\": 2 }\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"\"kind\"": editor.TokenProperty, "\"Heading\"": editor.TokenString, "2": editor.TokenNumber,
+				"\"kind\"": editor.TokenProperty, "\"Heading\"": editor.TokenCode, "2": editor.TokenProperty,
 			},
 		},
 		{
@@ -132,7 +132,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```html\n<div class=\"x\">hi</div>\n<!-- c -->\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"div": editor.TokenTag, "class": editor.TokenAttribute, "\"x\"": editor.TokenString,
+				"div": editor.TokenRegexp, "class": editor.TokenProperty, "\"x\"": editor.TokenCode,
 			},
 		},
 		{
@@ -146,7 +146,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```css\n.a { color: #fff; }\n/* c */\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"color": editor.TokenProperty, "#fff": editor.TokenNumber,
+				"color": editor.TokenProperty, "#fff": editor.TokenProperty,
 			},
 		},
 		{
@@ -165,14 +165,14 @@ func TestCodeTokenKinds(t *testing.T) {
 			name: "toml",
 			src:  "```toml\nkey = \"v\"\n```\n",
 			line: 1,
-			want: map[string]editor.TokenKind{"key": editor.TokenProperty, "\"v\"": editor.TokenString},
+			want: map[string]editor.TokenKind{"key": editor.TokenProperty, "\"v\"": editor.TokenCode},
 		},
 		{
 			name: "typescript",
 			src:  "```ts\nconst x: number = 1;\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"const": editor.TokenKeyword, "number": editor.TokenType, "1": editor.TokenNumber,
+				"const": editor.TokenKeyword, "number": editor.TokenType, "1": editor.TokenProperty,
 			},
 		},
 		{
@@ -180,7 +180,7 @@ func TestCodeTokenKinds(t *testing.T) {
 			src:  "```bash\necho \"hi\" # c\n```\n",
 			line: 1,
 			want: map[string]editor.TokenKind{
-				"echo": editor.TokenFunction, "\"hi\"": editor.TokenString, "# c": editor.TokenComment,
+				"echo": editor.TokenFunction, "\"hi\"": editor.TokenCode, "# c": editor.TokenComment,
 			},
 		},
 	}
@@ -246,11 +246,11 @@ func TestCodeHighlightMultiLineState(t *testing.T) {
 	t.Run("go raw string", func(t *testing.T) {
 		src := "```go\ns := `first\nsecond` // end\n```\n"
 		line1 := lineSpans(t, src, 1)
-		if got := kindOf(t, line1, "`first"); got != editor.TokenString {
+		if got := kindOf(t, line1, "`first"); got != editor.TokenCode {
 			t.Fatalf("first line raw string kind %v (spans %+v)", got, line1)
 		}
 		line2 := lineSpans(t, src, 2)
-		if got := kindOf(t, line2, "second`"); got != editor.TokenString {
+		if got := kindOf(t, line2, "second`"); got != editor.TokenCode {
 			t.Fatalf("second line raw string kind %v (spans %+v)", got, line2)
 		}
 		if got := kindOf(t, line2, "// end"); got != editor.TokenComment {
@@ -273,7 +273,7 @@ func TestCodeHighlightMultiLineState(t *testing.T) {
 	t.Run("js template", func(t *testing.T) {
 		src := "```js\nconst s = `a\nplain`; // after\n```\n"
 		line2 := lineSpans(t, src, 2)
-		if got := kindOf(t, line2, "plain`"); got != editor.TokenString {
+		if got := kindOf(t, line2, "plain`"); got != editor.TokenCode {
 			t.Fatalf("template continuation kind %v (spans %+v)", got, line2)
 		}
 		if got := kindOf(t, line2, "// after"); got != editor.TokenComment {
@@ -301,7 +301,7 @@ func TestCodeHighlightContainersAndCJK(t *testing.T) {
 		if got := kindOf(t, spans, "var"); got != editor.TokenKeyword {
 			t.Fatalf("var kind %v", got)
 		}
-		if got := kindOf(t, spans, "\"你好\""); got != editor.TokenString {
+		if got := kindOf(t, spans, "\"你好\""); got != editor.TokenCode {
 			t.Fatalf("CJK string kind %v", got)
 		}
 		if got := kindOf(t, spans, "// 注释"); got != editor.TokenComment {
@@ -317,7 +317,7 @@ func TestCodeHighlightContainersAndCJK(t *testing.T) {
 		if got := kindOf(t, spans, "x"); got != editor.TokenText {
 			t.Fatalf("x kind %v", got)
 		}
-		if got := kindOf(t, spans, "1"); got != editor.TokenNumber {
+		if got := kindOf(t, spans, "1"); got != editor.TokenProperty {
 			t.Fatalf("number kind %v", got)
 		}
 	})
@@ -334,7 +334,7 @@ func TestCodeHighlightContainersAndCJK(t *testing.T) {
 	t.Run("emoji", func(t *testing.T) {
 		src := "```python\ns = \"😀\"  # 🚀\n```\n"
 		spans := lineSpans(t, src, 1)
-		if got := kindOf(t, spans, "\"😀\""); got != editor.TokenString {
+		if got := kindOf(t, spans, "\"😀\""); got != editor.TokenCode {
 			t.Fatalf("emoji string kind %v (spans %+v)", got, spans)
 		}
 		if got := kindOf(t, spans, "# 🚀"); got != editor.TokenComment {
@@ -407,7 +407,7 @@ func TestCodeHighlightOpenFence(t *testing.T) {
 	if got := kindOf(t, spans, "return"); got != editor.TokenKeyword {
 		t.Fatalf("open-fence return kind %v (spans %+v)", got, spans)
 	}
-	if got := kindOf(t, spans, "1"); got != editor.TokenNumber {
+	if got := kindOf(t, spans, "1"); got != editor.TokenProperty {
 		t.Fatalf("open-fence number kind %v (spans %+v)", got, spans)
 	}
 	doc := markdown.Parse(src)

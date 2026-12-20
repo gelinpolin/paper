@@ -9,7 +9,7 @@ import (
 
 // resolveRunsReference is the original per-interval scan, kept as an oracle:
 // the sweep must return exactly the same segments. It unions the faces of every
-// covering run, and a code interval is atomic.
+// covering run.
 func resolveRunsReference(runs []Run) []Run {
 	if len(runs) == 0 {
 		return nil
@@ -19,12 +19,6 @@ func resolveRunsReference(runs []Run) []Run {
 		bounds = append(bounds, r.Start, r.End)
 	}
 	sort.Ints(bounds)
-	normalize := func(style Style) Style {
-		if style&Code != 0 {
-			return Code
-		}
-		return style
-	}
 	var out []Run
 	for i := 0; i+1 < len(bounds); i++ {
 		a, b := bounds[i], bounds[i+1]
@@ -37,7 +31,6 @@ func resolveRunsReference(runs []Run) []Run {
 				style |= r.Style
 			}
 		}
-		style = normalize(style)
 		if style == 0 {
 			continue
 		}
@@ -54,9 +47,10 @@ func resolveRunsReference(runs []Run) []Run {
 // scan on overlapping, nested, disjoint and empty runs.
 func TestResolveRunsMatchesReference(t *testing.T) {
 	styles := []Style{
-		Bold, Italic, Strikethrough, Code,
+		Bold, Italic, Strikethrough, Code, Underline,
 		Bold | Italic, Bold | Strikethrough, Italic | Strikethrough,
 		Bold | Italic | Strikethrough, Code | Bold, Code | Strikethrough,
+		Code | Bold | Italic | Strikethrough, Underline | Strikethrough,
 	}
 	rng := rand.New(rand.NewPCG(42, 99))
 	for n := 0; n < 5000; n++ {
@@ -89,9 +83,15 @@ func TestResolveRunsComposesFaces(t *testing.T) {
 			want: []Run{{0, 2, Bold | Strikethrough}, {2, 7, Bold | Italic | Strikethrough}, {7, 9, Bold | Strikethrough}},
 		},
 		{
-			name: "code wins",
+			name: "code composes",
 			runs: []Run{{0, 7, Bold}, {2, 5, Code}, {3, 4, Strikethrough}},
-			want: []Run{{0, 2, Bold}, {2, 5, Code}, {5, 7, Bold}},
+			want: []Run{
+				{0, 2, Bold},
+				{2, 3, Bold | Code},
+				{3, 4, Bold | Code | Strikethrough},
+				{4, 5, Bold | Code},
+				{5, 7, Bold},
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

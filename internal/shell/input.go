@@ -15,6 +15,9 @@ import (
 // being typed at the caret. Enter is left to the editor, whose Markdown newline
 // already continues lists and clears an empty item, and so is every other key.
 func (a *App) onInput(ev editor.InputEvent) bool {
+	if a.handleShortcutKey(ev) {
+		return true
+	}
 	// A pointer press in the editor means the keyboard left a table cell:
 	// leave the cell so the editor's own edit path applies. Do not leave on
 	// key events: modifier key-downs (Shift, Ctrl) and chords reach the
@@ -221,6 +224,10 @@ func (a *App) highlight(r markdown.Range) {
 // <mark> spans and the link under a held Cmd; a hover change never drops the
 // marks, and leaving the link leaves the marks in place.
 func (a *App) refreshTextBackgrounds() {
+	if a.sourceMode {
+		a.st.TextBackgrounds = nil
+		return
+	}
 	var bgs []editor.TextBackground
 	for _, r := range a.markRanges {
 		if r.End > r.Start {
