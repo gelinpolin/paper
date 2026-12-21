@@ -29,7 +29,8 @@ go test ./internal/markdown ./internal/shell -run 'TestCode|TestFenced'
 go test ./internal/shell -run '^$' -bench BenchmarkCodeLineTokens1MB -benchmem
 go test ./internal/shell -run '^$' -bench 'BenchmarkCodeLineTokens1MB|BenchmarkCodeTokenCacheReuse1MB' -benchmem
 go test ./internal/editing ./internal/shell -run 'SplitBlock|CtrlEnter'
-go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TableRowDrag|TableColumnDrag|TableColumnResize|TableHorizontal|TableCustomWidth|TableWindowResize|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion' -v
+go test ./internal/shell -run 'TableMove|TableMultiCell|TableDrag|TableRowDrag|TableColumnDrag|TableColumnResize|TableHorizontal|TableCustomWidth|TableWindowResize|TallTable|RawHTMLImage|ApplyReusesParsed|SourceVersion|TableInactive|TableActiveCellGrowth|TableColumnResizeReflows|TableTallMultiLine|TableMultiCellSelectionCopy|TableTSVPaste|TableSelectionContextMenu|TableColumnMovePreservesPaddedSpacing|TableColumnDragPreservesPaddedSpacing|TableRaggedAndExplicitEmptyPaste|TableClipboardLineEndingsAndEmptyNoOp|TableSingleValueFillAndTabDoesNotFill|TableShortRowPasteFromMissingCells|TableSelectionPlatformCutDeleteAndUndo|TableSelectionMenuOnUnselectedCellCopiesTSV|TableSelectionContextMenuNoHoverHasNoTrailingSeparator|ToggleSourceModeClearsTableSelection|SourceModeRoutesActOnSourceNotTableSelection|ParseTableClipboardRaggedAndLineEndings|PasteTableSelectionWithoutContextKeepsState|PasteTableSelectionEmptyClipboardKeepsSelection|ClearTableSelectionEmptyCellsIsHandled|DeleteKeyOnEmptySelectionDoesNotEditDocument|CopyAndCutTableSelectionWithoutContext|StaleTableSelection|EditingDocumentWhileTableSelectedDropsStaleSelection|TableExpandCollapseOption|TableExpandKeepsHorizontalScroll|DocumentTypographyDefaults' -v
+go test ./internal/editing -run 'PasteTableCells|ClearTableCells|InsertTableRow|InsertTableColumn|MoveTable|TaskListTablePrefix|SanitizeCellText|DeleteTable(Row)?EOF' -v
 go test ./internal/shell -run 'Mermaid(Inline|FullScreen|Narrow|FullScreenFit)' -v
 go test ./internal/shell -run 'Image(FileChange|CacheRevalidates|Recheck|Stat|Load|Failure|Cache)' -v
 go test ./internal/markdown ./internal/projection -run 'Script|SupSub' -v
@@ -41,6 +42,13 @@ go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -b
 PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot|TestMathScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid ./internal/math
 ```
+
+Latest recorded run (2026-12-21, repo root, after the typography and table expand-option follow-ups):
+`gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `go vet ./...`,
+`go mod tidy -diff` (no diff) and `git diff --check` exit 0; `env -u DISPLAY -u
+WAYLAND_DISPLAY go test -count=1 ./...` all 11 packages ok (editing 0.030s, shell 2.163s);
+`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell`
+editing 1.116s, shell 12.158s, exit 0. No test failure occurred in that run.
 
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
 Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
@@ -66,6 +74,98 @@ DIPs with unchanged source/height, narrow-window default refit vs custom widths,
 wheel and Shift+wheel scrolling with end clamping and far-cell clicks, and custom-width
 overflow creating a horizontal scroll. Headless screenshots are `docs/images/table-interaction.png`
 and `docs/images/table-horizontal-scroll.png`.
+
+Table multi-line/TSV tests (ADR 0030) cover canonical `<br>`/`<br><br>` line breaks in inactive
+cells with inline styles across lines, soft wrapping of long CJK content inside derived column
+widths, non-canonical `<br/>` and code-span `<br>` staying literal source, source round-trip and
+accessible labels with newlines, live row/block growth and paragraph movement while typing in
+the active cell, column resize causing wrapped-height reflow without source edits, tall tables
+with mixed multi-line rows clamped to the 280 DIP viewport and scrolled to the far cell with a
+fixed toolbar, variable-row-height drag reorder from rendered cell bounds with one undo,
+rectangular cell selection Copy/Cut/Paste TSV (including CJK and Markdown cell spelling),
+single-value fill, larger-grid row/column extension with untouched cells/alignment preserved and
+one undo, selection context-menu Cut/Copy/Paste, and `PasteTableCells` unit cases (empty cells,
+escaped pipes/line breaks, quoted table extension, invalid targets). Per-table Expand/Collapse
+tests cover toolbar and context-menu toggling, full-height rendering with the last row directly
+clickable, unchanged source, vertical wheel falling through to the document, Collapse restoring
+the clamped viewport, and horizontal scroll preserved on expanded wide tables
+(`TestTableExpandCollapseOption`, `TestTableExpandKeepsHorizontalScroll`). Headless screenshot:
+`docs/images/table-multiline.png`.
+
+Table move source-fidelity tests (ADR 0031) cover raw positional slot permutation for columns with
+padded CJK cells, extra spaces/tabs, wide empty cells, non-three-dash/alignment delimiter
+spelling, per-row mixed outer-pipe styles, escaped pipes, quoted/list/ordered-list/nested
+container prefixes, CRLF/CR/mixed line endings and EOF without newline, short rows, extra cells
+beyond table width, and byte-exact round trips. Row-move tests cover padded row text and
+positional LF/CRLF/CR/mixed line endings with an unterminated EOF line. Shell tests cover
+context-menu move and drag-handle reorder of padded tables plus undo, and the existing move
+tests’ canonical outputs still pass.
+
+Table ragged-TSV/EOL/selection-routing tests (ADR 0030/0031 amendments, 2026-12-21) cover:
+`PasteTableCells` ragged grids (missing trailing elements leave existing source cells untouched,
+explicit `""` clears/writes preserving padding), widest-row column extension aligning multi-column
+values, short-row missing-source-cell (`Cell{-1,-1}`) materialization and intermediate
+single-space padding, extra source cells beyond table width, header/delimiter/outer-pipe/prefix
+spelling preservation on extension, quoted/list-prefixed short rows, LF/CRLF/CR and
+EOF-without-newline paste/insert-row/insert-column endings, and parser-structure assertions
+(`TestPasteTableCellsShortRows`, `TestPasteTableCellsColumnExtensionAlignsValues`,
+`TestPasteTableCellsRaggedGrid`, `TestPasteTableCellsExtraSourceCellsPreserved`,
+`TestPasteTableCellsPreservesDelimiterAndHeaderSpelling`,
+`TestPasteTableCellsQuotedAndListShortRows`, `TestPasteTableCellsLineEndings`,
+`TestInsertTableRowLineEndings`, `TestInsertTableColumnLineEndings`, with strengthened parse
+assertions in `internal/editing/table_move_test.go`). Shell tests cover TSV clipboard parsing of
+ragged rows/explicit empty/CRLF/CR/one-trailing-newline/empty-or-newline-only nil
+(`TestParseTableClipboardRaggedAndLineEndings`), paste with no UI context reporting
+`Paste failed: clipboard unavailable` and leaving source/selection unchanged
+(`TestPasteTableSelectionWithoutContextKeepsState`), clear handling of all-empty, missing-source,
+stale-version and invalid-table selections (`TestClearTableSelectionEmptyCellsIsHandled`),
+Delete/Backspace on an empty table selection not editing the document or changing the main
+editor selection (`TestDeleteKeyOnEmptySelectionDoesNotEditDocument`), UI ragged/explicit-empty
+paste with undo (`TestTableRaggedAndExplicitEmptyPaste`), CRLF/CR/LF clipboard paste and
+empty/newline-only no-op (`TestTableClipboardLineEndingsAndEmptyNoOp`), exact-1x1 fill vs
+`"X\t"` 1x2 not filling (`TestTableSingleValueFillAndTabDoesNotFill`), short-row missing-cell
+paste and column extension (`TestTableShortRowPasteFromMissingCells`), platform cut/delete on
+table selection leaving the main editor selection/body alone with one undo
+(`TestTableSelectionPlatformCutDeleteAndUndo`), and context-menu Copy on an unselected same-table
+cell while a selection exists (`TestTableSelectionMenuOnUnselectedCellCopiesTSV`).
+
+Table raw-safety and stale-selection tests (ADR 0030/0031 second/third editing round and second
+shell round, 2026-12-21) cover: `SanitizeCellText` trailing-backslash safe space and raw-slot
+finalization for compact/pipeless rows (`TestSanitizeCellText`,
+`TestPasteTableCellsClearsCompactPipelessCells`, `TestPasteTableCellsTrailingBackslash`,
+`TestPasteTableCellsAppendsTrailingBackslashRows`), compact/pipeless `ClearTableCells` keeping
+table shape and returning false with no actual edit (`TestClearTableCellsCompactPipeless`,
+`TestClearTableCellsNoEditReturnsFalse`, `TestClearTableCellsTrailingBackslashNeighbor`), mixed
+LF/CRLF/CR and EOF-above insert/paste endings
+(`TestPasteTableCellsMixedLineEndings`, `TestInsertTableRowMixedAndEOFAboveLineEndings`,
+`TestInsertTableColumnMixedLineEndings`), raw-slot `InsertTableColumn` for pipeless left/middle/
+right insertion and existing delimiter spelling (`TestInsertTableColumnPipeless`), container
+prefix preservation across quote/list/task-list prefixes
+(`TestInsertTableRowAndColumnPreserveContainerPrefix`, `TestTaskListTablePrefixPreserved`),
+and compact column moves/trailing backslashes with explicit byte-roundtrip exceptions
+(`TestMoveTableColumnCompactEmptyCells`, `TestMoveTableColumnTrailingBackslash`,
+`TestMoveTableColumnCompactShortRowRoundtrip`).
+
+Shell tests cover unavailable clipboard for copy/cut without panic and with state preserved
+(`TestCopyAndCutTableSelectionWithoutContext`), stale table selection dropped with Cmd+X/V/C,
+Backspace/Delete, PastePlain, and InputCommand copy/cut/delete/paste falling through to the
+document editor (`TestStaleTableSelectionCommandsFallThrough`,
+`TestStaleTableSelectionPlatformCommandsFallThrough`), Apply dropping a selection after a
+document edit (`TestEditingDocumentWhileTableSelectedDropsStaleSelection`), empty/newline-only
+clipboard paste keeping the same selection reference/rectangle without Apply/status changes
+(`TestPasteTableSelectionEmptyClipboardKeepsSelection`), and the editor context menu with a table
+selection and no hovered cell having no trailing separator
+(`TestTableSelectionContextMenuNoHoverHasNoTrailingSeparator`).
+
+Final-round tests (2026-12-21) cover Source Code Mode invalidating and clearing a live table
+selection without touching source, restoring live preview on exit and allowing a fresh selection
+(`TestToggleSourceModeClearsTableSelectionAndRestoresPreview`), and an injected version-matching
+table selection being ignored in Source Code Mode so Cmd+C/X/V, PastePlain, Delete/Backspace and
+InputCommand copy/cut/paste act on the visible raw source editor rather than table TSV/hidden
+cells (`TestSourceModeRoutesActOnSourceNotTableSelection`). EOF-without-trailing-newline deletion
+tests cover `DeleteTableRow` and `DeleteTable` for LF/CRLF/CR, preceding content, preceding blank
+line and document-start boundaries with no orphan `\r`/`\n`
+(`TestDeleteTableRowEOFNoTrailingNewline`, `TestDeleteTableEOFNoTrailingNewline`).
 
 Inline HTML script tests cover paired `<sup>/<sub>` parsing with nested/entity/multiline/broken
 fallbacks, projection descriptors and whole-span replacement with caret/tag reveal, shell
@@ -174,12 +274,12 @@ platform code.
 | strikethrough/inline faces | **Checked 2026-12-20, Linux light theme, real 900×700 window**: `~~x~~`/`~x~` render struck in ordinary text colour with tildes hidden; bold/italic/strikethrough/code compose across the 15 non-underline combinations (`***Bold Italic***`, `~~**Bold Strike**~~`, `**~~Strike Bold~~**`, `~~*Italic Strike*~~`, `~~***All Three***`, bold/italic/strike + code, CJK forms) in document and table cells; `<u>under</u>` renders underlined with tags hidden; clicking inside `~~**粗体删除线**~~` reveals its `**~~…~~**` markers while neighbours stay rendered; clicking the combined table cell activates it and keeps bold+strike with markers hidden; a 5-row table shows its last row after removing the extra vertical padding; real `Alt+Shift+5` on caret 0 inserts `~~~~`, typing `strike` yields source `~~strike~~abc def`, and `Ctrl+S` saves those exact bytes (shown rendered once the caret leaves the span). Screenshots: `docs/images/strikethrough-rendered.png`, `docs/images/strikethrough-revealed.png`, `docs/images/strikethrough-active-cell.png`, `docs/images/strikethrough-command.png`; underline compositions, dark theme and other platforms remain unchecked manually |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
 | editing | typing, IME CJK, undo/redo (Cmd/Ctrl+Z, Shift), Typora format shortcuts (B/I/U/code/strike/link/image/clear), heading/paragraph/quote/list/fence/math/table commands, select/delete word, select scope, indent/outdent, paste plain, Shift+Enter hard break, Source Code Mode toggle without source edits, list continuation, Tab/Shift+Tab, task toggle as one undo, image click reveals its line |
-| source mode | **Checked 2026-12-20, Linux light theme, real window**: Ctrl/Cmd+/ turns the rendered document into raw source (headings, markers, `<u>` tags, table pipes all visible, plain text without projection) without changing bytes; Ctrl/Cmd+/ again restores the preview; screenshot `docs/images/source-mode.png` |
-| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column; context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells and Delete/Backspace clears them as one undo; drag a row gutter handle to reorder body rows (one undo, header fixed); drag a header grip to reorder a column (one undo, alignment follows); drag a header border to resize that column without changing the source and clamped to 88–1200 DIPs; in a narrow window with many columns the table scrolls sideways with horizontal wheel or Shift+wheel (clamped, yielding at ends) and far cells remain clickable; tall tables scroll inside their block while the toolbar stays fixed; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
+| source mode | **Checked 2026-12-20, Linux light theme, real window**: Ctrl/Cmd+/ turns the rendered document into raw source (headings, markers, `<u>` tags, table pipes all visible, plain text without projection) without changing bytes; Ctrl/Cmd+/ again restores the preview; screenshot `docs/images/source-mode.png`. With a live table selection, entering Source Code Mode clears the selection (including highlight), Cmd+C/X/V, Delete/Backspace, Paste Plain and menu commands copy/cut/paste/delete the visible raw source instead of old TSV, and exiting does not revive the selection (a fresh live-preview selection works) |
+| tables | click a cell edits it in place while the grid stays; both inactive and active cells show inline rendered text and styles (bold/italic/code remain after leaving a cell; the active cell hides markers at its boundaries, reveals them around a caret inside a construct, and keeps its inspected source spelling); canonical `<br>`/`<br><br>` show as real line breaks/blank lines and long CJK/English cell content wraps inside the column width, with row height, table block height and text below growing/moving live; `<br/>`/`<BR>`/`<br />` and code-span `<br>` stay literal; Tab/Shift+Tab move cells, Tab on the last cell adds a row; Enter goes down / adds a row at the end; Shift+Enter inserts `<br>`; Cmd/Ctrl+Enter adds a row; Cmd/Ctrl+Shift+Backspace deletes a row; toolbar add/delete row/column (inserted rows/columns and paste-appended rows keep LF/CRLF/CR/EOF-no-newline line endings; inserting a column preserves raw row/delimiter spelling when recoverable; compact/pipeless edge clears stay valid GFM; task-list-prefixed tables keep their prefixes); context menu "Move" moves rows/columns with the active cell following; right-click on the active cell offers cell Cut/Copy/Paste/Select All plus inserts rows/columns, deletes the table and sets alignment, while a right-click outside leaves the cell for the document menu; Escape returns to the editor; Shift+click / drag selects multiple cells, Delete/Backspace clears them as one undo (an all-empty or missing-source selection is still cleared and consumed without editing document text), Ctrl/Cmd+C/X or context Cut/Copy copies/cuts the rectangle as TSV (parser-trimmed cell source, LF-normalized rows; source not rewritten), platform cut/delete act on the table selection without touching the main editor selection/body, and Ctrl/Cmd+V / Paste Plain / context Paste pastes TSV from the selection top-left (missing ragged elements leave source cells untouched, explicit empty fields clear cells, short-row missing cells materialize with single-space padding, only an exact 1x1 value fills the selection, `"X\t"` is 1x2 and does not fill, larger TSV extends rows/columns with untouched cells/header/delimiter spelling preserved, CRLF/CR/LF clipboard rows paste alike, empty or newline-only clipboard is a no-op, one undo); right-clicking any cell in the table while a selection exists (even an unselected cell) offers selection Cut/Copy/Paste (exactly one separator before table commands when hovering a cell, none without hover); editing the document or another action invalidates/stales the selection, after which Cmd+X/V/C, Backspace/Delete, Paste Plain and platform copy/cut/delete/paste fall through to the normal document editor; copy/cut without a UI context report `Copy failed: clipboard unavailable` without panic and keep source/selection; empty/newline-only paste keeps the selection unchanged; Source Code Mode clears/invalidates table selection and routes all clipboard/delete/menu commands to visible raw source (no TSV copy or hidden-cell edits; exiting requires a fresh selection); EOF-without-newline last-row/table deletion removes the preceding LF/CRLF/CR ending cleanly with no stray newline bytes; drag a row gutter handle to reorder body rows (one undo, header fixed, variable row heights respected); drag a header grip to reorder a column (one undo, alignment follows); drag a header border to resize that column without changing the source, clamped to 88–1200 DIPs, reflowing wrapped rows and moving the content below; in a narrow window with many columns the table scrolls sideways with horizontal wheel or Shift+wheel (clamped, yielding at ends) and far cells remain clickable; tall tables (including multi-line rows) scroll inside their 280 DIP viewport while the toolbar stays fixed, and toolbar/context-menu Expand table reveals every row at full block height without changing source, turns the button into Collapse, leaves vertical wheel to the document, preserves horizontal scroll, and Collapse restores the 280 DIP viewport; undo/redo inside and outside the cell; holding Shift/Ctrl and Cmd/Ctrl+B stay in the cell; pasted line breaks become `<br>`; save includes the active field; typing `|`, CJK and pasted newlines keep valid GFM |
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |
 | find/replace | Cmd/Ctrl+F, Ctrl/Cmd+H (macOS Cmd+H), Cmd/Ctrl+Alt+F, next/previous, one replace, Replace All, Escape, one undo |
 | outline | Ctrl+Shift+1 / macOS Cmd+Ctrl+1, Cmd/Ctrl+Shift+L and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
-| clipboard | Cmd/Ctrl+C copies rendered text (complete constructs lose markers; whole table as TSV; Mermaid keeps fenced source); Cmd/Ctrl+Shift+C copies the source selection (LF-normalized snapshot for CRLF/CR files); link/HTML/image lines behave as documented; Ctrl/Cmd+V pastes plain text; active table cells use their own cell Cut/Copy/Paste |
+| clipboard | Cmd/Ctrl+C copies rendered text (complete constructs lose markers; whole table as TSV; Mermaid keeps fenced source); with a multi-cell table selection Cmd/Ctrl+C/X and context Copy/Cut write/cut the rectangle as TSV, and Cmd/Ctrl+V or context Paste fills/extends cells from the top-left as one undo; Cmd/Ctrl+Shift+C copies the source selection (LF-normalized snapshot for CRLF/CR files); link/HTML/image lines behave as documented; Ctrl/Cmd+V pastes plain text; active table cells use their own cell Cut/Copy/Paste |
 | links | real OS Ctrl/Cmd+click a web/mail link opens it; F12; a relative path is left alone |
 | Mermaid | **Checked 2026-12-20, Linux light real window**: a tall CJK flowchart renders as native SVG under its heading; the whole fence is hidden; pressing the diagram reveals the exact source below the still-drawn diagram with the caret at the block start (`docs/images/m5d-mermaid-light.png`, `m5d-mermaid-revealed.png`); while revealed, pressing the diagram keeps the caret in the source (Ln 7, Col 12 unchanged) and does not move it into the fence info string; clicking a tail paragraph leaves the block and hides the source again; wheel scrolling moves the document. Headless tests `TestMermaidPreviewBlock`, `TestMermaidClickReachesSource`, `TestMermaidClickShieldWhileRevealed`, `TestMermaidKeyboardEntry` |
 | Mermaid zoom/full screen | **Checked 2026-12-20, Linux light real window**: inline controls sit at the text-column top-right without changing block height; pressing full screen opens the `Mermaid flowchart diagram` modal with `- 100% + 100% Close` (`docs/images/m5d-mermaid-fullscreen.png`) and Escape closes it; pressing `+` changes the label to 125% and zooms the diagram (`docs/images/m5d-mermaid-zoom.png`); headless tests cover Reset 100%, wheel zoom, pan clamping and backdrop close (`TestMermaidInlineZoomPanAndReset`, `TestMermaidFullScreenViewer`, `TestMermaidFullScreenFit`); the Markdown bytes and caret are unchanged throughout |
@@ -258,10 +358,36 @@ per-platform manual passes when those platforms are available.
   column resize (`Resize column N`, 88–1200 DIPs) are implemented, plus horizontal inner
   scrolling via wheel/Shift+wheel; custom widths are session-only, keyed by the table's first
   line and reset on column-count changes or line shifts; drag handles are omitted while that
-  header cell is active; the horizontal scrollbar is MyGo's overlay bar; tall-table vertical
-  scrolling is capped at 10 estimated rows; multi-cell selection uses Shift+click or pointer
-  drag with Delete/Backspace clearing; an in-grid keyboard range-selection mode remains
-  deferred.
+  header cell is active; the horizontal scrollbar is MyGo's overlay bar. Cells render canonical
+  `<br>` breaks and soft-wrap from content, rows grow automatically, the table block is measured
+  from content, and the grid viewport is capped at 280 DIP (mixed single/multi-line rows scroll
+  by actual pixel height) unless the table is expanded; each table has a session-only
+  Expand/Collapse toggle (toolbar and context menu, keyed by first line like widths; resets on
+  line shifts/restart) that removes the vertical clamp, keeps horizontal inner scroll and
+  leaves vertical wheel to the document; row reorder maps pointer Y through rendered cell bounds. Multi-cell
+  selection uses Shift+click or pointer drag with TSV Copy/Cut/Paste (single-value fill and
+  automatic row/column extension, one undo) and Delete/Backspace clearing; an in-grid keyboard
+  range-selection mode remains deferred. Row/column moves preserve spacing, per-row outer pipes,
+  delimiter token spelling, task-list prefixes and positional line endings (ADR 0031); a short row
+  that needs a newly materialized inner slot uses standard single-space padding for that row
+  only; `finalizeRawTableRow` adds required leading/trailing pipes for empty edge cells and a
+  parser-trimmed safe space for trailing backslashes before structural pipes, so repaired rows
+  keep structure/values on reverse moves but not necessarily bytes. `InsertTableColumn` now
+  preserves raw rows/delimiter spelling when recoverable; `InsertTableRow`, `DeleteTableColumn`
+  and `SetTableColumnAlign` still generate canonical row/delimiter content syntax (prefix/outer-pipe
+  and line-ending style preserved). `tableSelectionValid`/`dropStaleTableSelection` make `Apply`
+  and all input routes drop stale selections and fall through to the document editor; copy/cut
+  without a UI context report `Copy failed: clipboard unavailable` without panic and keep state;
+  empty/newline-only paste keeps the live selection unchanged, and the context menu has exactly
+  one separator with hover and no trailing separator without hover. Remaining limits: non-canonical
+  `<br/>`/`<BR>`/`<br />` spellings and code-span `<br>` stay source text; inline math/images in
+  cells stay source; tab characters inside cell content make TSV ambiguous; empty/newline-only
+  clipboard paste is a no-op and a single empty value cannot be represented via clipboard text
+  (Delete/Cut clears); TSV copy is LF-normalized; no merged cells or structural delete of
+  selected rows/columns from the range selection; table selection/cell editing is unavailable in
+  Source Code Mode (entering clears the selection; exiting requires reselecting); EOF-without-
+  newline row/table deletion removes the preceding line ending cleanly; real-window/physical-
+  platform manual matrix not rerun.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
 - The outline is session-only and its rows are visually indented; task names can

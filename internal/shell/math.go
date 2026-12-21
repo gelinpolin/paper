@@ -29,7 +29,7 @@ const (
 	mathCacheEntries              = 128
 	mathDisplayPadY               = 10
 	mathPlaceholderHeight float32 = 72
-	mathInlineSize        float32 = 13
+	mathInlineSize        float32 = documentFontSize
 	mathDisplaySize       float32 = 20
 )
 
@@ -406,7 +406,7 @@ var (
 )
 
 // mathInlineBaseline is the surrounding editor text's baseline within a row
-// of rowH DIPs. The editor uses monospace 13 DIP text and the default 1.5
+// of rowH DIPs. The editor uses documentFontSize text and the default 1.5
 // line height; ui.Font.Metrics gives the same ascent/descent it uses.
 func mathInlineBaseline(rowH float32) float32 {
 	mathInlineOnce.Do(func() {

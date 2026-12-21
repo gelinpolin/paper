@@ -55,9 +55,13 @@ const (
 	tableMaxColumnWidth float32 = 1200
 )
 
-func tableBlockHeight(t markdown.Table) float32 {
+// tableBlockHeight returns the table block's initial height estimate: rows
+// at tableRowHeight plus the fixed toolbar. A collapsed tall table clamps to
+// the scrolling grid viewport; an expanded table keeps its full estimate and
+// lets the editor measure the real content height.
+func tableBlockHeight(t markdown.Table, expanded bool) float32 {
 	grid := float32(len(t.Rows) * tableRowHeight)
-	if grid > tableMaxGridHeight {
+	if !expanded && grid > tableMaxGridHeight {
 		grid = tableMaxGridHeight
 	}
 	return grid + tableToolbarHeight
@@ -73,12 +77,15 @@ var (
 	tableToolMuted = s.Of(tableTool, s.Opacity(0.4))
 	tableGrid      = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(6), s.Background(s.Palette.Background))
-	tableScrollBox = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical),
+	tableScrollBox = s.Of(s.Width(s.Fill), s.MaxHeight(tableMaxGridHeight), s.Direction(s.Vertical),
 		s.Overflow(s.ScrollBoth))
-	tableRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch),
+	// tableScrollBoxExpanded drops the vertical clamp so every row shows and
+	// the block grows with its content; a wide table still scrolls sideways.
+	tableScrollBoxExpanded = s.Of(s.Width(s.Fill), s.Direction(s.Vertical), s.Overflow(s.ScrollX))
+	tableRow               = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.MinHeight(tableRowHeight),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	tableHeaderRow = s.Of(tableRow, s.Background(s.Palette.Surface))
-	tableCellStyle = s.Of(s.MinWidth(0), s.Padding(5, 9), s.FontSize(13),
+	tableCellStyle = s.Of(s.MinWidth(0), s.Padding(5, 9), s.FontSize(documentFontSize),
 		s.Align(s.Center), s.Justify(s.Start))
 	tableHeaderCellStyle = s.Of(tableCellStyle, s.Position(s.Relative), s.PaddingLeft(18))
 	tableGutter          = s.Of(s.Width(tableGutterWidth), s.Height(s.Fill), s.AlignSelf(s.Stretch))
@@ -95,13 +102,16 @@ var (
 )
 
 // drawTable draws one table block. Inactive cells show their inline Markdown
-// rendered; the active cell holds a one-line input editing its source, so
-// clicking a cell never turns the whole table back into source. Columns use
-// derived widths so a narrow window scrolls inside the block and the header's
-// drag handles reorder rows/columns or resize columns without rewriting the
-// source for a resize.
+// rendered, wrapping and honouring canonical <br> breaks; the active cell is
+// an embedded projected editor, so clicking a cell never turns the whole table
+// back into source. Rows grow with their tallest cell and the table block is
+// measured from its content (up to tableMaxGridHeight, then the grid scrolls).
+// Columns use derived widths so a narrow window scrolls inside the block and
+// the header's drag handles reorder rows/columns or resize columns without
+// rewriting the source for a resize.
 func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *tableCursor, seq uint64) {
 	layout := a.tableLayoutFor(t)
+	expanded := a.tableExpandedAt(t.First)
 	gridWidth := func() float32 {
 		a.tableLayoutEpoch.Get()
 		return tableContentWidth(layout.widths)
@@ -113,8 +123,8 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 		}
 		return layout.widths[col]
 	}
-	e.Style(s.Height(tableBlockHeight(t))).Children(func() {
-		ui.Column().Style(s.Of(tableWrap, s.Height(s.Fill))).Children(func() {
+	e.Children(func() {
+		ui.Column().Style(tableWrap).Children(func() {
 			a.drawTableToolbar(t, index, active)
 			drawGrid := func() {
 				ui.Column().Style(s.Of(tableGrid, s.Width(gridWidth))).Role(ui.RoleTable).Label("Table").Children(func() {
@@ -148,12 +158,11 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 									a.drawTableCellInput(style, cur)
 									continue
 								}
-								display := ""
 								var spans []ui.Span
 								if cl, ok := t.Cell(row, col); ok {
-									display = cellDisplay(a.parsed, a.doc.Src(), cl)
 									spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
 								}
+								display := spansDisplayText(spans)
 								role := ui.RoleCell
 								if headerCell {
 									role = ui.RoleColumnHeader
@@ -182,11 +191,11 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 										a.drawTableColumnGrip(index, col)
 									}
 									if len(spans) == 0 {
-										ui.Text(display).Style(s.FontSize(13), s.SingleLine(true))
+										ui.Text(display).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
 									} else {
 										ui.RichText(func() {
 											ui.Spans(spans)
-										}).Style(s.FontSize(13), s.SingleLine(true))
+										}).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
 									}
 									if headerCell {
 										a.drawTableColumnResize(index, col)
@@ -202,7 +211,11 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 				})
 			}
 			scroll := a.tableScrollFor(t.First)
-			ui.Box().TrackScroll(scroll).Role(ui.RoleScroll).Style(tableScrollBox).Children(drawGrid)
+			scrollStyle := tableScrollBox
+			if expanded {
+				scrollStyle = tableScrollBoxExpanded
+			}
+			ui.Box().TrackScroll(scroll).Role(ui.RoleScroll).Style(scrollStyle).Children(drawGrid)
 		})
 	})
 }
@@ -241,7 +254,7 @@ type tableDragState struct {
 // less the text origin, the scrollbar track (10 DIPs unless hidden) and the
 // 4 DIP trailing inset of the editor's textWidth.
 func (a *App) editorContentWidth() float32 {
-	w := a.editor.Size().Get().Width
+	w := a.editor.Size().Peek().Width
 	if w <= 0 {
 		return 0
 	}
@@ -319,6 +332,11 @@ func tableContentWidth(widths []float32) float32 {
 func (a *App) bumpTableLayout() {
 	if a.tableLayoutEpoch != nil {
 		a.tableLayoutEpoch.Set(a.tableLayoutEpoch.Peek() + 1)
+	}
+	if a.mounted {
+		// Wrapped cell heights change with the widths; let the editor measure
+		// the block's new content height and move the lines below it.
+		a.editor.Relayout()
 	}
 }
 
@@ -401,14 +419,17 @@ func (a *App) tableDragPointer(ev ui.PointerEvent, kind tableDragKind, tableInde
 			return
 		}
 		t := a.parsed.Tables()[tableIndex]
-		dx, dy := ev.Window.X-d.start.X, ev.Window.Y-d.start.Y
+		dx := ev.Window.X - d.start.X
 		switch d.kind {
 		case tableDragRow:
 			if len(t.Rows) <= 2 {
 				return
 			}
-			off := int(math.Round(float64(dy / tableRowHeight)))
-			d.target = min(max(d.from+off, 1), len(t.Rows)-1)
+			target, ok := a.tableRowAtY(tableIndex, ev.Window.Y)
+			if !ok {
+				return
+			}
+			d.target = min(max(target, 1), len(t.Rows)-1)
 		case tableDragColumn:
 			if d.layout == nil || len(d.layout.widths) <= 1 {
 				return
@@ -456,6 +477,45 @@ func (a *App) tableDragPointer(ev ui.PointerEvent, kind tableDragKind, tableInde
 			a.bumpTableLayout()
 		}
 	}
+}
+
+// tableRowAtY maps a window Y to the body row whose rendered box holds it,
+// using the laid-out cell bounds so rows of different heights reorder
+// predictably. A point above the body rows resolves to the first body row and
+// one below them to the last.
+func (a *App) tableRowAtY(tableIndex int, y float32) (int, bool) {
+	type span struct{ top, bottom float32 }
+	bounds := make(map[int]span)
+	for cur, el := range a.tableCells {
+		if cur.table != tableIndex || cur.row < 1 || !el.Valid() {
+			continue
+		}
+		r := el.Bounds()
+		if s, ok := bounds[cur.row]; ok {
+			s.top, s.bottom = min(s.top, r.Y), max(s.bottom, r.Y+r.H)
+			bounds[cur.row] = s
+		} else {
+			bounds[cur.row] = span{r.Y, r.Y + r.H}
+		}
+	}
+	if len(bounds) == 0 {
+		return 0, false
+	}
+	bestRow, bestDist := 0, float32(math.MaxFloat32)
+	for row, s := range bounds {
+		if y >= s.top && y < s.bottom {
+			return row, true
+		}
+		center := (s.top + s.bottom) / 2
+		dist := y - center
+		if dist < 0 {
+			dist = -dist
+		}
+		if dist < bestDist || (dist == bestDist && row < bestRow) {
+			bestRow, bestDist = row, dist
+		}
+	}
+	return bestRow, bestRow > 0
 }
 
 // tableColumnDropIndex maps the dragged column's centre, shifted by dx, to
@@ -532,14 +592,6 @@ func (a *App) applyTableDragMove(d tableDragState) {
 	if a.mounted {
 		a.editor.Focus()
 	}
-}
-
-// cellDisplay shows an inactive cell as the preview renders it: inline
-// Markdown markers hidden, entities decoded, and the cell's escaped pipe
-// shown as the pipe it stands for.
-func cellDisplay(doc *markdown.Doc, src string, cell markdown.Cell) string {
-	text := editing.RenderedText(doc, src, cell.Start, cell.End)
-	return strings.ReplaceAll(text, `\|`, "|")
 }
 
 func cellAlign(t markdown.Table, col int) s.Attr {
@@ -806,6 +858,11 @@ func (a *App) syncCellEditor(st *editor.State) {
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
+	if a.mounted {
+		// The active cell's wrapped or broken lines change its row height;
+		// remeasure the block so the document below it moves with the grid.
+		a.editor.Relayout()
+	}
 }
 
 // cellRunStyle is the style of an inline run in a rendered (inactive) cell,
@@ -832,43 +889,64 @@ func cellRunStyle(style projection.Style) s.Attr {
 }
 
 // cellSpans renders a cell's inline Markdown as styled spans for the grid.
-// The source stays authoritative; projection replacements hide markers and
-// resolve entities, and runs style bold, italic and code content.
+// Canonical <br> breaks outside code spans become line breaks; the source
+// stays authoritative, projection replacements hide markers and resolve
+// entities, and runs style bold, italic, strikethrough, underline and code.
 func cellSpans(text string) []ui.Span {
 	return cellSpansWithDefs(text, "")
 }
 
 func cellSpansWithDefs(text, defs string) []ui.Span {
-	rs, lines, scripts := cellProjectionWithDefs(text, defs, nil)
-	var runs []projection.Run
-	if len(lines) > 0 {
-		runs = lines[0]
+	local := decodeCellText(text)
+	rs, lines, scripts := cellProjectionWithDefs(local, defs, nil)
+	starts := cellLineStarts(local)
+	var spans []ui.Span
+	for i, runs := range lines {
+		if i >= len(starts) {
+			break
+		}
+		if i > 0 {
+			spans = append(spans, ui.Span{Text: "\n"})
+		}
+		spans = appendCellLineSpans(spans, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts)
+	}
+	return spans
+}
+
+// appendCellLineSpans appends the styled spans of one local cell line,
+// clamped to [lineStart, lineEnd) so a replacement never bleeds across a
+// <br> line break. Runs are relative to the line's first byte.
+func appendCellLineSpans(dst []ui.Span, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script) []ui.Span {
+	if lineEnd <= lineStart {
+		return dst
 	}
 	styleAt := func(pos int) s.Attr {
+		rel := pos - lineStart
 		for _, run := range runs {
-			if run.Start <= pos && pos < run.End {
+			if run.Start <= rel && rel < run.End {
 				return cellRunStyle(run.Style)
 			}
 		}
 		return s.Attr{}
 	}
-	var spans []ui.Span
 	add := func(text string, style s.Attr) {
 		if text != "" {
-			spans = append(spans, ui.Span{Text: text, Style: style})
+			dst = append(dst, ui.Span{Text: text, Style: style})
 		}
 	}
-	emitPlain := func(start, end int) {
-		for start < end {
-			next, style := end, projection.Style(0)
+	emitPlain := func(from, to int) {
+		for from < to {
+			rel := from - lineStart
+			limit := to - lineStart
+			next, style := limit, projection.Style(0)
 			for _, run := range runs {
-				if run.End <= start {
+				if run.End <= rel {
 					continue
 				}
-				if run.Start >= end {
+				if run.Start >= limit {
 					break
 				}
-				if run.Start > start {
+				if run.Start > rel {
 					next = min(next, run.Start)
 					break
 				}
@@ -876,39 +954,58 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 				next = min(next, run.End)
 				break
 			}
-			if next <= start {
-				next = end
+			if next <= rel {
+				next = limit
 			}
-			add(text[start:next], cellRunStyle(style))
-			start = next
+			at := min(lineStart+next, to)
+			add(text[from:at], cellRunStyle(style))
+			from = at
 		}
 	}
-	at := 0
+	at := lineStart
 	for _, r := range rs {
-		if r.Start < at || r.Start > len(text) {
+		if r.End <= lineStart || r.Start >= lineEnd {
 			continue
 		}
-		end := min(max(r.End, r.Start), len(text))
-		if r.Start > at {
-			emitPlain(at, r.Start)
+		start := max(r.Start, lineStart)
+		end := min(max(r.End, start), lineEnd)
+		if start < at {
+			continue
+		}
+		if start > at {
+			emitPlain(at, start)
 		}
 		if r.Text != "" {
-			st := styleAt(r.Start)
-			if idx := scriptAt(scripts, r.Start, end); idx >= 0 {
+			st := styleAt(start)
+			if idx := scriptAt(scripts, r.Start, r.End); idx >= 0 {
+				size := documentFontSize * scriptSizeScale
 				if scripts[idx].Super {
-					st = s.Of(st, s.FontSize(10), s.BaselineShift(3.5))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSuperShift))
 				} else {
-					st = s.Of(st, s.FontSize(10), s.BaselineShift(-2.5))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSubShift))
 				}
 			}
 			add(r.Text, st)
 		}
 		at = max(at, end)
+		if at >= lineEnd {
+			break
+		}
 	}
-	if at < len(text) {
-		emitPlain(at, len(text))
+	if at < lineEnd {
+		emitPlain(at, lineEnd)
 	}
-	return spans
+	return dst
+}
+
+// spansDisplayText is the plain text the spans show, including the line
+// breaks from canonical <br> tags, for cell labels and accessible names.
+func spansDisplayText(spans []ui.Span) string {
+	var b strings.Builder
+	for _, sp := range spans {
+		b.WriteString(sp.Text)
+	}
+	return b.String()
 }
 
 // drawTableToolbar shows the table's commands above its header: the ones
@@ -934,6 +1031,15 @@ func (a *App) drawTableToolbar(t markdown.Table, index int, active *tableCursor)
 		tableToolButton(ui.Box(), "Delete column", "Delete column", canDeleteCol, func() {
 			a.tableOp(target, opDeleteColumn)
 		})
+		if a.tableExpandedAt(t.First) {
+			tableToolButton(ui.Box(), "Collapse table", "Collapse", true, func() {
+				a.toggleTableExpanded(t.First)
+			})
+		} else {
+			tableToolButton(ui.Box(), "Expand table", "Expand", true, func() {
+				a.toggleTableExpanded(t.First)
+			})
+		}
 	})
 }
 
@@ -1057,6 +1163,182 @@ func (a *App) pasteCell() bool {
 	text = strings.ReplaceAll(text, "\r", "\n")
 	a.cellState.Insert(text)
 	a.syncCellEditor(a.cellState)
+	return true
+}
+
+// parseTableClipboard reads TSV (or any tab-separated lines) into rows
+// without padding short rows. A missing trailing element means the clipboard
+// did not provide that cell, while an explicit empty field is "". Line endings
+// are normalized to LF and exactly one trailing newline is dropped, as a
+// copied table adds; empty or newline-only text returns nil.
+func parseTableClipboard(text string) [][]string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.TrimSuffix(text, "\n")
+	if text == "" {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	rows := make([][]string, len(lines))
+	for i, line := range lines {
+		rows[i] = strings.Split(line, "\t")
+	}
+	return rows
+}
+
+// tableSelectionTSV returns the selected cell rectangle as tab-separated
+// rows, using the parser's trimmed source text for each cell. It is the
+// same spelling a whole-table rendered copy uses, so pasting it back keeps
+// inline Markdown, <br> breaks and escaped pipes intact.
+func (a *App) tableSelectionTSV() (string, bool) {
+	if !a.tableSelectionValid() {
+		return "", false
+	}
+	s := a.tableSel
+	t := a.parsed.Tables()[s.table]
+	r0, c0, r1, c1 := s.bounds()
+	r0, c0 = max(r0, 0), max(c0, 0)
+	r1, c1 = min(r1, len(t.Rows)-1), min(c1, t.Columns()-1)
+	if r0 > r1 || c0 > c1 {
+		return "", false
+	}
+	rows := make([]string, 0, r1-r0+1)
+	for r := r0; r <= r1; r++ {
+		cells := make([]string, 0, c1-c0+1)
+		for c := c0; c <= c1; c++ {
+			cell := ""
+			if r < len(t.Rows) && c < len(t.Rows[r]) {
+				cell = t.Rows[r][c]
+			}
+			cells = append(cells, cell)
+		}
+		rows = append(rows, strings.Join(cells, "\t"))
+	}
+	return strings.Join(rows, "\n"), true
+}
+
+// tableSelectionValid reports whether tableSel is a live selection for the
+// current source version and an existing parsed table, while no cell is
+// active.
+func (a *App) tableSelectionValid() bool {
+	s := a.tableSel
+	if a.sourceMode || s == nil || a.cell != nil || s.version != a.doc.Version() {
+		return false
+	}
+	if a.parsed == nil || s.table < 0 || s.table >= len(a.parsed.Tables()) {
+		return false
+	}
+	return true
+}
+
+// dropStaleTableSelection clears a table selection that no longer names a
+// table at the current source version, refreshing the view so no stale
+// highlight remains. It reports whether a stale selection was dropped.
+func (a *App) dropStaleTableSelection() bool {
+	if a.tableSel == nil || a.tableSelectionValid() {
+		return false
+	}
+	a.tableSel = nil
+	a.Apply()
+	return true
+}
+
+// copyTableSelectionText writes the selected rectangle to the clipboard and
+// reports whether it copied. Without a UI context it sets a visible failure
+// status and leaves the clipboard and selection alone.
+func (a *App) copyTableSelectionText() bool {
+	if a.ctx == nil {
+		a.status.Set("Copy failed: clipboard unavailable")
+		return false
+	}
+	text, ok := a.tableSelectionTSV()
+	if !ok {
+		a.status.Set("Copy failed")
+		return false
+	}
+	a.ctx.Clipboard().SetText(text)
+	a.status.Set("Copied")
+	return true
+}
+
+// copyTableSelection puts the selected cell rectangle on the clipboard as
+// TSV. It reports whether a live table selection handled the copy; a visible
+// clipboard failure is still consumed so the hidden document editor never
+// copies instead.
+func (a *App) copyTableSelection() bool {
+	if !a.tableSelectionValid() {
+		a.dropStaleTableSelection()
+		return false
+	}
+	a.copyTableSelectionText()
+	return true
+}
+
+// cutTableSelection copies the selected cell rectangle and clears it as one
+// undo step. A copy failure leaves the selection and source intact; a live
+// table selection is still handled so the cut never falls through.
+func (a *App) cutTableSelection() bool {
+	if !a.tableSelectionValid() {
+		a.dropStaleTableSelection()
+		return false
+	}
+	if !a.copyTableSelectionText() {
+		return true
+	}
+	return a.clearTableSelection()
+}
+
+// pasteTableSelection pastes TSV cells at the top-left of the selected cell
+// rectangle as one source transaction and one undo step. A single clipboard
+// value fills every selected cell; a larger grid extends the table with new
+// rows and columns. It reports whether a live table selection handled the
+// paste; a stale selection is dropped and left to the normal paste path.
+func (a *App) pasteTableSelection() bool {
+	if a.tableSel == nil || a.cell != nil {
+		return false
+	}
+	if !a.tableSelectionValid() {
+		a.dropStaleTableSelection()
+		return false
+	}
+	s := a.tableSel
+	if a.ctx == nil {
+		a.status.Set("Paste failed: clipboard unavailable")
+		return true
+	}
+	rows := parseTableClipboard(a.ctx.Clipboard().Text())
+	if len(rows) == 0 {
+		return true
+	}
+	r0, c0, r1, c1 := s.bounds()
+	if len(rows) == 1 && len(rows[0]) == 1 && (r1 > r0 || c1 > c0) {
+		val := rows[0][0]
+		rows = make([][]string, r1-r0+1)
+		for i := range rows {
+			rows[i] = make([]string, c1-c0+1)
+			for j := range rows[i] {
+				rows[i][j] = val
+			}
+		}
+	}
+	t := a.parsed.Tables()[s.table]
+	edits, ok := editing.PasteTableCells(a.parsed, t, r0, c0, rows)
+	a.tableSel = nil
+	if !ok || len(edits) == 0 {
+		a.Apply()
+		return true
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
+	a.doc.Buffer().Transact(func() {
+		for _, e := range edits {
+			a.doc.Replace(e.Start, e.End, e.Text)
+		}
+	})
+	a.reparseDerived()
+	a.Apply()
+	if a.mounted {
+		a.editor.Focus()
+	}
 	return true
 }
 
@@ -1245,6 +1527,12 @@ func (a *App) cellContextMenu(m *ui.Menu) {
 // menu. The app replaces the editor root's menu so the active-cell case above
 // can take over; the normal items keep acting on the document editor.
 func (a *App) mainEditorContextMenu(m *ui.Menu) {
+	if a.tableSelectionValid() {
+		m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).OnClick(func() { a.cutTableSelection() })
+		m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyTableSelection() })
+		m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteTableSelection() })
+		return
+	}
 	st := a.st
 	has := false
 	for _, sel := range st.Selections() {
@@ -1376,7 +1664,7 @@ func (a *App) activateCursor(cur tableCursor) {
 	seq := a.cellSeq + 1
 	st := &editor.State{
 		Buffer:       editor.NewBuffer(local),
-		Font:         editor.Font{Family: "system-ui", Size: 13},
+		Font:         editor.Font{Family: "system-ui", Size: documentFontSize},
 		SoftWrap:     true,
 		LineNumbers:  editor.LineNumbersOff,
 		FitContent:   true,
@@ -1967,9 +2255,44 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 		add("Right", markdown.AlignRight, opAlignRight)
 	})
 	m.Separator()
+	if a.tableExpandedAt(t.First) {
+		m.Item("Collapse table").OnClick(func() {
+			a.toggleTableExpanded(t.First)
+		})
+	} else {
+		m.Item("Expand table").OnClick(func() {
+			a.toggleTableExpanded(t.First)
+		})
+	}
+	m.Separator()
 	m.Item("Delete table").OnClick(func() {
 		a.tableOp(cur, opDeleteTable)
 	})
+}
+
+// tableExpandedAt reports whether the table starting at line is fully expanded.
+func (a *App) tableExpandedAt(line int) bool {
+	return a.tableExpanded[line]
+}
+
+// toggleTableExpanded switches one table between the clamped scrolling grid
+// and fully expanded height. It resets the inner vertical scroll offset, then
+// rebuilds the blocks and asks the editor to remeasure the changed block height;
+// the document source is untouched.
+func (a *App) toggleTableExpanded(line int) {
+	if a.tableExpanded == nil {
+		a.tableExpanded = make(map[int]bool)
+	}
+	if a.tableExpanded[line] {
+		delete(a.tableExpanded, line)
+	} else {
+		a.tableExpanded[line] = true
+	}
+	if scroll := a.tableScroll[line]; scroll != nil {
+		scroll.ScrollTo(scroll.X(), 0)
+	}
+	a.Apply()
+	a.bumpTableLayout()
 }
 
 // tableScrollFor returns the persistent scroll state for the table starting at
@@ -2003,6 +2326,12 @@ func (a *App) tableScrollWheel(dx, dy float32, shift bool) bool {
 		return false
 	}
 	t := tables[a.hoverCell.table]
+	expanded := a.tableExpandedAt(t.First)
+	if expanded && dx == 0 {
+		// An expanded table has no inner vertical scroll: the wheel scrolls
+		// the document, while horizontal/shift-wheel still pans the grid.
+		return false
+	}
 	scroll := a.tableScrollFor(t.First)
 	x, y := scroll.X(), scroll.Y()
 	moved := false
@@ -2018,7 +2347,7 @@ func (a *App) tableScrollWheel(dx, dy float32, shift bool) bool {
 			x, moved = nx, true
 		}
 	}
-	if dy != 0 && scroll.MaxY() > 0 {
+	if !expanded && dy != 0 && scroll.MaxY() > 0 {
 		ny := y + dy
 		if ny < 0 {
 			ny = 0
@@ -2120,26 +2449,33 @@ func (a *App) cellInSelection(table, row, col int) bool {
 	return row >= r0 && row <= r1 && col >= c0 && col <= c1
 }
 
-// clearTableSelection empties every cell of the current selection as one undo
-// step, keeping the table's structure (pipes, header and delimiter) valid.
+// clearTableSelection empties every non-empty cell of the current selection
+// as one undo step, keeping the table's structure (pipes, header and
+// delimiter) valid. It reports whether a table selection existed and was
+// handled: a stale or source-less selection is still cleared and consumed
+// without changing the source.
 func (a *App) clearTableSelection() bool {
 	s := a.tableSel
-	if s == nil || s.version != a.doc.Version() {
-		a.tableSel = nil
+	if s == nil {
 		return false
+	}
+	if s.version != a.doc.Version() {
+		a.tableSel = nil
+		a.Apply()
+		return true
 	}
 	if a.parsed == nil || s.table < 0 || s.table >= len(a.parsed.Tables()) {
 		a.tableSel = nil
 		a.Apply()
-		return false
+		return true
 	}
 	t := a.parsed.Tables()[s.table]
 	r0, c0, r1, c1 := s.bounds()
 	edits, ok := editing.ClearTableCells(a.parsed, t, r0, c0, r1, c1)
 	a.tableSel = nil
-	if !ok {
+	if !ok || len(edits) == 0 {
 		a.Apply()
-		return false
+		return true
 	}
 	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
 	a.doc.Buffer().Transact(func() {

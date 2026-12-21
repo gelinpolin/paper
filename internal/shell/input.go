@@ -90,9 +90,26 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			}
 		}
 	case editor.InputCommand:
-		// The edit menu's Copy, as opposed to the Cmd+C key.
-		if ev.Text == "copy" {
+		// The edit menu's Copy/Cut/Paste/Delete, as opposed to the Cmd
+		// shortcuts. A stale selection is dropped first so the command acts
+		// on the document; a live table selection consumes it instead.
+		a.dropStaleTableSelection()
+		switch ev.Text {
+		case "copy":
 			return a.copySelection(true)
+		case "cut":
+			if a.tableSelectionValid() {
+				return a.cutTableSelection()
+			}
+		case "delete":
+			if a.tableSelectionValid() {
+				a.clearTableSelection()
+				return true
+			}
+		case "paste", "pasteAndMatchStyle":
+			if a.tableSelectionValid() {
+				return a.pasteTableSelection()
+			}
 		}
 		return false
 	case editor.InputScroll:
@@ -114,22 +131,27 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 	case editor.InputPointerDown:
 		// A press in the document outside a rendered table cell clears a
 		// table selection; cell presses are handled by the cell itself.
-		if a.tableSel != nil && a.cell == nil {
+		a.dropStaleTableSelection()
+		if a.tableSelectionValid() {
 			a.tableSel = nil
 			a.Apply()
 		}
 		return a.clickLink(ev)
 	case editor.InputKeyDown:
-		if a.tableSel != nil && a.cell == nil && ev.Mods == 0 {
-			switch ev.Key {
-			case ui.KeyBackspace, ui.KeyDelete:
-				if a.clearTableSelection() {
-					return true
-				}
-			case ui.KeyEscape:
+		a.dropStaleTableSelection()
+		if a.tableSelectionValid() {
+			switch {
+			case ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete):
+				a.clearTableSelection()
+				return true
+			case ev.Mods == 0 && ev.Key == ui.KeyEscape:
 				a.tableSel = nil
 				a.Apply()
 				return true
+			case ev.Mods == ui.Cmd && ev.Key == ui.KeyX:
+				return a.cutTableSelection()
+			case ev.Mods == ui.Cmd && ev.Key == ui.KeyV:
+				return a.pasteTableSelection()
 			}
 		}
 		switch ev.Key {
@@ -278,6 +300,10 @@ func (a *App) linkAtPoint(x, y float32) (string, bool) {
 // selection; otherwise it is the source bytes. It reports whether it copied:
 // an empty selection is left to the editor, which copies whole lines.
 func (a *App) copySelection(filtered bool) bool {
+	a.dropStaleTableSelection()
+	if a.tableSelectionValid() {
+		return a.copyTableSelection()
+	}
 	sel := a.st.Selection()
 	start, end := sel.Start(), sel.End()
 	if start >= end {
@@ -285,7 +311,7 @@ func (a *App) copySelection(filtered bool) bool {
 	}
 	src := a.doc.Src()
 	text := src[start:end]
-	if filtered && a.parsed != nil {
+	if filtered && !a.sourceMode && a.parsed != nil {
 		text = editing.RenderedText(a.parsed, src, start, end)
 	}
 	ui.Current().WriteClipboard(text)

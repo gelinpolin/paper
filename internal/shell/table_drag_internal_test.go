@@ -34,6 +34,29 @@ func roleCenter(t *testing.T, tr *ui.Tester, role ui.AccessRole, label string) u
 
 // Dragging a body row's gutter handle reorders whole source rows as one undo
 // step, keeping the header and delimiter fixed.
+// Dragging a column in a padded, mixed-pipe table preserves every space and
+// pipe byte outside the moved cell contents.
+func TestTableColumnDragPreservesPaddedSpacing(t *testing.T) {
+	const src = "|  名称  | 说明    |\n| :---: | :--- |\n|  1  | 两个 字 |\n1 | 2\n\nend\n"
+	a, tr := tableDragApp(t, src, 900, 700)
+	layout := a.tableLayoutFor(a.parsed.Tables()[0])
+	w0 := layout.widths[0]
+	from := roleCenter(t, tr, ui.RoleButton, "Move column 1")
+	tr.Drag(from, ui.Point{X: from.X + w0*1.1, Y: from.Y})
+	tr.Frame()
+	tr.Frame()
+	want := "|  说明  | 名称    |\n| :--- | :---: |\n|  两个 字  | 1 |\n2 | 1\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("padded column drag:\ngot  %q\nwant %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo padded column drag restored %q, want %q", got, src)
+	}
+}
+
 func TestTableRowDragReorderAndUndo(t *testing.T) {
 	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nend\n"
 	a, tr := tableDragApp(t, src, 900, 700)
@@ -69,6 +92,39 @@ func TestTableRowDragReorderAndUndo(t *testing.T) {
 	}
 	if a.cell != nil {
 		t.Fatalf("row drag left a cell active: %+v", a.cell)
+	}
+}
+
+// Row reorder drags resolve the target from the rendered variable-height
+// rows instead of assuming a fixed row height.
+func TestTableRowDragUsesRenderedRowHeights(t *testing.T) {
+	const src = "| a | b |\n| --- | --- |\n| 1 | short |\n| 2<br>line | tall |\n| 3 | c |\n\nend\n"
+	a, tr := tableDragApp(t, src, 900, 700)
+	one, ok := tr.Find("1")
+	if !ok {
+		t.Fatal("row 2 cell not found")
+	}
+	info, ok := tr.AccessByRole(ui.RoleButton, "Move row 3")
+	if !ok {
+		t.Fatalf("row 3 handle missing: %v", tr.Texts())
+	}
+	if info.Bounds.H <= one.H {
+		t.Fatalf("tall row handle height %v, want above single-row height %v", info.Bounds.H, one.H)
+	}
+	from := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	to := ui.Point{X: from.X, Y: one.Y + one.H/2}
+	tr.Drag(from, to)
+	tr.Frame()
+	tr.Frame()
+	want := "| a | b |\n| --- | --- |\n| 2<br>line | tall |\n| 1 | short |\n| 3 | c |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("variable-height row drag:\ngot  %q\nwant %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo row drag restored %q, want %q", got, src)
 	}
 }
 

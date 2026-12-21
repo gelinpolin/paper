@@ -60,6 +60,14 @@ const (
 	outlineWidth = 220
 	// outlineIndentStep is how much deeper each heading level starts.
 	outlineIndentStep = 12
+	// documentFontSize is the default body text size in DIPs shared by the
+	// editor, table cells, inline math and scripts; headings scale from it.
+	documentFontSize float32 = 16
+	// scriptSizeScale and the two shifts proportion <sup>/<sub> text to the
+	// body font.
+	scriptSizeScale  float32 = 0.72
+	scriptSuperShift float32 = 0.30
+	scriptSubShift   float32 = -0.18
 )
 
 // App is one document in one window.
@@ -177,6 +185,10 @@ type App struct {
 	// frames, keyed by the table's first line; it tracks both vertical
 	// (tall tables) and horizontal (wide tables) scrolling.
 	tableScroll map[int]*ui.ScrollState
+	// tableExpanded records tables the user fully expanded, keyed by the
+	// table's first line. Like scroll offsets and column widths it is
+	// session-only derived UI state; the Markdown source never changes.
+	tableExpanded map[int]bool
 	// tableWidths holds each table's derived column layout by first line.
 	// Custom widths are UI state only; the Markdown table has no width
 	// syntax and its bytes never change when a column is resized.
@@ -202,8 +214,11 @@ type App struct {
 // New returns an app editing doc, revealing syntax a construct at a time.
 func New(doc *document.Document) *App {
 	a := &App{
-		doc:                doc,
-		st:                 &editor.State{Buffer: doc.Buffer(), SoftWrap: true, LineNumbers: editor.LineNumbersOff, Theme: editorTheme()},
+		doc: doc,
+		st: &editor.State{
+			Buffer: doc.Buffer(), Font: editor.Font{Size: documentFontSize},
+			SoftWrap: true, LineNumbers: editor.LineNumbersOff, Theme: editorTheme(),
+		},
 		mode:               projection.RevealSpan,
 		status:             ui.NewSignal(""),
 		revision:           ui.NewSignal[uint64](0),
@@ -221,6 +236,7 @@ func New(doc *document.Document) *App {
 		diagramFullOpen:    ui.NewSignal(false),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
+		tableExpanded:      make(map[int]bool),
 		tableWidths:        make(map[int]*tableColumnLayout),
 		tableLayoutEpoch:   ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
@@ -447,6 +463,11 @@ func (a *App) Mount() {
 	// height until those arrive.
 	themeKey := a.diagramThemeSignature()
 	ui.Effect(func() {
+		if a.ctx != nil {
+			// Follow window theme and font changes; the signature read below
+			// itself is untracked so Apply can use it outside bindings.
+			_ = a.ctx.Theme()
+		}
 		key := a.diagramThemeSignature()
 		if key == themeKey {
 			return
@@ -463,7 +484,7 @@ func (a *App) Mount() {
 	// resize and zoom change without touching the source. The editor's size
 	// reader updates after a frame has laid out, so the Apply below clamps
 	// with the new height, not the one before the resize.
-	editorHeight := a.editor.Size().Get().Height
+	editorHeight := a.editor.Size().Peek().Height
 	ui.Effect(func() {
 		height := a.editor.Size().Get().Height
 		if height == editorHeight {
@@ -481,7 +502,7 @@ func (a *App) Mount() {
 			return struct{}{}
 		})
 	})
-	editorWidth := a.editor.Size().Get().Width
+	editorWidth := a.editor.Size().Peek().Width
 	ui.Effect(func() {
 		width := a.editor.Size().Get().Width
 		if width == editorWidth {
@@ -687,6 +708,9 @@ func (a *App) Apply() {
 	// pointer was last over: a context menu must not act on a stale table.
 	a.hoverCellSet = false
 	doc := a.ensureParsed()
+	if a.tableSel != nil && !a.tableSelectionValid() {
+		a.tableSel = nil
+	}
 	if a.sourceMode {
 		// Source Code Mode: no markers hidden, no blocks, no faces or syntax
 		// colours. The parsed outline and definitions stay current so leaving
@@ -860,7 +884,7 @@ func (a *App) Apply() {
 		seq := a.cellSeq
 		blocks = append(blocks, editor.Block{
 			Line:        table.First,
-			Height:      tableBlockHeight(table),
+			Height:      tableBlockHeight(table, a.tableExpandedAt(table.First)),
 			Label:       "Table",
 			Interactive: true,
 			Content: func(e ui.Element, _ editor.Block) {
@@ -1297,6 +1321,9 @@ func (a *App) OutdentBlock() {
 // Mode (Ctrl/Cmd+/); it never edits the source.
 func (a *App) ToggleSourceMode() {
 	a.sourceMode = !a.sourceMode
+	// A rendered-grid table selection has no meaning in Source Code Mode, and
+	// entering or leaving the mode must not revive a hidden one.
+	a.tableSel = nil
 	if a.cell != nil {
 		a.endCell(false)
 	} else {
@@ -1323,6 +1350,10 @@ func (a *App) JumpToSelection() {
 func (a *App) PastePlain() {
 	if a.cell != nil {
 		a.pasteCell()
+		return
+	}
+	a.dropStaleTableSelection()
+	if a.tableSel != nil && a.cell == nil && a.pasteTableSelection() {
 		return
 	}
 	a.st.Run(editor.Paste)
@@ -1522,27 +1553,20 @@ func (a *App) toggleTask(start int) {
 	buf.Edit(editor.Edit{Start: start + 1, End: start + 2, Text: text})
 }
 
-// headingSize is the size of a heading's line, by level. The editor's own font
-// is 13 DIPs, so a first-level heading is a little over twice that.
-
 // scriptReplacement draws a simple <sup>/<sub> span as smaller text shifted
 // above or below the baseline. Its width is measured with the same theme font
 // and a reduced size so surrounding text stays aligned; the source bytes stay
 // hidden and revealed by the projection as before.
 func (a *App) scriptReplacement(sc projection.Script) editor.Replacement {
-	size := float32(14)
+	size := documentFontSize
 	family := ""
 	if a.ctx != nil {
-		th := a.ctx.Theme()
-		if th.FontSize > 0 {
-			size = th.FontSize
-		}
-		family = th.Font
+		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
 	}
-	small := size * 0.72
-	shift := size * 0.30
+	small := size * scriptSizeScale
+	shift := size * scriptSuperShift
 	if !sc.Super {
-		shift = -size * 0.18
+		shift = size * scriptSubShift
 	}
 	width := scriptTextWidth(sc.Text, family, small)
 	text := sc.Text
@@ -1576,20 +1600,22 @@ func scriptTextWidth(text, family string, size float32) float32 {
 	return w
 }
 
+// headingSize is the size of a heading's line, by level, scaled above the
+// document body font.
 func headingSize(level int) float32 {
 	switch level {
 	case 1:
-		return 28
+		return 32
 	case 2:
-		return 24
+		return 28
 	case 3:
-		return 21
+		return 24
 	case 4:
-		return 18
+		return 21
 	case 5:
-		return 16
+		return 18
 	default:
-		return 14
+		return documentFontSize
 	}
 }
 

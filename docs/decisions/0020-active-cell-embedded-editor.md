@@ -125,3 +125,9 @@ existing authoritative buffer.
   modifier keys, Cmd+B, stale hover, outline focus, paste, boundaries) and the gated screenshot
   `docs/images/table-interaction.png` (now shows an active cell with bold and code rendered).
 - `internal/editing`/`projection`/`markdown` table tests remain unchanged and passing.
+
+## Amendment (2026-12-21)
+
+The active cell's `system-ui` font size is now the shared `documentFontSize` 16 DIP (was
+13 DIP), matching the inactive table cells and the main editor, which both use 16 DIP body
+text.

@@ -202,7 +202,7 @@ MyGo 编辑器布局/绘制；源缓冲区从不被投影写入
 - **UTF-16**：当前没有任何 OS/剪贴板边界要求 UTF-16 偏移，代码中也没有相关转换。
 - **行尾**：`editor.Buffer` 记住每一行自己的行尾；`Document.Bytes()` 通过 `buf.WriteTo` 逐行写回，因此 LF、CRLF、CR（老式 Mac）和混合行尾在保存后逐字节保留。
   - 解析器读取的是 `Document.Src()`：按 `\n` 规范化的快照（`SrcVersion` 按缓冲区版本缓存）。解析器看到的行尾统一为 LF，但源缓冲区/保存保持原始行尾。
-  - `Document.Replace(start,end,text)` 插入换行时，把文本中的换行改写成文档的主流行尾（`buf.LineEnding()`）；表格等结构编辑也保持 CRLF/CR 文档一致。
+  - `Document.Replace(start,end,text)` 插入换行时，把文本中的换行改写成文档的主流行尾（`buf.LineEnding()`）；表格编辑使用 EOL-aware 行插入助手，按锚点行/最近前行的 LF/CRLF/CR 与 EOF 无尾换行保持原行尾。在 EOF 无尾换行时删除最后一个表体行或表尾表格，`DeleteTableRow`/`DeleteTable` 会从前一行文本末尾开始删除，连同该行完整 LF/CRLF/CR 行尾与目标行/表到 EOF 一起移除，保留前一行文本且不留下孤立 `\r`/`\n`；表格位于文档首行时删除到 EOF。
   - 已知限制：应用级“复制渲染文本”走 LF 快照，所以 CRLF/CR 文件的渲染复制结果是 LF 规范化文本；直接源码复制（Ctrl/Cmd+Shift+C）仍是原文。
 - **Unicode 测试**：CJK、emoji/ZWJ、组合字符、混合行尾、无末尾换行、无效 UTF-8/NUL 都有解析、投影与保存测试覆盖。
 
@@ -256,7 +256,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 `App` 持有：
 
 - `doc *document.Document`：文件 + 缓冲区；`st *editor.State`：MyGo 编辑器状态（绑定同一 `Buffer`，`SoftWrap: true`、`LineNumbersOff`）。
-- `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存；`sourceMode bool` 是 Source Code Mode 的纯派生 UI 状态（不改源）。
+- `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存；`sourceMode bool` 是 Source Code Mode 的纯派生 UI 状态（不改源）；进入源码模式会清空/失效表格多单元格选区，源码模式下的复制/剪切/粘贴/删除与菜单都作用于可见源码编辑器。
 - 查找、大纲、链接悬停、表格单元格、图片/图表/数学加载器、滚动状态、尺寸效应等交互状态。
 
 `App.Mount` 做这些事：
@@ -295,7 +295,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 
 表格激活单元格是一个独立的小 `editor.State`（`editor.NewBuffer(local)`），它：
 
-- 显示已解码的单元格文本（仅规范 `<br>` 在代码 span 外解码为本地换行）；
+- 显示已解码的单元格文本（仅规范 `<br>` 在代码 span 外解码为本地换行）；非活动单元格也按同一规则把规范 `<br>` 显示为换行，并按列宽自动软换行（ADR 0030）；
 - 本地输入通过 `SanitizeCellText` 写回（`|`→`\|`、换行→`<br>` 等，保持 GFM 合法）；
 - 立即用 `doc.Replace` 写回单元格的源字节区间，保持主缓冲区为唯一历史；
 - 主缓冲区被其它途径修改（如菜单撤销）时，从源重建单元格编辑器（`resyncCellFromSource`）。
@@ -348,13 +348,13 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 
 ### 3.12 渲染子系统要点
 
-- **排版**：标题 H1–H6 行内字号 `28/24/21/18/16/14` DIP、字重 700（`shell.headingSize`）；普通编辑器基准字号由 MyGo 主题提供。
+- **排版**：默认正文字号 16 DIP（`shell.documentFontSize`，主编辑器、表格单元格、行内公式共用）；标题 H1–H6 行内字号 `32/28/24/21/18/16` DIP、字重 700（`shell.headingSize`）；`<sup>/<sub>` 与表格单元格脚本按正文 0.72× 缩放。
 - **行内 face**：`Strong/Emphasis/Strikethrough/Code/Underline` 通过每行 `projection.Run` 的 `Style` 位掩码转为 token；`resolveRuns` 合并所有覆盖同一区间的 face，粗体/斜体/删除线/行内代码可任意组合（15 种非下划线组合分别占用 `TokenStrong`、`TokenEmphasis`、`TokenVariable`、`TokenPunctuation`、`TokenConstant`、`TokenNumber`、`TokenString`、`TokenCode`、`TokenEscape`、`TokenOperator`、`TokenTag`、`TokenAttribute`、`TokenMeta`、`TokenLink`、`TokenInserted`；主题模板用 `Palette.Text` 或行内代码色并打开对应 Bold/Italic/Strikethrough/Font 设置）。`TokenDeleted` 恢复 MyGo 默认 diff 红色；围栏代码高亮在 `codeTokenKind` 中把语法 token 归并到保留默认颜色的类别槽（Text/Keyword/Type/Function/Property/Code/Regexp/Comment/Heading/Deleted/Strong/Emphasis），避免与组合 face 冲突。`<u>/<ins>` 下划线节点使用唯一备用槽 `TokenInvalid`（主题为 `Palette.Text` + Underline）；由于 MyGo 只有 25 个 `TokenKind`，下划线与其它 face 的组合无法全部同时呈现（详见 17.3 与 ADR 0005/0029 修订）。`<mark>` 用文本背景色 `rgba(255,214,0,0.35)` 自绘，链接悬停高亮用 `Palette.Accent` 18% alpha。Source Code Mode 时 `Apply` 清空 replacements/blocks/行样式/背景/runs/token，不改源码。
 - **引用**：引用前缀 `>` 隐藏，换成左侧 4 DIP 边框 + 15 DIP 内边距（总替换宽 19 DIP），逐层嵌套逐条绘制；引用内普通文本使用 `TokenComment` 基础 face 变弱（代码行/围栏/缩进代码除外）。
 - **列表**：无序列表 marker 隐藏并显示 `• `；有序列表数字保留源码原样（不自动重排编号）；嵌套缩进保留；任务列表 marker 换成 14×14 复选框（20 DIP 占位），可点击切换源。
 - **分隔线**：`***`/`---`/`___` 整行替换为 17 DIP 高的线条块。
 - **代码**：围栏行隐藏，内容行等宽字体 + `Palette.Surface` 背景；语法 token 颜色来自 MyGo 默认编辑器主题 token 颜色；Mermaid 围栏不画普通代码底色，而是图表块。
-- **表格**：整块替换为原生网格块（高度=行数×28 + 工具栏 38，最多显示 10 行高度 280 后内部滚动），单元格支持行内 Markdown 渲染与就地编辑（第 7 节）。
+- **表格**：整块替换为原生网格块（块高由实际内容测量；默认网格视口最高 280 DIP，超过后内部滚动，可用工具栏/右键菜单的 `Expand table` 完全展开全部行（`Collapse table` 收起）；行最小高 28 DIP、随多行内容自动增长），单元格支持行内 Markdown 多行渲染、列宽内软换行与就地编辑（第 7 节，ADR 0030）；多单元格选区支持 TSV 复制/剪切/粘贴、ragged/显式空语义、短行物化与自动扩行列，raw 收尾安全修复/紧凑无外管行与任务列表前缀支持、失效选区落回文档编辑器、清空/剪切/右键菜单路由到选区（ADR 0030/0031 及 2026-12-21 修正案）。
 - **图片**：独占一行的图片整行替换为居中位图块（不超过 640 DIP 或编辑器列宽），不可交互的图片点击后回到源行编辑。
 - **数学**：显示公式块画在首行上方（`Block.Above`），居中、按列宽折行；行内公式在就绪后作为测量过的替换对象画在文本基线上；失败时去掉块/替换，露出可编辑源码。
 - **Mermaid**：整段围栏（开围栏到闭围栏，含结尾换行）隐藏，图表位于块上方；图表保持可见而源码可同时显示在下方；控制按钮、缩放/平移和全屏对话框均为派生 UI 状态，不写源。
@@ -404,6 +404,8 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0027 | 行内 HTML `<sup>/<sub>` 基线脚本 |
 | 0028 | 基于 Untie 的原生数学渲染 |
 | 0029 | Typora 对齐快捷键、编辑命令与 Source Code Mode |
+| 0030 | 表格多行/自动换行/自适应行高与块高、TSV 多选剪贴板 |
+| 0031 | 表格行/列移动保留原始空格、管道形状与行尾 |
 
 ---
 ## 4. 编辑基础操作
@@ -580,7 +582,7 @@ Setext 二级
 
 - **ATX**：1–6 个 `#` 后跟空格/制表符（或行尾）。开头 `#` 串及其后一个空格、结尾成对的闭合 `#` 串作为 marker 隐藏；行应用标题字号与粗体。
 - **Setext**：标题文本下一行的 `===…`（1 级）或 `---…`（2 级）作为下划线行隐藏；标题行仍按级别显示；`---` 在无前置标题文字时才是分隔线，解析按 CommonMark/MyGo 规则区分。
-- 字号（`shell.headingSize`）：H1 `28`、H2 `24`、H3 `21`、H4 `18`、H5 `16`、H6 `14` DIP；字重 700。
+- 字号（`shell.headingSize`）：H1 `32`、H2 `28`、H3 `24`、H4 `21`、H5 `18`、H6 `16` DIP；字重 700；正文字号为 16 DIP。
 - 标题级别变化、增删标题后，大纲在同一帧更新（`doc.Outline()` 由同一解析结果派生）。
 - 光标进入标题结构时显示原始 `#`/下划线；标题行文字可在源码中继续编辑。
 - 大纲标签从解析节点构造：去掉 `#`/闭合哈希/下划线/链接括号与目标/强调分隔符/HTML 标签，图片用 alt，实体用解码字符，折叠多余空白；空标题显示 `(empty heading)`。
@@ -841,13 +843,13 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 - 识别条件：MyGo GFM 表格解析器；通常至少需要表头行、分隔行（`|:---|:---:|`）和任意数据行。无外框管道的表格也可识别（`a | b` 形式），行列数由解析器决定。
 - 平时整个源块隐藏，替换为一个 `editor.Block`，内部是原生网格：
-  - 行高 28 DIP；表头行（`t.Header`）加粗、底色 `Palette.Surface`；
-  - 工具栏高 38 DIP，位于网格上方，**始终可见**；
-  - 最多显示 10 行高度（280 DIP），更多数据行在块内垂直滚动；
-  - 左侧有 18 DIP 的行拖拽装订槽；
+  - 行最小高 28 DIP，行高随该行最高单元格的实际内容增长；表头行（`t.Header`）加粗、底色 `Palette.Surface`；
+  - 工具栏位于网格上方，**始终可见**且不随网格滚动（初始块高估算为行数×28 + 38 DIP，首帧测量后使用实际内容高度）；
+  - 默认网格视口最高 280 DIP（约 10 个单行行高），更多内容在块内垂直滚动；每张表可通过工具栏 `Expand`（无障碍标签 `Expand table`）或右键菜单 `Expand table` 完全展开为全部行高度（按钮变为 `Collapse` / `Collapse table` 收起），此状态是会话级 UI 派生状态、不写源码；多行行高按实际像素累计；
+  - 左侧有 18 DIP 的行拖拽装订槽，手柄随所在行高度拉伸；
   - 列宽是派生的（默认把编辑器内容宽度减去 18 DIP 槽后平分，最小 88 DIP；所以列多时会横向溢出并可滚动，而不是把列压扁）。
-- 非活动单元格用 `ui.RichText` 显示行内渲染结果（粗体/斜体/删除线/下划线/行内代码及可叠加组合/实体/`<sup>/<sub>` 等；表格单元格投影不渲染数学公式，保持源码）；空单元格的无障碍标签为 `Empty cell`。
-- 表格区域带无障碍语义：`RoleTable`（标签 `Table`）、`RoleRow`、`RoleColumnHeader`/`RoleCell`（标签为单元格显示文本或 `Empty cell`）。
+- 非活动单元格用 `ui.RichText` 显示行内渲染结果（粗体/斜体/删除线/下划线/行内代码及可叠加组合/实体/`<sup>/<sub>` 等；表格单元格投影不渲染数学公式，保持源码）；单元格内容超过列宽时自动软换行，规范 `<br>`（代码 span 外）显示为换行、连续 `<br><br>` 显示为空行（与活动单元格解码规则一致，源拼写不变）；非规范拼写 `<br/>`/`<BR>`/`<br />` 与代码 span 内 `<br>` 保持源码文本显示。空单元格的无障碍标签为 `Empty cell`。
+- 表格区域带无障碍语义：`RoleTable`（标签 `Table`）、`RoleRow`、`RoleColumnHeader`/`RoleCell`（标签为单元格显示文本，含换行，或 `Empty cell`）。
 
 ### 7.2 编辑一个单元格
 
@@ -871,7 +873,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | `Enter` | 移到同列下一行；已在最后一行时在下方追加一行并进入新行的同列 |
 | `Ctrl/Cmd+Enter` | 在当前行下方插入一行（活动单元格保持/回到当前单元格） |
 | `Shift+Enter` | 在单元格光标处插入本地换行；写回源时成为 `<br>` |
-| `Ctrl/Cmd+Shift+Backspace` | 删除当前数据行（表头行不可删；表体至少保留一行；行数 ≤ 2 时禁用） |
+| `Ctrl/Cmd+Shift+Backspace` | 删除当前数据行（表头行不可删；表体至少保留一行；行数 ≤ 2 时禁用）；若删除的是 EOF 无尾换行的最后一行，会连同前一行完整行尾一起移除并保留前一行文本 |
 | `Esc` | 结束单元格编辑，焦点回到主编辑器 |
 | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` | 主缓冲区撤销/重做，然后按新源重建活动单元格字段（共用一份历史） |
 | `Ctrl/Cmd+B/I/U` / `Ctrl/Cmd+Shift+反引号` / `Alt+Shift+5`（macOS `Ctrl+Shift+反引号`） | 在单元格选区上切换粗体/斜体/下划线/行内代码/删除线（空光标成对插入并置中） |
@@ -885,7 +887,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 - `copyCell`：复制选中的本地文本；无选区时复制整个单元格文本；不触碰主编辑器选区。
 - `cutCell`：有选区时复制并删除选区并立即同步源；无选区时不做。
-- `pasteCell`：把系统剪贴板文本插入单元格；`\r\n`/`\r` 先规范成 `\n`，写回源时每个换行成为 `<br>`。Cmd/Ctrl+V 与菜单/平台 `paste` 命令都会走这里。
+- `pasteCell`：把系统剪贴板文本插入活动单元格；`\r\n`/`\r` 先规范成 `\n`，写回源时每个换行成为 `<br>`。Cmd/Ctrl+V 与菜单/平台 `paste` 命令都会走这里。多单元格选区（无活动单元格）的 TSV 复制/剪切/粘贴见 7.7。
 - 表格单元格内的右键菜单（指针位于活动单元格上）提供 `Cut`、`Copy`、`Paste`、`Select All`，后接表格菜单（7.4）。
 - 编辑器/系统平台发出的 `undo`、`redo`、`cut`、`copy`、`paste`、`selectAll`、`delete` 命令映射到上述单元格行为（`cellInput` 的 `InputCommand` 分支）。
 
@@ -905,6 +907,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | `+ Column`（`Add column`） | 总是可用 | 无活动单元格：在最右列右侧加空列；有活动单元格：在当前列右侧加空列 |
 | `Delete row` | 有活动单元格、且不是表头行、且表格行数 > 2 | 删除活动单元格所在数据行；活动单元格移到相邻合法行（优先原列） |
 | `Delete column` | 有活动单元格、且列数 > 1 | 删除活动单元格所在列；活动单元格移到相邻合法列 |
+| `Expand` / `Collapse`（标签 `Expand table` / `Collapse table`） | 总是可用 | 在该表的默认 280 DIP 内部滚动视口与完全展开（显示全部行）之间切换；不修改源码/撤销历史，展开时保留横向内部滚动，垂直滚轮交回文档滚动；状态按表首行行号记录在会话内 |
 
 **右键菜单/表格菜单**（`tableMenu`，可从单元格右键或在活动单元格菜单的下半部分获得）：
 
@@ -917,47 +920,70 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - `Move` 子菜单：`Row up`（行号>1 时）、`Row down`（行号≥1 且 < 最后一行）、`Column left`（列>0）、`Column right`（列<最后一列）
 - `Alignment` 子菜单：`Default` / `Left` / `Center` / `Right`（单选项显示当前列对齐）
 - 分隔线
+- `Expand table` / `Collapse table`（切换该表完全展开/收起视图状态；不写源码）
+- 分隔线
 - `Delete table`（删除整张表，包括尾随空行分隔符）
 
 表格操作对源的效果：
 
-- 增删行列、对齐、移动都通过 `internal/editing/table.go` 生成源码编辑列表；保持原表格的外框管道风格（有/无外边框）、行前缀、对齐行语法与列数一致；在首个/末个编辑位置按“从后往前”排序后在一个 `Buffer.Transact` 中应用，一次撤销。
-- 新增行的单元格按该表行风格生成空单元格与管道；无外框风格的表格也保持合法。
+- 移动行列、`PasteTableCells`、`ClearTableCells` 与 `InsertTableColumn` 走原始行/单元格槽位重建：保留容器前缀（缩进/引用/列表/任务列表标记）、每行外框管道写法、已有管道/空白/转义管道、未触及单元格原始字节；`PasteTableCells` 扩展列时保留表头/分隔行既有 dash/对齐/空格/前缀写法，只追加新列（默认 `AlignNone` `---`、标准单空格填充）。
+- 所有 raw 编辑收尾统一经 `finalizeRawTableRow`：无前导外管且首格为空时补前导 `|`；无尾管且末格为空时补尾管 `|`；内容以反斜杠结尾且紧邻结构管道（列分隔或尾管）且右侧无空白时补一个安全空格（解析器会 trim 掉，避免反斜杠转义管道）。已合法的满行逐字节不动。`SanitizeCellText` 结果以 `\` 结尾时也追加安全空格；raw 槽位路径仅在管道紧跟时补空格。
+- `ClearTableCells` 逐行改写 raw 槽位并 finalize，保留既有 padding/前缀/行尾；没有实际源编辑（全空或缺失源单元格）时返回 false。清空无外管紧凑行首/末/全部单元格后表格仍可解析。
+- `InsertTableColumn` 现按 raw 槽位插入新列：无外管表左/中/右插入都生成合法 GFM（空边缘单元格补必需外管），保留容器/引用/列表/任务前缀与已有槽位字节；分隔行 raw 可恢复时用 `rawDelimiterRow` 插入默认 `---`，保留已有 dash/对齐/空格/前缀/外管写法，仅在 raw 无法恢复时回退 `formatDelimiter`。
+- `InsertTableRow` 仍生成规范空行（沿用分隔行续行前缀），`DeleteTableColumn`/`SetTableColumnAlign` 仍生成规范分隔行 token（保留前缀/外管风格）；插入行/列和粘贴追加行保持原文件行尾风格（LF/CRLF/CR、EOF 无尾换行）；编辑列表按“从后往前”排序后在一个 `Buffer.Transact` 中应用，一次撤销。
+- 新增行的单元格按该表行风格生成空单元格与管道；无外框风格的表格也保持合法；无外框行追加新行时若首尾单元格为空，会回退为完整外框以保证合法 GFM。
 - 对齐只改写分隔行对应列（`:---`/`:---:`/`---:` 等），单元格内容不动；网格按对齐设置 `TextAlign`。
-- 删除表会移除整块所有行，并吃掉块尾随的空白分隔（具体见实现）。
+- 删除表会移除整块所有行，并吃掉块尾随的空白分隔；若表格位于 EOF 且无尾换行，会从前一行文本末尾开始删除（保留前一行文本且不留孤立行尾），表格在文档首行时删除到 EOF（具体见实现）。
 
 ### 7.5 移动行/列与拖拽排序
 
 **菜单/键盘路径**：`Move` 子菜单移动当前行/列；源编辑为整行/整列重排，表头固定不动，表体数据行/各列内容与对齐一起移动；一次撤销。列移动时若该表有会话内自定义列宽，宽度跟随列一起移动。
 
+**源码保真（ADR 0031）**：
+- 列移动不重建整行，而是把每一列**去首尾空白后的单元格内容**（分隔行是对齐 token，如 `:---:`、`----`）移到目标位置，同时保留每个位置的原始左右空白/制表符、管道、空单元格填充、每行各自的外框管道写法、引用/列表/任务列表前缀；对已合法/带 padding/有外管或仅在已有槽位间移动的行，移回原位可逐字节恢复源码。例如 `|  名称  | 说明    | 备注 |` 移动第一列到右侧时只换内容，原位置空格宽度与分隔行空格/破折号写法不变。
+- 当 `finalizeRawTableRow` 必须补前导/尾随管道或反斜杠安全空格时（例如无外管紧凑行把尾部空格移到首格、无尾管行的末格变为空、尾随反斜杠单元格移到紧凑槽位紧邻管道、短行移动需要新建槽位），结果是保证表格与单元格正确的**最小结构修复**：反向移动恢复表格结构和单元格值，但不保证字节完全还原。
+- 行移动直接搬移整行文本，并保留相邻行之间原始行尾字节（LF、CRLF、CR、混合行尾）以及 EOF 无尾换行状态；不规范化行尾。
+- 菜单 `Move`、右键菜单和拖拽手柄走同一套源码编辑；拖拽/撤销前后空格与源拼写一致。
+- 限制：短行（源单元格数少于表列数）若移动或粘贴后必须在**新位置**生成单元格，只为该行生成标准单空格填充（粘贴会按目标列物化缺失的中间/末尾源单元格，每个值落到正确列）；只在已有槽位间移动时 padding 不动（紧凑短行 `|1|2` / `|1|2|` 可逐字节往返）；多出的表外多余单元格保持原样不参与列交换/粘贴覆盖。
+- 插入行/列与 `PasteTableCells` 追加行同样保留 LF/CRLF/CR 和 EOF 无尾换行；`InsertTableColumn` 现按 raw 槽位保留已有行与分隔行拼写（可恢复时），`InsertTableRow` 仍生成规范空行，`DeleteTableColumn`/`SetTableColumnAlign` 仍生成规范分隔行 token（保留前缀/外管与行尾）。ADR 0031 覆盖行列位置移动与粘贴的结构扩展；raw 无法恢复/紧凑短行回退与 finalize 例外见 ADR 0031 Amendment。
+
 **鼠标拖拽手柄**（ADR 0025）：
 
-1. **行拖拽**：每个**数据行**（非表头）左侧 18 DIP 装订槽里有一个行手柄（角色 `RoleButton`，标签 `Move row N`，提示 `Drag to move row N`）。按住拖动：按垂直位移 `round(dy / 28)` 计算目标数据行，夹在 `[1, 行数-1]`（第 0 行是表头，表头不能移动）。释放时若目标行不同，整行重排写回源，一步撤销；取消拖动不改源。
+1. **行拖拽**：每个**数据行**（非表头）左侧 18 DIP 装订槽里有一个行手柄（角色 `RoleButton`，标签 `Move row N`，提示 `Drag to move row N`；手柄随行高拉伸）。按住拖动：按已布局单元格的实际行边界把指针 Y 映射到目标数据行（不在行内时取最近行中心；夹在 `[1, 行数-1]`，第 0 行是表头，表头不能移动），因此多行/不同行高下仍按视觉行排序。释放时若目标行不同，整行重排写回源，一步撤销；取消拖动不改源。
 2. **列拖拽**：表头单元格左侧叠放 12 DIP 宽的列手柄（标签 `Move column N`，提示 `Drag to move column N`）。拖动时按当前派生列宽计算各列中心，把被拖列中心 + 水平位移映射到最近列中心作为目标；释放时整列（每行单元格 + 对齐标记）重排写回源，一步撤销；自定义列宽跟随移动。
-3. **列宽调整**（不是源编辑）：表头单元格右边缘叠放 7 DIP 宽调整手柄（角色按钮，标签 `Resize column N`，提示 `Drag to resize column N`，鼠标为水平调整形状）。拖动实时改变派生宽度，夹在 **88–1200 DIP**；释放后该布局标记为 `custom`，此后窗口变宽变窄不再自动平分缩放；取消拖动时恢复起始宽度。**整个过程中源字节、块高度、撤销历史均不改变**；列宽只在当前会话有效。
+3. **列宽调整**（不是源编辑）：表头单元格右边缘叠放 7 DIP 宽调整手柄（角色按钮，标签 `Resize column N`，提示 `Drag to resize column N`，鼠标为水平调整形状）。拖动实时改变派生宽度，夹在 **88–1200 DIP**；释放后该布局标记为 `custom`，此后窗口变宽变窄不再自动平分缩放；取消拖动时恢复起始宽度。**整个过程中源字节与撤销历史不改变**；列宽只在当前会话有效。列宽变化会导致单元格软换行重排，应用会重新测量行高和表格块高度并移动下方内容。
 4. **活动表头单元格时**：该表头单元格进入编辑状态后不绘制列手柄/调整手柄，避免与文本选择冲突。
 
 限制：手柄只对表头/数据行的可交互块生效；拖拽重排释放时如果活动单元格属于该表，会先结束单元格再重排；自定义列宽按“表格首行行号”记录，行号移动或列数变化后会重置；没有跨表拖拽。
 
 ### 7.6 表格滚动
 
-- **垂直滚动**：行数超过 10 时网格视口高 280 DIP，内部滚动；工具栏固定在块顶部不随网格滚走；最后几行可通过滚动到达并点击。
+- **垂直滚动**：默认（收起）状态下网格内容总高度超过 280 DIP 时视口夹在 280 DIP，内部滚动；多行单元格使行高增长后按实际高度累计。工具栏固定在块顶部不随网格滚走；最后几行可通过滚动到达并点击。点击工具栏或菜单 `Expand table` 后完全展开取消垂直夹取，块高随全部行内容增长；`Collapse table` 恢复 280 DIP 视口并重置内部垂直偏移。
 - **水平滚动**：列宽合计 + 18 DIP 槽超过可用宽度时，网格横向可滚动。
 - **滚轮路由**（`tableScrollWheel`）：
-  - 鼠标悬停在表格某个单元格上且当前不在编辑单元格时，滚轮事件先由表格消费：垂直滚轮滚动表格内部 Y；`Shift+滚轮` 或水平滚轮增量滚动内部 X；
+  - 鼠标悬停在表格某个单元格上且当前不在编辑单元格时，滚轮事件先由表格消费：收起表格的垂直滚轮滚动内部 Y；`Shift+滚轮` 或水平滚轮增量滚动内部 X；完全展开的表格不消费垂直滚轮（交回文档滚动），仍可横向/`Shift+滚轮` 滚动宽表；
   - 到达边界或表格不可滚时返回 `false`，事件交还编辑器/文档滚动；
   - 滚动位置按表格**首行行号**持久化在会话内（`tableScroll`），重建投影后保持。
 - 滚动条由 MyGo 绘制（Overlay bar 风格）；单元格激活时，滚轮走编辑器默认路径（不抢占）。
 
-### 7.7 多单元格选区与批量清空
+### 7.7 多单元格选区、TSV 剪贴板与批量清空
 
 - **Shift+单击**：在一个单元格上 Shift+按下，进入/建立多单元格矩形选区；再 Shift+单击同一表中的其它单元格扩展焦点。按下时屏蔽该次单击的“打开单元格”行为。
 - **普通按下并拖动**：在单元格上按下后移动到同一表的其它单元格，也会自动形成从按下格到当前格的矩形选区；释放时应用。只按一下不移动则仍是普通单击（进入单元格编辑）。
-- 选区为闭区间矩形 `[min(row),max(row)] × [min(col),max(col)]`，按当前文档版本绑定；文档被修改后选区自动失效。选中单元格以 `Palette.SurfacePressed` 背景高亮。
-- **Delete / Backspace**：当存在多单元格选区且没有活动单元格时，调用 `ClearTableCells` 清空矩形内所有有效源单元格（保持管道/表头/分隔行结构），作为一次撤销写入；随后清空选区并把焦点还给编辑器。
+- 选区为闭区间矩形 `[min(row),max(row)] × [min(col),max(col)]`，按当前文档版本绑定；文档被修改或进入 Source Code Mode 后选区自动失效/被清空（退出源码模式不会恢复旧选区，需要重新选择）。选中单元格以 `Palette.SurfacePressed` 背景高亮。
+- **复制 / 剪切（TSV）**：存在多单元格选区且无活动单元格时，`Ctrl/Cmd+C`、`Ctrl/Cmd+X` 或右键菜单的 `Copy`/`Cut` 把选区按行输出为 TSV：行内单元格用制表符分隔，行间用 `\n`（来自解析器的 LF 快照，复制不会重写源文件行尾），每个单元格取解析器的去首尾空白源文本（保留行内 Markdown 标记、`<br>` 与转义管道；与整表渲染复制一致）。`Cut` 复制后清空矩形内所有有效源单元格，作为一次撤销；复制本身不改源，状态栏显示 `Copied`。平台 `copy`/`cut` 命令同样作用于有效表格选区，`cut`/`delete` 不会落回隐藏的主编辑器。无 UI 上下文（无法访问剪贴板）时，复制/剪切设置状态 `Copy failed: clipboard unavailable`、不 panic、不改源码与选区（剪切复制失败也保持选区与源码不变并消费选区命令）。选区的有效性要求版本匹配、已解析表索引有效、无活动单元格且不在 Source Code Mode；失效选区会被丢弃，随后命令交回普通文档编辑器路径，不再吞掉 Cmd/Ctrl+X/V/C、Backspace/Delete、Paste Plain 或平台 copy/cut/delete/paste。Source Code Mode 下复制/剪切直接复制可见源码原文（不经过 RenderedText 过滤，也不会复制旧表格 TSV），粘贴/删除/菜单命令同样只作用于可见源码编辑器。
+- **粘贴（TSV 范围填充）**：`Ctrl/Cmd+V`、`Ctrl/Cmd+Shift+V` 或右键菜单 `Paste`（无活动单元格且有选区）从选区左上角开始粘贴：
+  - 剪贴板文本先规范化行尾（`\r\n`/`\r` → `\n`）并恰好去掉一个末尾换行，再按换行/制表符切分；**不补齐短行**：行末尾缺失项表示“未提供”，对应已有源单元格保持原样；显式空字段（如 `"X\t"` 的第二个 `""`）表示提供空值，清空/写入该格（保留已有内容槽位两侧的空白填充）。空文本、`"\n"`、`"\r"`、`"\r\n"` 解析为空网格，粘贴是 no-op 并消费事件（源码、活动选区引用/矩形、状态栏与编辑器选区均保持不变，不调用 `Apply`）。
+  - 仅当解析结果**恰好是 1×1**（单个值，无制表符/换行）且选区为多格时，填满整个选区矩形；`"X\t"` 是 1×2 网格，不会放大填满。
+  - 网格宽度取各行之最大列数；列扩展时为每一现有行追加新列：保留容器前缀、每行外框管道/空白/转义管道/未触及单元格原始字节，表头/分隔行保留已有 dash/对齐/空格写法，只追加新列（默认 `AlignNone` `---`，标准单空格填充）；超出表列数的源码多余单元格保留。短行中显示但无源区间的缺失单元格（`Cell{-1,-1}`）在粘贴值命中该列时物化，缺失的中间/末尾单元格用标准单空格填充，使多列值对齐到正确目标列而不是静默跳过或错位。
+  - 超出行数时按当前表格前缀/外框风格在表尾追加新行（提供值写入，其余为空）；无外框行追加的新行若首尾单元格为空，会回退为完整外框以保证合法 GFM；追加行保持原文件行尾（LF/CRLF/CR、EOF 无尾换行）。
+  - 每个值经 `SanitizeCellText` 处理（裸 `|` 写成 `\|`，值内换行写成 `<br>`）；整次粘贴在一个 `Buffer.Transact` 中完成，一步撤销；粘贴后清除选区并把焦点还给编辑器（若网格没有产生可写编辑也消费粘贴、清除选区并重建投影）。原始行扫描不可用时才对该异常行回退到规范化重建路径。
+  - 无 UI 上下文（无法访问剪贴板）时，状态栏设置 `Paste failed: clipboard unavailable` 并消费粘贴事件，源码与主编辑器选区保持不变。
+- **右键菜单**：存在有效多单元格选区（版本匹配、表有效且无活动单元格）时，主编辑器菜单顶部的 `Cut` / `Copy` / `Paste` 作用于选区矩形——即使右键点在**同表未选中的单元格**上也是如此；悬停在单元格上时其后恰好追加一个分隔符 + 普通表格菜单，无悬停时菜单只有 `Cut`/`Copy`/`Paste`，没有尾随分隔符。活动单元格右键仍是单元格编辑菜单。
+- **Delete / Backspace 与清空**：当存在有效多单元格选区且没有活动单元格时，调用 `ClearTableCells` 清空矩形内所有有效源单元格（逐行 raw 槽位改写并 finalize，保留 padding/前缀/行尾，保持管道/表头/分隔行与无外管紧凑行结构），作为一次撤销写入；随后清空选区并把焦点还给编辑器，**不再落回主编辑器删除正文**。选区全为空、缺失源单元格或无实际源编辑时仍清除选区并消费按键，但源码不变。若选区已失效（文档被修改、表索引无效或出现活动单元格），`Apply`/输入路由会先丢弃它，Delete/Backspace 等按键随后按普通文档编辑器路径处理，不会被表格吞掉。
 - **Esc** 或点击文档其它位置（表格外）清除多单元格选区；`Esc` 被消费并重建投影。
 - 释放后网格保持显示（不会打开某个单元格）；选区高亮应用后焦点回到主编辑器。
-- 限制：尚无键盘驱动（Shift+方向键）的网格内选区模式；只支持指针框选/Shift 单击；清空只清内容，不删行/列。
+- 限制：尚无键盘驱动（Shift+方向键）的网格内选区模式；只支持指针框选/Shift 单击；单元格内容含制表符时 TSV 分隔有歧义；空剪贴板/仅换行粘贴为 no-op 并保留选区，单个空值无法通过剪贴板文本表达（需要清空时用 Delete/Cut）；表格选区 TSV 复制仍是 LF 归一化文本（不重写源）；选区清空只清内容，不删行/列；被 `finalizeRawTableRow` 补齐管道或反斜杠安全空格的行属于最小修复，不保证反向操作逐字节还原。
 
 ### 7.8 表格源码回退与数据一致性
 
@@ -966,7 +992,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - 在表格紧邻的上一行按 `Down` 或下一行按 `Up`（无选区、无修饰键）会直接进入表格第一行/最后一行第一列（`onInput` 箭头入口）。
 - 表格末尾没有尾随换行符时同样可用；最后一个单元格仍可编辑。
 - 单元格输入不会写隐藏的表格源码行；若外部动作（菜单撤销/缓冲区变更）改了源，字段按源重建；按需 flush 保证保存包含最后输入。
-- 已知限制：单元格局部解析是孤立解析（不加载文档级原始 HTML 块等），仅通过 `DefinitionsText` 注入文档引用定义；活动单元格内 `<sup>/<sub>` 显示为普通基线文本；列宽自定义不跨会话；没有表格内公式排版。
+- 已知限制：单元格局部解析是孤立解析（不加载文档级原始 HTML 块等），仅通过 `DefinitionsText` 注入文档引用定义；活动单元格内 `<sup>/<sub>` 显示为普通基线文本；列宽自定义不跨会话；没有表格内公式排版；仅规范 `<br>` 在代码 span 外显示为换行，单元格内数学/图片保持源码；`InsertTableRow`、`DeleteTableColumn`、`SetTableColumnAlign` 仍生成规范行/分隔行内容语法（保留前缀/外管与行尾），`InsertTableColumn` 在 raw 可恢复时会保留已有行与分隔行拼写；`PasteTableCells`/`ClearTableCells` 的规范化回退仅用于异常/无法匹配或紧凑无外管短行；被 `finalizeRawTableRow` 补齐管道或反斜杠安全空格的行不保证逐字节反向还原。
 
 ---
 
@@ -1082,7 +1108,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
   - 光标/选区进入块内任意行：公式块仍显示，其下方显示精确的 TeX 源码行；一个透明 shield 覆盖公式块吸收按压，防止点击公式把光标移入源码内部；
   - 排版失败或引擎初始化失败：移除该块和整块替换，直接露出可编辑源码；没有错误卡片/原始错误文本。
 - 行内公式：
-  - 在公式就绪前保持源码可见（不隐藏）；就绪后用一个带测量宽度和无障碍标签的 `editor.Replacement` 对象替换整个 `$…$`/`\(…\)` 区间，绘制在编辑器的文本基线上（字号 13 DIP）；
+  - 在公式就绪前保持源码可见（不隐藏）；就绪后用一个带测量宽度和无障碍标签的 `editor.Replacement` 对象替换整个 `$…$`/`\(…\)` 区间，绘制在编辑器的文本基线上（字号 16 DIP，与正文一致）；
   - 光标/选区触及时恢复显示源定界符+TeX，伙伴公式保持渲染；
   - 加载期间/失败时保持源码可编辑；相邻文本/公式正常布局；
   - 行内公式不增加行高：高公式仍占单行，可能向上/下溢出（限制）。
@@ -1261,11 +1287,11 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 | 操作 | 路径 | 结果 |
 |---|---|---|
-| `Ctrl/Cmd+C` | 渲染复制（过滤） | 选区中**完整包含**的结构的标记被替换/移除，贴近预览文本 |
+| `Ctrl/Cmd+C` | 渲染复制（过滤） | 选区中**完整包含**的结构的标记被替换/移除，贴近预览文本；存在多单元格表格选区时改为复制选区 TSV |
 | `Ctrl/Cmd+Shift+C` | 源码复制（不过滤） | 复制选区的 Markdown 源文本（使用 LF 缓冲区快照） |
 | 菜单 `Copy` | 与 `Ctrl/Cmd+C` 相同的过滤路径 | 同上（`InputCommand` 的 `copy` 分支） |
 | `Ctrl/Cmd+X` / 菜单 `Cut` | 编辑器默认剪切 | 复制源文本并删除选区（不经过渲染过滤） |
-| `Ctrl/Cmd+V` / `Paste` | 编辑器默认粘贴（纯文本） | 插入剪贴板文本；表格单元格请见 7.3 |
+| `Ctrl/Cmd+V` / `Paste` | 编辑器默认粘贴（纯文本） | 插入剪贴板文本；活动单元格见 7.3；多单元格表格选区从左上角粘贴 TSV 并可按需扩行列（7.7） |
 
 ### 13.1 渲染复制的具体规则（`editing.RenderedText`）
 
@@ -1285,18 +1311,20 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - **行尾限制**：复制文本来自 `Document.Src()` 的 LF 规范化快照，因此 CRLF/CR 文件的任何复制（包括 `Ctrl/Cmd+Shift+C`）换行都会变成 `\n`；只有保存到文件时才逐行保留原行尾。LF 文件则与源字节一致。
 - 复制永远不改文档；`Modified` 状态不变。
 
-### 13.2 表格单元格剪贴板
+### 13.2 表格单元格与选区剪贴板
 
 - 活动单元格内 `Ctrl/Cmd+C`/菜单 Copy：有选区复制选中局部文本，无选区复制整个单元格当前文本。
-- `Ctrl/Cmd+X`：仅当单元格内有非空选区时复制并删除；无选区不做。
-- `Ctrl/Cmd+V`/菜单 Paste：剪贴板文本插入单元格；`\r\n`/`\r` 先转为 `\n`；写回源时换行成为 `<br>`，`|` 转义为 `\|`。
-- 不触碰主编辑器选区；不会把表格搞坏。
+- 活动单元格内 `Ctrl/Cmd+X`：仅当单元格内有非空选区时复制并删除；无选区不做。
+- 活动单元格内 `Ctrl/Cmd+V`/菜单 Paste：剪贴板文本插入单元格；`\r\n`/`\r` 先转为 `\n`；写回源时换行成为 `<br>`，`|` 转义为 `\|`。（多行 TSV 粘贴进单格会按普通文本留在该格，不自动分格。）
+- **多单元格选区**（无活动单元格）：`Ctrl/Cmd+C`/`Ctrl/Cmd+X`/右键 `Copy`/`Cut` 复制选区矩形为 TSV（源拼写；行间 `\n` 来自 LF 快照）；`Ctrl/Cmd+V`/`Ctrl/Cmd+Shift+V`/右键 `Paste` 从选区左上角粘贴：ragged 网格缺失项保持源单元格不变、显式空字段清空、短行缺失源单元格按目标列物化、仅恰好 1×1 才填满选区、较大网格自动追加行列并保留未触及拼写、空/仅换行剪贴板为 no-op，一步撤销（详情见 7.7）。平台 `copy`/`cut`/`delete`/`paste` 与 Delete/Backspace 同样路由到有效表格选区，不落回主编辑器；失效选区会先被丢弃并落回普通文档编辑器。无 UI 上下文时粘贴显示 `Paste failed: clipboard unavailable`、复制/剪切显示 `Copy failed: clipboard unavailable`，不 panic、不改源码/选区（剪切复制失败保持选区与源码并消费选区命令）；空/仅换行剪贴板粘贴为 no-op 并保持选区不变。Source Code Mode 下表格选区失效，复制/剪切/粘贴/删除走可见源码编辑器路径（复制原文、不做 RenderedText 过滤或 TSV 表格复制）。
+- `Ctrl/Cmd+Shift+C`（源码复制）同样复制表格选区为 TSV；主编辑器空选区不拦截。
+- 表格选区版本失效、表无效、全空或缺失源单元格时，直接调用清空/剪切仍会消费并清除选区但不编辑源码；正常清空/剪切一步撤销。输入路由与 `Apply` 会先丢弃失效选区，使后续 Cmd/Ctrl+X/V/C、Backspace/Delete、Paste Plain 与平台 copy/cut/delete/paste 落回文档编辑器。清空/粘贴/移动/插入列走 raw 槽位并 finalize（补齐必需外管或反斜杠安全空格）；被修复的行不保证反向逐字节还原。不触碰主编辑器选区；不会把表格搞坏。
 
 ### 13.3 复制/粘贴相关已知行为
 
-- 多单元格选区没有专用复制 TSV 功能（仅整表作为单个节点时渲染复制生成 TSV）。
+- 整表渲染复制生成 TSV；多单元格选区也支持 TSV 复制/剪切/粘贴，单元格按解析器去空白源文本处理（制表符分隔、行间换行），不展开行内格式；粘贴按 ragged 语义区分“未提供”与显式空字段，空剪贴板/仅换行为 no-op 并保留选区，单个空值无法仅靠剪贴板文本表达（用 Delete/Cut 清空）；无 UI 上下文时 copy/cut/paste 分别显示 `Copy failed: clipboard unavailable` / `Paste failed: clipboard unavailable` 且保持状态；失效选区落回文档编辑器；raw 收尾安全修复可能为紧凑/无外管/反斜杠紧邻管道补齐必需外管或安全空格（结构/值保留，不保证字节反向还原）。
 - 没有从剪贴板直接粘贴图片为 Markdown 图片的功能；没有剪贴板链接粘贴自动转 Markdown 的功能（由编辑器普通粘贴决定）。
-- 表格单元格里复制出来的文本是单元格局部文本（`<br>` 源拼写保持为源文本，不转回换行），粘贴时按普通文本进入目标。
+- 表格单元格里复制出来的文本是单元格局部文本（`<br>` 源拼写保持为源文本，不转回换行），粘贴时按普通文本进入目标；多单元格选区粘贴时 `<br>` 文本原样写回并在显示时还原为换行。
 
 ---
 
@@ -1314,7 +1342,9 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 6. 分隔线
 7. 表格菜单（见 7.4：插入/删除行列、Move、Alignment、Delete table）
 
-右键在**其它编辑器位置**时，显示文档菜单：
+存在有效多单元格选区（版本匹配、表有效且无活动单元格）时（无论右键位于选区内还是同表未选中单元格），菜单顶部为作用于选区的 `Cut` / `Copy` / `Paste`；悬停在单元格上时其后恰好追加一个分隔符 + 表格菜单，无悬停时没有尾随分隔符（7.4、7.7）。
+
+右键在**其它编辑器位置**时（包括 Source Code Mode，此时表格选区失效、菜单作用于源码文档），显示文档菜单：
 
 1. `Go to Definition`（`F12`；本应用中打开光标处链接）
 2. 分隔线
@@ -1337,6 +1367,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | `+ Column`（`Add column`） | 表格工具栏 |
 | `Delete row` | 表格工具栏（需活动数据行） |
 | `Delete column` | 表格工具栏（需活动单元格、列数>1） |
+| `Expand` / `Collapse`（`Expand table` / `Collapse table`） | 表格工具栏（总是可用；右键菜单同名项） |
 | `Move row N` | 数据行左侧装订槽，`RoleButton`，tooltip `Drag to move row N` |
 | `Move column N` | 表头单元格左侧，`RoleButton`，tooltip `Drag to move column N` |
 | `Resize column N` | 表头单元格右边缘，`RoleButton`，tooltip `Drag to resize column N` |
@@ -1496,7 +1527,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 中文粗体/斜体不显示 | 字体缺少独立字面/主题字体限制（MyGo/系统字体） | 更换带 Regular/Bold/Italic 独立字面的字体；应用不提供字体设置 UI |
 | 代码块没颜色 | 语言未知/空/写错别名/缩进代码/Mermaid/含填充制表符 | 用已知语言名（如 `go`、`rust`、`python`、`js`、`ts`、`json`）；未知语言仍有底色 |
 | 引用换行第二行没有左边框 | MyGo beta.14 软换行限制 | 已知上游限制；未 fork MyGo |
-| `<div>`/`<details>`/`<br>` 不渲染 | HTML 块和不可绘制标签保持源码 | 设计限制；只有简单行内标签、注释、实体、`<mark>`、简单 `<sup>/<sub>`、单行 `<img>` 块有处理 |
+| `<div>`/`<details>`/非表格行内 `<br>` 不渲染 | HTML 块和不可绘制标签保持源码 | 设计限制；表格单元格内规范 `<br>` 作为换行显示（非规范拼写仍源码）；其它只有简单行内标签、注释、实体、`<mark>`、简单 `<sup>/<sub>`、单行 `<img>` 块有处理 |
 | 公式不渲染 | 表格单元格内/空块/未闭合/结尾无换行/非法 TeX/加载中/排版失败 | 看是否显示为源码；表格内永远源码；非法/失败回退源码；`\text{中文}` 用 Untie 恢复诊断 |
 | 公式/图表揭示后点击没反应 | 揭示状态有 shield 保护，避免光标跳进隐藏结构 | 要移动光标请点源码区/用键盘；shield 只在揭示时覆盖图表/公式本体 |
 | Mermaid 显示错误卡 | 语法错误/不支持类型/超时/过大/含 MyGo 不支持 SVG 元素 | 看卡片文案；语法/不支持类型点击图表揭示源码；其它类型直接露出源码；修正围栏内容 |
@@ -1531,7 +1562,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 揭示粒度为 span 级；没有行级/块级揭示模式选项（代码保留但未暴露）。
 - 粗体/斜体/删除线/行内代码 15 种组合完整支持；没有自定义主题、颜色、字体设置；行内 face 使用 token 默认颜色（正文 `Palette.Text`，代码组合用代码色 + 等宽）。
 - 下划线（`<u>/<ins>`）只支持简单纯文本 inner；与粗体/斜体/删除线/行内代码的组合受 MyGo 25 个 `TokenKind` 限制无法同时渲染（15 个组合槽 + 8 个代码高亮类别 + `TokenText` + 备用 `TokenInvalid` 已满），编辑器显示下划线时其它面丢失；非活动表格单元格由 RichText 可叠加，活动单元格受同一限制。
-- Source Code Mode 清空全部投影、替换、块、行样式、行背景、文本背景与 token face，因此显示纯源码，不做 Markdown/代码语法着色，也不保留标题字号或引用条；切换不改源码，切换时先退出活动表格单元格。
+- Source Code Mode 清空全部投影、替换、块、行样式、行背景、文本背景与 token face，因此显示纯源码，不做 Markdown/代码语法着色，也不保留标题字号或引用条；切换不改源码，切换时先退出活动表格单元格并清空表格多单元格选区。源码模式下 `tableSelectionValid` 为 false，Cmd+C/X/V、Backspace/Delete、Paste Plain、InputCommand 与菜单/上下文菜单全部走源码编辑器；退出后不恢复旧选区，需要重新选择。
 - 引用块的软换行左边框仅画在源行第一视觉行（MyGo `wrapIndent` 限制）；懒续行、列表内四空格字面 `>`、引用内分隔线、任务开头引用的续行无正确边框/对齐；引用文字弱化已实现。
 - 列表项首块为围栏/表格时，整行替换优先可能吞掉 bullet/任务复选框；`- [ ]` 在行尾未完成（如无尾随空格）可能保持源码；任务名相同且状态相同时无障碍标签重复。
 - 无序列表 bullet 渲染为 `• `，不保留原始字符外观（隐藏），但源字节不变；有序列表编号保持源文字且不自动重排。
@@ -1579,11 +1610,13 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 ### 17.8 表格
 
 - 表格必须在源码中保持 GFM 语法；自定义列宽只是会话 UI 状态，不写入 Markdown。
-- 列宽/滚动/拖拽手柄仅指针操作；没有键盘网格范围选择模式（Shift+方向键选择单元格）；多单元格选区复制/剪切没有 TSV 支持；多选只支持清空（Delete/Backspace），不支持整块复制/删除行列。
+- 列宽/滚动/拖拽手柄仅指针操作；没有键盘网格范围选择模式（Shift+方向键选择单元格）；多单元格选区支持 TSV 复制/剪切/粘贴与清空（Delete/Backspace），但没有整块删除行列或合并单元格。
 - 行/列拖拽重排仅表体行与列，表头固定不可拖；活动表头单元格不显示拖拽/调整手柄；自定义列宽按表首行行号记录，行移动或列数改变后重置；拖拽不跨表。
-- 表格的垂直视口按 10 行估算（最多 280 DIP + 38 DIP 工具栏）；网格高度/行高固定估算，不含复杂富内容换行（非活动单元格单行显示）。
+- 表格块高由内容自动测量，默认网格视口最高 280 DIP（约 10 个单行行高）；每张表可在会话内用 `Expand table` 完全展开（取消垂直夹取，显示全部行，仍保留横向内部滚动）/`Collapse table` 收起，状态按表首行行号记录，首行行号改变或重启后重置；行最小高 28 DIP、多行/换行时自动增长。非活动与活动单元格都显示规范 `<br>` 换行与软换行；但 `<br/>`/`<BR>`/`<br />` 等其它拼写以及代码 span 内 `<br>` 仍按源文本显示，只有规范 `<br>`（代码 span 外）被解码；单元格内联 HTML 图片/数学公式仍保持源码。
 - 单元格局部解析隔离：文档级原始 HTML/某些上下文不进入单元格；数学在单元格内不渲染；活动单元格内 `<sup>/<sub>` 不偏移；定义仅通过 `DefinitionsText` 注入。
-- 工具栏始终显示，不提供隐藏；单元格内没有多行内容显示（换行以 `<br>` 存于源，活动编辑器本地显示换行）。
+- 工具栏始终显示，不提供隐藏；单元格内容含制表符时 TSV 剪贴板分隔存在歧义；粘贴/插入列扩展保留现有前缀、外管与可恢复的分隔行拼写。任务列表前缀表格受支持；失效选区会被丢弃并让命令落回文档编辑器；无 UI 上下文时复制/剪切/粘贴报告 `Copy failed: clipboard unavailable` / `Paste failed: clipboard unavailable` 且不改状态；空/仅换行剪贴板粘贴为 no-op 并保留选区。
+- 行/列移动保持原始空格、管道、每行外框写法、分隔行 token、引用/列表/任务列表前缀与位置性行尾（ADR 0031）；只有短行必须新生成中间/前导单元格时，该行新增位置使用标准单空格填充，只在已有槽位间移动时 padding 不动（紧凑短行可逐字节往返）。`finalizeRawTableRow` 为紧凑/无外管/紧邻管道内容补齐必需外管或反斜杠安全空格，这类最小修复后反向移动保持结构与值但不保证字节还原。`InsertTableColumn` 现按 raw 槽位保留已有行/分隔行拼写（可恢复时）；`InsertTableRow`、`DeleteTableColumn`、`SetTableColumnAlign` 仍生成规范行/分隔行内容语法（保留前缀/外管与行尾）。
+- Source Code Mode 下多单元格表格选区失效并被清空，复制/剪切/粘贴/删除/菜单都作用于可见源码编辑器；退出源码模式不会恢复旧选区。EOF 无尾换行时删除最后一个表体行或表尾表格会连同前一行完整 LF/CRLF/CR 行尾移除并保留前一行文本，不留孤立 CR/LF；表格位于文档首行时删除到 EOF。
 - 主编辑器选区与表格重叠时回退为源码视图，可能与网格编辑状态切换；无独立的表格属性面板/合并单元格等扩展（GFM 本身无合并单元格）。
 
 ### 17.9 代码高亮、查找、大纲、无障碍与平台
@@ -1601,44 +1634,47 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 18.1 本次会话实际执行的验证
 
-以下命令在仓库根目录 `/home/nikki/Documents/go/paper`、`main` 分支执行（2026-12-20），实际输出摘要：
+2026-12-20 表格多行/自适应高度/TSV 多选剪贴板会话（ADR 0030），以下命令在仓库根目录 `/home/nikki/Documents/go/paper`、`main` 分支执行，实际输出摘要：
 
 ```sh
 gofmt -l .                                                  # 无输出，退出码 0
-go build ./...                                              # 退出码 0
-go vet ./...                                                # 退出码 0
-env -u DISPLAY go test -count=1 ./...                       # 全部 11 个包 ok，退出码 0
-env -u DISPLAY go test -race -count=1 ./internal/markdown ./internal/projection ./internal/editing ./internal/shell
-                                                            # 全部 ok，退出码 0
+env -u DISPLAY -u WAYLAND_DISPLAY go build ./...            # 退出码 0
+env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...              # 退出码 0
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...    # 全部 11 个包 ok，退出码 0
+env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell
+                                                            # 两个包 ok，退出码 0
 go mod tidy -diff                                           # 无差异，退出码 0
 git diff --check                                            # 无输出，退出码 0
 ```
 
-`go test` 实际输出（11 个测试包；无 DISPLAY 的无头 UI 测试）：
+`go test -count=1 ./...` 实际输出（11 个测试包；无 DISPLAY 的无头 UI 测试）：
 
 ```text
-ok  github.com/gelinpolin/paper                       0.010s
-ok  github.com/gelinpolin/paper/internal/boundary     0.008s
-ok  github.com/gelinpolin/paper/internal/document     0.008s
-ok  github.com/gelinpolin/paper/internal/editing      0.026s
-ok  github.com/gelinpolin/paper/internal/markdown     0.047s
-ok  github.com/gelinpolin/paper/internal/markdowntest 0.016s
-ok  github.com/gelinpolin/paper/internal/math         0.187s
-ok  github.com/gelinpolin/paper/internal/mermaid      0.432s
-ok  github.com/gelinpolin/paper/internal/projection   0.525s
+ok  github.com/gelinpolin/paper                       0.017s
+ok  github.com/gelinpolin/paper/internal/boundary     0.010s
+ok  github.com/gelinpolin/paper/internal/document     0.017s
+ok  github.com/gelinpolin/paper/internal/editing      0.039s
+ok  github.com/gelinpolin/paper/internal/markdown     0.087s
+ok  github.com/gelinpolin/paper/internal/markdowntest 0.019s
+ok  github.com/gelinpolin/paper/internal/math         0.324s
+ok  github.com/gelinpolin/paper/internal/mermaid      0.585s
+ok  github.com/gelinpolin/paper/internal/projection   0.787s
 ok  github.com/gelinpolin/paper/internal/recovery     0.587s
-ok  github.com/gelinpolin/paper/internal/shell        2.002s
+ok  github.com/gelinpolin/paper/internal/shell        2.772s
 ```
 
-真实窗口验证（Linux light theme、900×700、GNOME Wayland 下以 `GDK_BACKEND=x11` 启动并用 XWayland `XGetImage` 抓图、`XTest` 发送输入）：
+本次新增/更新的回归测试：
 
-- 渲染组合（粗斜体、粗体删除线、斜体删除线、三重组合、粗体/斜体/删除线+行内代码、下划线、CJK、表格）完整显示，且表格末行不再被裁切；截图 `docs/images/strikethrough-rendered.png`。
-- 点击 `**~~粗体删除线~~**` 内部显示内/外 marker，相邻组合保持隐藏；截图 `docs/images/strikethrough-revealed.png`。
-- 点击表格组合单元格激活单元格，粗体+删除线保持、marker 隐藏；截图 `docs/images/strikethrough-active-cell.png`。
-- 新文档 caret 0 按 `Alt+Shift+5` 插入 `~~~~`，输入 `strike` 得到源 `~~strike~~abc def`，`Ctrl+S` 后 `od -c` 确认为精确字节；截图 `docs/images/strikethrough-command.png`。
-- `Ctrl+/` 切到 Source Code Mode：显示原始源码（标题标记、`<u>` 标签、表格管道均可见）且未改字节；截图 `docs/images/source-mode.png`（往返恢复由无头测试覆盖）。
+- `internal/shell/table_test.go`：`TestTableInactiveCellsRenderLineBreaksAndWrapCJK`（`<br><br>` 多行、CJK 软换行、代码 span 内 `<br>` 字面、源字节不变、点击激活）、`TestTableActiveCellGrowthLiveUpdatesBlock`（活动单元格换行/Shift+Enter 实时撑高行与块并下移后文）、`TestTableColumnResizeReflowsWrappedRows`（列宽拖拽触发换行重排）、`TestTableTallMultiLineRowsScroll`（多行行高下的 280 DIP 视口内部滚动与固定工具栏）、`TestTableMultiCellSelectionCopyPasteTSV`、`TestTableTSVPasteFillAndExtend`、`TestTableSelectionContextMenuCutCopyPaste`。
+- `internal/shell/table_internal_test.go`：`TestCellSpansRenderLineBreaksAndInlineStyles`。
+- `internal/shell/table_drag_internal_test.go`：`TestTableRowDragUsesRenderedRowHeights`。
+- `internal/editing/table_test.go`：`TestPasteTableCellsPreservesUntouchedCellsAndSanitizes`、`TestPasteTableCellsEmptyCell`、`TestPasteTableCellsExtendsQuotedTable`、`TestPasteTableCellsRefusesInvalidTargets`。
 
-未执行（不能声称通过）：`PAPER_SCREENSHOT=1` 自动截图测试、GitHub Actions 远端运行、dark theme 真实窗口、macOS/Windows 真机检查。临时目录与测试文件已用 `mavis-trash` 清理。
+无头视觉证据：`docs/images/table-multiline.png`（MyGo `ui.Tester` 900×700 渲染，展示 `<br><br>` 三行、空行、CJK 软换行、行内粗体/代码与下方段落位置）。
+
+未执行（不能声称通过）：真实窗口/真实剪贴板手动复测、`PAPER_SCREENSHOT=1` 自动截图、GitHub Actions 远端运行、macOS/Windows 真机检查、物理 OS IME。
+
+**行/列移动源码保真补充（ADR 0031，同日）**：`gofmt -l .`（无输出）、`go build ./...`、`go vet ./...`、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...`（11 包全部 ok：editing 0.034s、shell 2.179s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell`（editing 1.096s、shell 11.749s，均 ok）、`go mod tidy -diff` 与 `git diff --check` 干净。新增测试：`internal/editing/table_move_test.go` 的 `TestMoveTableColumnPreservesSourceSpacing`（填充 CJK、分隔行破折号/空格、混合外框管道、宽空单元格、转义管道、引用/列表/有序列表/嵌套前缀、制表符、CRLF/CR/EOF 无换行、短行、表外多余单元格及往返逐字节一致）、`TestMoveTableColumnShortRowExtension`、`TestMoveTableRowPreservesSpacingAndLineEndings`；`internal/shell/table_test.go` 的 `TestTableColumnMovePreservesPaddedSpacing` 与 `internal/shell/table_drag_internal_test.go` 的 `TestTableColumnDragPreservesPaddedSpacing`。
 
 ### 18.2 常用开发验证命令
 
@@ -1667,7 +1703,7 @@ go build -o paper . && ./paper all-features.md
 |---|---|
 | `internal/markdown` | 解析 span 精度（分隔符包含）、行/字节范围、ATX/Setext、引用/列表/任务、围栏与语言、表格、图片/Alt、HTML/注释/实体/硬换行、数学节点/定界/货币启发式、定义/大纲/锚点、CRLF/CR/无末尾换行/CJK/emoji/无效 UTF-8、语料与模糊种子（`fuzz_test.go`、`fuzz_regression_test.go`、`corpus_test.go`） |
 | `internal/projection` | `Build` 纯函数/确定性、三种揭示模式比较、span 揭示、替换排序与不重叠、描述符过滤、引用条/任务框/表格/图片/图表/公式/脚本、空引用/嵌套、模糊与恢复、大文档不变量 |
-| `internal/editing` | `ToggleEmphasis`、`IndentItem`、`SplitBlock`（段落/标题/列表/引用/围栏/拒绝结构）、`RenderedText` 复制过滤/TSV、`InsertEmojiForInput`、表格增删改/移动/清空/对齐/单元格转义（`table_test.go` 等）、`commands.go` 的 SetHeading/AdjustHeading/ToggleQuote/ToggleList/ToggleFence/ToggleWrap/ToggleCode/ToggleLink/InsertImage/ToggleUnderline/SelectWord/DeleteWord/ClearInlineFormat/InsertTable/InsertHardBreak |
+| `internal/editing` | `ToggleEmphasis`、`IndentItem`、`SplitBlock`（段落/标题/列表/引用/围栏/拒绝结构）、`RenderedText` 复制过滤/TSV、`InsertEmojiForInput`、表格增删改/移动/清空/对齐/单元格转义与 TSV 范围粘贴（`table_test.go`、`table_move_test.go` 等；移动保留空白/管道/行尾，ADR 0031）、`commands.go` 的 SetHeading/AdjustHeading/ToggleQuote/ToggleList/ToggleFence/ToggleWrap/ToggleCode/ToggleLink/InsertImage/ToggleUnderline/SelectWord/DeleteWord/ClearInlineFormat/InsertTable/InsertHardBreak |
 | `internal/document` | 新建/打开/保存、行尾逐字节保留（LF/CRLF/CR/无末尾）、原子保存、外部修改/删除拒绝、`Reload`、快照版本缓存 |
 | `internal/recovery` | Store 原子写/权限、Key/Stamp/Matches、Keeper 写入/清除/竞态、Restore 匹配/拒绝、故障注入（坏副本/写失败）、生命周期 |
 | `internal/math` | 真实 Untie 集成、行内/显示、Unicode/CJK、非法公式诊断、MaxWidth 折行/对齐、Engine 边界、Key 区分请求 |
@@ -1740,15 +1776,16 @@ go build -o paper . && ./paper all-features.md
 |---|---|---|
 | 窗口默认尺寸 | 900×700 | `main.go` |
 | 大纲 | 宽 220；级别缩进步长 12；基础内边距 8 | `shell.go` |
-| 标题字号 | H1–H6 = 28/24/21/18/16/14 DIP；字重 700 | `shell.go` |
+| 正文字号 | 主编辑器、表格单元格、行内公式默认 16 DIP；`<sup>/<sub>` 0.72× 基准字号 | `shell.go` / `table.go` |
+| 标题字号 | H1–H6 = 32/28/24/21/18/16 DIP；字重 700 | `shell.go` |
 | 引用条 | 边框宽 4 DIP；替换宽 19 DIP（15 内边距）；引用文本 `TokenComment` 变弱 | `shell.go` / `projection.go` |
 | 任务框 | 复选框 14×14；占位 20 DIP；标签 `Done`/`Not done` | `shell.go` |
-| 脚本 `<sup>/<sub>` | 字号 ×0.72；上标基线 +0.30×字号；下标 −0.18×字号 | `shell.go` |
+| 脚本 `<sup>/<sub>` | 字号 ×0.72（以正文 16 DIP 为基准）；上标基线 +0.30×字号；下标 −0.18×字号 | `shell.go` / `table.go` |
 | 代码 token 缓存 | 64 项 / 32 MiB；key 语言+行前缀+内容 SHA-256 | `highlight.go` |
 | 图片 | 最大显示宽 640 DIP；占位高 96；上下内边距 8；解码最长边 4096；源上限 16384/边、64 Mi 像素；重查冷却 2 秒；支持 PNG/JPEG/GIF | `images.go` |
 | Mermaid | 最大显示宽 640；高 ≤ 视口 55%；占位高 96；错误卡 64；缓存 64 项/32 MiB；缩放 0.5–4，步进 1.25；源码 ≤ 100 KiB、边 ≤ 5000、SVG ≤ 4 MiB、≤ 16M 像素、超时 2s | `mermaid.go` / `engine.go` |
-| 数学 | 缓存 128 项；占位块高 72；显示内边距 10；显示字号 20；行内字号 13；支持 `$$…$$`/`\[…\]` 与 `$…$`/`\(…\)`；字体 STIX Two Math | `math.go` / `math.go` (shell) |
-| 表格 | 行高 28；工具栏 38；最大网格高 280（10 行）；槽宽 18；默认最小列宽 88；最大拖拽列宽 1200 | `table.go` |
+| 数学 | 缓存 128 项；占位块高 72；显示内边距 10；显示字号 20；行内字号 16；支持 `$$…$$`/`\[…\]` 与 `$…$`/`\(…\)`；字体 STIX Two Math | `math.go` / `math.go` (shell) |
+| 表格 | 行最小高 28（随多行内容增长）；初始工具栏估算 38；默认网格视口最大高 280（可按表完全展开）；槽宽 18；默认最小列宽 88；最大拖拽列宽 1200；行拖拽按实际渲染行边界映射 | `table.go` |
 | 恢复 | tick 200ms；静默 1s；最长 5s；目录 0700、文件 0600；key=sha256(abs path)[:8] hex | `recovery.go` |
 
 ### 19.3 代码与术语表
@@ -1765,7 +1802,7 @@ go build -o paper . && ./paper all-features.md
 
 ### 19.4 ADR 索引
 
-全部 29 篇 ADR 位于 `docs/decisions/0001…0029`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
+全部 31 篇 ADR 位于 `docs/decisions/0001…0031`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
 
 ### 19.5 文档可信度与已知过期内容
 
@@ -1777,4 +1814,4 @@ go build -o paper . && ./paper all-features.md
 
 ---
 
-*文档版本：2026-12-20 · 对应本地 `main`（完整内联格式、Typora 快捷键对齐与 Source Code Mode 更新之后）· 维护角色：Architect*
+*文档版本：2026-12-21 · 对应本地 `main`（完整内联格式、Typora 快捷键对齐、Source Code Mode 与表格批次最终修复之后）· 维护角色：Architect*

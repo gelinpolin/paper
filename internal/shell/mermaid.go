@@ -527,11 +527,13 @@ func diagramThemeKey(t mermaid.Theme) string {
 
 // diagramTheme maps the app's palette onto the renderer's theme boundary. No
 // CSS variable name or Pele type is involved: only colors and a family cross.
+// Apply and block drawing call it outside bindings, so the window theme read
+// is explicitly untracked; the theme-change effect tracks ctx.Theme itself.
 func (a *App) diagramTheme() mermaid.Theme {
 	if a.ctx == nil {
 		return mermaid.Theme{}
 	}
-	t := a.ctx.Theme()
+	t := ui.Untrack(func() *ui.Theme { return a.ctx.Theme() })
 	theme := mermaid.Theme{
 		Dark:       t.Dark,
 		FontFamily: t.Font,
@@ -564,7 +566,7 @@ func (a *App) diagramThemeSignature() string {
 // The editor's laid-out size is current in the frame a resize lands; the
 // document state's viewport height is the fallback before the first layout.
 func (a *App) diagramViewportHeight() float64 {
-	if height := a.editor.Size().Get().Height; height > 0 {
+	if height := a.editor.Size().Peek().Height; height > 0 {
 		return float64(height)
 	}
 	return a.st.ViewportHeight()
@@ -730,12 +732,12 @@ func (a *App) openDiagramFullscreen(code, label string, view diagramView) {
 	m := newDiagramMotion()
 	maxW, maxH := float32(0), float32(0)
 	if a.ctx != nil {
-		size := a.ctx.Size().Get()
+		size := a.ctx.Size().Peek()
 		maxW = size.Width*0.96 - 48
 		maxH = size.Height*0.94 - 96
 	}
 	if maxW < 120 || maxH < 80 {
-		size := a.editor.Size().Get()
+		size := a.editor.Size().Peek()
 		maxW, maxH = size.Width-48, size.Height-96
 	}
 	if maxW < 120 {

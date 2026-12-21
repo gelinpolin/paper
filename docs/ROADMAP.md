@@ -101,6 +101,45 @@ documented kernel limits and polish items.
       Typora official-table format/paragraph/edit/view shortcuts on macOS and Linux/Windows
       (intercepted before MyGo defaults), Source Code Mode, and a table block padding fix
       (ADR 0029, 2026-12-20).
+- [x] Table multi-line/auto-height/TSV batch: canonical `<br>` line breaks and CJK soft wrap in
+      inactive and active cells, content-measured row/table-block heights with a 280 DIP grid
+      viewport and fixed toolbar, rendered-row-bounds row drag mapping, and multi-cell selection
+      TSV Copy/Cut/Paste with single-value fill and automatic row/column extension (ADR 0030,
+      2026-12-20; uncommitted in the working tree at handoff). Follow-up 2026-12-21 amendment:
+      ragged TSV (missing trailing elements leave source cells untouched, explicit empty clears),
+      short-row missing-cell materialization with values aligned to target columns, raw
+      header/delimiter/cell spelling and extra cells preserved, pipeless new-row outer-pipe
+      fallback, EOL-preserving generated rows/insert row/column, clipboard empty/newline-only
+      no-op, exact-1x1 fill, unavailable-context failure status, clear/cut/delete routing and
+      context menu on a selected table even over an unselected same-table cell (ADR 0030
+      amendment, 2026-12-21; still uncommitted). Second shell round: unified `tableSelectionValid`
+      / `dropStaleTableSelection` policy (Apply and every input route drop stale selections and
+      fall through to the document), copy/cut without a UI context reports `Copy failed:
+      clipboard unavailable` without panic and keeps state, empty/newline-only clipboard paste
+      keeps the live selection, and the table-selection context menu emits exactly one separator
+      with hover and none without; second/third editing round: `finalizeRawTableRow` required
+      pipe/backslash safe-space repair, `SanitizeCellText` trailing-backslash safety, raw-slot
+      `ClearTableCells`/pipeless compact clear, raw-slot `InsertTableColumn` with delimiter
+      spelling preserved when recoverable, and GFM task-list table prefixes (ADR 0030/0031
+      amendments, 2026-12-21; still uncommitted). Final round: Source Code Mode invalidates and
+      clears table selections (no old TSV copy/hidden-cell edits; copy/cut/paste/delete/menu
+      routes act on visible raw source; exiting needs a fresh selection), and EOF-without-
+      trailing-newline deletion of the last row or EOF table removes the preceding complete
+      line ending cleanly (ADR 0030/0031 final amendments, 2026-12-21; still uncommitted).
+- [x] Table move source fidelity: row/column moves preserve padding spaces/tabs, empty-cell
+      padding, per-row outer-pipe styles, delimiter dash/alignment spelling, quote/list
+      prefixes, and positional LF/CRLF/CR/mixed line endings with EOF-no-newline (ADR 0031,
+      2026-12-20; uncommitted). 2026-12-21 amendment extends EOL preservation to inserted
+      rows/columns and paste-appended rows and uses raw delimiter/header extension in
+      `PasteTableCells`. Second/third editing round: raw-row safety finalization (`MoveTableColumn`,
+      `PasteTableCells`, `ClearTableCells`, `InsertTableColumn`), backslash safe spaces, compact
+      short-row padding preserved for existing-slot moves, `InsertTableColumn` now raw-preserves
+      existing delimiter/row spelling when recoverable, task-list prefix recognition, and an
+      explicit round-trip exception for rows needing required-pipe/backslash repair;
+      `DeleteTableColumn`/`SetTableColumnAlign`/`InsertTableRow` still generate canonical content
+      syntax; EOF-without-newline `DeleteTableRow`/`DeleteTable` remove the preceding LF/CRLF/CR
+      ending with the target through EOF without stray newline bytes (ADR 0031 final amendment,
+      2026-12-21; still uncommitted).
 
 ## M3 — Parser and performance
 

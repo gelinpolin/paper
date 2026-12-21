@@ -1,6 +1,7 @@
 package shell_test
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/markdown"
+	"github.com/gelinpolin/paper/internal/shell"
 )
 
 const interactiveTable = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
@@ -738,6 +740,32 @@ func TestTableMoveCommandsAndUndo(t *testing.T) {
 	}
 }
 
+// Column moves from the UI (context menu and drag) use the raw-preserving
+// column move: extra padding, delimiter spacing, mixed row pipe styles and
+// line endings stay byte-exact while content and alignment move.
+func TestTableColumnMovePreservesPaddedSpacing(t *testing.T) {
+	const src = "|  名称  | 说明    | 备注 |\n| :---: | :--- | ---: |\n|  1  | 两个 字 | abc   |\n|  4 |  5  | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	r, ok := tr.Find("名称")
+	if !ok {
+		t.Fatalf("header cell 名称 not found: %v", tr.Texts())
+	}
+	tr.RightClickAt(r.Center())
+	if err := tr.ChooseMenuItem("Move", "Column right"); err != nil {
+		t.Fatalf("move column right: %v", err)
+	}
+	tr.Frame()
+	want := "|  说明  | 名称    | 备注 |\n| :--- | :---: | ---: |\n|  两个 字  | 1 | abc   |\n|  5 |  4  | 6 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("padded column move:\ngot  %q\nwant %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo restored %q, want %q", got, src)
+	}
+}
+
 func TestTableMultiCellSelectionAndDelete(t *testing.T) {
 	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
 	a, tr := blockApp(t, src)
@@ -773,6 +801,359 @@ func TestTableMultiCellSelectionAndDelete(t *testing.T) {
 	}
 }
 
+// cellBounds returns the rendered bounds of a table cell by its accessible
+// label and role.
+func cellBounds(t *testing.T, tr *ui.Tester, role ui.AccessRole, label string) ui.Rect {
+	t.Helper()
+	info, ok := tr.AccessByRole(role, label)
+	if !ok {
+		t.Fatalf("missing %v %q among %v", role, label, tr.Texts())
+	}
+	return info.Bounds
+}
+
+// docRect returns the editor rect of the first occurrence of needle.
+func docRect(a *shell.App, needle string) ui.Rect {
+	off := strings.Index(a.Document().Buffer().String(), needle)
+	if off < 0 {
+		return ui.Rect{}
+	}
+	r, ok := a.State().Rect(off)
+	if !ok {
+		return ui.Rect{}
+	}
+	return ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}
+}
+
+func pumpFrames(tr *ui.Tester, n int) {
+	for i := 0; i < n; i++ {
+		tr.Frame()
+	}
+}
+
+// Canonical <br> breaks and soft wrapping make inactive cells multi-line:
+// rows and the table block grow, following text stays below the grid, and
+// the source bytes do not change. Other <br> spellings inside code spans
+// remain literal source.
+func TestTableInactiveCellsRenderLineBreaksAndWrapCJK(t *testing.T) {
+	long := strings.Repeat("中文单元格自动换行测试", 6)
+	src := "| 标题 | 说明 |\n| --- | --- |\n" +
+		"| 单行 | short |\n" +
+		"| 甲<br><br>乙 | " + long + " |\n" +
+		"| \x60a<br>b\x60 | tail |\n\nend\n"
+	a, tr := blockApp(t, src)
+	one := cellBounds(t, tr, ui.RoleCell, "单行")
+	multi := cellBounds(t, tr, ui.RoleCell, "甲\n\n乙")
+	wrapped := cellBounds(t, tr, ui.RoleCell, long)
+	codeCell := cellBounds(t, tr, ui.RoleCell, "a<br>b")
+	tail := cellBounds(t, tr, ui.RoleCell, "tail")
+	if multi.H <= one.H+20 {
+		t.Fatalf("two-line cell height %v, want well above single line %v", multi.H, one.H)
+	}
+	if wrapped.H <= one.H+20 {
+		t.Fatalf("wrapped CJK cell height %v, want well above single line %v", wrapped.H, one.H)
+	}
+	if codeCell.H > one.H+4 {
+		t.Fatalf("code-span <br> was rendered as a break: height %v vs %v", codeCell.H, one.H)
+	}
+	if tr.HasText("甲<br><br>乙") || tr.HasText("甲<br>乙") {
+		t.Fatalf("inactive cell shows literal <br>: %v", tr.Texts())
+	}
+	if _, ok := tr.Find("甲\n\n乙"); !ok {
+		t.Fatalf("multi-line cell label missing: %v", tr.Texts())
+	}
+	if !strings.Contains(a.Document().Buffer().String(), "甲<br><br>乙") {
+		t.Fatalf("rendering rewrote the source: %q", a.Document().Buffer().String())
+	}
+	end := docRect(a, "end")
+	if end.Y+4 < tail.Y+tail.H {
+		t.Fatalf("following paragraph at %+v overlaps the grown table (last row %+v)", end, tail)
+	}
+	// The clickable cell covers its whole multi-line box and opens the exact
+	// source spelling in the active cell editor.
+	if err := tr.Click("甲\n\n乙"); err != nil {
+		t.Fatalf("click multi-line cell: %v", err)
+	}
+	pumpFrames(tr, 3)
+	if !tr.Focused("Row 3, column 1") {
+		t.Fatalf("multi-line cell did not take focus: %v", tr.Texts())
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("activating a multi-line cell changed source: %q", got)
+	}
+}
+
+// Shift+Enter in an active cell adds a line; the row, the table block and the
+// text below grow live, and Escape returns to the rendered multi-line grid.
+func TestTableActiveCellGrowthLiveUpdatesBlock(t *testing.T) {
+	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click cell: %v", err)
+	}
+	pumpFrames(tr, 3)
+	before := cellBounds(t, tr, ui.RoleCell, "2")
+	endBefore := docRect(a, "end")
+	tr.Key(ui.Shift, ui.KeyEnter)
+	tr.Type("second")
+	pumpFrames(tr, 4)
+	want := "| a | b |\n| --- | --- |\n| 1<br>second | 2 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("active cell break source:\ngot  %q\nwant %q", got, want)
+	}
+	after := cellBounds(t, tr, ui.RoleCell, "2")
+	endAfter := docRect(a, "end")
+	if after.H <= before.H+10 {
+		t.Fatalf("neighbor cell height %v did not grow from %v for the wrapped/broken active cell", after.H, before.H)
+	}
+	if endAfter.Y <= endBefore.Y+10 {
+		t.Fatalf("paragraph below table did not move down: %v -> %v", endBefore.Y, endAfter.Y)
+	}
+	if endAfter.Y+4 < after.Y+after.H {
+		t.Fatalf("paragraph at %+v overlaps the grown row bottom %v", endAfter, after.Y+after.H)
+	}
+	tr.Key(ui.Shift, ui.KeyEnter)
+	tr.Type("third")
+	pumpFrames(tr, 4)
+	if got := a.Document().Buffer().String(); got != "| a | b |\n| --- | --- |\n| 1<br>second<br>third | 2 |\n\nend\n" {
+		t.Fatalf("second break source %q", got)
+	}
+	tr.Key(0, ui.KeyEscape)
+	pumpFrames(tr, 3)
+	if _, ok := tr.Find("1\nsecond\nthird"); !ok {
+		t.Fatalf("inactive multi-line cell label after Escape missing: %v", tr.Texts())
+	}
+}
+
+// Dragging a column border re-fits wrapped row heights live without editing
+// the source.
+func TestTableColumnResizeReflowsWrappedRows(t *testing.T) {
+	long := strings.Repeat("resize reflow 中文 ", 12)
+	src := "| a | b |\n| --- | --- |\n| " + long + " | x |\n\nend\n"
+	a, tr := blockApp(t, src)
+	pumpFrames(tr, 2)
+	before := cellBounds(t, tr, ui.RoleCell, "x")
+	info, ok := tr.AccessByRole(ui.RoleButton, "Resize column 1")
+	if !ok {
+		t.Fatalf("resize handle missing: %v", tr.Texts())
+	}
+	from := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	tr.Drag(from, ui.Point{X: from.X - 280, Y: from.Y})
+	pumpFrames(tr, 4)
+	after := cellBounds(t, tr, ui.RoleCell, "x")
+	if after.H <= before.H+20 {
+		t.Fatalf("narrowing column 1 did not grow wrapped row: %v -> %v", before.H, after.H)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("resizing rewrote source: %q", got)
+	}
+	end := docRect(a, "end")
+	if end.Y+4 < after.Y+after.H {
+		t.Fatalf("paragraph at %+v overlaps reflowed row bottom %v", end, after.Y+after.H)
+	}
+}
+
+// Tall tables with multi-line rows still clamp to the inner viewport, keep
+// the toolbar fixed and reach the far last cell after scrolling.
+func TestTableTallMultiLineRowsScroll(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("| h1 | h2 |\n| --- | --- |\n")
+	for i := 1; i <= 30; i++ {
+		if i%7 == 0 {
+			fmt.Fprintf(&b, "| %d<br>line | v%d |\n", i, i)
+		} else {
+			fmt.Fprintf(&b, "| %d | v%d |\n", i, i)
+		}
+	}
+	b.WriteString("\nend\n")
+	src := b.String()
+	a, tr := blockApp(t, src)
+	header := cellBounds(t, tr, ui.RoleColumnHeader, "h1")
+	toolbar := cellBounds(t, tr, ui.RoleButton, "Add row")
+	if len(a.State().Blocks()) != 1 || !a.State().Blocks()[0].Interactive {
+		t.Fatalf("tall table block missing: %+v", a.State().Blocks())
+	}
+	tr.Scroll(ui.Point{X: header.X + 10, Y: header.Y + 10}, 0, 2000)
+	pumpFrames(tr, 3)
+	toolbar2 := cellBounds(t, tr, ui.RoleButton, "Add row")
+	if toolbar2 != toolbar {
+		t.Fatalf("inner scroll moved the toolbar: %+v -> %+v", toolbar, toolbar2)
+	}
+	if err := tr.Click("v30"); err != nil {
+		t.Fatalf("click far cell after scrolling multi-line rows: %v", err)
+	}
+	pumpFrames(tr, 2)
+	if !tr.Focused("Row 31, column 2") {
+		t.Fatalf("far cell did not take focus: %v", tr.Texts())
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("scrolling/clicks rewrote source: %q", got)
+	}
+}
+
+// A rectangular cell selection copies as TSV and pastes TSV cell-by-cell as
+// one source transaction; CJK and Markdown cell content round-trip.
+func TestTableMultiCellSelectionCopyPasteTSV(t *testing.T) {
+	const src = "| 列一 | 列二 | 列三 |\n| --- | --- | --- |\n| **1** | 二 | 3 |\n| 4 | 五 | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	pumpFrames(tr, 2)
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("二"); err != nil {
+		t.Fatalf("shift click 二: %v", err)
+	}
+	if err := tr.Click("3"); err != nil {
+		t.Fatalf("shift click 3: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.Key(ui.Cmd, ui.KeyC)
+	if got, want := tr.Clipboard(), "二\t3"; got != want {
+		t.Fatalf("selection copy %q, want %q", got, want)
+	}
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("shift click data cell: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.SetClipboard("甲\t乙\n丙\t丁")
+	tr.Key(ui.Cmd, ui.KeyV)
+	pumpFrames(tr, 2)
+	want := "| 列一 | 列二 | 列三 |\n| --- | --- | --- |\n| 甲 | 乙 | 3 |\n| 丙 | 丁 | 6 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("TSV range paste:\ngot  %q\nwant %q", got, want)
+	}
+	if ts := markdown.Parse(want).Tables(); len(ts) != 1 || len(ts[0].Rows) != 3 || ts[0].Columns() != 3 {
+		t.Fatalf("TSV paste damaged table structure: %+v", ts)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("one undo did not restore TSV paste:\ngot  %q\nwant %q", got, src)
+	}
+}
+
+// Pasting a single value into a multi-cell selection fills every selected
+// cell; pasting a larger grid extends the table with rows and columns while
+// keeping untouched cells' source spelling and valid GFM alignment.
+func TestTableTSVPasteFillAndExtend(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	pumpFrames(tr, 2)
+	tr.HoldModifiers(ui.Shift)
+	tr.Click("2")
+	tr.Click("6")
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.SetClipboard("中")
+	tr.Key(ui.Cmd, ui.KeyV)
+	pumpFrames(tr, 2)
+	filled := "| a | b | c |\n| --- | --- | --- |\n| 1 | 中 | 中 |\n| 4 | 中 | 中 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != filled {
+		t.Fatalf("single-value fill:\ngot  %q\nwant %q", got, filled)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo after fill: %q", got)
+	}
+	// Paste a 3x2 grid at cell 6 (last column, last row): one new column is
+	// appended to every existing row and two new rows are inserted.
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("6"); err != nil {
+		t.Fatalf("select 6: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.SetClipboard("X\ta|b\nY\t\nZ\tW")
+	tr.Key(ui.Cmd, ui.KeyV)
+	pumpFrames(tr, 2)
+	want := "| a | b | c |  |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 |  |\n| 4 | 5 | X | a\\|b |\n|  |  | Y |  |\n|  |  | Z | W |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("expanding TSV paste:\ngot  %q\nwant %q", got, want)
+	}
+	ts := markdown.Parse(want).Tables()
+	if len(ts) != 1 || len(ts[0].Rows) != 5 || ts[0].Columns() != 4 {
+		t.Fatalf("expanded table shape wrong: %+v", ts)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("one undo did not restore expanded paste:\ngot  %q\nwant %q", got, src)
+	}
+}
+
+// A multi-cell selection has Cut/Copy/Paste in its cell context menu and
+// Cmd+X, with clearing/cutting as one undo step; pasting from the menu uses
+// the same TSV range paste.
+func TestTableSelectionContextMenuCutCopyPaste(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	pumpFrames(tr, 2)
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("2"); err != nil {
+		t.Fatalf("shift click 2: %v", err)
+	}
+	if err := tr.Click("6"); err != nil {
+		t.Fatalf("shift click 6: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	cell := cellBounds(t, tr, ui.RoleCell, "2")
+	tr.RightClickAt(ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
+	menu := strings.Join(tr.Menu(), "|")
+	for _, item := range []string{"Cut", "Copy", "Paste", "Insert row above", "Delete table"} {
+		if !strings.Contains(menu, item) {
+			t.Fatalf("table selection menu missing %q: %v", item, tr.Menu())
+		}
+	}
+	if err := tr.ChooseMenuItem("Copy"); err != nil {
+		t.Fatalf("menu copy: %v", err)
+	}
+	if got, want := tr.Clipboard(), "2\t3\n5\t6"; got != want {
+		t.Fatalf("menu copy %q, want %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyX)
+	pumpFrames(tr, 2)
+	cut := "| a | b | c |\n| --- | --- | --- |\n| 1 |  |  |\n| 4 |  |  |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != cut {
+		t.Fatalf("cut cells:\ngot  %q\nwant %q", got, cut)
+	}
+	if got, want := tr.Clipboard(), "2\t3\n5\t6"; got != want {
+		t.Fatalf("cut clipboard %q, want %q", got, want)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo cut: %q", got)
+	}
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("select 1: %v", err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+	one := cellBounds(t, tr, ui.RoleCell, "1")
+	tr.RightClickAt(ui.Point{X: one.X + one.W/2, Y: one.Y + one.H/2})
+	tr.SetClipboard("A\tB")
+	if err := tr.ChooseMenuItem("Paste"); err != nil {
+		t.Fatalf("menu paste: %v", err)
+	}
+	pumpFrames(tr, 2)
+	want := "| a | b | c |\n| --- | --- | --- |\n| A | B | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("menu paste:\ngot  %q\nwant %q", got, want)
+	}
+}
+
 func TestTableDragSelectionAndDelete(t *testing.T) {
 	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
 	a, tr := blockApp(t, src)
@@ -796,5 +1177,314 @@ func TestTableDragSelectionAndDelete(t *testing.T) {
 	want := "| a | b | c |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n\nend\n"
 	if got := a.Document().Buffer().String(); got != want {
 		t.Fatalf("drag delete:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+// tablePasteApp mounts src with the main editor's caret at the document end,
+// the setup the existing table clipboard tests use.
+func tablePasteApp(t *testing.T, src string) (*shell.App, *ui.Tester) {
+	t.Helper()
+	a, tr := blockApp(t, src)
+	a.State().Select(len(src), len(src))
+	a.Apply()
+	pumpFrames(tr, 2)
+	return a, tr
+}
+
+func selectTableCells(t *testing.T, tr *ui.Tester, anchor, focus string) {
+	t.Helper()
+	tr.HoldModifiers(ui.Shift)
+	if err := tr.Click(anchor); err != nil {
+		t.Fatalf("shift click %q: %v", anchor, err)
+	}
+	if err := tr.Click(focus); err != nil {
+		t.Fatalf("shift click %q: %v", focus, err)
+	}
+	tr.HoldModifiers(0)
+	tr.Frame()
+}
+
+func emptyCellRects(t *testing.T, tr *ui.Tester) []ui.Rect {
+	t.Helper()
+	var rects []ui.Rect
+	for _, info := range tr.AccessAll() {
+		if info.Role == ui.RoleCell && info.Name == "Empty cell" {
+			rects = append(rects, info.Bounds)
+		}
+	}
+	if len(rects) == 0 {
+		t.Fatalf("no empty cell among %v", tr.Texts())
+	}
+	return rects
+}
+
+func pasteClipboard(t *testing.T, a *shell.App, tr *ui.Tester, text string) {
+	t.Helper()
+	tr.SetClipboard(text)
+	tr.Key(ui.Cmd, ui.KeyV)
+	pumpFrames(tr, 2)
+}
+
+// A ragged TSV paste from the clipboard leaves columns the clipboard did not
+// provide untouched, while an explicit empty field clears its cell; one undo
+// restores the exact source.
+func TestTableRaggedAndExplicitEmptyPaste(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	t.Run("missing trailing element keeps source cells", func(t *testing.T) {
+		a, tr := tablePasteApp(t, src)
+		selectTableCells(t, tr, "1", "6")
+		pasteClipboard(t, a, tr, "X\nY\tZ\tW")
+		want := "| a | b | c |\n| --- | --- | --- |\n| X | 2 | 3 |\n| Y | Z | W |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("ragged paste:\ngot  %q\nwant %q", got, want)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		pumpFrames(tr, 2)
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("undo ragged paste:\ngot  %q\nwant %q", got, src)
+		}
+	})
+	t.Run("explicit empty clears only provided cell", func(t *testing.T) {
+		a, tr := tablePasteApp(t, src)
+		selectTableCells(t, tr, "1", "6")
+		pasteClipboard(t, a, tr, "X\t\nY\tZ\tW")
+		want := "| a | b | c |\n| --- | --- | --- |\n| X |  | 3 |\n| Y | Z | W |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("explicit empty paste:\ngot  %q\nwant %q", got, want)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		pumpFrames(tr, 2)
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("undo explicit empty paste:\ngot  %q\nwant %q", got, src)
+		}
+	})
+}
+
+// CRLF, CR and LF clipboard rows paste to the same TSV grid, and an empty or
+// newline-only clipboard consumes the paste without touching the source.
+func TestTableClipboardLineEndingsAndEmptyNoOp(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	const want = "| a | b | c |\n| --- | --- | --- |\n| 1 | X | Y |\n| 4 | Z | W |\n\nend\n"
+	for _, tc := range []struct {
+		name string
+		clip string
+	}{
+		{"crlf", "X\tY\r\nZ\tW\r\n"},
+		{"cr", "X\tY\rZ\tW\r"},
+		{"lf", "X\tY\nZ\tW\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := tablePasteApp(t, src)
+			selectTableCells(t, tr, "2", "6")
+			pasteClipboard(t, a, tr, tc.clip)
+			if got := a.Document().Buffer().String(); got != want {
+				t.Fatalf("%s clipboard paste:\ngot  %q\nwant %q", tc.name, got, want)
+			}
+		})
+	}
+	for _, clip := range []string{"", "\n", "\r", "\r\n"} {
+		t.Run(fmt.Sprintf("empty %q", clip), func(t *testing.T) {
+			a, tr := tablePasteApp(t, src)
+			selectTableCells(t, tr, "2", "6")
+			tr.SetClipboard(clip)
+			if !tr.Command("paste") {
+				t.Fatalf("clipboard %q paste was not consumed", clip)
+			}
+			tr.Key(ui.Cmd, ui.KeyV)
+			pumpFrames(tr, 2)
+			if got := a.Document().Buffer().String(); got != src {
+				t.Fatalf("clipboard %q changed the source:\ngot  %q\nwant %q", clip, got, src)
+			}
+		})
+	}
+}
+
+// A single 1x1 clipboard value fills a multi-cell selection; a one-row,
+// two-column clipboard grid is not a single value and does not expand.
+func TestTableSingleValueFillAndTabDoesNotFill(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	t.Run("crlf single value fills 2x2 selection", func(t *testing.T) {
+		a, tr := tablePasteApp(t, src)
+		selectTableCells(t, tr, "2", "6")
+		pasteClipboard(t, a, tr, "中\r\n")
+		want := "| a | b | c |\n| --- | --- | --- |\n| 1 | 中 | 中 |\n| 4 | 中 | 中 |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("single-value fill:\ngot  %q\nwant %q", got, want)
+		}
+	})
+	t.Run("tab grid is not a single value", func(t *testing.T) {
+		a, tr := tablePasteApp(t, src)
+		selectTableCells(t, tr, "2", "6")
+		pasteClipboard(t, a, tr, "中\t")
+		want := "| a | b | c |\n| --- | --- | --- |\n| 1 | 中 |  |\n| 4 | 5 | 6 |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("tab grid paste:\ngot  %q\nwant %q", got, want)
+		}
+	})
+}
+
+// A short table row still renders padded empty cells. Selecting a displayed
+// empty cell that has no source range and pasting materializes it, and a
+// wider paste extends the columns while aligning values under them.
+func TestTableShortRowPasteFromMissingCells(t *testing.T) {
+	t.Run("paste into displayed missing cell materializes it", func(t *testing.T) {
+		const src = "| h1 | h2 | h3 |\n| --- | --- | --- |\n| 1 |\n| 4 | 5 | 6 |\n\nend\n"
+		a, tr := tablePasteApp(t, src)
+		empties := emptyCellRects(t, tr)
+		target := empties[0]
+		for _, r := range empties {
+			if r.X < target.X {
+				target = r
+			}
+		}
+		tr.HoldModifiers(ui.Shift)
+		tr.ClickAt(target.Center())
+		tr.HoldModifiers(0)
+		tr.Frame()
+		pasteClipboard(t, a, tr, "X")
+		want := "| h1 | h2 | h3 |\n| --- | --- | --- |\n| 1 | X |\n| 4 | 5 | 6 |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("short-row missing-cell paste:\ngot  %q\nwant %q", got, want)
+		}
+	})
+	t.Run("short row extension aligns values", func(t *testing.T) {
+		const src = "| a | b |\n| --- | --- |\n| 1 |\n| 4 | 5 |\n\nend\n"
+		a, tr := tablePasteApp(t, src)
+		empties := emptyCellRects(t, tr)
+		if len(empties) != 1 {
+			t.Fatalf("short row rendered %d empty cells, want 1", len(empties))
+		}
+		tr.HoldModifiers(ui.Shift)
+		tr.ClickAt(empties[0].Center())
+		tr.HoldModifiers(0)
+		tr.Frame()
+		pasteClipboard(t, a, tr, "Y\tZ")
+		want := "| a | b |  |\n| --- | --- | --- |\n| 1 | Y | Z |\n| 4 | 5 |  |\n\nend\n"
+		if got := a.Document().Buffer().String(); got != want {
+			t.Fatalf("short-row column extension:\ngot  %q\nwant %q", got, want)
+		}
+	})
+}
+
+// Platform cut/delete commands on a table selection act on the selection
+// rectangle, leave the main editor's selection and trailing text alone, and
+// undo in one step.
+func TestTableSelectionPlatformCutDeleteAndUndo(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	const cleared = "| a | b | c |\n| --- | --- | --- |\n| 1 |  |  |\n| 4 |  |  |\n\nend\n"
+	endStart := strings.Index(src, "end")
+	endEnd := endStart + len("end")
+	selectEnd := func(t *testing.T, a *shell.App, tr *ui.Tester) {
+		t.Helper()
+		a.State().Select(endStart, endEnd)
+		a.Apply()
+		pumpFrames(tr, 2)
+	}
+	checkEndSelection := func(t *testing.T, a *shell.App, source string) {
+		t.Helper()
+		wantStart := strings.Index(source, "end")
+		wantEnd := wantStart + len("end")
+		if got := a.State().Selection(); got.Anchor != wantStart || got.Head != wantEnd {
+			t.Fatalf("main editor selection changed: %+v, want %d..%d in %q", got, wantStart, wantEnd, source)
+		}
+	}
+	a, tr := blockApp(t, src)
+	selectEnd(t, a, tr)
+	selectTableCells(t, tr, "2", "6")
+	if !tr.Command("cut") {
+		t.Fatal("platform cut on a table selection was not handled")
+	}
+	pumpFrames(tr, 2)
+	if got, want := tr.Clipboard(), "2\t3\n5\t6"; got != want {
+		t.Fatalf("platform cut clipboard %q, want %q", got, want)
+	}
+	if got := a.Document().Buffer().String(); got != cleared {
+		t.Fatalf("platform cut source:\ngot  %q\nwant %q", got, cleared)
+	}
+	checkEndSelection(t, a, cleared)
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo platform cut:\ngot  %q\nwant %q", got, src)
+	}
+	selectEnd(t, a, tr)
+	selectTableCells(t, tr, "2", "6")
+	if !tr.Command("delete") {
+		t.Fatal("platform delete on a table selection was not handled")
+	}
+	pumpFrames(tr, 2)
+	if got, want := tr.Clipboard(), "2\t3\n5\t6"; got != want {
+		t.Fatalf("platform delete changed the clipboard to %q, want %q", got, want)
+	}
+	if got := a.Document().Buffer().String(); got != cleared {
+		t.Fatalf("platform delete source:\ngot  %q\nwant %q", got, cleared)
+	}
+	checkEndSelection(t, a, cleared)
+	tr.Key(ui.Cmd, ui.KeyZ)
+	pumpFrames(tr, 2)
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("undo platform delete:\ngot  %q\nwant %q", got, src)
+	}
+}
+
+// With a table selection and no active cell, the main editor context menu's
+// Copy acts on the selection rectangle even when right-clicking a cell outside
+// it, while the table commands stay appended.
+func TestTableSelectionMenuOnUnselectedCellCopiesTSV(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	endStart := strings.Index(src, "end")
+	endEnd := endStart + len("end")
+	a, tr := blockApp(t, src)
+	a.State().Select(endStart, endEnd)
+	a.Apply()
+	pumpFrames(tr, 2)
+	selectTableCells(t, tr, "2", "6")
+	one := cellBounds(t, tr, ui.RoleCell, "1")
+	tr.RightClickAt(ui.Point{X: one.X + one.W/2, Y: one.Y + one.H/2})
+	menu := tr.Menu()
+	joined := strings.Join(menu, "|")
+	if len(menu) < 5 || strings.Join(menu[:4], "|") != "Cut|Copy|Paste|-" {
+		t.Fatalf("table selection menu items = %v, want Cut|Copy|Paste|- first", menu)
+	}
+	if strings.Contains(joined, "-|-") || strings.HasSuffix(joined, "|-") {
+		t.Fatalf("table selection menu has duplicate or trailing separators: %v", menu)
+	}
+	for _, item := range []string{"Cut", "Copy", "Paste", "Insert row above", "Delete table"} {
+		if !strings.Contains(joined, item) {
+			t.Fatalf("table selection menu on unselected cell missing %q: %v", item, menu)
+		}
+	}
+	if err := tr.ChooseMenuItem("Copy"); err != nil {
+		t.Fatalf("menu copy: %v", err)
+	}
+	if got, want := tr.Clipboard(), "2\t3\n5\t6"; got != want {
+		t.Fatalf("menu copy %q, want %q", got, want)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("menu copy changed the source: %q", got)
+	}
+	if got := a.State().Selection(); got.Anchor != endStart || got.Head != endEnd {
+		t.Fatalf("menu copy changed the main editor selection: %+v", got)
+	}
+}
+
+// With a table selection and no hovered cell, the editor context menu shows
+// the selection Cut/Copy/Paste items without a trailing separator.
+func TestTableSelectionContextMenuNoHoverHasNoTrailingSeparator(t *testing.T) {
+	const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\nend\n"
+	a, tr := tablePasteApp(t, src)
+	selectTableCells(t, tr, "2", "6")
+	er, ok := tr.Find("Code editor")
+	if !ok {
+		t.Fatal("no editor")
+	}
+	off := strings.Index(src, "end")
+	r, ok := a.State().Rect(off)
+	if !ok {
+		t.Fatal("no rect for end")
+	}
+	tr.RightClickAt(ui.Point{X: er.X + r.X + 1, Y: er.Y + r.Y + r.H/2})
+	if got, want := strings.Join(tr.Menu(), "|"), "Cut|Copy|Paste"; got != want {
+		t.Fatalf("table selection menu without hover = %q, want %q", got, want)
 	}
 }

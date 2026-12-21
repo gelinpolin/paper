@@ -10,7 +10,51 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.14`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-20, after upgrading MyGo to `v1.0.0-beta.14` and completing the editing
+- Last verified: 2026-12-21, after the **binding-read warning fix** (`*.Size().Peek()`, untracked `ctx.Theme()` in `diagramTheme`/`scriptReplacement`; the theme-change effect still tracks `ctx.Theme()`; tests `TestMermaidThemeChangeRendersAgain`/`TestMermaidPaletteOnlyThemeRendersAgain` pass), the **default typography bump** (`documentFontSize = 16` DIP
+  for the main editor, table cells and inline math; headings 32/28/24/21/18/16; script ratios
+  scaled; regression test `TestDocumentTypographyDefaults`) and the **per-table Expand/Collapse
+  full-height option** (`tableExpanded` session state, toolbar/context-menu toggle, vertical wheel
+  falls through when expanded, horizontal inner scroll kept; tests `TestTableExpandCollapseOption`,
+  `TestTableExpandKeepsHorizontalScroll`) plus the **table ragged-TSV /
+  source-preserving paste extension / EOL / selection-routing** batch plus the **second/third editing-round raw-row safety /
+  compact-pipeless / task-prefix** and **second shell-round stale-selection / unavailable-clipboard**
+  fixes (ADR 0030/0031 amendments) on local `main` (working tree still has uncommitted changes,
+  see below). On top of the 2026-12-20 ADR 0030/0031 table work (`<br>`/`<br><br>` line breaks,
+  CJK wrap, content-measured heights, 280 DIP grid viewport, rendered-row drag mapping, TSV
+  multi-cell Copy/Cut/Paste, source-preserving row/column moves), the 2026-12-21 batches make
+  `PasteTableCells` handle ragged grids (missing trailing elements leave source cells untouched;
+  explicit `""` clears/writes), materialize short-row missing source cells (`Cell{-1,-1}`) for
+  pasted values, align multi-column values, preserve header/delimiter/cell spelling/prefixes/outer
+  pipes/extra cells, extend delimiter raw slots with default `---`, and fall back to full outer
+  pipes for pipeless appended rows with empty edge cells. The second/third editing round centralizes
+  `finalizeRawTableRow` across `MoveTableColumn`, `PasteTableCells`, `ClearTableCells` and
+  `InsertTableColumn` (required leading/trailing pipes for empty edge slots, one parser-trimmed
+  safe space when content ends in a backslash immediately before a structural pipe; valid full
+  rows untouched), adds trailing-backslash safety to `SanitizeCellText` and raw-slot paths,
+  rewrites `ClearTableCells` per raw row (returns false with no actual edit), makes
+  `InsertTableColumn` raw-slot preserving with raw delimiter insertion when recoverable (fallback
+  `formatDelimiter`; `DeleteTableColumn`/`SetTableColumnAlign`/`InsertTableRow` remain canonical
+  content syntax), recognizes task-list table prefixes, returns false from `rawTableRowFor` on
+  candidate mismatch, keeps compact short-row padding for existing-slot moves, and documents the
+  byte-roundtrip exception for finalize-repaired rows. Generated rows and insert-row/insert-column
+  preserve LF/CRLF/CR/EOF-no-newline line endings. The second shell round adds
+  `tableSelectionValid`/`dropStaleTableSelection` (Apply and every input route drop stale
+  selections and fall through to the document), reports `Copy failed: clipboard unavailable`
+  without panic on copy/cut without UI context while keeping state, keeps empty/newline-only
+  clipboard paste a no-op preserving the live selection without Apply/status changes, and emits
+  exactly one context-menu separator when hovering a cell and none otherwise. The final round makes
+  `tableSelectionValid` reject Source Code Mode and clears `tableSel` in `ToggleSourceMode` (and
+  via `Apply`), so source-mode copy/cut/paste/delete/menu routes act on visible raw source rather
+  than old TSV or hidden cells, and exiting does not revive selections; `DeleteTableRow` and
+  `DeleteTable` at EOF without trailing newline start at the previous line's text end (or 0 at
+  document start), removing the complete prior LF/CRLF/CR ending and target through EOF without
+  stray line-ending bytes. Latest gates actually run after the final docs update: `gofmt -l .`
+  (no output), `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `go vet ./...`,
+  `go mod tidy -diff` (no diff), `git diff --check` (no output), `go test -count=1 ./...` (all
+  11 packages ok; editing 0.041s, shell 2.321s), focused `go test -race -count=1
+  ./internal/editing ./internal/shell` (editing 1.121s, shell 13.154s) all exit 0. Not
+  committed/pushed.
+  Prior baseline: after upgrading MyGo to `v1.0.0-beta.14` and completing the editing
   kernel on local `main` (ADR 0005 second amendment, ADR 0029): full inline formatting (15
   combinations of bold/italic/strikethrough/inline code plus `<u>/<ins>` underline), Typora
   official-table shortcut alignment (format, paragraph, edit, view, source mode, hard break),
@@ -39,12 +83,23 @@
   interaction polish; kernel completion, code highlighting, deferred cleanup batch 1, table
   drag/scroll, image revalidation, inline HTML script baseline, Untie-backed math rendering,
   complete inline formatting (15 bold/italic/strikethrough/code combinations plus underline) and
-  Typora-aligned shortcuts/Source Code Mode (ADR 0029) are complete on local `main`.** M5d
-  Linux real-window checks are complete; macOS/Windows manual checks and later deferred batches remain.
-- Active milestone: post-M5 deferred cleanup + math rendering + complete editing kernel and
-  Typora shortcut alignment. Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid
+  Typora-aligned shortcuts/Source Code Mode (ADR 0029) are complete on local `main`; the
+  ADR 0030/0031 table batch, its 2026-12-21 ragged/EOL/selection-routing amendments, the
+  second/third editing-round / second shell-round raw-safety and stale-selection fixes, and the
+  final Source Code Mode selection invalidation + EOF-without-newline row/table deletion fixes
+  are implemented and verified but still uncommitted.** M5d Linux real-window checks are
+  complete; macOS/Windows manual checks and later deferred batches remain.
+- Active milestone: post-M5 deferred cleanup + math rendering + complete editing kernel,
+  Typora shortcut alignment, table multi-line/auto-height/TSV range clipboard (ADR 0030),
+  table row/column move source preservation (ADR 0031), the 2026-12-21 ragged-TSV /
+  source-preserving paste / EOL / selection-routing amendments, and the second/third editing-round
+  raw-row finalization/compact-pipeless/task-prefix fixes plus second shell-round stale-selection
+  and unavailable-clipboard policy, and the final Source Code Mode selection invalidation /
+  EOF-delete fixes.
+  Untie display/inline math rendering (ADR 0028, issue 0015), Mermaid
   interaction, table drag/scroll, image revalidation, inline script baseline, headless UI CI,
-  complete inline formatting (ADR 0005 amendment) and Typora shortcuts (ADR 0029) are done; M5d
+  complete inline formatting (ADR 0005 amendment), Typora shortcuts (ADR 0029), the ADR 0030
+  table batch, the ADR 0031 move-spacing fix and the 2026-12-21 amendments/rounds are done; M5d
   Linux real-window checks are complete; remaining deferred items and platform-level manual checks are below.
 - GitHub Issues: [#10](https://github.com/gelinpolin/paper/issues/10) (Mermaid M5d),
   [#11](https://github.com/gelinpolin/paper/issues/11) (interactive tables),
@@ -66,9 +121,21 @@
   (done), `docs/issues/0009-deferred-items.md` (batch 1 done),
   `docs/issues/0008-kernel-completion.md` and `docs/issues/0007-code-syntax-highlighting.md`
   (resolved locally; not created on GitHub).
-- Working tree: clean on `main`; the issue-resolution audit, CJK IME regression tests, M5d
-  evidence, screenshots and docs are committed locally. The built `paper` binary is ignored. No
-  push or merge was made; GitHub issues #10–#13 were closed after verification.
+- Working tree: **dirty (uncommitted) on `main`** after the ADR 0030 table session, the ADR 0031
+  move-spacing follow-up, the 2026-12-21 ragged/EOL/selection-routing fix, the second/third
+  editing-round + second shell-round fixes, and the final Source Code Mode selection /
+  EOF-without-newline deletion fixes with their final docs sync: source changes in
+  `internal/shell/{table.go,table_test.go,table_internal_test.go,table_drag_internal_test.go,input.go,shell.go}`,
+  `internal/editing/{table.go,table_test.go,table_move_test.go}`, the preserved owner edit plus
+  section-8 updates in `all-features.md`, new/updated
+  `docs/decisions/0030-table-multiline-autosize-range-clipboard.md` and
+  `docs/decisions/0031-table-move-source-preservation.md` (2026-12-21 amendments including
+  second/third-round raw-safety/scope clarifications and final Source Code Mode/EOF-delete
+  amendments added), new screenshot
+  `docs/images/table-multiline.png`, and updated docs (`PROJECT_STATE`, `ROADMAP`, `HANDOFF`,
+  `TESTING`, `USER_MANUAL`, `WORK_LOCK`). Earlier issue-audit/M5d commits remain
+  local. Built `paper` binary is ignored (needs rebuild after final code). No commit, push or
+  merge was made; GitHub issues #10–#13 remain closed.
 - Current work owner: none after this handoff; `docs/WORK_LOCK.md` is free.
 ## What exists
 
@@ -128,6 +195,49 @@ reveal. `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .` are clea
     (`docs/decisions/0029-typora-shortcuts.md`); Source Code Mode is a derived flag that clears
     projection without editing source. Source markers stay in the buffer and hide/reveal span by
     span.
+11. **Tables render multi-line wrapped cells and support TSV range clipboard** (ADR 0030 and
+    2026-12-21 amendments): inactive cells decode canonical `<br>` outside code spans like the
+    active cell, project all local lines and soft-wrap at the derived column width; rows have a
+    28 DIP minimum and natural height; the table block is measured from content (initial estimate
+    rows×28+38) with a 280 DIP grid viewport and fixed toolbar; `bumpTableLayout` and active-cell
+    sync call `editor.Relayout()` so content below moves; row drags resolve the target from
+    rendered cell bounds. Multi-cell selections copy/cut/paste TSV: missing ragged elements leave
+    source cells untouched, explicit `""` clears/writes, short-row missing source cells
+    materialize with standard single-space padding when targeted, column extension uses the
+    widest grid row, existing header/delimiter/cell spelling and extra source cells stay raw, and
+    only an exact 1x1 clipboard grid fills a multi-cell selection. `finalizeRawTableRow` adds only
+    required leading/trailing pipes for empty edge slots and a safe space when a slot ends in a
+    backslash before a structural pipe; `SanitizeCellText` appends the same safe trailing space;
+    `ClearTableCells` rewrites raw rows and returns false when nothing changes. `tableSelectionValid`
+    requires version match, valid parsed table index and no active cell; `Apply` and every input
+    route drop stale selections so stale commands fall through to the normal document editor.
+    Empty/newline-only clipboard paste is a no-op that preserves the live selection, unavailable
+    clipboards report `Copy failed: clipboard unavailable` / `Paste failed: clipboard unavailable`
+    without panicking, and the table selection menu has exactly one separator with hover and none
+    without. Source Code Mode invalidates table selections (`tableSelectionValid` rejects
+    `sourceMode`; `ToggleSourceMode` clears `tableSel`; `Apply` drops invalid selections), and
+    source-mode copy/cut/paste/delete/menu routes act on visible raw source rather than old TSV or
+    hidden table cells; exiting does not revive the selection. One transaction/undo for normal
+    edits.
+12. **Table row/column moves preserve source spelling** (ADR 0031 and 2026-12-21 amendments):
+    column moves scan raw rows mirroring parser pipe rules and move trimmed cell content between
+    positional slots while keeping left/right padding, empty-cell fill, per-row outer pipes,
+    delimiter dash/alignment spelling and quote/list/task-list prefixes; parser cell ranges select
+    the row prefix candidate, and a candidate mismatch falls back safely instead of using
+    unvalidated slots. Row moves preserve raw line text and positional line-ending bytes
+    (LF/CRLF/CR/mixed, EOF without final newline). `InsertTableRow`, `InsertTableColumn` and
+    `PasteTableCells` appended rows also preserve the detected line ending; `PasteTableCells`
+    uses raw delimiter/header slot extension, and `InsertTableColumn` now inserts raw slots and
+    preserves existing delimiter spelling when raw-recoverable (fallback `formatDelimiter`).
+    Short-row moves keep padding untouched unless a new separator is materialized, where only
+    that row gets standard single-space padding; `DeleteTableColumn`/`SetTableColumnAlign` and
+    generated `InsertTableRow` rows still generate canonical content syntax while preserving
+    prefix/outer-pipe style. A row repaired by `finalizeRawTableRow` (added pipe or backslash safe
+    space) preserves structure/values on reverse move, not necessarily bytes; valid/padded rows
+    and existing-slot moves remain byte-exact. At EOF without a trailing line ending,
+    `DeleteTableRow`/`DeleteTable` start at the previous line's text end (or 0 at document start),
+    removing the complete prior LF/CRLF/CR ending and target through EOF while keeping preceding
+    text intact without orphan line-ending bytes; non-EOF deletion is unchanged.
 
 ## Acceptance status for issue #1
 
@@ -465,6 +575,21 @@ clean, merged into local `main` as merge commit `3737770`. GitHub Issue not crea
 | shared content width | done — `editorContentWidth` mirrors MyGo block width (editor width − TextX − 10 DIP track − 4 DIP inset) and is used by table/image/Mermaid fit; fixes the 38 DIP overshoot that produced a spurious table scrollbar |
 | docs/evidence | done — ADR 0025; refreshed `table-interaction.png` plus new `table-horizontal-scroll.png` |
 | remaining limits | widths keyed by table first line (reset on line shift/column-count change); custom widths are session-only; header drag/resize handles are omitted while that header cell is active; horizontal scrollbar is MyGo's overlay bar |
+
+## Table multi-line/TSV and move source-preservation batch (ADR 0030/0031, 2026-12-20/21)
+
+Status: implemented and verified, **uncommitted** on local `main`. ADR 0030/0031 (2026-12-20)
+plus their 2026-12-21 amendments; no commit, push or merge.
+
+| Check | Status |
+|---|---|
+| multi-line cells, heights, drag mapping | done — canonical `<br>`/`<br><br>` display breaks outside code spans, CJK/English soft wrap in derived column widths, content-measured rows/block (280 DIP grid viewport, fixed toolbar), rendered-row-bounds drag mapping, active growth reflow, source round-trip |
+| TSV range clipboard | done — multi-cell Shift+click/drag selection, TSV Copy/Cut/Paste (parser-trimmed source cells), one transaction/undo, selection context menu; 2026-12-21 amendment: ragged grid leaves missing source cells untouched, explicit `""` clears/writes, short-row missing `Cell{-1,-1}` materializes with single-space padding, column width = widest row, exact-1x1-only fill, CRLF/CR normalization, one trailing newline dropped, empty/newline-only no-op, missing `ctx` status `Paste failed: clipboard unavailable`, clear/cut/delete and platform Delete/Backspace route to table selection without falling through, context menu acts on selection even over an unselected same-table cell; Source Code Mode invalidates/clears the selection and routes copy/cut/paste/delete/menu to visible raw source without reviving it on exit |
+| row/column moves | done — raw slot permutation preserving padding/tabs, empty-cell fill, per-row outer pipes, delimiter dash/alignment spelling, quote/list/task-list prefixes and extra cells; row moves keep positional LF/CRLF/CR/mixed and EOF-no-newline bytes; reverse move byte-exact for valid/padded/existing-slot moves, structure/values preserved (not necessarily bytes) when `finalizeRawTableRow` adds a required pipe or backslash safe space |
+| paste/insert source fidelity and EOL | done — `PasteTableCells` extends delimiter/header raw slots (default `---` for new columns), preserves container prefixes/untouched bytes/extra cells, finalizes compact/pipeless rows safely, pipeless appended row with empty edge cell falls back to full outer pipes; `ClearTableCells` rewrites raw rows and returns false when no edit; `InsertTableColumn` inserts raw slots in rows and delimiter (default `---`, existing spelling kept, fallback `formatDelimiter`); `InsertTableRow` generates canonical empty row; all preserve anchor/nearest line endings; canonical fallback only for abnormal/unmatchable or pipeless short rows |
+| tests / evidence | done — `TestPasteTableCellsShortRows`, `TestPasteTableCellsColumnExtensionAlignsValues`, `TestPasteTableCellsRaggedGrid`, `TestPasteTableCellsExtraSourceCellsPreserved`, `TestPasteTableCellsPreservesDelimiterAndHeaderSpelling`, `TestPasteTableCellsQuotedAndListShortRows`, `TestPasteTableCellsLineEndings`, `TestInsertTableRowLineEndings`, `TestInsertTableColumnLineEndings`, `TestPasteTableCellsClearsCompactPipelessCells`, `TestPasteTableCellsTrailingBackslash`, `TestClearTableCellsCompactPipeless`, `TestClearTableCellsNoEditReturnsFalse`, `TestPasteTableCellsMixedLineEndings`, `TestInsertTableRowMixedAndEOFAboveLineEndings`, `TestInsertTableColumnMixedLineEndings`, `TestInsertTableRowAndColumnPreserveContainerPrefix`, `TestInsertTableColumnPipeless`, `TestTaskListTablePrefixPreserved`, `TestPasteTableCellsAppendsTrailingBackslashRows`; `TestMoveTableColumnCompactEmptyCells`, `TestMoveTableColumnTrailingBackslash`, `TestClearTableCellsTrailingBackslashNeighbor`, `TestMoveTableColumnCompactShortRowRoundtrip`; `TestParseTableClipboardRaggedAndLineEndings`, `TestPasteTableSelectionWithoutContextKeepsState`, `TestClearTableSelectionEmptyCellsIsHandled`, `TestDeleteKeyOnEmptySelectionDoesNotEditDocument`, `TestCopyAndCutTableSelectionWithoutContext`, `TestStaleTableSelectionCommandsFallThrough`, `TestStaleTableSelectionPlatformCommandsFallThrough`, `TestEditingDocumentWhileTableSelectedDropsStaleSelection`, `TestPasteTableSelectionEmptyClipboardKeepsSelection`; `TestTableRaggedAndExplicitEmptyPaste`, `TestTableClipboardLineEndingsAndEmptyNoOp`, `TestTableSingleValueFillAndTabDoesNotFill`, `TestTableShortRowPasteFromMissingCells`, `TestTableSelectionPlatformCutDeleteAndUndo`, `TestTableSelectionMenuOnUnselectedCellCopiesTSV`, `TestTableSelectionContextMenuNoHoverHasNoTrailingSeparator`, `TestToggleSourceModeClearsTableSelectionAndRestoresPreview`, `TestSourceModeRoutesActOnSourceNotTableSelection`; `TestDeleteTableRowEOFNoTrailingNewline`, `TestDeleteTableEOFNoTrailingNewline`; ADR 0030/0031 tests; `docs/images/table-multiline.png` |
+| remaining limits | finalize-repaired rows do not byte-roundtrip (structure/values preserved); compact/pipeless/abnormal raw rows safely fall back; tabs in cell content make TSV ambiguous; single empty value cannot be represented via clipboard text (Delete/Cut clears); selection TSV copy is LF-normalized (source not rewritten); no keyboard grid range selection; only canonical `<br>` outside code spans; inline math/images stay source; `DeleteTableColumn`/`SetTableColumnAlign` and `InsertTableRow` still generate canonical content syntax (prefix/outer-pipe preserved); table selection/cell editing unavailable in Source Code Mode (exiting requires fresh selection); real-window/physical-platform manual matrix not rerun |
+
 ## Image revalidation batch (ADR 0026, docs/issues/0012)
 
 Status: implemented on `feat/image-revalidation` (commit `97ef979`), all gates and focused race
@@ -616,9 +741,15 @@ Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-r
 
 ## Next Action
 
-All prior kernel, docs, CI and issue-resolution work is committed on local `main`; all automated
-gates and focused `-race` pass; #10–#13 are closed and M5d Linux real-window evidence is recorded.
-Next steps are optional/deferred:
+The ADR 0030/0031 table batch (multi-line/wrap cells, auto row/block heights, variable-row drag
+mapping, TSV multi-cell Copy/Cut/Paste, source-preserving row/column moves), the 2026-12-21
+ragged-TSV / source-preserving paste / EOL / selection-routing amendments, and the second/third
+editing-round raw-safety/compact-pipeless/task-prefix fixes plus second shell-round
+stale-selection/unavailable-clipboard policy, and the final Source Code Mode selection
+invalidation / EOF-without-newline deletion fixes are implemented and verified by all automated
+gates and focused `-race`; their changes are **uncommitted on local `main`**. Review the diff and
+commit locally when appropriate (no push/merge without approval). After that, next steps are
+optional/deferred:
 
 - Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
   EOF fence, MyGo soft-wrap quote border (upstream change).
@@ -686,13 +817,34 @@ Next steps are optional/deferred:
   0 allocs), with full-parse fallback on every edit. Fuzz is not a conformance oracle;
   benchmarks are machine-specific; multi-line/list definitions, cached `DefinitionsText`,
   nested empty quotes and the bounded code-token LRU cache are resolved.
-- **Table interaction limits** (ADR 0019/0020/0023/0025): row/column drag reorder, derived
-  column resize and horizontal inner scrolling are implemented (ADR 0025); an in-grid
-  range-selection keyboard mode remains deferred; the toolbar is always visible; a main-editor
-  selection strictly inside a table still reveals source as the direct-editing fallback.
-  Custom column widths are session-only and reset on column-count changes or line shifts; drag
-  handles are omitted on the active header cell. Menu row/column moves, vertical inner scrolling,
-  Shift+click/drag multi-cell clearing and cached `DefinitionsText` resolution are implemented.
+- **Table interaction limits** (ADR 0019/0020/0023/0025/0030/0031): row/column drag reorder, derived
+  column resize, horizontal/vertical inner scrolling, multi-line `<br>`/soft-wrapped cells with
+  auto row/block heights, variable-row drag mapping, ragged TSV multi-cell Copy/Cut/Paste
+  (exact-1x1 fill, missing vs explicit empty, short-row missing-cell materialization, row/column
+  extension, untouched spelling, clear/cut/delete/menu routing), source-preserving row/column
+  moves (positional padding/pipes/delimiter spelling/line endings, task-list prefixes) and
+  raw-row finalization/backslash-safe/copy-cut-without-context/stale-selection policy are
+  implemented. An in-grid range-selection keyboard mode remains deferred; the toolbar is always
+  visible; a main-editor selection strictly inside a table still reveals source as the
+  direct-editing fallback. Custom column widths are session-only and reset on column-count changes
+  or line shifts; drag handles are omitted on the active header cell. Remaining table limits:
+  only canonical `<br>` outside code spans is a display break (`<br/>`/`<BR>`/`<br />` and
+  code-span `<br>` stay source); inline math/images in cells stay source; tabs inside cell content
+  make TSV ambiguous; empty or newline-only clipboard paste is a no-op and a single empty value
+  cannot be represented via clipboard text (Delete/Cut clears cells); table-selection TSV copy is
+  LF-normalized (source is never rewritten); no merged cells or structural delete of selected
+  rows/columns; compact/pipeless/abnormal raw rows fall back safely and rows repaired by
+  `finalizeRawTableRow` (required pipe or backslash safe space) no longer guarantee byte-identical
+  reverse moves although structure and cell values are preserved; paste/insert column extension
+  keeps existing raw spelling when recoverable and appends default-aligned columns; a short row
+  needing a newly generated inner slot gets standard single-space padding on that row;
+  `InsertTableColumn` preserves raw rows/delimiter when recoverable, while
+  `DeleteTableColumn`/`SetTableColumnAlign`/`InsertTableRow` still generate canonical content
+  syntax (prefix/outer-pipe and line-ending style preserved); multi-cell table selection and cell
+  editing are unavailable in Source Code Mode (entering clears the selection; exiting does not
+  restore it, and all copy/cut/paste/delete/menu routes act on visible raw source); EOF-without-
+  newline deletion of the last row or EOF table removes the preceding line ending cleanly;
+  real-window/physical-platform manual checks were not rerun for the 2026-12-21 amendments.
 - **Code syntax highlighting limits** (ADR 0021/0022): languages come from MyGo `ui/syntax`
   (case-insensitive names/aliases); unknown, empty, Mermaid, indented and padded-tab blocks stay
   plain monospace. Tokenization is synchronous on first build per changed block; a per-App

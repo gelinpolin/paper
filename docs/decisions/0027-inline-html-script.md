@@ -73,3 +73,9 @@ adding a font/rich-text model to the editor or touching the source bytes.
 - Remaining deferred items: Math, raw HTML `details/div` centering/folding, Mermaid clickable
   nodes and EOF closing fence, MyGo soft-wrap quote border, full-UI CI runner and real-window
   manual matrix.
+
+## Amendment (2026-12-21)
+
+Simple `<sup>/<sub>` objects and inactive table-cell script spans now derive their size and
+baseline shift from the shared document body size (`documentFontSize` 16 DIP: 0.72× size,
++0.30×/−0.18× shift) instead of the window theme font size or fixed 10 DIP table values.
