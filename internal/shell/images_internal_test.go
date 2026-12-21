@@ -456,6 +456,9 @@ func TestImageCacheRevalidatesSameSizeSameMtime(t *testing.T) {
 	a.WaitImages()
 	tr.Frame()
 	tr.Frame()
+	// Those frames queue background rechecks; drain them before touching the
+	// file so no worker stats the write/truncate window.
+	a.WaitImages()
 	if decodes.Load() != 1 {
 		t.Fatalf("initial decode count %d, want 1", decodes.Load())
 	}
@@ -471,6 +474,7 @@ func TestImageCacheRevalidatesSameSizeSameMtime(t *testing.T) {
 	tr.Frame()
 	a.WaitImages()
 	tr.Frame()
+	a.WaitImages()
 	if decodes.Load() != 1 {
 		t.Fatalf("same-size same-mtime rewrite reloaded before recheck: %d decodes", decodes.Load())
 	}
@@ -482,6 +486,7 @@ func TestImageCacheRevalidatesSameSizeSameMtime(t *testing.T) {
 	a.WaitImages()
 	tr.Frame()
 	tr.Frame()
+	a.WaitImages()
 	if decodes.Load() != 2 {
 		t.Fatalf("same-size same-mtime rewrite did not revalidate: %d decodes, want 2", decodes.Load())
 	}
@@ -496,6 +501,7 @@ func TestImageCacheRevalidatesSameSizeSameMtime(t *testing.T) {
 	tr.Frame()
 	a.WaitImages()
 	tr.Frame()
+	a.WaitImages()
 	if decodes.Load() != 2 {
 		t.Fatalf("unchanged content with a new mtime re-decoded: %d decodes, want 2", decodes.Load())
 	}

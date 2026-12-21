@@ -10,7 +10,7 @@
 - UI platform: **MyGo Native UI, pinned `github.com/egoist/mygo v1.0.0-beta.14`** (1.0 engine).
 - Parser: **MyGo `ui/markdown/parser`, wrapped by `internal/markdown`** (ADR 0003).
 - Module path: `github.com/gelinpolin/paper` (confirmed 2026-12-13).
-- Last verified: 2026-12-21, after the **binding-read warning fix** (`*.Size().Peek()`, untracked `ctx.Theme()` in `diagramTheme`/`scriptReplacement`; the theme-change effect still tracks `ctx.Theme()`; tests `TestMermaidThemeChangeRendersAgain`/`TestMermaidPaletteOnlyThemeRendersAgain` pass), the **default typography bump** (`documentFontSize = 16` DIP
+- Last verified: 2026-12-22, after the **CI async-test race fix** (loader refresh posted before waking `WaitImages`/`WaitDiagrams`/`WaitMath` in `images.go`/`mermaid.go`/`math.go`; image recheck test drains frame-queued rechecks before rewriting the file; exact Linux `ci.yml` steps pass and image tests pass 100×) plus the 2026-12-21 **binding-read warning fix** (`*.Size().Peek()`, untracked `ctx.Theme()` in `diagramTheme`/`scriptReplacement`; the theme-change effect still tracks `ctx.Theme()`; tests `TestMermaidThemeChangeRendersAgain`/`TestMermaidPaletteOnlyThemeRendersAgain` pass), the **default typography bump** (`documentFontSize = 16` DIP
   for the main editor, table cells and inline math; headings 32/28/24/21/18/16; script ratios
   scaled; regression test `TestDocumentTypographyDefaults`) and the **per-table Expand/Collapse
   full-height option** (`tableExpanded` session state, toolbar/context-menu toggle, vertical wheel

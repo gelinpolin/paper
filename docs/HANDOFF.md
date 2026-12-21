@@ -66,6 +66,24 @@
 - Limit: real-window warning reproduction was not rerun in this headless session; the reported
   call sites and all other non-test `Size()/ctx.Theme()` reads were normalized.
 
+## CI flake fix (2026-12-22)
+
+- Owner report: GitHub CI often fails; `gh auth status` showed the saved token expired
+  (HTTP 401, API 404), so the workflow logs could not be fetched through `gh` in this session.
+- Reproduced the Linux `ci.yml` steps locally and caught `TestImageCacheRevalidatesSameSizeSameMtime`
+  failing intermittently: `tr.Frame()` queues background image rechecks, and the test rewrote
+  the image file while an earlier recheck could still stat the write/truncate window (size 0 /
+  current mtime), decoding the new bytes before the recheck interval.
+- Fixed the test to drain `a.WaitImages()` after frames that queue rechecks and before touching
+  the file. Also fixed the shared loader/wait race: `imageLoader`, `diagramLoader` and
+  `mathLoader` woke `WaitImages`/`WaitDiagrams`/`WaitMath` before calling `postRefresh()`, so
+  a returned waiter's single `Frame()` could miss the posted refresh. Each `run()` now queues
+  the refresh before decrementing `inflight` and broadcasting, making the next frame see it.
+- Verification: exact `ci.yml` Linux steps (pure gofmt/vet/test/race + full gofmt/build/vet/
+  headless UI/race) pass; `TestImageLoadIsOffTheUICallPath` and
+  `TestImageCacheRevalidatesSameSizeSameMtime` passed 100 consecutive runs; `internal/shell`
+  passed 3 consecutive full runs; `gofmt -l .` and `git diff --check` clean.
+
 ## Outcome
 
 1. **Editing layer, multiple rounds — raw-row safety and source fidelity.**

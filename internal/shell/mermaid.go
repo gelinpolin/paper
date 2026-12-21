@@ -329,11 +329,15 @@ func (l *diagramLoader) run() {
 					e.renderer = l.renderer
 				}
 			}
-			l.inflight--
 			l.evictLocked()
+			l.mu.Unlock()
+			// Queue the refresh before waking WaitDiagrams, so a waiter's next
+			// frame always runs it.
+			l.postRefresh()
+			l.mu.Lock()
+			l.inflight--
 			l.cond.Broadcast()
 			l.mu.Unlock()
-			l.postRefresh()
 		}
 	}
 }

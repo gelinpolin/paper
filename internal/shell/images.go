@@ -326,12 +326,16 @@ func (l *imageLoader) run() {
 					changed = oldState != e.state || oldBitmap != e.bitmap
 				}
 			}
-			l.inflight--
-			l.cond.Broadcast()
 			l.mu.Unlock()
+			// Post the refresh before waking WaitImages: a waiter that returns
+			// must see the UI refresh already queued for its next frame.
 			if changed {
 				l.postRefresh()
 			}
+			l.mu.Lock()
+			l.inflight--
+			l.cond.Broadcast()
+			l.mu.Unlock()
 		}
 	}
 }
