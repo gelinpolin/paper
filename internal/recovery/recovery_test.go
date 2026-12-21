@@ -3,6 +3,7 @@ package recovery
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -29,11 +30,14 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("mode %o, want 600", perm)
-	}
-	if di, err := os.Stat(dir); err != nil || di.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode %v %v", di, err)
+	// Windows does not preserve POSIX file and directory permission bits.
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("mode %o, want 600", perm)
+		}
+		if di, err := os.Stat(dir); err != nil || di.Mode().Perm() != 0o700 {
+			t.Fatalf("dir mode %v %v", di, err)
+		}
 	}
 	text, entry, ok := s.Load(key)
 	if !ok || string(text) != "draft" || entry.Size != 3 || entry.Path != "/tmp/note.md" {
