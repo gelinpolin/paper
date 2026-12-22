@@ -5,7 +5,7 @@ Live Preview 实现（MyGo Native UI）。
 
 > **怎么用**：在仓库根目录执行 `./paper all-features.md`（或 `go run . all-features.md`），也可以用 File > Open…、Open Recent 或文件树打开；
 > 多个 `.md/.markdown` 文件可同时打开在各自窗口。配套图片在 `docs/images/` 下，本文用**相对文档目录**的路径引用，顺便验证图片解析。
-> 保存使用 `Ctrl/Cmd+S` / File > Save（无后台自动保存；关闭/退出对未保存修改弹保存/放弃/取消提示）；File > Save As… 可另存；File > Export to HTML… 导出独立 HTML（无快捷键）。
+> 保存使用 `Ctrl/Cmd+S` / File > Save（无后台自动保存；关闭/退出对未保存修改弹保存/放弃/取消提示）；File > Save As… 可另存；File > Export to HTML… 导出独立 HTML，File > Export to PDF… 导出 A4 PDF（均无快捷键）。
 >
 > 交互提示：本文的 Live Preview 没有独立的“渲染模式/编辑模式”切换；`Ctrl/Cmd+/` 可切换 Typora 的
 > Source Code Mode（显示纯源码并临时清空投影，不改源）。点任意一段 → 光标落进去；
@@ -705,7 +705,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 行内/块级 HTML 与扩展 CSS（属性选择器、结构伪类、兄弟组合器、!important、首字体族、行内根边框）、实体、
 代码语法高亮与 token 缓存、Mermaid（Pele/goja + MyGo SVG）、Untie 数学排版（显示块/行内）、
 交互式表格（单元格编辑、拖拽、滚动、指针与键盘网格选区、TSV）、大纲与工作区文件树、持久化视图偏好/缩放/全屏、
-File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 导出、查找替换与锚点、
+File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 与 A4 PDF 导出（表格全量分页、Mermaid 整图）、查找替换与锚点、
 emoji 短代码、源码/渲染两种复制路径。
 
 ---
@@ -748,7 +748,7 @@ $$
 
 ## 17. 桌面应用与新增交互自检
 
-这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0038/0018 修正案）。
+这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0038/0039/0018 修正案）。
 
 - **CLI 与多窗口**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 打开两个独立文档窗口；没有参数打开 Untitled 窗口。
 - **File/Edit/View/Window 菜单**：File 有 New、Open…（原生多选 `.md/.markdown`）、Open Recent、Save、Save As…、Revert、Close、Quit（macOS 文档布局为 Duplicate、Rename…、Move To…、Revert to Saved）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle File Tree（`Ctrl/Cmd+Shift+E`）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）。
@@ -758,9 +758,10 @@ $$
 - **图片选择/粘贴/拖放**：Insert Image（`Ctrl/Cmd+Shift+I`；macOS `Cmd+Ctrl+I`）打开 PNG/JPEG/GIF 单选原生对话框；文档目录内相对引用，目录外复制到 `<文档目录>/assets/`（重名 `-2`…；扩展名规范）；成功 `Image inserted`、Untitled `Save the document before inserting images`、失败 `Insert image failed: <错误>`、取消静默。粘贴优先 PNG 于文本，成功 `Image pasted`，Untitled 报 `Save the document before pasting images`；活动表格单元格/网格选区保持自己的粘贴路由。拖入图片按当前选区插入（多图 `N images inserted`、一步撤销），拖入 `.md/.markdown` 打开/聚焦，缺失/目录/不支持分别报告；导入上限 32 MiB、单边 16384 px、64M 像素；撤销/部分失败不清理已复制 assets。
 - **表格键盘网格选区**：活动单元格按 Esc 留下单格选区；方向键移动（钳制）、Shift+方向键扩展、Tab/Shift+Tab 行内有界移列、Home/End 首末列（Shift 扩展）、Ctrl/Cmd+A 仅选整表、Enter 打开焦点单元格、Esc 清除回文档、Delete/Backspace 清空、Ctrl/Cmd+C/X/V TSV；状态提示 `Table selection: arrows move, Shift+arrows extend, Enter edit, Esc clear`；源/版本/主选区/活动单元格/源码模式变化会使选区失效并回落；不跨表、无键盘调宽/移动列/行快捷键、Tab 不换行、无展开快捷键。
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
-- **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有 PDF/打印/图片导出。
+- **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有原生打印/图片导出。
+- **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，内嵌 Droid Sans/Droid Sans Fallback（中文+英文），页脚 `<标题> · <页> / <总页>`；表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排；Mermaid 经 Pele + MyGo SVG 3× 栅格化后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF（GIF 首帧转 PNG，≤64 MiB）完整缩放嵌入，缺失/远程/`data:` 回退 `[image: alt]`；标题/段落/粗体/删除线/下划线/链接注释/行内代码/引用/列表/任务/代码/数学与 raw HTML 代码块回退；字体缺字形（emoji 等）替换 `?`，斜体不倾斜、粗体描边模拟、代码非等宽无高亮，数学不排版、raw HTML 不渲染。导出同步在 UI 线程执行。
 - **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。
-- **仍需真实桌面手测**：原生菜单/对话框各平台行为、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038 导出菜单的实际保存/错误路径。
+- **仍需真实桌面手测**：原生菜单/对话框各平台行为、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038/0039 导出菜单（HTML/PDF）的实际保存/错误路径。
 
 ---
 

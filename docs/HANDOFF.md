@@ -2,11 +2,11 @@
 
 ## Session
 
-- Date/time: 2026-12-22 (Asia/Shanghai; includes late follow-up fix for prompt-before-save behavior)
-- Agent role: root implementation session (owner request: implement all production-readiness gaps identified in the audit, test, and push)
+- Date/time: 2026-12-23 (Asia/Shanghai; latest follow-up adds PDF export after the 2026-12-22 production batch)
+- Agent role: root implementation session (owner first requested the production-readiness gaps, then PDF export with expanded tables and complete Mermaid diagrams; test and push)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (batch merged and pushed to origin/main/main; no pending merges)
-- Related ADRs: 0018/0030/0032 amendments, 0033, 0034, 0035, 0036, 0037, 0038
+- Branch: main (production batch merged and pushed; PDF export committed/pushed on main 2026-12-23)
+- Related ADRs: 0018/0030/0032 amendments, 0033, 0034, 0035, 0036, 0037, 0038, 0039
 
 ## Task
 
@@ -42,13 +42,15 @@ tests, and push directly.
 - **Standalone HTML export (ADR 0038 + ADR 0018 amendment):** pure-Go `internal/export` with safe
   escaping/URL policy and embedded CSS; `File > Export to HTML...` (label uses the ellipsis
   character) native Save dialog, default `<doc>.html` / `Untitled.html`, atomic write,
-  `Exported to <basename>` / `Export failed: ...` status; no PDF/print; Mermaid fence ending at EOF
+  `Exported to <basename>` / `Export failed: ...` status; no PDF/print in that batch
+  (PDF export was added later by ADR 0039); Mermaid fence ending at EOF
   without newline verified as an upstream MyGo editor line-hiding limitation with regression
   coverage.
 - **Packaging/docs:** README (Chinese + English summary), docs/INSTALL.md, Makefile,
   scripts/build.sh, cross-platform release workflow, CI package coverage, verified `mygo.json`
   metadata including `fileAssociations`, third-party notices (including Pele/Mermaid/Lucide
   embedded bundle), updated user manual, feature checklist, testing matrix, roadmap and state.
+- **PDF export (ADR 0039, 2026-12-23):** owner asked “导出支持一下pdf，注意表格的展开、mermaid完整显示”. Added `internal/export/pdf*.go` using `github.com/go-pdf/fpdf v0.9.0` + embedded Apache-2.0 Droid Sans (Latin) / Droid Sans Fallback (CJK), with `golang.org/x/image/font/sfnt` coverage sanitization (unsupported glyphs → `?`, ZWJ/variation selectors dropped); A4 pagination, metadata and `title · page / total` footer; inline/block Markdown mapping (bold simulated via text render mode 2, links with annotations, underlines/strike, inline code, quote bars, nested lists/tasks, code panels, math/raw HTML code fallbacks); tables fully expanded (column fitting, cell wrapping incl. `<br>`/CJK, row pagination with repeated header, tall rows split across pages, no clipping); Mermaid callback (`pdf_export.go`) lazily creates Pele engine (light theme, MaxWidth 1200, SVG, 8 s), parses via MyGo `ui.ParseSVG`, rasterizes 3× (≤3600 px/side) to opaque PNG, caches by source, fits whole diagram centered with page breaks, falls back to code on error; local relative PNG/JPEG/GIF (≤64 MiB, GIF first frame) embedded fit-to-page with `[image: alt]` fallback; `File > Export to PDF…` placed next to HTML export with `.pdf` dialog default and same atomic writer/status (`Exported to <basename>` / `Export failed: <error>`). Added `export.TargetPathExt`/`WriteFileBytes`, tests in `internal/export/pdf_test.go`, `internal/export/file_test.go`, `pdf_export_test.go`, ADR 0039, notices (fpdf/MIT, Droid/Apache-2.0) and docs. Verified with a 45-row/real-Mermaid sample: 4 A4 pages, 768×885 embedded PNG, all 45 rows and 45 second lines present, header repeated on all 4 pages, whole diagram visually uncropped.
 - **Prompt-before-save correction (late follow-up):** owner observed an edit saved immediately
   on exit without a prompt because `AutosaveInPlace` + 2 s/blur autosave made MyGo's close/quit
   path write silently. Switched `documentOptions` to `AutosaveOff` + `AskOnQuit: true`: pause/blur
@@ -68,18 +70,17 @@ branches are merged. They can be pruned later.
 
 ## Verification (actually executed after final code/docs merges)
 
-From `/home/nikki/Documents/go/paper` on final main (2026-12-22):
+From `/home/nikki/Documents/go/paper` on main (2026-12-23, PDF export):
 
 - `gofmt -l .` -> no output, exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (shell 2.766s), exit 0 (includes `TestDocumentOptionsPromptBeforeSaving`)
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (shell 15.690s), exit 0
-- `go mod tidy -diff` -> no diff, exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (root 0.413s, export 0.221s, shell 2.722s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (root 3.847s, export 1.941s, shell 15.633s), exit 0
+- `go mod tidy -diff` -> no diff, exit 0 (fpdf v0.9.0 and x/image v0.47.0 direct)
 - `git diff --check` -> clean, exit 0
-- CLI smoke: `go run . --help`, `go run . --version` -> usage / `paper dev`, exit 0
-- Earlier baselines also ran packaging `make build/test/race/dist` and shell checksum verification;
-  no new Go dependency was added.
+- PDF end-to-end sample (`PAPER_PDF_MAIN_OUT=/tmp/main_sample.pdf go test -run TestWritePDFForDocumentTablesAndRealMermaid .`): `pdfinfo` A4/4 pages; `pdfimages -list` one 768×885 RGB image; `pdftotext -layout` 45/45 rows, 45/45 `<br>` second lines, 4 headers, 0 leaked Mermaid source lines; `pdftoppm` page 1 visual check showed whole centered diagram with crisp CJK/Latin text, no clipping; `internal/export` real sample also inspected 5 pages/39K previously.
+- Previous 2026-12-22 production-batch verification (all 16 packages, race 15.690s shell, build/vet/tidy/diff-check) was also executed and remains recorded in `docs/TESTING.md`.
 
 ## Not verified / remaining manual work
 
@@ -89,8 +90,7 @@ From `/home/nikki/Documents/go/paper` on final main (2026-12-22):
   recovery restore flow, OS open-with/file
   associations, native Open/Save/folder/image/confirm dialogs, OS clipboard PNG paste, drag/drop,
   zoom/fullscreen persistence, file-tree operations/delete confirmation, HTML/CSS rendering,
-  table keyboard selection, and export save dialog/output. Headless/fake tests only; see
-  `docs/TESTING.md` matrix rows marked NOT YET MANUALLY RUN.
+  table keyboard selection, and HTML/PDF export save dialog/output (including PDF table pagination and whole Mermaid pages). Headless/fake tests only; see `docs/TESTING.md` matrix rows marked NOT YET MANUALLY RUN.
 - No release archives were built/published in this session; releases are unsigned plain Go
   binaries (no macOS .app/.dmg, Windows installer, Linux packages/desktop entry). MyGo CLI
   packaging was not executed offline; `mygo.json` file associations require that packaging path.
@@ -112,7 +112,5 @@ From `/home/nikki/Documents/go/paper` on final main (2026-12-22):
 
 ## Exact next action
 
-Run the `docs/TESTING.md` production-readiness manual matrix on a real Linux desktop first, then
-macOS/Windows, recording dates/evidence and fixing any native menu/dialog/drop/clipboard issues;
-when the owner wants a release, tag `v*` to run the release workflow and optionally set up MyGo
-CLI packaging/signing.
+- **Manual matrix** for production batch + PDF export: Linux first, then macOS/Windows — native File/Edit/View menus, save dialogs (HTML/PDF defaults and errors), close/quit save prompts, recovery/conflict, file tree ops/delete confirm, image picker/clipboard/drop, zoom/fullscreen, HTML/CSS rendering, table keyboard selection, and PDF output (A4 footers, full table page breaks/repeated headers, tapped `<br>` rows, whole Mermaid diagrams, local images, math/raw HTML code fallbacks, CJK/English fonts, links).
+- **Release** when wanted: tag `v*` for the release workflow; optionally package via MyGo CLI (`fileAssociations`) and add signing/notarization/installers in a separate task.

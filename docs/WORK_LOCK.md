@@ -3,17 +3,19 @@
 Default policy: one coding agent writes to one Git working tree at a time.
 
 - Status: FREE
-- Owner Session / Agent: root implementation session (production-readiness batch: file lifecycle,
-  workspace file tree/preferences, image management, table keyboard selection, HTML export,
-  HTML/CSS extensions, packaging, review hardening, docs)
-- Issue: none (owner request: implement all production-readiness gaps, test, and push)
+- Owner Session / Agent: root implementation session (production-readiness batch + PDF export:
+  file lifecycle, workspace file tree/preferences, image management, table keyboard selection,
+  HTML/PDF export, HTML/CSS extensions, packaging, review hardening, docs)
+- Issue: none (owner requests: implement all production-readiness gaps; add PDF export with
+  expanded tables and complete Mermaid diagrams; test and push)
 - Branch: main
 - Worktree path: /home/nikki/Documents/go/paper
-- Scope: all batch work merged on main and pushed 2026-12-22; parallel workstreams used separate
+- Scope: production batch merged on main and pushed 2026-12-22; PDF export (ADR 0039) added and
+  pushed 2026-12-23; parallel workstreams used separate
   git worktrees under /home/nikki/Documents/go/paper-wt (file-lifecycle, htmlcss-more,
   export-eof, packaging, table-keyboard, filetree-settings, image-management, export-menu,
   docs-manual, docs-project) and are merged.
-- Released at: 2026-12-22 (Asia/Shanghai)
+- Released at: 2026-12-23 (Asia/Shanghai)
 - Expected handoff: per-platform real-window manual matrix remains (see docs/TESTING.md and
   docs/HANDOFF.md); no active writer holds this worktree.
 

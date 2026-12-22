@@ -32,10 +32,17 @@ func exportDialogOptions(parent *mygo.Window, snap shell.ExportData, documentsDi
 	}
 }
 
-// exportDefaultPath suggests the export file: the Markdown file's path with
-// its extension replaced by ".html", or "Untitled.html" in the user's
+// exportDefaultPath suggests the HTML export file: the Markdown file's path
+// with its extension replaced by ".html", or "Untitled.html" in the user's
 // documents folder when the document is untitled.
 func exportDefaultPath(docPath, documentsDir string) string {
+	return exportDefaultPathExt(docPath, documentsDir, ".html")
+}
+
+// exportDefaultPathExt replaces the Markdown extension with ext, preserving
+// the document folder; an untitled document suggests "Untitled"+ext in the
+// user's documents folder.
+func exportDefaultPathExt(docPath, documentsDir, ext string) string {
 	if docPath != "" {
 		dir := filepath.Dir(docPath)
 		base := filepath.Base(docPath)
@@ -43,9 +50,9 @@ func exportDefaultPath(docPath, documentsDir string) string {
 		if stem == "" || stem == "." {
 			stem = "Untitled"
 		}
-		return filepath.Join(dir, stem+".html")
+		return filepath.Join(dir, stem+ext)
 	}
-	name := "Untitled.html"
+	name := "Untitled" + ext
 	if documentsDir != "" {
 		return filepath.Join(documentsDir, name)
 	}

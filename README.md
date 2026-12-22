@@ -18,7 +18,7 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 | **数学公式** | **Mermaid 图表** |
 | ![数学公式](docs/images/math-rendering.png) | ![Mermaid 图表](docs/images/m5-mermaid-block.png) |
 
-更多截图（大纲、图片、表格交互、Mermaid 缩放与全屏、Source Code Mode 等）见 [`docs/images/`](docs/images/)。HTML/CSS、文件树与导出菜单目前以无头测试和人工矩阵条目覆盖，没有新增真实窗口截图。
+更多截图（大纲、图片、表格交互、Mermaid 缩放与全屏、Source Code Mode 等）见 [`docs/images/`](docs/images/)。HTML/CSS、文件树与 HTML/PDF 导出菜单目前以无头测试和人工矩阵条目覆盖，没有新增真实窗口截图。
 
 ## 核心特性
 
@@ -33,6 +33,7 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 - **数学公式**：内联/显示公式，使用 Untie TeX 排版内核和嵌入式 STIX Two Math 字体，纯 Go 渲染，不依赖外部 LaTeX。
 - **Mermaid 图表**：内嵌 goja 运行 Pele 渲染 SVG，支持缩放、平移、全屏查看和在位源码编辑；不访问浏览器 DOM 或网络。
 - **独立 HTML 导出**：菜单提供 `File > Export to HTML…`，经原生保存对话框输出带内嵌 CSS 的独立 HTML 文档；脚本和危险 URL 不会写入输出，raw HTML 以转义文本呈现，源文件不被修改。
+- **PDF 导出**：`File > Export to PDF…` 经原生保存对话框输出 A4 多页 PDF；内嵌 Droid Sans 字体支持中文与英文；表格完整展开并跨页重复表头（不沿用编辑器折叠/裁剪），Mermaid 整图按页面缩放居中，本地 PNG/JPEG/GIF 图片完整嵌入；数学和 raw HTML 以可读代码块回退。
 - **原生 UI**：复用 MyGo `ui/editor` 的缓冲区、选区、撤销/重做、IME 和布局；没有 WebView、HTML 或 JavaScript 作为主编辑器。
 - **编辑与视图快捷键**：保留 Typora 对齐的格式快捷键，并新增 View 菜单的文件树、大纲、缩放和全屏命令；macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。
 
@@ -93,7 +94,7 @@ paper [--help] [--version] [file.md ...]
 
 默认的 File 与 Edit 菜单由 MyGo Documents 提供文档角色；Paper 另外安装 View 和 macOS Window 菜单：
 
-- **File**：New、Open、Open Recent、Save、Save As（Linux/Windows；macOS 为 Duplicate / Rename / Move To）、Revert、Close、Quit。
+- **File**：New、Open、Open Recent、Save、Save As（Linux/Windows；macOS 为 Duplicate / Rename / Move To）、Revert、Close、Quit；Revert 之后还有 Paper 的 `Export to HTML…` 与 `Export to PDF…`（均无快捷键）。
 - **Edit**：系统/MyGo 默认编辑菜单。
 - **View**：Toggle File Tree（`CmdOrCtrl+Shift+E`）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
 - 缩放按固定档位在 0.5–3 倍间切换并持久化，所有打开的文档窗口共享；不实现主题切换或完整偏好设置面板。
@@ -163,10 +164,11 @@ GitHub Actions：
 
 完整清单见 [用户手册第 17 节](docs/USER_MANUAL.md#17-已知限制清单)。以下是影响日常使用的主要边界：
 
-- 没有标签页、分屏、跨文档切换器、焦点模式/打字机模式、PDF/打印导出或完整偏好设置面板；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性和缩放。
+- 没有标签页、分屏、跨文档切换器、焦点模式/打字机模式、原生打印或完整偏好设置面板；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性和缩放。
 - 文件树是手动刷新快照，不监视工作区目录；删除直接移除文件/目录，不进入系统回收站，也不能撤销文件系统操作；删除工作区根目录和越界路径会被拒绝。
 - 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、关闭/退出保存提示、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
 - HTML/CSS 只支持文档中列出的原生子集：没有通用浏览器/CSS 引擎，不支持媒体查询、外部样式表、伪元素/状态伪类（如 `:hover`）、完整 grid/flex 或嵌套行内盒模型；不支持的值被忽略，`<script>` 不执行，raw HTML 块在导出 HTML 中按转义文本输出。
+- PDF 导出只生成 A4 文档（无打印对话框/页面尺寸选项）；数学与 raw HTML 以代码块回退，不嵌入远程/`data:` 图片，仅本地 PNG/JPEG/GIF；字体缺字形（含 emoji）替换为 `?`，斜体不倾斜、粗体用描边模拟、代码非等宽且无高亮；Mermaid 以 3× 栅格图嵌入并在失败时回退源码；导出在 UI 线程同步执行，超大文档可能短暂卡顿。
 - 图片仅支持本地 PNG/JPEG/GIF，不联网、不下载远程图片；剪贴板仅读取 PNG 表示；撤销/多图失败后已复制的 `assets/` 文件不会自动清理；未保存文档不能插入图片。
 - Markdown 解析器是 MyGo 内置实现，不是 CommonMark 一致性认证；每次源变化完整解析，大文档可能停顿；代码高亮首次分词在 UI 线程同步执行。
 - 数学公式只支持 Untie 的 TeX 方言，内嵌 STIX 字体没有 CJK 字形；表格单元格内公式和 Mermaid 保持源码；Mermaid 不保证与 Mermaid.js 像素级一致，部分图表类型会回退到源码/错误卡片，闭合围栏位于文件末尾且没有换行时保持源码。
@@ -177,7 +179,7 @@ GitHub Actions：
 
 Paper 以 [MIT License](LICENSE) 发布，Copyright (c) 2026 mew。
 
-第三方依赖和嵌入式 STIX Two Math 字体（SIL Open Font License 1.1）的声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+第三方依赖、嵌入式 STIX Two Math 字体（SIL Open Font License 1.1）与 PDF 用 Droid Sans 字体（Apache-2.0）的声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -187,7 +189,7 @@ Paper 以 [MIT License](LICENSE) 发布，Copyright (c) 2026 mew。
 
 **Source-first by design:** the Markdown buffer is the single source of truth. The syntax tree, projections, decorations, layout caches and rendered widgets are derived and disposable; rendering never silently rewrites source; every formatting command edits the source buffer; save preserves line endings and spelling.
 
-**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, explicit-save-only editing (no background autosave), Save/Discard/Cancel prompts on close or quit, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; Typora-aligned shortcuts.
+**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, explicit-save-only editing (no background autosave), Save/Discard/Cancel prompts on close or quit, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; A4 PDF export via `File > Export to PDF…` with embedded CJK/Latin fonts, full expanded tables paged with repeated headers, whole Mermaid diagrams rasterized to fit the page, and local PNG/JPEG/GIF embedding; Typora-aligned shortcuts.
 
 **Requirements:** Go 1.27.3+ to build (no cgo, no Bun/Node, no WebView toolchain); runtime needs GTK 4 on Linux (Vulkan when available), macOS 13+, or Windows 10/11.
 
@@ -207,6 +209,6 @@ go build -o paper .
 
 **Docs:** [User manual](docs/USER_MANUAL.md) · [Install/build guide](docs/INSTALL.md) · [Testing](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Third-party notices](THIRD_PARTY_NOTICES.md).
 
-**Known limitations:** no tabs/splits/document switcher, focus/typewriter mode, PDF/print or full settings/theme UI; workspace file tree is a manually refreshed snapshot with no trash or watcher; HTML/CSS is a limited native subset with no script execution or external resources; images are local PNG/JPEG/GIF only and imported assets are not cleaned up on undo; parser is MyGo's built-in implementation (not CommonMark-certified) with full parse on each edit; math and Mermaid have documented dialect/rendering limits (including Mermaid fences ending at EOF without a newline); release artifacts are unsigned plain executables; real-window native menu/dialog/drop/clipboard/IME verification is a pending per-platform manual matrix. See [User manual section 17](docs/USER_MANUAL.md#17-已知限制清单) and [docs/TESTING.md](docs/TESTING.md) for the complete list.
+**Known limitations:** no tabs/splits/document switcher, focus/typewriter mode, native printing or full settings/theme UI; PDF export is A4-only with math/raw HTML as code blocks, no remote images, `?` for missing glyphs, unslanted italics, simulated bold and non-monospace code, with Mermaid embedded as a 3× raster PNG; workspace file tree is a manually refreshed snapshot with no trash or watcher; HTML/CSS is a limited native subset with no script execution or external resources; images are local PNG/JPEG/GIF only and imported assets are not cleaned up on undo; parser is MyGo's built-in implementation (not CommonMark-certified) with full parse on each edit; math and Mermaid have documented dialect/rendering limits (including Mermaid fences ending at EOF without a newline); release artifacts are unsigned plain executables; real-window native menu/dialog/drop/clipboard/IME verification is a pending per-platform manual matrix. See [User manual section 17](docs/USER_MANUAL.md#17-已知限制清单) and [docs/TESTING.md](docs/TESTING.md) for the complete list.
 
-**License:** MIT (Copyright (c) 2026 mew); third-party dependencies and the embedded STIX font (SIL OFL 1.1) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**License:** MIT (Copyright (c) 2026 mew); third-party dependencies and the embedded STIX (SIL OFL 1.1) and Droid Sans (Apache-2.0) fonts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -6,6 +6,8 @@ require (
 	github.com/caelyreth/untie v0.5.1
 	github.com/dop251/goja v0.0.0-20261213222414-9017140e7b25
 	github.com/egoist/mygo v1.0.0-beta.14
+	github.com/go-pdf/fpdf v0.9.0
+	golang.org/x/image v0.47.0
 )
 
 require (
@@ -17,7 +19,6 @@ require (
 	github.com/go-typeset/bidi v0.3.1 // indirect
 	github.com/google/pprof v0.0.0-20230207041349-798e818bf904 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/image v0.47.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect

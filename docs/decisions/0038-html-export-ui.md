@@ -60,8 +60,10 @@ file when the destination already exists.
    thread through the window registry and `Window.Update`; with no window or
    document it is a safe no-op.
 
-6. **No PDF or print.** This change adds only standalone HTML export. PDF
-   export, native printing and batch/folder export are not included.
+6. **No PDF or print at this stage (PDF superseded by ADR 0039).** This change
+   adds only standalone HTML export. PDF export, native printing and
+   batch/folder export were not included here; PDF export was later added by
+   ADR 0039 and native printing/batch export remain out of scope.
 
 ## Consequences
 

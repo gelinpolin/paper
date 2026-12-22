@@ -29,6 +29,7 @@ type menuActions struct {
 	zoomOut        func(*mygo.Window)
 	resetZoom      func(*mygo.Window)
 	exportHTML     func(*mygo.Window)
+	exportPDF      func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. RoleFileMenu keeps every
@@ -48,12 +49,17 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		Label: exportMenuItemLabel,
 		Click: click(actions.exportHTML),
 	}
+	exportPDFItem := &mygo.MenuItem{
+		ID:    exportPDFMenuItemID,
+		Label: exportPDFMenuItemLabel,
+		Click: click(actions.exportPDF),
+	}
 	return []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		// RoleFileMenu still expands to MyGo's platform document roles; the
 		// Export item is added after Revert so those roles and their order
 		// stay intact.
-		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(actions, exportItem)},
+		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{ID: "view.files", Label: "Toggle File Tree", Accelerator: accelToggleFileTree, Click: click(actions.toggleFileTree)},
@@ -87,7 +93,7 @@ func fileMenuBaseItems() []*mygo.MenuItem {
 // pushing the latest snapshot before MyGo writes), and exportItem is inserted
 // after MyGo's Revert role. Every other expanded role keeps its order. A
 // separator is added only when one does not already follow an insertion point.
-func fileMenuItems(actions menuActions, exportItem *mygo.MenuItem) []*mygo.MenuItem {
+func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.MenuItem {
 	base := fileMenuBaseItems()
 	saveClick := func(_ *mygo.MenuItem, win *mygo.Window) {
 		if actions.save != nil {
@@ -122,7 +128,7 @@ func fileMenuItems(actions menuActions, exportItem *mygo.MenuItem) []*mygo.MenuI
 	if len(items) > 0 && items[len(items)-1].Type != mygo.MenuItemSeparator {
 		items = append(items, mygo.Separator())
 	}
-	items = append(items, exportItem)
+	items = append(items, exportItems...)
 	items = append(items, base[at:]...)
 	return items
 }
@@ -156,6 +162,11 @@ func makeMenuActions() menuActions {
 		exportHTML: func(win *mygo.Window) {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportWindow(win, a)
+			})
+		},
+		exportPDF: func(win *mygo.Window) {
+			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
+				runExportPDFWindow(win, a)
 			})
 		},
 	}

@@ -208,3 +208,34 @@ func TestWriteFileErrorsKeepExistingContent(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetPathExtAndWriteFileBytes(t *testing.T) {
+	cases := []struct{ dest, ext, want string }{
+		{"notes", ".pdf", "notes.pdf"},
+		{"notes.pdf", ".pdf", "notes.pdf"},
+		{"notes.md", ".pdf", "notes.md"},
+		{filepath.Join("dir.v1", "导出"), ".pdf", filepath.Join("dir.v1", "导出.pdf")},
+		{"", ".pdf", ""},
+	}
+	for _, c := range cases {
+		if got := export.TargetPathExt(c.dest, c.ext); got != c.want {
+			t.Errorf("TargetPathExt(%q, %q) = %q, want %q", c.dest, c.ext, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	data := []byte("%PDF-1.7\n中文\n")
+	written, err := export.WriteFileBytes(filepath.Join(dir, "导出"), ".pdf", data)
+	if err != nil {
+		t.Fatalf("WriteFileBytes: %v", err)
+	}
+	if want := filepath.Join(dir, "导出.pdf"); written != want {
+		t.Fatalf("written = %q, want %q", written, want)
+	}
+	got, err := os.ReadFile(written)
+	if err != nil || string(got) != string(data) {
+		t.Fatalf("content = %q err=%v", got, err)
+	}
+	if _, err := export.WriteFileBytes("", ".pdf", data); err == nil {
+		t.Fatal("empty destination should fail")
+	}
+}

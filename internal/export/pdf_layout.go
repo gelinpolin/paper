@@ -1,0 +1,416 @@
+package export
+
+import (
+	"strings"
+	"unicode"
+
+	"github.com/go-pdf/fpdf"
+)
+
+type pdfEngine struct {
+	f             *fpdf.Fpdf
+	cov           *pdfFonts
+	title         string
+	opts          PDFOptions
+	pageW         float64
+	pageH         float64
+	marginL       float64
+	marginR       float64
+	marginTop     float64
+	marginBottom  float64
+	contentW      float64
+	contentBottom float64
+	y             float64
+	imageSeq      int
+	diagramCache  map[string]pdfDiagramResult
+}
+
+type pdfDiagramResult struct {
+	img PDFImage
+	err error
+}
+
+// pdfCtx is the horizontal layout context of a block (list/quote nesting).
+// bars holds absolute x positions of quote bars to paint beside each line.
+type pdfCtx struct {
+	indent float64
+	bars   []float64
+}
+
+func (c pdfCtx) withIndent(d float64) pdfCtx {
+	c.indent += d
+	return c
+}
+
+func (c pdfCtx) withBar(x float64) pdfCtx {
+	bars := make([]float64, len(c.bars), len(c.bars)+1)
+	copy(bars, c.bars)
+	c.bars = append(bars, x)
+	return c
+}
+
+func (p *pdfEngine) left(ctx pdfCtx) float64  { return p.marginL + ctx.indent }
+func (p *pdfEngine) avail(ctx pdfCtx) float64 { return p.contentW - ctx.indent }
+
+func (p *pdfEngine) newPage() {
+	p.f.AddPage()
+	p.y = p.marginTop
+}
+
+func (p *pdfEngine) ensureSpace(h float64) {
+	if h <= 0 {
+		return
+	}
+	if p.y+h > p.contentBottom && p.y > p.marginTop+0.01 {
+		p.newPage()
+	}
+}
+
+func (p *pdfEngine) gap(h float64) {
+	if h <= 0 || p.y <= p.marginTop {
+		return
+	}
+	p.y += h
+}
+
+func (p *pdfEngine) drawBars(ctx pdfCtx, y, h float64) {
+	if len(ctx.bars) == 0 || h <= 0 {
+		return
+	}
+	p.f.SetDrawColor(pdfColorQuote.r, pdfColorQuote.g, pdfColorQuote.b)
+	p.f.SetLineWidth(0.8)
+	for _, x := range ctx.bars {
+		p.f.Line(x, y, x, y+h)
+	}
+}
+
+func (p *pdfEngine) measureText(text string, style pdfTextStyle, basePt float64) float64 {
+	if text == "" {
+		return 0
+	}
+	size := styleFontPt(basePt, style)
+	total := 0.0
+	for _, seg := range p.cov.segments(text) {
+		p.f.SetFont(seg.family, "", size)
+		total += p.f.GetStringWidth(seg.text)
+	}
+	return total
+}
+
+// drawFontText draws text at a baseline, switching between the Latin and CJK
+// embedded fonts by rune coverage, and returns the drawn width in mm.
+func (p *pdfEngine) drawFontText(x, baseline float64, text string, style pdfTextStyle, basePt float64, color pdfColor, bold bool) float64 {
+	if text == "" {
+		return 0
+	}
+	size := styleFontPt(basePt, style)
+	if bold {
+		p.f.SetDrawColor(color.r, color.g, color.b)
+		lw := 0.018
+		if size > 13 {
+			lw = 0.028
+		}
+		p.f.SetLineWidth(lw)
+		p.f.SetTextRenderingMode(2)
+	}
+	total := 0.0
+	for _, seg := range p.cov.segments(text) {
+		p.f.SetFont(seg.family, "", size)
+		p.f.SetTextColor(color.r, color.g, color.b)
+		w := p.f.GetStringWidth(seg.text)
+		p.f.Text(x+total, baseline, seg.text)
+		total += w
+	}
+	if bold {
+		p.f.SetTextRenderingMode(0)
+	}
+	return total
+}
+
+type pdfLine struct {
+	runs  []pdfRun
+	width float64
+}
+
+type pdfTokenKind uint8
+
+const (
+	pdfTokWord pdfTokenKind = iota
+	pdfTokWide
+	pdfTokSpace
+	pdfTokNewline
+)
+
+type pdfToken struct {
+	kind  pdfTokenKind
+	text  string
+	style pdfTextStyle
+	link  string
+}
+
+func isWideBreak(r rune) bool {
+	if r < 0x2E80 {
+		return false
+	}
+	return r <= 0xA4CF || r >= 0xAC00 && r <= 0xD7A3 || r >= 0xF900 && r <= 0xFAFF ||
+		r >= 0xFE30 && r <= 0xFE4F || r >= 0xFF00 && r <= 0xFFEF || r >= 0x20000 && r <= 0x3FFFD
+}
+
+func (p *pdfEngine) tokenizeRuns(runs []pdfRun) []pdfToken {
+	var tokens []pdfToken
+	lastSpace := true
+	for _, run := range runs {
+		var word strings.Builder
+		flushWord := func() {
+			if word.Len() > 0 {
+				tokens = append(tokens, pdfToken{kind: pdfTokWord, text: word.String(), style: run.Style, link: run.Link})
+				word.Reset()
+				lastSpace = false
+			}
+		}
+		for _, r := range run.Text {
+			switch {
+			case r == '\n':
+				flushWord()
+				tokens = append(tokens, pdfToken{kind: pdfTokNewline, style: run.Style, link: run.Link})
+				lastSpace = true
+			case r == ' ' || r == '\t' || r == '\r' || unicode.IsSpace(r):
+				flushWord()
+				if !lastSpace {
+					tokens = append(tokens, pdfToken{kind: pdfTokSpace, text: " ", style: run.Style, link: run.Link})
+					lastSpace = true
+				}
+			case isWideBreak(r):
+				flushWord()
+				tokens = append(tokens, pdfToken{kind: pdfTokWide, text: string(r), style: run.Style, link: run.Link})
+				lastSpace = false
+			default:
+				word.WriteRune(r)
+				lastSpace = false
+			}
+		}
+		flushWord()
+	}
+	return tokens
+}
+
+// wrapRuns lays out mixed-style inline runs into lines no wider than maxW.
+// CJK glyphs and long unbreakable words break cleanly; explicit newlines
+// start a new line.
+func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
+	if maxW < 1 {
+		maxW = 1
+	}
+	var lines []pdfLine
+	var cur []pdfRun
+	curW := 0.0
+
+	addPiece := func(text string, style pdfTextStyle, link string) {
+		if text == "" {
+			return
+		}
+		if n := len(cur); n > 0 && cur[n-1].Style == style && cur[n-1].Link == link {
+			cur[n-1].Text += text
+		} else {
+			cur = append(cur, pdfRun{Text: text, Style: style, Link: link})
+		}
+		curW += p.measureText(text, style, basePt)
+	}
+	trimTrailing := func() {
+		for len(cur) > 0 {
+			last := &cur[len(cur)-1]
+			trimmed := strings.TrimRight(last.Text, " ")
+			if trimmed == last.Text {
+				break
+			}
+			oldW := p.measureText(last.Text, last.Style, basePt)
+			last.Text = trimmed
+			newW := p.measureText(trimmed, last.Style, basePt)
+			curW -= oldW - newW
+			if last.Text == "" {
+				cur = cur[:len(cur)-1]
+				continue
+			}
+			break
+		}
+	}
+	flush := func(force bool) {
+		if len(cur) == 0 && !force {
+			return
+		}
+		trimTrailing()
+		lines = append(lines, pdfLine{runs: cur, width: curW})
+		cur = nil
+		curW = 0
+	}
+
+	for _, tok := range p.tokenizeRuns(runs) {
+		switch tok.kind {
+		case pdfTokNewline:
+			flush(true)
+		case pdfTokSpace:
+			if len(cur) == 0 {
+				continue
+			}
+			spW := p.measureText(" ", tok.style, basePt)
+			if curW+spW > maxW {
+				flush(false)
+				continue
+			}
+			addPiece(" ", tok.style, tok.link)
+		case pdfTokWide, pdfTokWord:
+			tw := p.measureText(tok.text, tok.style, basePt)
+			if curW+tw <= maxW {
+				addPiece(tok.text, tok.style, tok.link)
+				continue
+			}
+			if len(cur) > 0 {
+				flush(true)
+			}
+			if tw <= maxW {
+				addPiece(tok.text, tok.style, tok.link)
+				continue
+			}
+			var chunk strings.Builder
+			chunkW := 0.0
+			for _, r := range tok.text {
+				part := string(r)
+				rw := p.measureText(part, tok.style, basePt)
+				if rw > maxW && chunk.Len() == 0 {
+					if len(cur) > 0 {
+						flush(true)
+					}
+					addPiece(part, tok.style, tok.link)
+					flush(true)
+					continue
+				}
+				if chunkW+rw > maxW && chunk.Len() > 0 {
+					addPiece(chunk.String(), tok.style, tok.link)
+					flush(true)
+					chunk.Reset()
+					chunkW = 0
+				}
+				chunk.WriteRune(r)
+				chunkW += rw
+			}
+			if chunk.Len() > 0 {
+				addPiece(chunk.String(), tok.style, tok.link)
+			}
+		}
+	}
+	if len(cur) > 0 || len(lines) == 0 {
+		flush(true)
+	}
+	return lines
+}
+
+func linkablePDFURL(link string) bool {
+	l := strings.ToLower(strings.TrimSpace(link))
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "mailto:") || strings.HasPrefix(l, "ftp://")
+}
+
+// drawLine draws one already-wrapped line at x/yTop within maxW using the
+// requested alignment (L/C/R).
+func (p *pdfEngine) drawLine(line pdfLine, x, yTop, maxW, basePt float64, align string, color pdfColor, forceBold bool) {
+	if len(line.runs) == 0 {
+		return
+	}
+	offset := 0.0
+	if align == "C" {
+		offset = (maxW - line.width) / 2
+	} else if align == "R" {
+		offset = maxW - line.width
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	cx := x + offset
+	lineH := pdfLineHeight(basePt)
+	for _, run := range line.runs {
+		cx += p.drawRun(cx, yTop, lineH, run, basePt, color, forceBold)
+	}
+}
+
+// drawRun paints one inline run and returns its advance width.
+func (p *pdfEngine) drawRun(x, yTop, lineH float64, run pdfRun, basePt float64, baseColor pdfColor, forceBold bool) float64 {
+	text := run.Text
+	if text == "" {
+		return 0
+	}
+	size := styleFontPt(basePt, run.Style)
+	w := p.measureText(text, run.Style, basePt)
+	color := baseColor
+	switch {
+	case run.Style&styleLink != 0:
+		color = pdfColorLink
+	case run.Style&styleCode != 0:
+		color = pdfColorCode
+	case run.Style&styleMuted != 0:
+		color = pdfColorMuted
+	}
+	if run.Style&styleCode != 0 {
+		p.f.SetFillColor(pdfColorCodeBg.r, pdfColorCodeBg.g, pdfColorCodeBg.b)
+		p.f.Rect(x-0.25, yTop+0.25, w+0.5, lineH-0.5, "F")
+	}
+	bold := forceBold || run.Style&styleBold != 0
+	baseShift := 0.0
+	if run.Style&styleSup != 0 {
+		baseShift = -ptToMM(size) * 0.32
+	} else if run.Style&styleSub != 0 {
+		baseShift = ptToMM(size) * 0.22
+	}
+	baseline := yTop + ptToMM(basePt)*1.03 + baseShift
+	p.drawFontText(x, baseline, text, run.Style, basePt, color, bold)
+	if run.Style&(styleUnderline|styleLink) != 0 {
+		p.f.SetDrawColor(color.r, color.g, color.b)
+		p.f.SetLineWidth(0.16)
+		ulY := baseline + ptToMM(basePt)*0.16
+		p.f.Line(x, ulY, x+w, ulY)
+	}
+	if run.Style&styleStrike != 0 {
+		p.f.SetDrawColor(color.r, color.g, color.b)
+		p.f.SetLineWidth(0.16)
+		sy := baseline - ptToMM(size)*0.28
+		p.f.Line(x, sy, x+w, sy)
+	}
+	if run.Link != "" && linkablePDFURL(run.Link) {
+		p.f.LinkString(x, yTop, w, lineH, run.Link)
+	}
+	return w
+}
+
+// renderRuns wraps and draws runs within the context's available width and
+// advances p.y. It returns the number of lines drawn.
+func (p *pdfEngine) renderRuns(runs []pdfRun, ctx pdfCtx, basePt float64, align string, color pdfColor, forceBold bool) int {
+	if len(runs) == 0 {
+		return 0
+	}
+	lines := p.wrapRuns(runs, p.avail(ctx), basePt)
+	lineH := pdfLineHeight(basePt)
+	x := p.left(ctx)
+	maxW := p.avail(ctx)
+	for _, line := range lines {
+		if p.y+lineH > p.contentBottom {
+			p.newPage()
+		}
+		p.drawBars(ctx, p.y, lineH)
+		p.drawLine(line, x, p.y, maxW, basePt, align, color, forceBold)
+		p.y += lineH
+	}
+	return len(lines)
+}
+
+func (p *pdfEngine) renderRule(ctx pdfCtx) {
+	if p.y > p.marginTop+0.01 {
+		p.gap(1.5)
+	}
+	p.ensureSpace(4)
+	x := p.left(ctx)
+	w := p.avail(ctx)
+	p.drawBars(ctx, p.y, 3.2)
+	p.f.SetDrawColor(pdfColorBorder.r, pdfColorBorder.g, pdfColorBorder.b)
+	p.f.SetLineWidth(0.3)
+	p.f.Line(x, p.y+1.6, x+w, p.y+1.6)
+	p.y += 3.2
+	p.gap(2.0)
+}

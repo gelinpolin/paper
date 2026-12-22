@@ -216,9 +216,9 @@ byte-identical when the document is unchanged.
 
 ## Production hardening (2026-12-22 batch)
 
-Status: **In Progress** — implementation is merged on `main` (including the HTML export menu,
-ADR 0038, and review hardening) and headlessly verified; the real-window manual matrix has not
-been run.
+Status: **In Progress** — implementation is merged on `main` (including the HTML/PDF export
+menus, ADR 0038/0039, and review hardening) and headlessly verified; the real-window manual
+matrix has not been run.
 
 - [x] Desktop document lifecycle via MyGo Documents: CLI flags, one window per document, native
       File roles/menus, Open Recent, explicit save only with close/quit prompts (no background autosave), Save As/Revert/Close/Quit, conflicts,
@@ -237,6 +237,10 @@ been run.
 - [x] Standalone HTML export (`internal/export`), native `File > Export to HTML…` menu with
       atomic writer (ADR 0038; commits `8c913b8`, `422d964`, `c4866e5`, `8d09125`) and Mermaid
       EOF-without-newline verification (ADR 0018 2026-12-22 amendment).
+- [x] PDF export (`internal/export` + fpdf v0.9.0 + embedded Droid Sans fonts), native
+      `File > Export to PDF…` menu beside HTML, same atomic writer/status flow; full table
+      expansion with repeated headers and split tall rows; whole Mermaid rasterization via
+      Pele + MyGo SVG (ADR 0039; tested headlessly and with a rendered 4-page sample).
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
@@ -253,14 +257,15 @@ been run.
       drag-drop, OS clipboard PNG paste, zoom/fullscreen persistence, file-tree ops/delete
       confirm, HTML/CSS rendering, table keyboard selection (matrix rows marked **NOT YET
       MANUALLY RUN** in `docs/TESTING.md`).
-- [ ] **HTML export native manual verification**: the `File > Export to HTML…` menu and ADR 0038
-      are merged and covered by headless tests; verify the native save dialog, default filename,
-      output and error paths on real windows together with the matrix above.
+- [ ] **HTML/PDF export native manual verification**: the `File > Export to HTML…`/`Export to PDF…`
+      menus and ADR 0038/0039 are merged and covered by headless tests; verify native save dialogs,
+      default filenames, outputs (including PDF table pagination and whole Mermaid diagrams) and
+      error paths on real windows together with the matrix above.
 - [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
       Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
 
 Exit condition: the new native paths pass the per-platform manual matrix with recorded
-evidence, the export menu matches its ADR, and any release artifacts are intentionally built
+evidence, the export menus match their ADRs, and any release artifacts are intentionally built
 and verified.
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)

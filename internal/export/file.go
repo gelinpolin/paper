@@ -7,15 +7,19 @@ import (
 	"path/filepath"
 )
 
-// TargetPath returns the file path an export writes for a chosen
+// TargetPath returns the file path an HTML export writes for a chosen
 // destination: dest unchanged when its base name has an extension, and
 // dest+".html" when it has none (native save dialogs on GTK add none).
-func TargetPath(dest string) string {
+func TargetPath(dest string) string { return TargetPathExt(dest, ".html") }
+
+// TargetPathExt is TargetPath with an explicit default extension such as
+// ".html" or ".pdf".
+func TargetPathExt(dest, ext string) string {
 	if dest == "" {
 		return ""
 	}
 	if filepath.Ext(dest) == "" {
-		return dest + ".html"
+		return dest + ext
 	}
 	return dest
 }
@@ -28,14 +32,20 @@ func TargetPath(dest string) string {
 // created; the save dialog chooses an existing folder. It returns the path
 // actually written.
 func WriteFile(dest, source, title string) (string, error) {
-	if dest == "" {
-		return "", errors.New("export: empty destination path")
-	}
-	target := TargetPath(dest)
 	data, err := HTML(source, Options{Title: title})
 	if err != nil {
 		return "", err
 	}
+	return WriteFileBytes(dest, ".html", data)
+}
+
+// WriteFileBytes atomically writes already-rendered export bytes to dest.
+// A destination without an extension gets defaultExt (".html" or ".pdf").
+func WriteFileBytes(dest, defaultExt string, data []byte) (string, error) {
+	if dest == "" {
+		return "", errors.New("export: empty destination path")
+	}
+	target := TargetPathExt(dest, defaultExt)
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".paper-export-*")
 	if err != nil {
