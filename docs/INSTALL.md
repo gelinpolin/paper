@@ -1,6 +1,6 @@
 # 安装、构建与分发
 
-本文档补充 [README](../README.md)，说明各平台构建/运行、Makefile 目标、交叉编译与发布归档、可选的 MyGo 原生打包以及常见问题。
+本文档补充 [README](../README.md)，说明各平台构建/运行、Makefile 目标、交叉编译与发布归档、可选的 MyGo 原生打包、文件关联以及常见问题。
 
 ## 1. 环境要求
 
@@ -37,7 +37,7 @@ go build -trimpath \
   -o paper .
 ```
 
-- `-X main.version=...` 供 `paper --version` 使用（生命周期改造合入后生效；旧版 `main.go` 没有该变量时链接器会忽略它）。
+- `-X main.version=...` 供 `paper --version` 使用。
 - `-X github.com/egoist/mygo.production=1` 与 MyGo 的生产构建行为一致（关闭开发期检查器功能）。
 - Makefile 默认用 `git describe --tags --always --dirty` 生成版本，并去掉开头的 `v`；可覆盖：`make build VERSION=0.1.0`。
 
@@ -117,13 +117,12 @@ shasum -a 256 -c checksums.txt    # macOS
 
 ## 5. 可选：MyGo 原生打包
 
-仓库根目录提供了 [`mygo.json`](../mygo.json)，字段已对照 MyGo `v1.0.0-beta.14` 的配置结构核实：
+仓库根目录提供了 [`mygo.json`](../mygo.json)，字段已对照 MyGo `v1.0.0-beta.14` 的配置结构（`cmd/mygo` 的 `Config`/`FileAssociation` 与 `docs-zh/configuration.md`）核实：
 
 - `name` / `slug` / `identifier` / `version` / `copyright` / `publisher` / `license`
 - `icon`：`assets/icon.png`（1024×1024 正方形 PNG）
 - `out`：`build`
-
-当前应用只从启动参数读取文件路径，未实现 MyGo 的系统文件打开事件或 `.md` 文件关联；因此 `mygo.json` 没有声明 `fileAssociations`。
+- `fileAssociations`：扩展名 `md` / `markdown`，名称 `Markdown Document`，MIME 类型 `text/markdown`（默认 Editor 角色）。MyGo 通过配置中的 `fileAssociations` 在 macOS `Info.plist`、Windows 安装程序和 Linux 桌面条目/安装包中注册文件关联；Paper 的 `mygo.NewDocuments` 已注册 `App.OnOpenFile`，会把系统打开事件按扩展名交给文档控制器打开或聚焦文档。普通 `go build` 不会注册系统关联，但若由系统/命令行把文件交给进程，仍可正常打开。
 
 MyGo CLI 的 `mygo build` 可以生成 macOS `.app`/`.dmg`、Windows 安装程序、Linux 可执行文件 + `.desktop`/图标/归档/`.deb`/`.rpm`/PKGBUILD 等平台原生包。但是：
 
@@ -149,18 +148,15 @@ MYGO_LDFLAGS="-X main.version=0.1.0" \
 
 ## 6. 命令行
 
-合入生命周期改造后的目标 CLI：
-
 ```text
 paper [--help] [--version] [file.md ...]
 ```
 
-- 无参数：打开无路径的 `Untitled` 缓冲区（不能保存）。
-- 一个文件：打开该 Markdown 文件；不存在或不可读时退出并报错。
-- 多个文件：每个文件分别打开窗口。
-- `--help` / `--version`：打印用法/版本。
-
-旧版 `main.go`（生命周期改造前）只接受 0 或 1 个文件参数且没有标志；请以 `paper --help` 输出为准。
+- 无参数：打开无路径的 `Untitled` 空缓冲区；可通过 File > Save / Save As 用原生对话框保存。
+- 一个文件：打开该 Markdown 文件；不存在、是目录或不是 `.md`/`.markdown` 时退出并报错（退出码 1）。
+- 多个文件：为每个文件分别打开窗口；同进程内再次打开同一文件会聚焦现有窗口。
+- `-h` / `--help`、`-v` / `--version`：打印用法/版本。
+- `--`：结束标志解析；未知标志以退出码 2 拒绝。
 
 ## 7. 测试
 
@@ -178,7 +174,7 @@ Linux 无显示环境：
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
 ```
 
-CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu 运行完整 `go test ./...` 与 race；macOS/Windows 运行除 `internal/shell` 外的全部包（动态获取包列表，新增包不会遗漏）。
+CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、构建、vet、全部 16 个包的测试和 race；macOS/Windows job 运行除 `internal/shell` 外的全部纯 Go 包测试（动态获取包列表，新增包不会遗漏）。
 
 ## 8. 常见问题
 
@@ -187,3 +183,4 @@ CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu 
 - **Windows 双击后没有控制台输出**：发布构建使用 `-H=windowsgui`，日志不显示在控制台；这是 GUI 应用的预期行为。
 - **`paper --version` 显示 `dev` 或空**：使用 `make build` 或 `scripts/build.sh`，或手动传入 `-ldflags "-X main.version=..."`。
 - **`go tool mygo` 报 `no such tool "mygo"`**：本模块没有添加 tool 指令；使用普通 `go build`，或按第 5 节用 `go run ...@version`。
+- **双击 `.md` 仍由其他程序打开**：普通 `go build` 不会注册系统文件关联；需要系统集成时使用 MyGo 原生打包，或在系统中手动把 `.md` 关联到已安装的 `paper`。
