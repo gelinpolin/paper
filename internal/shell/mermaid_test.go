@@ -175,8 +175,8 @@ func TestMermaidPreviewBlock(t *testing.T) {
 }
 
 // A click on the hidden diagram reaches the source in one click: the caret
-// lands at the block's start and the source shows below the still-present
-// block.
+// lands at the block's start and the source replaces the diagram in place,
+// as in Typora (no diagram-plus-source stack).
 func TestMermaidClickReachesSource(t *testing.T) {
 	const src = "```mermaid\ngraph TD\n  A-->B\n```\n\ntail\n"
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
@@ -193,9 +193,8 @@ func TestMermaidClickReachesSource(t *testing.T) {
 	if got := a.State().Cursor(); got != 0 {
 		t.Fatalf("clicking the diagram put the caret at %d, want the block start 0", got)
 	}
-	b := a.State().Blocks()[mermaidBlock(t, a)]
-	if !b.Interactive {
-		t.Fatalf("block %+v is not interactive while the source shows", b)
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("editing source left diagram blocks in place: %+v", blocks)
 	}
 	for _, r := range a.State().Replacements() {
 		if r.Start == 0 && r.End > 0 {
@@ -207,10 +206,10 @@ func TestMermaidClickReachesSource(t *testing.T) {
 	}
 }
 
-// While the source is revealed a shield keeps a press on the diagram from
-// putting the caret into the fence's info string; keyboard entry and editing
-// remain ordinary source edits.
-func TestMermaidClickShieldWhileRevealed(t *testing.T) {
+// Putting the caret inside the block shows only its source in place (the
+// ready diagram block is not drawn), and leaving the block brings the
+// diagram back with the source unchanged.
+func TestMermaidRevealReplacesDiagram(t *testing.T) {
 	const src = "```mermaid\ngraph TD\n  A-->B\n```\n\ntail\n"
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
 	settle(a, tr)
@@ -220,21 +219,29 @@ func TestMermaidClickShieldWhileRevealed(t *testing.T) {
 	a.State().Select(inside, inside)
 	a.Apply()
 	tr.Frame()
-	b := a.State().Blocks()[mermaidBlock(t, a)]
-	if !b.Interactive {
-		t.Fatalf("block %+v is not interactive while revealed", b)
+	if hiddenAtStart(a) {
+		t.Fatalf("revealed block source is still hidden: %+v", a.State().Replacements())
 	}
-	info, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid flowchart diagram")
-	if !ok {
-		t.Fatalf("no revealed diagram group: %+v", tr.Texts())
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("revealed ready diagram still drew a block: %+v", blocks)
 	}
-	tr.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid flowchart diagram"); ok {
+		t.Fatalf("revealed ready diagram still shows its preview")
+	}
+
+	// Leaving the block restores the preview and hides its source again.
+	a.State().Select(len(src), len(src))
+	a.Apply()
 	tr.Frame()
-	if got := a.State().Cursor(); got != inside {
-		t.Fatalf("a press on the revealed diagram moved the caret to %d, want %d", got, inside)
+	tr.Frame()
+	if b := a.State().Blocks()[mermaidBlock(t, a)]; b.Height != 100 {
+		t.Fatalf("leaving the block restored height %v, want 100", b.Height)
+	}
+	if !hiddenAtStart(a) {
+		t.Fatalf("leaving the block left its source visible: %+v", a.State().Replacements())
 	}
 	if got := a.Document().Buffer().String(); got != src {
-		t.Fatalf("the shielded press changed the source to %q", got)
+		t.Fatalf("reveal cycle changed the source to %q", got)
 	}
 }
 
@@ -844,8 +851,13 @@ func TestMermaidKeyboardEntry(t *testing.T) {
 	if got := a.State().Cursor(); got != 0 {
 		t.Fatalf("moving up left the caret at %d, want the block start 0", got)
 	}
-	if b := a.State().Blocks()[mermaidBlock(t, a)]; !b.Interactive {
-		t.Fatalf("the keyboard entry did not reveal the source: %+v", b)
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("keyboard entry left the diagram preview over its source: %+v", blocks)
+	}
+	for _, r := range a.State().Replacements() {
+		if r.Start == 0 && r.End > 0 {
+			t.Fatalf("keyboard entry kept the source hidden: %+v", r)
+		}
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("keyboard entry changed the source to %q", got)
@@ -891,8 +903,8 @@ func TestMermaidBlockInteractiveFollowsReveal(t *testing.T) {
 	a.State().Select(strings.Index(src, "graph"), strings.Index(src, "graph"))
 	a.Apply()
 	tr.Frame()
-	if b := a.State().Blocks()[mermaidBlock(t, a)]; !b.Interactive {
-		t.Fatalf("a revealed block is not interactive: %+v", b)
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("a revealed ready diagram still drew a block: %+v", blocks)
 	}
 	// No descriptor on an empty block: it stays ordinary fenced source.
 	const emptySrc = "```mermaid\n```\n"
@@ -912,9 +924,10 @@ func TestMermaidBlockInteractiveFollowsReveal(t *testing.T) {
 	}
 }
 
-// TestMermaidScreenshot keeps headless evidence of the stacked preview: one
-// image with the source hidden behind the diagram, one with the source shown
-// below it. It runs only when asked for, so an ordinary test writes nothing.
+// TestMermaidScreenshot keeps headless evidence of the preview: one image
+// with the source hidden behind the diagram, one with the source shown in
+// place while editing. It runs only when asked for, so an ordinary test
+// writes nothing.
 func TestMermaidScreenshot(t *testing.T) {
 	if os.Getenv("PAPER_SCREENSHOT") != "1" {
 		t.Skip("set PAPER_SCREENSHOT=1 to write docs/images/m5-mermaid-*.png")
@@ -939,6 +952,17 @@ func TestMermaidScreenshot(t *testing.T) {
 		t.Fatalf("%d blocks in the screenshot, want 1: %+v", len(blocks), blocks)
 	}
 	writeScreenshot(t, tr, "m5-mermaid-block.png")
+	for i := 0; i < 2; i++ {
+		if err := tr.Click("Zoom in Mermaid diagram"); err != nil {
+			t.Fatalf("zoom inline for screenshot: %v", err)
+		}
+	}
+	tr.Frame()
+	writeScreenshot(t, tr, "m5-mermaid-inline-zoom.png")
+	if err := tr.Click("Reset Mermaid diagram zoom"); err != nil {
+		t.Fatalf("reset inline for screenshot: %v", err)
+	}
+	tr.Frame()
 
 	// The full-screen viewer opens from the inline control and closes back to
 	// the same block and source.
@@ -946,8 +970,15 @@ func TestMermaidScreenshot(t *testing.T) {
 		t.Fatalf("open full screen for screenshot: %v", err)
 	}
 	tr.Frame()
-	tr.Frame()
+	tr.Advance(time.Second)
 	writeScreenshot(t, tr, "m5-mermaid-fullscreen.png")
+	for i := 0; i < 4; i++ {
+		if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+			t.Fatalf("zoom full screen for screenshot: %v", err)
+		}
+	}
+	tr.Frame()
+	writeScreenshot(t, tr, "m5-mermaid-fullscreen-zoom.png")
 	if err := tr.Click("Close full-screen Mermaid diagram"); err != nil {
 		t.Fatalf("close full screen for screenshot: %v", err)
 	}
@@ -972,8 +1003,8 @@ func TestMermaidScreenshot(t *testing.T) {
 	a.Apply()
 	tr.Frame()
 	tr.Frame()
-	if b := a.State().Blocks()[0]; !b.Interactive {
-		t.Fatalf("the revealed block is not interactive: %+v", b)
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("the revealed diagram still drew a preview block: %+v", blocks)
 	}
 	writeScreenshot(t, tr, "m5-mermaid-revealed.png")
 	if got := a.Document().Buffer().String(); got != src {
@@ -1323,9 +1354,10 @@ func TestMermaidTimeoutAndTooLargeCards(t *testing.T) {
 	}
 }
 
-// Zoom controls live on the hidden ready diagram without changing its height
-// or source; zoom percentage, clamping, drag pan and Ctrl+wheel zoom update
-// the derived motion state; Reset returns to fit.
+// Zoom controls live on the hidden ready diagram; zoom grows the block so the
+// diagram is never cropped vertically (only a width wider than the column is
+// clipped sideways and pannable); zoom percentage, clamping, drag pan and
+// Ctrl+wheel zoom update derived motion state; Fit returns to the fitted size.
 func TestMermaidInlineZoomPanAndReset(t *testing.T) {
 	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
@@ -1342,11 +1374,15 @@ func TestMermaidInlineZoomPanAndReset(t *testing.T) {
 	if m == nil || !closeEnough(m.zoom, diagramZoomStep) {
 		t.Fatalf("zoom after + = %+v, want %v", m, diagramZoomStep)
 	}
-	if b := a.State().Blocks()[mermaidBlock(t, a)]; b.Height != 100 {
-		t.Fatalf("zoom changed the block height: %v", b.Height)
+	if b := a.State().Blocks()[mermaidBlock(t, a)]; !closeEnough(b.Height, 125) {
+		t.Fatalf("zoom did not grow the block to 125: %v", b.Height)
 	}
-	if !strings.Contains(strings.Join(tr.Texts(), "|"), "125%") {
-		t.Fatalf("zoom percentage not shown: %v", tr.Texts())
+	if !closeEnough(m.vw, 250) || !closeEnough(m.vh, 125) || !closeEnough(m.iw, 200) || !closeEnough(m.ih, 100) {
+		t.Fatalf("inline viewport grew wrongly: %+v", m)
+	}
+	texts := strings.Join(tr.Texts(), "|")
+	if !strings.Contains(texts, "125%") || !strings.Contains(texts, "Fit") {
+		t.Fatalf("zoom percentage or Fit control not shown: %v", tr.Texts())
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("zoom changed source to %q", got)
@@ -1357,25 +1393,37 @@ func TestMermaidInlineZoomPanAndReset(t *testing.T) {
 		}
 	}
 	tr.Frame()
-	if !closeEnough(a.diagramStates[code].zoom, diagramMaxZoom) {
-		t.Fatalf("zoom did not clamp at %v: %v", diagramMaxZoom, a.diagramStates[code].zoom)
+	m = a.diagramStates[code]
+	if !closeEnough(m.zoom, diagramMaxZoom) {
+		t.Fatalf("zoom did not clamp at %v: %v", diagramMaxZoom, m.zoom)
+	}
+	if b := a.State().Blocks()[mermaidBlock(t, a)]; !closeEnough(b.Height, 400) {
+		t.Fatalf("max zoom block height %v, want 400", b.Height)
 	}
 	if err := tr.Click("Reset Mermaid diagram zoom"); err != nil {
 		t.Fatalf("reset click: %v", err)
 	}
 	tr.Frame()
-	if m := a.diagramStates[code]; !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
+	m = a.diagramStates[code]
+	if !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
 		t.Fatalf("reset motion %+v", m)
 	}
-
-	// Drag pans only when zoomed, clamped to keep the viewport covered.
-	if err := tr.Click("Zoom in Mermaid diagram"); err != nil {
-		t.Fatal(err)
+	if b := a.State().Blocks()[mermaidBlock(t, a)]; !closeEnough(b.Height, 100) {
+		t.Fatalf("reset block height %v, want 100", b.Height)
 	}
-	if err := tr.Click("Zoom in Mermaid diagram"); err != nil {
-		t.Fatal(err)
+
+	// At max zoom the 200 DIP diagram is wider than the editor column, so
+	// horizontal drag pans while the block height still shows it whole.
+	for i := 0; i < 12; i++ {
+		if err := tr.Click("Zoom in Mermaid diagram"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tr.Frame()
+	m = a.diagramStates[code]
+	if m.iw*m.zoom <= m.vw {
+		t.Fatalf("expected horizontal overflow at max zoom: %+v", m)
+	}
 	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
 	if !ok {
 		t.Fatal("no diagram image for drag")
@@ -1384,28 +1432,36 @@ func TestMermaidInlineZoomPanAndReset(t *testing.T) {
 	tr.Drag(center, ui.Point{X: center.X + 30, Y: center.Y + 12})
 	tr.Frame()
 	m = a.diagramStates[code]
-	if m.panX <= 0 || m.panY <= 0 {
-		t.Fatalf("drag did not pan: %+v", m)
+	if m.panX <= 0 {
+		t.Fatalf("drag did not pan sideways: %+v", m)
 	}
-	// A huge drag clamps within the zoomed bounds.
+	if m.panY != 0 {
+		t.Fatalf("vertical pan appeared although the whole height is visible: %+v", m)
+	}
 	tr.Drag(center, ui.Point{X: center.X + 2000, Y: center.Y + 2000})
 	tr.Frame()
-	maxX := m.vw * (m.zoom - 1) / 2
-	maxY := m.vh * (m.zoom - 1) / 2
-	if m.panX > maxX+0.01 || m.panY > maxY+0.01 {
+	m = a.diagramStates[code]
+	maxX := (m.iw*m.zoom - m.vw) / 2
+	maxY := (m.ih*m.zoom - m.vh) / 2
+	if m.panX > maxX+0.01 || m.panX < -maxX-0.01 || m.panY > maxY+0.01 || m.panY < -maxY-0.01 {
 		t.Fatalf("pan escaped bounds %+v max %v,%v", m, maxX, maxY)
 	}
+	if maxY != 0 {
+		t.Fatalf("inline max zoom left the height cropped: maxY=%v motion=%+v", maxY, m)
+	}
 
-	// Ctrl+wheel zooms; plain wheel leaves the zoom to scroll the document.
+	// Ctrl+wheel zooms out around the pointer; plain wheel still scrolls the
+	// document and leaves the zoom alone.
 	before := m.zoom
 	tr.HoldModifiers(ui.Ctrl)
-	tr.Scroll(center, 0, -30)
+	tr.Scroll(center, 0, 30)
 	tr.HoldModifiers(0)
 	tr.Frame()
-	if a.diagramStates[code].zoom <= before {
-		t.Fatalf("Ctrl+wheel did not zoom in: %v -> %v", before, a.diagramStates[code].zoom)
+	m = a.diagramStates[code]
+	if m.zoom >= before {
+		t.Fatalf("Ctrl+wheel did not zoom out: %v -> %v", before, m.zoom)
 	}
-	before = a.diagramStates[code].zoom
+	before = m.zoom
 	tr.Scroll(center, 0, 30)
 	tr.Frame()
 	if a.diagramStates[code].zoom != before {
@@ -1532,5 +1588,296 @@ func TestMermaidFullScreenFit(t *testing.T) {
 	sw, sh := diagramFitFull(100, 50, 600, 300)
 	if !closeEnough(sw, 600) || !closeEnough(sh, 300) {
 		t.Fatalf("diagramFitFull small = %vx%v, want 600x300", sw, sh)
+	}
+}
+
+// diagramImageRaster lays the SVG image out at the zoomed size so MyGo
+// re-rasterizes the vector sharp there; only the 4096-pixel MyGo picture cap
+// falls back to a residual pose scale, keeping the visual size exact.
+func TestDiagramImageRaster(t *testing.T) {
+	w, h, pose := diagramImageRaster(4, 200, 100, 1)
+	if !closeEnough(w, 800) || !closeEnough(h, 400) || pose != 1 {
+		t.Fatalf("4x raster = %vx%v pose %v, want 800x400 pose 1", w, h, pose)
+	}
+	w, h, pose = diagramImageRaster(2, 200, 100, 2)
+	if !closeEnough(w, 400) || !closeEnough(h, 200) || pose != 1 {
+		t.Fatalf("2x at device scale 2 = %vx%v pose %v, want 400x200 pose 1", w, h, pose)
+	}
+	w, h, pose = diagramImageRaster(4, 1000, 500, 4)
+	if w > (diagramMaxRasterSide-diagramRasterMargin)/4+0.2 {
+		t.Fatalf("capped raster width %v exceeds the MyGo picture cap", w)
+	}
+	if pose <= 1 {
+		t.Fatalf("past the picture cap pose scale = %v, want a residual scale", pose)
+	}
+	if !closeEnough(w*pose, 4000) || !closeEnough(h*pose, 2000) {
+		t.Fatalf("capped visual size = %vx%v, want 4000x2000", w*pose, h*pose)
+	}
+	w, h, pose = diagramImageRaster(0.5, 200, 100, 1)
+	if !closeEnough(w, 100) || !closeEnough(h, 50) || pose != 1 {
+		t.Fatalf("0.5x raster = %vx%v pose %v, want 100x50 pose 1", w, h, pose)
+	}
+}
+
+// A zoomed Mermaid SVG is rasterized at its zoomed layout size, so the
+// rendered edge stays as crisp as the vector instead of blurring across the
+// old bitmap upscale.
+func TestMermaidZoomRasterizesVectorAtZoomedSize(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	const sharpSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">` +
+		`<rect width="100" height="100" fill="#ffffff"/>` +
+		`<rect x="40" y="0" width="20" height="100" fill="#000000"/></svg>`
+	f := &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+		return mermaid.Result{Format: mermaid.SVG, Data: []byte(sharpSVG), Width: 100, Height: 100, Kind: "flowchart"}, nil
+	}}
+	a, tr := newDiagramApp(t, src, f)
+	settle(a, tr)
+	for i := 0; i < 12; i++ {
+		if err := tr.Click("Zoom in Mermaid diagram"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.Frame()
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatal("no zoomed diagram image")
+	}
+	if !closeEnough(info.Bounds.W, 400) || !closeEnough(info.Bounds.H, 400) {
+		t.Fatalf("zoom 4 image bounds = %+v, want 400x400", info.Bounds)
+	}
+	img := tr.Image()
+	y := int(info.Bounds.Y + info.Bounds.H/2)
+	edge := int(info.Bounds.X + info.Bounds.W*0.4)
+	mixed := 0
+	for x := edge - 8; x <= edge+8; x++ {
+		r, g, b, _ := img.RGBAAt(x, y).RGBA()
+		lum := int((r + g + b) / 3 >> 8)
+		if lum > 24 && lum < 231 {
+			mixed++
+		}
+	}
+	if mixed > 2 {
+		t.Fatalf("zoomed vector edge has %d intermediate pixels, want a crisp edge", mixed)
+	}
+}
+
+// zoomAt keeps the image point under the pointer anchored and clamps pan to
+// the scaled image's overflow.
+func TestDiagramMotionZoomAtAnchor(t *testing.T) {
+	m := diagramMotion{zoom: 1, iw: 400, ih: 300, vw: 400, vh: 300}
+	m.clamp()
+	m.zoomAt(2, 300, 150)
+	if !closeEnough(m.zoom, 2) || !closeEnough(m.panX, -100) || m.panY != 0 {
+		t.Fatalf("zoomAt 2x = %+v, want zoom 2 pan -100,0", m)
+	}
+	m.zoomAt(0.5, 300, 150)
+	if !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
+		t.Fatalf("zoomAt back to fit = %+v, want zoom 1 no pan", m)
+	}
+}
+
+// The full-screen stage is the whole visible clip window, not a fitted-size
+// keyhole: the picture viewport fills the stage and panning is bounded by the
+// whole stage, so zooming in never leaves the diagram stuck in a small center
+// crop.
+func TestMermaidFullScreenUsesWholeStage(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+		return fakeDiagramResult(100, 200, "flowchart"), nil
+	}})
+	settle(a, tr)
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Advance(time.Second)
+	st := a.diagramFull.stage.Bounds()
+	if st.W <= 0 || st.H <= 0 {
+		t.Fatalf("full-screen stage has no box: %+v", st)
+	}
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatalf("no full-screen picture viewport: %v", tr.Texts())
+	}
+	if !closeEnough(info.Bounds.W, st.W) || !closeEnough(info.Bounds.H, st.H) {
+		t.Fatalf("picture viewport %+v does not fill stage %+v", info.Bounds, st)
+	}
+	m := &a.diagramFull.motion
+	if m.iw > st.W+0.1 || m.ih > st.H+0.1 {
+		t.Fatalf("fitted image %vx%v exceeds stage %vx%v", m.iw, m.ih, st.W, st.H)
+	}
+	if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if !closeEnough(m.vw, st.W) || !closeEnough(m.vh, st.H) {
+		t.Fatalf("measured viewport %vx%v, want stage %vx%v", m.vw, m.vh, st.W, st.H)
+	}
+	for i := 0; i < 12; i++ {
+		if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.Frame()
+	if !closeEnough(m.zoom, diagramMaxZoom) {
+		t.Fatalf("full-screen zoom did not clamp at %v: %v", diagramMaxZoom, m.zoom)
+	}
+	maxX := (m.iw*m.zoom - m.vw) / 2
+	maxY := (m.ih*m.zoom - m.vh) / 2
+	if maxX <= 0 || maxY <= 0 {
+		t.Fatalf("max zoom should overflow both stage axes: motion=%+v max=%v,%v", m, maxX, maxY)
+	}
+	info2, _ := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !closeEnough(info2.Bounds.W, st.W) || !closeEnough(info2.Bounds.H, st.H) {
+		t.Fatalf("zoomed viewport shrank to %+v, want stage %+v", info2.Bounds, st)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("full-screen zoom changed source to %q", got)
+	}
+}
+
+// Full-screen plain wheel pans the zoomed picture (Shift for horizontal),
+// keyboard +/-/0/arrows operate it, a double click toggles fit and 2x, and a
+// pinch zooms around the gesture.
+func TestMermaidFullScreenPanZoomGestures(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+		return fakeDiagramResult(100, 200, "flowchart"), nil
+	}})
+	settle(a, tr)
+	beforeCaret := a.State().Cursor()
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Advance(time.Second)
+	m := &a.diagramFull.motion
+
+	// Keyboard shortcuts: +, -, 0 and arrows.
+	tr.Key(0, ui.KeyEqual)
+	tr.Frame()
+	if !closeEnough(m.zoom, diagramZoomStep) {
+		t.Fatalf("keyboard + zoom = %v, want %v", m.zoom, diagramZoomStep)
+	}
+	tr.Key(0, ui.Key0)
+	tr.Frame()
+	if !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
+		t.Fatalf("keyboard 0 did not fit: %+v", m)
+	}
+	tr.Key(0, ui.KeyMinus)
+	tr.Frame()
+	if !closeEnough(m.zoom, 1/diagramZoomStep) {
+		t.Fatalf("keyboard - zoom = %v, want %v", m.zoom, 1/diagramZoomStep)
+	}
+	tr.Key(0, ui.Key0)
+	tr.Frame()
+
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatal("no full-screen picture viewport")
+	}
+	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+
+	// Double click toggles fit and 2x; double click again returns to fit.
+	tr.ClickCount(center, 1)
+	tr.ClickCount(center, 2)
+	tr.Frame()
+	if !closeEnough(m.zoom, diagramDoubleClickZoom) {
+		t.Fatalf("double-click zoom = %v, want %v", m.zoom, diagramDoubleClickZoom)
+	}
+	tr.ClickCount(center, 1)
+	tr.ClickCount(center, 2)
+	tr.Frame()
+	if !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
+		t.Fatalf("second double-click did not return to fit: %+v", m)
+	}
+
+	// Pinch zooms around the gesture point.
+	tr.Pinch(center, 1.5)
+	tr.Frame()
+	if !closeEnough(m.zoom, 1.5) {
+		t.Fatalf("pinch zoom = %v, want 1.5", m.zoom)
+	}
+	tr.Key(0, ui.Key0)
+	tr.Frame()
+
+	// Plain wheel pans the zoomed picture vertically; Shift+wheel sideways;
+	// neither changes the zoom. Zoom to max first so both axes overflow.
+	for i := 0; i < 12; i++ {
+		if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr.Frame()
+	m.panX, m.panY = 0, 0
+	tr.Scroll(center, 0, 40)
+	tr.Frame()
+	if closeEnough(m.zoom, 1) || m.panY >= 0 {
+		t.Fatalf("plain wheel did not pan down: %+v", m)
+	}
+	zoomBefore := m.zoom
+	tr.HoldModifiers(ui.Shift)
+	tr.Scroll(center, 0, 40)
+	tr.HoldModifiers(0)
+	tr.Frame()
+	if m.panX >= 0 {
+		t.Fatalf("Shift+wheel did not pan sideways: %+v", m)
+	}
+	if m.zoom != zoomBefore {
+		t.Fatalf("wheel panning changed zoom: %v -> %v", zoomBefore, m.zoom)
+	}
+
+	// Arrows pan by a step, clamped.
+	panBefore := m.panX
+	tr.Key(0, ui.KeyLeft)
+	tr.Frame()
+	if m.panX <= panBefore {
+		t.Fatalf("Left arrow did not pan right: %v -> %v", panBefore, m.panX)
+	}
+	if got := a.State().Cursor(); got != beforeCaret {
+		t.Fatalf("full-screen gestures moved caret to %d, want %d", got, beforeCaret)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("full-screen gestures changed source to %q", got)
+	}
+}
+
+// Fit in the full-screen viewer recomputes the fitted base from the current
+// stage after a window resize, leaving the whole diagram visible.
+func TestMermaidFullScreenFitAfterResize(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{render: func(mermaid.Request) (mermaid.Result, error) {
+		return fakeDiagramResult(100, 200, "flowchart"), nil
+	}})
+	settle(a, tr)
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Advance(time.Second)
+	if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Resize(640, 480)
+	tr.Frame()
+	tr.Frame()
+	if err := tr.Click("Reset full-screen Mermaid diagram zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	m := &a.diagramFull.motion
+	st := a.diagramFull.stage.Bounds()
+	if !closeEnough(m.zoom, 1) || m.panX != 0 || m.panY != 0 {
+		t.Fatalf("fit after resize motion = %+v", m)
+	}
+	if m.iw > st.W+0.1 || m.ih > st.H+0.1 {
+		t.Fatalf("fitted image %vx%v exceeds resized stage %vx%v", m.iw, m.ih, st.W, st.H)
+	}
+	if !closeEnough(m.vw, st.W) || !closeEnough(m.vh, st.H) {
+		t.Fatalf("viewport %vx%v not measured from resized stage %vx%v", m.vw, m.vh, st.W, st.H)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("resize/fit changed source to %q", got)
 	}
 }

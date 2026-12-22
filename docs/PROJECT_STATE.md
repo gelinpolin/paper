@@ -143,6 +143,49 @@
 - **Git:** base `2988a0b`; Phase 1 changes committed and pushed to `main/main` on
   2026-12-22; no merge or GitHub Issue touched.
 
+## Latest session — Mermaid viewer usability (ADR 0034, 2026-12-22)
+
+- **Owner request:** "mermaid 放大会遮挡，现在 mermaid 还很难用，完善！对齐 typora". Implemented
+  on local `main` (uncommitted working tree; no push/commit).
+- **Full-screen viewer:** the picture viewport now fills the whole modal stage instead of the
+  fitted-image-size keyhole. `diagramMotion` separates fitted image base (`iw/ih`) from the visible
+  viewport (`vw/vh`) and clamps pan to `max(0, (iw*zoom - vw)/2)` per axis. Zoom is pointer-anchored
+  via `zoomAt`; plain wheel pans (Shift+wheel horizontal), Ctrl/Cmd+wheel and pinch zoom around the
+  pointer, drag pans, double click toggles fit/2x, keyboard +/-/0/arrows operate it, and `Fit`
+  recomputes the fitted base from the current stage after resize. Visible reset text is `Fit`
+  (accessible name remains `Reset ... zoom`).
+- **Inline viewer:** zoom now grows the block height (`fitHeight*zoom`) and width up to the editor
+  column through derived `Apply`, so the diagram is never vertically cropped inside a fixed-height
+  keyhole; only width beyond the column clips sideways and drags. Ctrl/Cmd+wheel anchors at the
+  pointer; pinch supported. Block height, source, selection and undo invariants unchanged.
+- **Vector sharpness follow-up:** MyGo rasterizes `ui.Image(*ui.SVG)` at the element's laid-out
+  size then applies `Pose`, so pose-only zoom was blurry. `diagramImageRaster` now lays the SVG image
+  out at `base*zoom` (reactive `Width`/`Height` driven by `diagramEpoch`) with no pose scale while
+  within MyGo's 4096-device-pixel per-side picture cap; past the cap it clamps the layout and
+  applies a residual `Pose.Scale`, preserving visual size and never blanking. Tests
+  `TestDiagramImageRaster` and `TestMermaidZoomRasterizesVectorAtZoomedSize` cover this (the latter
+  checks the zoomed edge stays crisp).
+- **Typora-aligned editing:** when the caret/selection is inside a **ready** Mermaid block, the shell
+  no longer draws the preview block; the exact fenced source shows in place. Leaving restores the
+  cached/ready preview (renders still run while editing). Loading/error cards keep their diagnostic
+  card and source-below-card behavior.
+- **Tests:** `TestMermaidFullScreenUsesWholeStage`, `TestMermaidFullScreenPanZoomGestures`,
+  `TestMermaidFullScreenFitAfterResize`, `TestDiagramMotionZoomAtAnchor`; updated
+  `TestMermaidInlineZoomPanAndReset`, `TestMermaidRevealReplacesDiagram` (replaces the old
+  shield-while-revealed test), `TestMermaidClickReachesSource`, `TestMermaidKeyboardEntry`,
+  `TestMermaidBlockInteractiveFollowsReveal` and `TestMermaidScreenshot`. Headless screenshots
+  refreshed: `docs/images/m5-mermaid-fullscreen.png`, `m5-mermaid-fullscreen-zoom.png`,
+  `m5-mermaid-inline-zoom.png`, `m5-mermaid-revealed.png`, `m5-mermaid-block.png`,
+  `m5-mermaid-dark.png`.
+- **Docs:** new `docs/decisions/0034-mermaid-viewer-usability.md` (amends ADR 0018 decision 6 and
+  ADR 0024 decisions 1/3/4/5/6); updated USER_MANUAL §3/§6/§11/§17/§19, all-features Mermaid
+  section, TESTING Mermaid rows/limits and ROADMAP M5c note.
+- **Verification executed after final docs edit:** `gofmt -l .` (no output), `env -u DISPLAY -u
+  WAYLAND_DISPLAY go build ./...`, `go vet ./...`, `go test -count=1 ./...` (all 12 packages ok;
+  shell 2.423s), `go test -race -count=1 ./internal/shell` (14.501s), `go mod tidy -diff` (no
+  diff), `git diff --check` (no output) — all exit 0. Real-window Linux visual/gesture pass is
+  still manual; macOS/Windows and physical IME/AT checks remain per-platform manual items.
+
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
@@ -807,9 +850,11 @@ Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-r
 
 ## Next Action
 
-- **Current:** ADR 0033 Phase 1 is implemented, verified and pushed to `main/main`. Run the
-  Linux real-window normal/reduced-motion visual pass (`docs/TESTING.md`); commit or push
-  follow-ups only with owner approval.
+- **Current:** ADR 0034 Mermaid viewer usability is implemented, verified and uncommitted on
+  local `main` (full-stage full-screen viewport, pointer-anchored zoom/pinch/wheel/keyboard,
+  inline zoom grows the block, Typora in-place source editing for ready diagrams). Run the
+  Linux real-window Mermaid visual/gesture pass and the normal/reduced-motion pass
+  (`docs/TESTING.md`); commit or push only with owner approval.
 - Defer Phase 2 (keyed blocks + reactive content or upstream MyGo replacement-element/motion
   hooks) until Phase 1 lands and an identity spike is approved.
 - Optional/deferred thereafter: raw HTML details/div centering/folding, Mermaid clickable nodes

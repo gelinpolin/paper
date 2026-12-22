@@ -946,6 +946,12 @@ func (a *App) Apply() {
 	heights := make(map[int]float32, len(res.Diagrams))
 	codeHeights := make(map[string]float32, len(res.Diagrams))
 	for i, d := range res.Diagrams {
+		if d.Revealed && views[i].status == diagramReady {
+			// While a ready diagram's source is shown for editing, draw only
+			// the source in place, as Typora does: no diagram plus source
+			// stack. Leaving the block brings the preview back.
+			continue
+		}
 		blocks = append(blocks, a.diagramBlock(d, views[i], heights, codeHeights))
 	}
 	a.diagramHeights, a.diagramCodeHeights = heights, codeHeights

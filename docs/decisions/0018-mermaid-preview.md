@@ -1,6 +1,7 @@
 # ADR 0018: Mermaid Preview Through a Native SVG Block
 
-- Status: Accepted
+- Status: Accepted; amended by ADR 0034 (2026-12-22: ready diagrams show source in
+  place while editing, not a stacked diagram-plus-source view)
 - Date: 2026-12-14
 - Related: ADR 0001 (source is authoritative), ADR 0013 (block images),
   ADR 0017 (M4 audit, Mermaid deferred), `docs/research/MERMAID_RENDERING_RESEARCH.md`

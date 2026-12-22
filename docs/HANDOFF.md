@@ -3,75 +3,84 @@
 ## Session
 
 - Date/time: 2026-12-22 (Asia/Shanghai)
-- Agent role: root implementation session (owner approved ADR 0033; Phase 1 implemented)
+- Agent role: root implementation session (owner request: Mermaid zoom occlusion / usability, align with Typora)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main; Phase 1 committed and pushed to `main/main` (base `2988a0b`; no merge)
-- Related ADR: `docs/decisions/0033-interaction-motion.md` (Status: Accepted, Phase 1)
+- Branch: main (uncommitted working tree; no commit/push)
+- Related ADR: `docs/decisions/0034-mermaid-viewer-usability.md` (Status: Accepted, amends ADR 0018/0024)
 
 ## Task
 
-Owner confirmed ADR 0033 and asked to implement and verify its Phase 1 scope.
+Owner reported Mermaid zoom being occluded/cropped and the viewer still hard to use
+("mermaid 放大会遮挡，现在 mermaid 还很难用，完善！对齐 typora"), with a screenshot of the full-screen
+viewer at 244% cropped into a narrow center keyhole.
 
 ## Outcome
 
-- New `internal/shell/motion.go`: shared motion tokens/transitions (quick 90 ms, control
-  140 ms with 110 ms exit, overlay 160 ms in / 120 ms exit, scroll 180 ms), menu Enter/Exit
-  style, and cancellable scroll helpers (`scrollToLine`, `scrollCursorCenter`,
-  `animateScroll`, `cancelScrollMotion`).
-- `internal/shell/shell.go`: outline toggle hover/checked transition, outline row transition,
-  outline sidebar Enter/Exit (fade + 8 DIP slide), scroll `ui.Animated` + active-frame effect
-  in `Mount`, IME composition cancel effect via `State.Composing()`, and routing of the
-  outline click/repeat-click, anchor link and `JumpToSelection` scrolls through the animator.
-  Motion writes only `State.SetScrollY`; it never calls `Apply`, parse, or buffer edits.
-- `internal/shell/input.go`: wheel/key/text/command/pointer input cancels an active scroll
-  glide before normal input handling.
-- `internal/shell/table.go`: hover transitions on table toolbar, row/column grips and column
-  resize handle; `menuMotion` applied to editor, cell, active-cell-editor and table context
-  menus; cell pointer/input and editor menu press cancel scroll motion.
-- `internal/shell/mermaid.go`: hover transition on diagram control buttons; full-screen
-  Mermaid viewer backdrop fade and panel fade/scale Enter/Exit through `DialogBase`.
-- Tests: new `internal/shell/motion_internal_test.go` (11 tests covering hover paint/ease/rest
-  without layout or bindings, table and diagram control hover, outline Enter/Exit, full-screen
-  modal Enter/Exit, modal reduced-motion scale, scroll mid/land, wheel cancel, retarget,
-  reduced-motion jump, IME cancellation, `JumpToSelection` glide, synchronous menu edits, and
-  source/version/selection invariants) and `motion_ext_test.go` (`settleMotion` helper).
-  Existing `outline_test.go`/`anchor_test.go` advance to settled motion before asserting
-  final geometry/scroll, and `outlineApp` settles the outline Enter animation.
-- Docs: ADR 0033 marked Accepted with implementation record and resolved open questions;
-  `docs/PROJECT_STATE.md` latest session/Next Action updated; `docs/TESTING.md` adds the
-  headless motion test command and a manual real-window motion row.
-- Unchanged by scope: no parser/projection/markdown/document/editing/storage changes, no new
-  dependencies, no goroutines/timers for motion. Phase 2 (keyed blocks + reactive content or
-  upstream MyGo replacement/motion hooks; marker reveal fade, block enter/exit, table height,
-  in-block Mermaid zoom easing/load crossfades) remains deferred.
+- **Full-screen viewer (internal/shell/mermaid.go):** picture viewport now fills the modal stage;
+  `diagramMotion` separates fitted base (`iw/ih`) from visible viewport (`vw/vh`); pan clamps
+  against `max(0, (iw*zoom - vw)/2)` per axis. `zoomAt` anchors Ctrl/Cmd+wheel and pinch at the
+  pointer; buttons zoom around center; plain wheel pans (Shift+wheel horizontal); drag pans;
+  double click toggles fit/2x; keyboard +, -, 0 and arrows operate it; `Fit` (visible text) refits
+  the base from the current stage after resize. Accessible reset labels unchanged.
+- **Inline viewer:** zoom grows the block height (`fitHeight*zoom`) and visible width up to the
+  editor column via derived `Apply`; no vertical cropping/keyhole, horizontal overflow pan only.
+  Inline Ctrl/Cmd+wheel anchors at the pointer; pinch supported. Source/selection/undo untouched.
+- **Typora-aligned reveal (shell.go):** ready Mermaid blocks are no longer drawn while revealed;
+  the exact source shows in place (like Typora). Leaving restores the preview from the cached/ready
+  render (renders still run while editing). Loading/error cards keep the card + source-below-card
+  diagnostics. Old ready-diagram shield test replaced by `TestMermaidRevealReplacesDiagram`.
+- **Vector sharpness follow-up (same session):** MyGo rasterizes `ui.Image(*ui.SVG)` at the
+  element's laid-out size before applying `Pose`, so pose-only zoom was blurry. `diagramImageRaster`
+  now lays the image out at `base*zoom` (reactive `Width`/`Height` on `diagramEpoch`) with no pose
+  scale while within MyGo's 4096-device-pixel per-side picture cap; beyond the cap it clamps layout
+  and applies a residual `Pose.Scale`, preserving visual size and never blanking. Regression tests
+  `TestDiagramImageRaster` and `TestMermaidZoomRasterizesVectorAtZoomedSize` added.
+- **Tests:** added `TestMermaidFullScreenUsesWholeStage`, `TestMermaidFullScreenPanZoomGestures`,
+  `TestMermaidFullScreenFitAfterResize`, `TestDiagramMotionZoomAtAnchor`; updated
+  `TestMermaidInlineZoomPanAndReset`, `TestMermaidClickReachesSource`,
+  `TestMermaidKeyboardEntry`, `TestMermaidBlockInteractiveFollowsReveal`,
+  `TestMermaidScreenshot` (also writes `m5-mermaid-fullscreen-zoom.png` and
+  `m5-mermaid-inline-zoom.png`).
+- **Docs:** new ADR 0034; ADR 0018/0024 amended headers; `docs/USER_MANUAL.md` §3/§6/§11/§17/§19;
+  `all-features.md` Mermaid section; `docs/TESTING.md` Mermaid rows/limits; `docs/ROADMAP.md`
+  M5c note; `docs/PROJECT_STATE.md` current session/Next Action.
+- **Headless screenshots refreshed:** `docs/images/m5-mermaid-block.png`,
+  `m5-mermaid-fullscreen.png`, `m5-mermaid-fullscreen-zoom.png`,
+  `m5-mermaid-inline-zoom.png`, `m5-mermaid-revealed.png`, `m5-mermaid-dark.png`.
+- **Unchanged:** no parser/projection-descriptor semantics, no new dependencies, no Markdown
+  rewrites, no architecture outside the documented ADR amendment.
 
-## Verification (actually executed, final source/test/doc state)
+## Verification (actually executed after final docs edit)
 
-- `gofmt -l .` -> no output (exit 0)
+- `gofmt -l .` -> no output, exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 12 packages ok
-  (shell 2.269s), exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/shell` -> ok
-  13.268s, exit 0
-- `git diff --check` -> no output, exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 12 packages ok (shell 2.423s),
+  exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/shell` -> ok 14.501s, exit 0
 - `go mod tidy -diff` -> no diff, exit 0
-- Focused motion suite also run with `go test -count=1 -run 'TestMotion' -v ./internal/shell`
-  earlier; all motion tests passed.
+- `git diff --check` -> no output, exit 0
+- Earlier focused run: `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run
+  'TestMermaid|TestDiagram'` -> ok, exit 0.
 
 ## Not verified / known limits
 
-- No real-window Linux normal/reduced-motion visual pass was run (headless environment);
-  macOS/Windows and real desktop reduced-motion detection remain manual matrix passes.
-- Sidebar width and editor column reflow stay instantaneous by design; motion is paint-only.
-- In-block/replacement motion remains limited by `State.SetReplacements` dropping replacement
-  elements and `SetBlocks` dropping unkeyed blocks on `Apply`; do not animate via per-frame
-  `Apply`. Smooth scroll uses capture/restore around `ScrollTo`/`ScrollCursorCenter`; if a
-  real window shows jitter with editor reveal, the ADR's fallback is to keep items 1-4 and
-  amend item 5, not add layout animation.
+- No real-window Linux visual/gesture pass was run in this session (headless screenshots and
+  `ui.Tester` only); macOS/Windows, physical OS IME and AT-SPI speech remain per-platform manual
+  items. The M5d real-window screenshots in `docs/images/m5d-mermaid-*.png` still show the old
+  behaviors until rechecked on a desktop.
+- Full-screen zoom percentage is relative to the fitted base (Fit = 100%); small diagrams may be
+  enlarged by Fit. Inline zoom can temporarily grow a diagram taller than the viewport (page
+  scrolls; Fit restores). Zoomed SVG re-rasterizes sharply up to MyGo's 4096-device-pixel per-side
+  picture cap; past the cap on very high-DPI/very large zooms a residual pose scale stays visible
+  but softer.
+- Loading/error cards intentionally keep the card + source-below-card behavior (only ready
+  diagrams use Typora in-place source).
+- ADR 0018's stacked live preview remains reversed for ready diagrams by ADR 0034; update any
+  future work accordingly.
 
 ## Exact next action
 
-Run the `docs/TESTING.md` "interaction motion" row in a real Linux window in normal and
-reduced-motion modes; owner reviews any follow-ups before further commit/push. Phase 2 requires
-its own approved spike/ADR.
+Review and, with owner approval, commit the working tree; then run the `docs/TESTING.md` Mermaid
+rows (full-screen full-stage zoom/pan/wheel/pinch/double-click/keyboard/Fit-after-resize and
+in-place source editing) in a real Linux desktop window before any push.

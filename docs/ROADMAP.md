@@ -192,9 +192,10 @@ speech checks remain in the general manual matrix. Decisions in ADR 0018 and ADR
 - [x] M5b — `projection.Diagram`, whole-block reveal, the native preview block, the conditional
       click shield and the height clamp.
 - [x] M5c — async hash-keyed cache, one worker with coalesced queued renders and one posted
-      refresh, stale-result guard, theme invalidation and the stacked live preview. Live update
-      while editing is immediate and asynchronous; no debounce is needed because the UI never
-      waits on the engine.
+      refresh, stale-result guard, theme invalidation and live preview. Live update is immediate
+      and asynchronous; no debounce is needed because the UI never waits on the engine. ADR 0034
+      later replaced the stacked reveal with Typora-style in-place source editing for ready
+      diagrams (renders still update while editing and show on leaving).
 - [x] Mermaid interaction polish — responsive fit to the editor column (≤640 DIP, 55% height
       clamp), inline zoom/pan/reset controls that do not change block height, Ctrl/Cmd+wheel zoom,
       one-click source reveal preserved, full-screen modal viewer with zoom/pan/wheel/close and

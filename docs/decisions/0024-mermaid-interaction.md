@@ -1,6 +1,7 @@
 # ADR 0024: Mermaid Interaction — Responsive Fit, Inline Zoom/Pan and Full Screen
 
-- Status: Accepted
+- Status: Accepted; amended by ADR 0034 (2026-12-22: full-stage viewport, pointer-anchored
+  zoom/pan/wheel/keyboard gestures, inline zoom grows the block, Fit re-fits after resize)
 - Date: 2026-12-19
 - Related: ADR 0018 (Mermaid preview), ADR 0023 (deferred cleanup batch 1),
   `docs/issues/0010-mermaid-interaction.md`

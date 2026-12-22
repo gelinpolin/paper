@@ -207,7 +207,8 @@ type MathInline struct {
 // before each line stripped; CodeStart..CodeEnd is the same span in the
 // source, so it contains those prefixes between its first and last line.
 // Last is the block's last content line; Revealed is true when a selection
-// touches any line of the block, so the source shows below the diagram.
+// touches any line of the block. The shell shows the editable source in place
+// of a ready diagram preview (Typora-style); loading/error cards may remain.
 type Diagram struct {
 	Line               int
 	First, Last        int
@@ -259,10 +260,10 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		}
 		if n.IsMermaid() {
 			// A Mermaid block stands in for its whole source while the
-			// selection is outside it, and the block keeps showing while the
-			// revealed source draws below it. The block stays source when a
-			// diagram cannot be drawn: no code yet, or a closing fence with
-			// no line ending, which MyGo cannot hide.
+			// selection is outside it; while revealed, the shell shows the
+			// source in place of a ready preview. The block stays source when
+			// a diagram cannot be drawn: no code yet, or a closing fence
+			// with no line ending, which MyGo cannot hide.
 			if d, ok := diagramBlock(doc, n, sels); ok {
 				if n.InnerEnd > n.InnerStart {
 					res.Code = append(res.Code, CodeSpan{

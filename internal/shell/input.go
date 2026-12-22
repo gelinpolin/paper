@@ -123,10 +123,26 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			return true
 		}
 		if a.hoverDiagram != nil && a.hoverDiagram != &a.diagramFull.motion && ev.Mods&(ui.Ctrl|ui.Cmd) != 0 && ev.DY != 0 {
+			m := a.hoverDiagram
+			x, y := m.vw/2, m.vh/2
+			if vp := m.viewport.Bounds(); vp.W > 0 && vp.H > 0 {
+				ed := a.editor.Bounds()
+				x, y = ed.X+ev.X-vp.X, ed.Y+ev.Y-vp.Y
+				if x < 0 {
+					x = 0
+				} else if x > m.vw {
+					x = m.vw
+				}
+				if y < 0 {
+					y = 0
+				} else if y > m.vh {
+					y = m.vh
+				}
+			}
 			if ev.DY < 0 {
-				a.zoomDiagramMotion(a.hoverDiagram, diagramZoomStep)
+				a.zoomDiagramMotionAt(m, diagramZoomStep, x, y)
 			} else {
-				a.zoomDiagramMotion(a.hoverDiagram, 1/diagramZoomStep)
+				a.zoomDiagramMotionAt(m, 1/diagramZoomStep, x, y)
 			}
 			return true
 		}
