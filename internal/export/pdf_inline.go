@@ -22,9 +22,12 @@ const (
 )
 
 type pdfRun struct {
-	Text  string
-	Style pdfTextStyle
-	Link  string
+	Text     string
+	Style    pdfTextStyle
+	Link     string
+	HasColor bool
+	Color    pdfColor
+	Math     *pdfMathRun
 }
 
 func styleFontPt(base float64, style pdfTextStyle) float64 {
@@ -72,7 +75,7 @@ func (p *pdfEngine) appendRun(out *[]pdfRun, text string, style pdfTextStyle, li
 	}
 	if n := len(*out); n > 0 {
 		last := &(*out)[n-1]
-		if last.Style == style && last.Link == link && !strings.HasSuffix(last.Text, "\n") && !strings.HasPrefix(text, "\n") {
+		if !last.HasColor && last.Math == nil && last.Style == style && last.Link == link && !strings.HasSuffix(last.Text, "\n") && !strings.HasPrefix(text, "\n") {
 			last.Text += text
 			return
 		}
@@ -83,8 +86,9 @@ func (p *pdfEngine) appendRun(out *[]pdfRun, text string, style pdfTextStyle, li
 // collectInline converts a source range into styled PDF runs using the same
 // inline nodes the editor's HTML export uses. Raw HTML tags are shown as
 // literal text except for paired <u>/<ins> underline spans and <br> line
-// breaks.
-func (p *pdfEngine) collectInline(r *renderer, start, end int, style pdfTextStyle, link string, out *[]pdfRun) {
+// breaks. Inline math becomes a vector math run at basePt; when it cannot be
+// typeset it falls back to inline code text.
+func (p *pdfEngine) collectInline(r *renderer, start, end int, style pdfTextStyle, link string, basePt float64, out *[]pdfRun) {
 	if start < 0 {
 		start = 0
 	}
@@ -106,7 +110,7 @@ func (p *pdfEngine) collectInline(r *renderer, start, end int, style pdfTextStyl
 		if n.Start < pos {
 			continue
 		}
-		next := p.inlineNodeRun(r, n, style, link, out)
+		next := p.inlineNodeRun(r, n, style, link, basePt, out)
 		if next > pos {
 			pos = next
 		} else {
@@ -126,7 +130,7 @@ func (p *pdfEngine) appendRaw(out *[]pdfRun, raw string, style pdfTextStyle, lin
 	p.appendRun(out, text, style, link)
 }
 
-func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextStyle, link string, out *[]pdfRun) int {
+func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextStyle, link string, basePt float64, out *[]pdfRun) int {
 	switch n.Kind {
 	case markdown.Strong, markdown.Emphasis, markdown.Strikethrough:
 		add := styleBold
@@ -140,10 +144,10 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 			p.appendRaw(out, r.src[n.Start:n.End], style, link)
 			return n.End
 		}
-		p.collectInline(r, innerStart, innerEnd, style|add, link, out)
+		p.collectInline(r, innerStart, innerEnd, style|add, link, basePt, out)
 		return n.End
 	case markdown.Underline:
-		p.collectInline(r, n.Start, n.End, style|styleUnderline, link, out)
+		p.collectInline(r, n.Start, n.End, style|styleUnderline, link, basePt, out)
 		return n.End
 	case markdown.Code:
 		code := ""
@@ -174,7 +178,7 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		}
 		linkStyle := style | styleLink | styleUnderline
 		if delimited {
-			p.collectInline(r, labelStart, labelEnd, linkStyle, href, out)
+			p.collectInline(r, labelStart, labelEnd, linkStyle, href, basePt, out)
 		} else {
 			p.appendRaw(out, r.src[labelStart:labelEnd], linkStyle, href)
 		}
@@ -193,6 +197,10 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		p.appendRun(out, "\n", style, link)
 		return n.End
 	case markdown.Math:
+		if mr, err := p.inlineMathRun(n.Code, basePt); err == nil && mr != nil {
+			*out = append(*out, pdfRun{Style: style, Link: link, Math: mr})
+			return n.End
+		}
 		text := strings.ReplaceAll(n.Code, "\n", " ")
 		p.appendRun(out, text, style|styleCode, link)
 		return n.End
@@ -250,17 +258,21 @@ func splitRunsAtNewlines(runs []pdfRun) [][]pdfRun {
 	var out [][]pdfRun
 	cur := []pdfRun{}
 	for _, run := range runs {
+		if run.Math != nil {
+			cur = append(cur, run)
+			continue
+		}
 		text := run.Text
 		for {
 			i := strings.IndexByte(text, '\n')
 			if i < 0 {
 				if text != "" {
-					cur = append(cur, pdfRun{Text: text, Style: run.Style, Link: run.Link})
+					cur = append(cur, pdfRun{Text: text, Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color})
 				}
 				break
 			}
 			if i > 0 {
-				cur = append(cur, pdfRun{Text: text[:i], Style: run.Style, Link: run.Link})
+				cur = append(cur, pdfRun{Text: text[:i], Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color})
 			}
 			out = append(out, cur)
 			cur = nil

@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"image"
 	"image/color"
@@ -31,13 +32,15 @@ func testPNG(t *testing.T, w, h int) []byte {
 
 func testPDFEngine(t *testing.T) *pdfEngine {
 	t.Helper()
-	cov, err := newPDFFonts(pdfLatinFontData, pdfFontData)
+	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := fpdf.New("P", "mm", "A4", "")
 	f.AddUTF8FontFromBytes(pdfFontLatin, "", pdfLatinFontData)
+	f.AddUTF8FontFromBytes(pdfFontLatinBold, "", pdfLatinBoldFontData)
 	f.AddUTF8FontFromBytes(pdfFontCJK, "", pdfFontData)
+	f.AddUTF8FontFromBytes(pdfFontMono, "", pdfMonoFontData)
 	if err := f.Error(); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +65,7 @@ func testPDFEngine(t *testing.T) *pdfEngine {
 }
 
 func TestPDFCoverageSanitizesUnsupportedRunes(t *testing.T) {
-	cov, err := newPDFFonts(pdfLatinFontData, pdfFontData)
+	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,5 +208,116 @@ func TestPDFEmptyAndUnsafeInput(t *testing.T) {
 		if !bytes.HasPrefix(out, []byte("%PDF-")) {
 			t.Fatalf("PDF(%q) did not start with PDF header", src)
 		}
+	}
+}
+
+func TestPDFFontFacesCodeAndMath(t *testing.T) {
+	p := testPDFEngine(t)
+	t.Cleanup(p.closeMath)
+
+	// Bold uses the real bold Latin cut; code uses the monospace family with
+	// CJK falling back to the CJK face.
+	foundBold := false
+	for _, seg := range p.cov.segments("Ab", styleBold) {
+		if seg.family == pdfFontLatinBold {
+			foundBold = true
+		}
+	}
+	if !foundBold {
+		t.Fatal("bold Latin text did not select the bold font family")
+	}
+	if segs := p.cov.segments("fmt.Println(1)", styleCode); len(segs) == 0 || segs[0].family != pdfFontMono {
+		t.Fatalf("code segments = %+v, want mono", segs)
+	}
+	if segs := p.cov.segments("中文", styleCode); len(segs) == 0 || segs[0].family != pdfFontCJK {
+		t.Fatalf("CJK code segments = %+v, want CJK fallback", segs)
+	}
+
+	// Code runs keep spaces/offsets and wrap by rune width.
+	runs := p.codeLineRuns("x := 1 // 注释", []PDFCodeToken{{Start: 0, End: 1, Tone: PDFCodeKeyword}, {Start: 5, End: 6, Tone: PDFCodeProperty}})
+	if len(runs) == 0 || runs[0].Text != "x" || !runs[0].HasColor {
+		t.Fatalf("highlighted runs = %+v", runs)
+	}
+	var joined strings.Builder
+	for _, run := range runs {
+		joined.WriteString(run.Text)
+	}
+	if joined.String() != "x := 1 // 注释" {
+		t.Fatalf("highlighted text = %q", joined.String())
+	}
+	chunks := p.wrapCodeRuns([]pdfRun{{Text: "abcdef", Style: styleCode, HasColor: true, Color: pdfColorCode}}, 4)
+	if len(chunks) < 2 {
+		t.Fatalf("code did not wrap: %d chunks", len(chunks))
+	}
+
+	// The highlighter callback is invoked with language/content and its spans
+	// drive the rendered code.
+	called := false
+	var gotLang, gotCode string
+	p.opts.Code = func(lang, code string) [][]PDFCodeToken {
+		called = true
+		gotLang, gotCode = lang, code
+		return [][]PDFCodeToken{{{Start: 0, End: 4, Tone: PDFCodeKeyword}}, {}}
+	}
+	p.renderCodeTextStyled("func main() {\n}", "go", pdfCtx{})
+	if !called || gotLang != "go" || !strings.Contains(gotCode, "func") || p.f.Error() != nil {
+		t.Fatalf("code callback called=%v lang=%q code=%q err=%v", called, gotLang, gotCode, p.f.Error())
+	}
+
+	// Inline math produces vector commands and a positive advance; an empty
+	// formula falls back (error) rather than corrupting the page.
+	mr, err := p.inlineMathRun("E = mc^2", pdfBodyPt)
+	if err != nil || mr == nil || mr.widthMM <= 0 || mr.res == nil || len(mr.res.Commands) == 0 {
+		t.Fatalf("inline math = %+v err=%v", mr, err)
+	}
+	p.drawMathRun(mr, 20, 40, pdfColorBody)
+	if p.f.Error() != nil {
+		t.Fatalf("draw math error: %v", p.f.Error())
+	}
+	if _, err := p.inlineMathRun("   ", pdfBodyPt); err == nil {
+		t.Fatal("empty inline math should fail")
+	}
+
+	// End-to-end math document still produces a valid PDF (inline + display).
+	out, err := PDF("# 数学\n\n行内 $a^2+b^2=c^2$ 文本。\n\n$$\n\\int_0^1 x^2 dx = \\frac{1}{3}\n$$\n", PDFOptions{})
+	if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
+		t.Fatalf("math PDF err=%v len=%d", err, len(out))
+	}
+}
+
+func TestPDFDataURLImages(t *testing.T) {
+	pngData := testPNG(t, 12, 8)
+	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData)
+	data, isData, err := decodeDataImageURL(url)
+	if !isData || err != nil || !bytes.Equal(data, pngData) {
+		t.Fatalf("valid data URL decoded len=%d isData=%v err=%v", len(data), isData, err)
+	}
+	// Newlines and spaces in base64 payloads are tolerated; explicit padding works.
+	spaced := "data:image/png;base64, " + base64.StdEncoding.EncodeToString(pngData) + "\n"
+	data, isData, err = decodeDataImageURL(spaced)
+	if !isData || err != nil || !bytes.Equal(data, pngData) {
+		t.Fatalf("spaced data URL len=%d isData=%v err=%v", len(data), isData, err)
+	}
+	for _, bad := range []string{
+		"data:image/svg+xml;base64,AAAA",
+		"data:image/png,raw",
+		"data:image/png;base64,!!!",
+		"data:image/png",
+	} {
+		if _, isData, err := decodeDataImageURL(bad); !isData || err == nil {
+			t.Errorf("decodeDataImageURL(%q) isData=%v err=%v, want data error", bad, isData, err)
+		}
+	}
+	if _, isData, err := decodeDataImageURL("https://example.com/a.png"); isData || err != nil {
+		t.Fatalf("URL misclassified as data URL: isData=%v err=%v", isData, err)
+	}
+	out, err := PDF("![data]("+url+")\n", PDFOptions{})
+	if err != nil || !bytes.Contains(out, []byte("/Subtype /Image")) {
+		t.Fatalf("data URL image not embedded: err=%v len=%d", err, len(out))
+	}
+	// Malformed data URLs fall back to alt text, never abort the export.
+	out, err = PDF("![bad](data:image/png;base64,@@@)\n", PDFOptions{})
+	if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
+		t.Fatalf("malformed data URL PDF err=%v", err)
 	}
 }

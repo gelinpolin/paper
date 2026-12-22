@@ -16,8 +16,14 @@ import (
 //go:embed fonts/DroidSans.ttf
 var pdfLatinFontData []byte
 
+//go:embed fonts/DroidSans-Bold.ttf
+var pdfLatinBoldFontData []byte
+
 //go:embed fonts/DroidSansFallbackFull.ttf
 var pdfFontData []byte
+
+//go:embed fonts/LiberationMono-Regular.ttf
+var pdfMonoFontData []byte
 
 // PDFImage is one rendered diagram for PDF output. Data holds PNG, JPEG or
 // GIF bytes; Width and Height are its natural display size in DIPs (CSS
@@ -28,19 +34,52 @@ type PDFImage struct {
 	Width, Height float32
 }
 
+// PDFCodeTone is the print-safe colour category of a highlighted code span.
+type PDFCodeTone uint8
+
+const (
+	PDFCodeText PDFCodeTone = iota
+	PDFCodeKeyword
+	PDFCodeType
+	PDFCodeFunction
+	PDFCodeProperty
+	PDFCodeString
+	PDFCodeRegexp
+	PDFCodeHeading
+	PDFCodeComment
+	PDFCodeDeleted
+)
+
+// PDFCodeToken is one highlighted span of a code line; Start and End are byte
+// offsets within that line.
+type PDFCodeToken struct {
+	Start, End int
+	Tone       PDFCodeTone
+}
+
+// PDFCodeHighlighter tokenizes one code block. The returned slice has one entry
+// per line of code (split by '\n', matching the line count). Returning nil
+// leaves the code uncoloured (plain monospace).
+type PDFCodeHighlighter func(lang, code string) [][]PDFCodeToken
+
 // PDFOptions controls PDF output. BaseDir resolves relative Markdown image
 // paths (usually the document's folder); empty leaves relative images as
 // alt-text placeholders. Mermaid, when set, renders a Mermaid fence to a
 // full diagram image; nil or an error falls back to a readable code block.
+// Code, when set, supplies syntax-highlight spans for fenced code blocks;
+// nil renders plain monospace text.
 type PDFOptions struct {
 	Title   string
 	BaseDir string
 	Mermaid func(source string) (PDFImage, error)
+	Code    PDFCodeHighlighter
 }
 
 const (
 	pdfFontLatin     = "paper"
+	pdfFontLatinBold = "paperb"
 	pdfFontCJK       = "papercjk"
+	pdfFontMono      = "papermono"
 	pdfBodyPt        = 10.5
 	pdfTablePt       = 9.5
 	pdfCodePt        = 8.8
@@ -84,7 +123,7 @@ var (
 // scripts or external resources.
 func PDF(src string, opts PDFOptions) ([]byte, error) {
 	src = normalizeSource(src)
-	cov, err := newPDFFonts(pdfLatinFontData, pdfFontData)
+	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
 	if err != nil {
 		return nil, fmt.Errorf("export: PDF font: %w", err)
 	}
@@ -113,6 +152,7 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	}
 	p.contentW = p.pageW - p.marginL - p.marginR
 	p.contentBottom = p.pageH - p.marginBottom
+	defer p.closeMath()
 	f := p.f
 	f.SetMargins(p.marginL, p.marginTop, p.marginR)
 	f.SetAutoPageBreak(false, 0)
@@ -121,7 +161,9 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	f.SetCreator("Paper", true)
 	f.SetSubject(p.title, true)
 	f.AddUTF8FontFromBytes(pdfFontLatin, "", pdfLatinFontData)
+	f.AddUTF8FontFromBytes(pdfFontLatinBold, "", pdfLatinBoldFontData)
 	f.AddUTF8FontFromBytes(pdfFontCJK, "", pdfFontData)
+	f.AddUTF8FontFromBytes(pdfFontMono, "", pdfMonoFontData)
 	if err := f.Error(); err != nil {
 		return nil, fmt.Errorf("export: PDF font: %w", err)
 	}
@@ -174,16 +216,25 @@ func (c *pdfFontCoverage) has(r rune) bool {
 	return ok
 }
 
-// pdfFonts pairs the Latin/symbol font with the CJK fallback font. Each text
-// run is split by rune coverage at measurement and drawing time so English and
-// Chinese can share one line.
+// pdfFonts pairs the Latin/symbol fonts (regular and bold) with the CJK
+// fallback, a monospace face for code and the bold composer. Each text run is
+// split by rune coverage at measurement and drawing time so English and
+// Chinese can share one line, code uses real monospace glyphs, and Latin bold
+// uses real bold outlines (CJK bold is still simulated with text rendering
+// mode 2 because the fallback face has no bold cut).
 type pdfFonts struct {
 	latin *pdfFontCoverage
+	bold  *pdfFontCoverage
 	cjk   *pdfFontCoverage
+	mono  *pdfFontCoverage
 }
 
-func newPDFFonts(latinData, cjkData []byte) (*pdfFonts, error) {
+func newPDFFonts(latinData, boldData, cjkData, monoData []byte) (*pdfFonts, error) {
 	latin, err := newPDFFontCoverage(latinData)
+	if err != nil {
+		return nil, err
+	}
+	bold, err := newPDFFontCoverage(boldData)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +242,11 @@ func newPDFFonts(latinData, cjkData []byte) (*pdfFonts, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &pdfFonts{latin: latin, cjk: cjk}, nil
+	mono, err := newPDFFontCoverage(monoData)
+	if err != nil {
+		return nil, err
+	}
+	return &pdfFonts{latin: latin, bold: bold, cjk: cjk, mono: mono}, nil
 }
 
 type pdfFontSegment struct {
@@ -199,7 +254,31 @@ type pdfFontSegment struct {
 	text   string
 }
 
-func (f *pdfFonts) familyFor(r rune) string {
+func (f *pdfFonts) familyFor(r rune, style pdfTextStyle) string {
+	if style&styleCode != 0 {
+		if f.mono.has(r) {
+			return pdfFontMono
+		}
+		if f.cjk.has(r) {
+			return pdfFontCJK
+		}
+		if f.latin.has(r) {
+			return pdfFontLatin
+		}
+		return pdfFontLatin
+	}
+	if style&styleBold != 0 {
+		if f.bold.has(r) {
+			return pdfFontLatinBold
+		}
+		if f.cjk.has(r) {
+			return pdfFontCJK
+		}
+		if f.latin.has(r) {
+			return pdfFontLatin
+		}
+		return pdfFontLatin
+	}
 	if f.latin.has(r) {
 		return pdfFontLatin
 	}
@@ -209,7 +288,7 @@ func (f *pdfFonts) familyFor(r rune) string {
 	return pdfFontLatin
 }
 
-func (f *pdfFonts) segments(s string) []pdfFontSegment {
+func (f *pdfFonts) segments(s string, style pdfTextStyle) []pdfFontSegment {
 	if s == "" {
 		return nil
 	}
@@ -217,7 +296,7 @@ func (f *pdfFonts) segments(s string) []pdfFontSegment {
 	var b strings.Builder
 	fam := ""
 	for _, r := range s {
-		rf := f.familyFor(r)
+		rf := f.familyFor(r, style)
 		if fam != "" && rf != fam {
 			out = append(out, pdfFontSegment{family: fam, text: b.String()})
 			b.Reset()
@@ -268,7 +347,7 @@ func (c *pdfFonts) sanitize(s string) string {
 			b.WriteByte('?')
 		case unicode.Is(unicode.Cf, r):
 			// other invisible format characters
-		case c.latin.has(r) || c.cjk.has(r):
+		case c.latin.has(r) || c.bold.has(r) || c.cjk.has(r) || c.mono.has(r):
 			b.WriteRune(r)
 		default:
 			b.WriteByte('?')

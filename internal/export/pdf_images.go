@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
@@ -56,21 +57,82 @@ func (p *pdfEngine) resolveLocalImage(dest string) (string, error) {
 	return filepath.Join(p.opts.BaseDir, filepath.FromSlash(rel)), nil
 }
 
+// decodeDataImageURL decodes a base64 data: URL carrying PNG, JPEG or GIF
+// bytes. The bool reports whether dest is a data URL at all (even a malformed
+// or unsupported one), so callers can distinguish it from local paths.
+func decodeDataImageURL(dest string) ([]byte, bool, error) {
+	if len(dest) < 5 || !strings.EqualFold(dest[:5], "data:") {
+		return nil, false, nil
+	}
+	comma := strings.IndexByte(dest, ',')
+	if comma < 0 {
+		return nil, true, errors.New("malformed data URL")
+	}
+	meta := dest[5:comma]
+	payload := dest[comma+1:]
+	parts := strings.Split(meta, ";")
+	mime := strings.ToLower(strings.TrimSpace(parts[0]))
+	switch mime {
+	case "image/png", "image/jpeg", "image/jpg", "image/gif":
+	default:
+		return nil, true, fmt.Errorf("unsupported image data type %q", mime)
+	}
+	isBase64 := false
+	for _, part := range parts[1:] {
+		if strings.EqualFold(strings.TrimSpace(part), "base64") {
+			isBase64 = true
+		}
+	}
+	if !isBase64 {
+		return nil, true, errors.New("only base64 image data URLs are supported")
+	}
+	if len(payload) > (pdfMaxImageBytes/3+1)*4+8 {
+		return nil, true, errors.New("image data URL too large")
+	}
+	payload = strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\n', '\r', '\t':
+			return -1
+		}
+		return r
+	}, payload)
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		data, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
+	}
+	if err != nil {
+		return nil, true, fmt.Errorf("decode image data URL: %w", err)
+	}
+	if len(data) == 0 || len(data) > pdfMaxImageBytes {
+		return nil, true, errors.New("image data URL is empty or too large")
+	}
+	return data, true, nil
+}
+
 func (p *pdfEngine) renderImageBlock(n markdown.Node, ctx pdfCtx) {
-	path, err := p.resolveLocalImage(n.Dest)
-	if err != nil {
-		p.imageFallback(n.Alt, ctx)
-		return
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > pdfMaxImageBytes {
-		p.imageFallback(n.Alt, ctx)
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		p.imageFallback(n.Alt, ctx)
-		return
+	var data []byte
+	if inline, isData, err := decodeDataImageURL(n.Dest); isData {
+		if err != nil {
+			p.imageFallback(n.Alt, ctx)
+			return
+		}
+		data = inline
+	} else {
+		path, err := p.resolveLocalImage(n.Dest)
+		if err != nil {
+			p.imageFallback(n.Alt, ctx)
+			return
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > pdfMaxImageBytes {
+			p.imageFallback(n.Alt, ctx)
+			return
+		}
+		data, err = os.ReadFile(path)
+		if err != nil {
+			p.imageFallback(n.Alt, ctx)
+			return
+		}
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {

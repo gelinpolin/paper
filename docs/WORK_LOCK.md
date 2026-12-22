@@ -10,8 +10,10 @@ Default policy: one coding agent writes to one Git working tree at a time.
   expanded tables and complete Mermaid diagrams; test and push)
 - Branch: main
 - Worktree path: /home/nikki/Documents/go/paper
-- Scope: production batch merged on main and pushed 2026-12-22; PDF export (ADR 0039) added and
-  pushed 2026-12-23; parallel workstreams used separate
+- Scope: production batch merged on main and pushed 2026-12-22; PDF export (ADR 0039) and its
+  limit-removal follow-up (bold/italic/mono fonts, syntax-highlighted code, vector math, data-URL
+  images, 8× Mermaid, non-blocking background export) committed/pushed 2026-12-23; parallel
+  workstreams used separate
   git worktrees under /home/nikki/Documents/go/paper-wt (file-lifecycle, htmlcss-more,
   export-eof, packaging, table-keyboard, filetree-settings, image-management, export-menu,
   docs-manual, docs-project) and are merged.

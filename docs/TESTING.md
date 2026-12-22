@@ -52,7 +52,7 @@ editing 1.116s, shell 12.158s, exit 0. No test failure occurred in that run.
 
 Latest recorded run (2026-12-22, `feat/docs-project` worktree on base `c182105`; docs verification run for the production-readiness batch): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `go vet ./...` and `go mod tidy -diff` (no diff) exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.090s, assets 0.010s, boundary 0.022s, document 0.009s, editing 0.062s, export 0.009s, htmlcss 0.009s, markdown 0.107s, markdowntest 0.014s, math 0.332s, mermaid 0.600s, projection 0.861s, recovery 0.586s, settings 0.009s, shell 3.358s, workspace 0.003s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (shell 20.371s), exit 0. These runs cover the new production-batch packages and headless paths; they do not replace the real-window manual matrix.
 
-Latest recorded run (2026-12-23, repo root on `main`, PDF export / ADR 0039): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `go vet ./...` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.413s, assets 0.006s, boundary 0.014s, document 0.007s, editing 0.037s, export 0.221s, htmlcss 0.005s, markdown 0.074s, markdowntest 0.012s, math 0.198s, mermaid 0.417s, projection 0.630s, recovery 0.588s, settings 0.004s, shell 2.722s, workspace 0.006s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 3.847s, export 1.941s, shell 15.633s); `go mod tidy -diff` no diff; `git diff --check` clean. Real Pele/MyGo Mermaid export sample produced `/tmp/main_sample.pdf` (4 A4 pages, 768×885 embedded PNG) and was inspected with `pdfinfo`, `pdfimages -list`, `pdftotext -layout` (45 table rows, 45 `<br>` second lines, 4 repeated headers, no leaked Mermaid source) and `pdftoppm` page rendering (whole diagram centered, uncropped, CJK/Latin crisp). These are headless/CLI checks; real-window menu/dialog verification is still pending.
+Latest recorded run (2026-12-23, repo root on `main`, PDF export + limit-removal follow-up / ADR 0039): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `go vet ./...` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.578s, assets 0.006s, boundary 0.012s, document 0.007s, editing 0.034s, export 0.438s, htmlcss 0.008s, markdown 0.071s, markdowntest 0.017s, math 0.197s, mermaid 0.429s, projection 0.646s, recovery 0.590s, settings 0.006s, shell 2.704s, workspace 0.004s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 6.415s, export 3.373s, shell 15.723s); `go mod tidy -diff` no diff; `git diff --check` clean. Real Pele/MyGo Mermaid export sample produced `/tmp/main_sample2.pdf` (4 A4 pages, 181902 bytes, 2048×2360 embedded PNG at 307 DPI) and was inspected with `pdfinfo`, `pdfimages -list`, `pdftotext -layout` (45 table rows, 45 `<br>` second lines, 4 repeated headers, no leaked Mermaid source) and `pdftoppm` page rendering (whole diagram centered, uncropped, CJK/Latin crisp). A comprehensive feature probe (192096 bytes) visually confirmed real bold/italic, Liberation Mono highlighted code, vector inline/display math, and `data:` PNG embedding (120×60 at 96 DPI); an independent 3-goroutine concurrent export passed under `-race`. These are headless/CLI checks; real-window menu/dialog verification is still pending.
 
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
 Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
@@ -274,13 +274,17 @@ The desktop-hardening batch adds root-package and pure-Go tests plus headless sh
   and comments, bare autolinks/linked images, safe inline HTML spans, indented code/EOF fences,
   mixed list markers/continuation; `file_test.go` covers `TargetPathExt` and atomic
   `WriteFileBytes`; PDF tests cover embedded-font coverage/sanitization (unsupported runes → `?`,
-  ZWJ/variation selectors dropped), CJK/Latin wrapping, column fitting, multi-line row heights,
-  full-document 70-row table pagination with repeated headers, code/math/HTML/Mermaid fallbacks,
-  local image embedding and alt fallback, empty/malformed input.
+  ZWJ/variation selectors dropped), bold/mono/CJK font-family selection, highlighted code runs
+  and rune wrapping, vector inline/display math and fallback, data-URL image decoding/fallback,
+  CJK/Latin wrapping, column fitting, multi-line row heights, full-document 70-row table
+  pagination with repeated headers, raw-HTML/Mermaid fallbacks, local image embedding and alt
+  fallback, empty/malformed input.
 - **Root PDF tests** (`pdf_export_test.go`): default `.pdf` path/dialog options, injected
-  success/cancel/error action flow, `writePDFForDocument` end-to-end with real Pele + MyGo SVG
-  rasterization embedding a PNG in a multipage PDF, 3× high-resolution PNG + cache identity,
-  PDF menu item label/placement/click dispatch, and default `.pdf` extension.
+  success/cancel/error action flow, non-blocking async start with status delivered after
+  background work, `writePDFForDocument` end-to-end with real Pele + MyGo SVG rasterization
+  embedding a PNG in a multipage PDF, 8× high-resolution PNG + cache identity, PDF code
+  highlighter token/tone mapping, PDF menu item label/placement/click dispatch, and default
+  `.pdf` extension.
 - **`internal/shell` lifecycle tests**: bound status from FileState, path updates (Save As/
   Rename/Move To), exact-byte reload resetting undo/table state, snapshot push per source version
   (including cell writes and undo), and Save delegation/cancellation.
@@ -397,7 +401,7 @@ platform with a display before marking them complete.
 | HTML/CSS native rendering | Supported raw HTML blocks and inline styles render natively (colors, fonts, sizes, decorations, background, border/radius, flex basics, attribute/structural/sibling selectors, `!important`, `font-family`); `<style>` rules apply without being drawn; caret entry reveals exact source and leaving restores preview; editing/undo changes only source bytes; script/unsafe values ignored; style-only blocks hide; resize/theme switches keep legible layout; unsupported HTML remains source. |
 | Table keyboard grid selection | Shift+click/drag or Escape from an active cell starts a live grid selection with status hint; arrows move and clamp, Shift+arrows extend a rectangle, plain arrows collapse to focus, Tab/Shift+Tab move within the row, Home/End reach row edges, Cmd/Ctrl+A selects the whole table only while a live selection exists; Enter opens the focused cell, Escape clears and returns to the editor; Cmd/Ctrl+C/X/V and Delete act on the rectangle; moving document selection/editing/Source Code Mode makes it stale and falls through; focus scrolls into the grid viewport. No cross-table or column-resize keyboard shortcut expected. |
 | HTML export save dialog and output | File > Export to HTML… (ADR 0038) opens a native save dialog with a suggested `<document>.html` path (Untitled: `Untitled.html` in Documents); Cancel writes nothing; saving atomically writes a standalone HTML file opening in a browser with title, embedded CSS, headings/lists/tasks/quotes/tables/code/math/Mermaid fallback, CJK/CRLF; raw HTML is escaped, no script or unsafe URL is emitted; the `.md` bytes and undo state are untouched; success shows `Exported to <basename>`, errors show `Export failed: <error>`. |
-| PDF export save dialog and output | File > Export to PDF… (ADR 0039, immediately after HTML export) opens a native save dialog with a suggested `<document>.pdf` path (Untitled: `Untitled.pdf` in Documents); Cancel writes nothing; saving atomically writes an A4 PDF opening in a system PDF viewer with embedded Droid Sans (CJK) + Droid Sans fallback (Latin), title metadata and `title · page / total` footer; CJK/Latin paragraphs, headings, inline bold/strike/underline/code, clickable links, quotes, lists/tasks, code panels, math/raw HTML code fallbacks and local PNG/JPEG/GIF images render; tables show **all** rows/cells and multi-line `<br>` content (no editor collapse/scroll clipping), paginate across pages with the header repeated, split very tall rows across pages without dropping lines, and honor column alignment; Mermaid fences render the **whole** diagram centered and fitted inside the page (not cropped) and fall back to code if rendering fails; missing/remote images show `[image: alt]`; missing glyphs show `?`; the `.md` bytes, undo state and dirty state are untouched; success shows `Exported to <basename>`, errors show `Export failed: <error>`. |
+| PDF export save dialog and output | File > Export to PDF… (ADR 0039, immediately after HTML export) opens a native save dialog with a suggested `<document>.pdf` path (Untitled: `Untitled.pdf` in Documents); Cancel writes nothing; saving runs rendering/writing off the UI thread (window stays interactive) and atomically writes an A4 PDF opening in a system PDF viewer with embedded Droid Sans regular/bold (Latin), Droid Sans Fallback (CJK), Liberation Mono (code), title metadata and `title · page / total` footer; CJK/Latin paragraphs, headings, real Latin bold, sheared italics, CJK simulated bold, strike/underline/code, clickable links, quotes, lists/tasks, monospace syntax-highlighted code panels, vector inline/display math (raw HTML code fallback), local PNG/JPEG/GIF and base64 `data:` PNG/JPEG/GIF images render; tables show **all** rows/cells and multi-line `<br>` content (no editor collapse/scroll clipping), paginate across pages with the header repeated, split very tall rows across pages without dropping lines, and honor column alignment; Mermaid fences render the **whole** diagram at 8× resolution centered and fitted inside the page (not cropped) and fall back to code if rendering fails; missing/remote/inline images show `[image: alt]`; missing glyphs show `?`; the `.md` bytes, undo state and dirty state are untouched; success shows `Exported to <basename>`, errors show `Export failed: <error>` after completion. |
 
 ## Known product limits
 
@@ -429,7 +433,8 @@ platform with a display before marking them complete.
   is process-lifetime and bounded to 64 entries / 32 MiB, but entries the current projection shows
   are pinned so a document with more simultaneous diagrams exceeds that bound until they leave it.
 - Desktop document lifecycle, workspace tree, settings, image assets, HTML/CSS, table keyboard
-  selection and HTML/PDF export have headless tests and wired desktop hosts, but the native
+  selection and HTML/PDF export (including background rendering, vector math, highlighted code
+  and data-URL images) have headless tests and wired desktop hosts, but the native
   menus/dialogs/accelerators, OS finder/explorer open-with and drag-drop, OS clipboard PNG
   paste, real-window close/quit save prompts, conflict/deleted/read-only prompts and
   full-screen/zoom persistence are covered only by the pending manual matrix above (no
@@ -444,10 +449,13 @@ platform with a display before marking them complete.
   multi-image import; clipboard paste accepts PNG only and untitled documents must be saved
   before image insertion. Standalone HTML/PDF export paths are `internal/export` with native
   `File > Export to HTML…` and `File > Export to PDF…` menu entries (ADR 0038/0039, **not yet
-  manually verified**). PDF export is A4-only, runs synchronously on the UI thread, renders math
-  and raw HTML as code blocks, embeds only local PNG/JPEG/GIF, replaces missing font glyphs
-  (emoji/rare Unicode) with `?`, does not slant italics or use a monospace/highlighted code font,
-  and rasterizes Mermaid at 3× (≤3600 px/side) as an opaque white PNG. HTML/CSS is a
+  manually verified**). PDF export is A4-only, renders/writes in a background goroutine with
+  dialog on the UI thread, keeps raw HTML as code blocks, embeds local PNG/JPEG/GIF and base64
+  `data:` PNG/JPEG/GIF (remote URLs and inline non-block images show alt), replaces missing font
+  glyphs (emoji/rare Unicode) with `?`, uses real Latin bold + simulated CJK bold + 12° shear
+  italics + monospace tokenizer-based highlighting (unknown languages plain), vector-typesets
+  math through Untie, and rasterizes Mermaid at 8× (≤3600 px/side, ~307 DPI at the 2.5× display
+  cap) as an opaque white PNG. HTML/CSS is a
   bounded native subset (common properties, selectors and flex basics; no external CSS, media
   queries, `:hover`/pseudo-elements, script execution, full flex/grid or nested inline boxes).
 - Closing the window cancels an in-flight diagram render and the worker closes the engine; the UI

@@ -23,6 +23,7 @@ type pdfEngine struct {
 	y             float64
 	imageSeq      int
 	diagramCache  map[string]pdfDiagramResult
+	math          *pdfMathState
 }
 
 type pdfDiagramResult struct {
@@ -90,38 +91,66 @@ func (p *pdfEngine) measureText(text string, style pdfTextStyle, basePt float64)
 	}
 	size := styleFontPt(basePt, style)
 	total := 0.0
-	for _, seg := range p.cov.segments(text) {
+	for _, seg := range p.cov.segments(text, style) {
 		p.f.SetFont(seg.family, "", size)
 		total += p.f.GetStringWidth(seg.text)
 	}
 	return total
 }
 
-// drawFontText draws text at a baseline, switching between the Latin and CJK
-// embedded fonts by rune coverage, and returns the drawn width in mm.
+// drawFontText draws text at a baseline, switching between the embedded fonts
+// by rune coverage, and returns the drawn width in mm. Latin bold uses the
+// real bold cut; CJK/fallback bold and code bold are simulated with text
+// rendering mode 2. Italic runs are sheared 12 degrees around their baseline
+// so print output has true slanted glyphs without a separate italic cut.
 func (p *pdfEngine) drawFontText(x, baseline float64, text string, style pdfTextStyle, basePt float64, color pdfColor, bold bool) float64 {
 	if text == "" {
 		return 0
 	}
 	size := styleFontPt(basePt, style)
+	effStyle := style
 	if bold {
-		p.f.SetDrawColor(color.r, color.g, color.b)
-		lw := 0.018
-		if size > 13 {
-			lw = 0.028
-		}
-		p.f.SetLineWidth(lw)
-		p.f.SetTextRenderingMode(2)
+		effStyle |= styleBold
 	}
+	italic := effStyle&styleItalic != 0
 	total := 0.0
-	for _, seg := range p.cov.segments(text) {
+	lastMode := 0
+	for _, seg := range p.cov.segments(text, effStyle) {
+		xSeg := x + total
+		segBold := bold && seg.family != pdfFontLatinBold
+		if segBold != (lastMode == 2) {
+			if segBold {
+				p.f.SetTextRenderingMode(2)
+			} else {
+				p.f.SetTextRenderingMode(0)
+			}
+			lastMode = 0
+			if segBold {
+				lastMode = 2
+			}
+		}
+		if segBold {
+			p.f.SetDrawColor(color.r, color.g, color.b)
+			lw := 0.018
+			if size > 13 {
+				lw = 0.028
+			}
+			p.f.SetLineWidth(lw)
+		}
+		if italic {
+			p.f.TransformBegin()
+			p.f.TransformSkewX(12, xSeg, baseline)
+		}
 		p.f.SetFont(seg.family, "", size)
 		p.f.SetTextColor(color.r, color.g, color.b)
 		w := p.f.GetStringWidth(seg.text)
-		p.f.Text(x+total, baseline, seg.text)
+		p.f.Text(xSeg, baseline, seg.text)
+		if italic {
+			p.f.TransformEnd()
+		}
 		total += w
 	}
-	if bold {
+	if lastMode != 0 {
 		p.f.SetTextRenderingMode(0)
 	}
 	return total
@@ -139,6 +168,7 @@ const (
 	pdfTokWide
 	pdfTokSpace
 	pdfTokNewline
+	pdfTokMath
 )
 
 type pdfToken struct {
@@ -146,6 +176,7 @@ type pdfToken struct {
 	text  string
 	style pdfTextStyle
 	link  string
+	math  *pdfMathRun
 }
 
 func isWideBreak(r rune) bool {
@@ -160,6 +191,11 @@ func (p *pdfEngine) tokenizeRuns(runs []pdfRun) []pdfToken {
 	var tokens []pdfToken
 	lastSpace := true
 	for _, run := range runs {
+		if run.Math != nil {
+			tokens = append(tokens, pdfToken{kind: pdfTokMath, style: run.Style, link: run.Link, math: run.Math})
+			lastSpace = false
+			continue
+		}
 		var word strings.Builder
 		flushWord := func() {
 			if word.Len() > 0 {
@@ -209,7 +245,7 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 		if text == "" {
 			return
 		}
-		if n := len(cur); n > 0 && cur[n-1].Style == style && cur[n-1].Link == link {
+		if n := len(cur); n > 0 && cur[n-1].Math == nil && !cur[n-1].HasColor && cur[n-1].Style == style && cur[n-1].Link == link {
 			cur[n-1].Text += text
 		} else {
 			cur = append(cur, pdfRun{Text: text, Style: style, Link: link})
@@ -219,6 +255,9 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 	trimTrailing := func() {
 		for len(cur) > 0 {
 			last := &cur[len(cur)-1]
+			if last.Math != nil {
+				break
+			}
 			trimmed := strings.TrimRight(last.Text, " ")
 			if trimmed == last.Text {
 				break
@@ -246,6 +285,19 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 
 	for _, tok := range p.tokenizeRuns(runs) {
 		switch tok.kind {
+		case pdfTokMath:
+			if tok.math == nil || tok.math.widthMM <= 0 {
+				continue
+			}
+			mr := tok.math
+			if curW+mr.widthMM > maxW && len(cur) > 0 {
+				flush(true)
+			}
+			if mr.widthMM > maxW {
+				mr = mr.scaledTo(maxW)
+			}
+			cur = append(cur, pdfRun{Style: tok.style, Link: tok.link, Math: mr})
+			curW += mr.widthMM
 		case pdfTokNewline:
 			flush(true)
 		case pdfTokSpace:
@@ -333,6 +385,10 @@ func (p *pdfEngine) drawLine(line pdfLine, x, yTop, maxW, basePt float64, align 
 
 // drawRun paints one inline run and returns its advance width.
 func (p *pdfEngine) drawRun(x, yTop, lineH float64, run pdfRun, basePt float64, baseColor pdfColor, forceBold bool) float64 {
+	if run.Math != nil {
+		baseline := yTop + ptToMM(basePt)*1.03
+		return p.drawMathRun(run.Math, x, baseline, baseColor)
+	}
 	text := run.Text
 	if text == "" {
 		return 0
@@ -340,13 +396,17 @@ func (p *pdfEngine) drawRun(x, yTop, lineH float64, run pdfRun, basePt float64, 
 	size := styleFontPt(basePt, run.Style)
 	w := p.measureText(text, run.Style, basePt)
 	color := baseColor
-	switch {
-	case run.Style&styleLink != 0:
-		color = pdfColorLink
-	case run.Style&styleCode != 0:
-		color = pdfColorCode
-	case run.Style&styleMuted != 0:
-		color = pdfColorMuted
+	if run.HasColor {
+		color = run.Color
+	} else {
+		switch {
+		case run.Style&styleLink != 0:
+			color = pdfColorLink
+		case run.Style&styleCode != 0:
+			color = pdfColorCode
+		case run.Style&styleMuted != 0:
+			color = pdfColorMuted
+		}
 	}
 	if run.Style&styleCode != 0 {
 		p.f.SetFillColor(pdfColorCodeBg.r, pdfColorCodeBg.g, pdfColorCodeBg.b)

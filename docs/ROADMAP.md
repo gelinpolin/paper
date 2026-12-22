@@ -237,10 +237,13 @@ matrix has not been run.
 - [x] Standalone HTML export (`internal/export`), native `File > Export to HTML…` menu with
       atomic writer (ADR 0038; commits `8c913b8`, `422d964`, `c4866e5`, `8d09125`) and Mermaid
       EOF-without-newline verification (ADR 0018 2026-12-22 amendment).
-- [x] PDF export (`internal/export` + fpdf v0.9.0 + embedded Droid Sans fonts), native
-      `File > Export to PDF…` menu beside HTML, same atomic writer/status flow; full table
+- [x] PDF export (`internal/export` + fpdf v0.9.0 + embedded Droid Sans regular/bold/Fallback
+      and Liberation Mono), native `File > Export to PDF…` menu beside HTML, same atomic
+      writer/status flow with background rendering/writing and UI-thread status; full table
       expansion with repeated headers and split tall rows; whole Mermaid rasterization via
-      Pele + MyGo SVG (ADR 0039; tested headlessly and with a rendered 4-page sample).
+      Pele + MyGo SVG at 8× (~307 DPI); vector math via `internal/math`; tokenizer-based
+      monospace code highlighting; local + base64 `data:` image embedding (ADR 0039; tested
+      headlessly and with rendered samples).
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
@@ -259,8 +262,9 @@ matrix has not been run.
       MANUALLY RUN** in `docs/TESTING.md`).
 - [ ] **HTML/PDF export native manual verification**: the `File > Export to HTML…`/`Export to PDF…`
       menus and ADR 0038/0039 are merged and covered by headless tests; verify native save dialogs,
-      default filenames, outputs (including PDF table pagination and whole Mermaid diagrams) and
-      error paths on real windows together with the matrix above.
+      default filenames, outputs (including PDF table pagination, whole Mermaid diagrams,
+      vector math, highlighted code, data-URL images and non-blocking status) and error paths on
+      real windows together with the matrix above.
 - [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
       Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
 

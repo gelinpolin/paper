@@ -34,7 +34,7 @@ func (p *pdfEngine) tableCellRuns(r *renderer, t markdown.Table, row, col int, h
 	}
 	if c, ok := t.Cell(row, col); ok {
 		var runs []pdfRun
-		p.collectInline(r, c.Start, c.End, style, "", &runs)
+		p.collectInline(r, c.Start, c.End, style, "", pdfTablePt, &runs)
 		return runs
 	}
 	text := ""

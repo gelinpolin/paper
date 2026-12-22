@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/export"
 	"github.com/gelinpolin/paper/internal/mermaid"
@@ -103,6 +104,7 @@ func writePDFForDocument(dest string, snap shell.ExportData) (string, error) {
 		Title:   snap.Title,
 		BaseDir: baseDir,
 		Mermaid: mermaidFn,
+		Code:    highlightCodeForPDF,
 	})
 	if mr != nil {
 		mr.Close()
@@ -113,18 +115,62 @@ func writePDFForDocument(dest string, snap shell.ExportData) (string, error) {
 	return export.WriteFileBytes(dest, ".pdf", data)
 }
 
+// startPDFExportAction runs the save dialog synchronously on the caller's
+// thread, then hands PDF rendering and writing to launch so a large document
+// or many diagrams do not freeze the window. Completion status goes through
+// a.setStatus; launch must invoke the function exactly once.
+func startPDFExportAction(a pdfExportAction, launch func(func())) {
+	if a.source == nil || a.save == nil || a.write == nil {
+		return
+	}
+	snap := a.source()
+	dest, err := a.save(exportPDFDialogOptions(a.parent, snap, a.documentsDir))
+	if err != nil {
+		if a.setStatus != nil {
+			a.setStatus("Export failed: " + err.Error())
+		}
+		return
+	}
+	if dest == "" {
+		return
+	}
+	work := func() {
+		written, err := a.write(dest, snap)
+		if a.setStatus == nil {
+			return
+		}
+		if err != nil {
+			a.setStatus("Export failed: " + err.Error())
+			return
+		}
+		a.setStatus("Exported to " + filepath.Base(written))
+	}
+	if launch == nil {
+		work()
+		return
+	}
+	launch(work)
+}
+
 func runExportPDFWindow(win *mygo.Window, app *shell.App) {
 	if app == nil {
 		return
 	}
-	runPDFExportAction(pdfExportAction{
+	setStatus := func(msg string) {
+		if win == nil {
+			app.SetStatus(msg)
+			return
+		}
+		win.Update(func() { app.SetStatus(msg) })
+	}
+	startPDFExportAction(pdfExportAction{
 		source:       app.ExportSource,
 		parent:       win,
 		documentsDir: exportDocumentsDir(),
 		save:         mygo.Dialog.Save,
 		write:        writePDFForDocument,
-		setStatus:    app.SetStatus,
-	})
+		setStatus:    setStatus,
+	}, func(fn func()) { go fn() })
 }
 
 // pdfMermaidRenderer renders Mermaid source to a crisp PNG for PDF output. It
@@ -177,7 +223,10 @@ func (m *pdfMermaidRenderer) Render(source string) (export.PDFImage, error) {
 	if w <= 0 || h <= 0 {
 		return export.PDFImage{}, fmt.Errorf("mermaid: diagram has no size")
 	}
-	scale := 3.0
+	// 8x source pixels keep diagrams sharp at print size: even a diagram
+	// enlarged to the renderer's 2.5x display cap lands around 300 DPI, and
+	// the 3600 px per-side cap still yields >500 DPI when fitted to A4 width.
+	scale := 8.0
 	pxW := int(math.Ceil(float64(w) * scale))
 	pxH := int(math.Ceil(float64(h) * scale))
 	const maxPx = 3600
@@ -210,4 +259,64 @@ func (m *pdfMermaidRenderer) Render(source string) (export.PDFImage, error) {
 	out := export.PDFImage{Data: buf.Bytes(), Width: w, Height: h}
 	m.cache[source] = out
 	return out, nil
+}
+
+// highlightCodeForPDF tokenizes a fenced code block with MyGo's bundled
+// language tokenizer and maps token kinds into print-safe colour tones. It
+// returns one slice per code line; nil means no highlighting.
+func highlightCodeForPDF(lang, code string) [][]export.PDFCodeToken {
+	language := editor.LanguageNamed(lang)
+	if language == nil || language.Tokenizer == nil {
+		return nil
+	}
+	lines := strings.Split(code, "\n")
+	out := make([][]export.PDFCodeToken, len(lines))
+	var state uint64
+	var scratch []editor.Token
+	for i, line := range lines {
+		scratch, state = language.Tokenizer.Tokenize(line, state, scratch[:0])
+		toks := make([]export.PDFCodeToken, 0, len(scratch)+1)
+		at := 0
+		for _, tok := range scratch {
+			end := tok.End
+			if end > len(line) {
+				end = len(line)
+			}
+			if end <= at {
+				continue
+			}
+			toks = append(toks, export.PDFCodeToken{Start: at, End: end, Tone: pdfCodeTone(tok.Kind)})
+			at = end
+		}
+		if at < len(line) {
+			toks = append(toks, export.PDFCodeToken{Start: at, End: len(line), Tone: export.PDFCodeText})
+		}
+		out[i] = toks
+	}
+	return out
+}
+
+func pdfCodeTone(kind editor.TokenKind) export.PDFCodeTone {
+	switch kind {
+	case editor.TokenKeyword, editor.TokenOperator:
+		return export.PDFCodeKeyword
+	case editor.TokenType:
+		return export.PDFCodeType
+	case editor.TokenFunction, editor.TokenMeta:
+		return export.PDFCodeFunction
+	case editor.TokenProperty, editor.TokenConstant, editor.TokenNumber, editor.TokenAttribute, editor.TokenEscape:
+		return export.PDFCodeProperty
+	case editor.TokenString, editor.TokenLink, editor.TokenCode:
+		return export.PDFCodeString
+	case editor.TokenRegexp, editor.TokenTag, editor.TokenInserted:
+		return export.PDFCodeRegexp
+	case editor.TokenHeading:
+		return export.PDFCodeHeading
+	case editor.TokenComment:
+		return export.PDFCodeComment
+	case editor.TokenDeleted:
+		return export.PDFCodeDeleted
+	default:
+		return export.PDFCodeText
+	}
 }

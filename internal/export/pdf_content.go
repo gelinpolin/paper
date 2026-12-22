@@ -109,7 +109,7 @@ func (p *pdfEngine) renderParagraph(r *renderer, i int, ctx pdfCtx) int {
 		return j
 	}
 	var runs []pdfRun
-	p.collectInline(r, start, end, 0, "", &runs)
+	p.collectInline(r, start, end, 0, "", pdfBodyPt, &runs)
 	if hasVisibleRuns(runs) {
 		p.renderRuns(runs, ctx, pdfBodyPt, "L", pdfColorBody, false)
 		p.gap(2.4)
@@ -171,7 +171,7 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 	}
 	pt := headingPt(level)
 	var runs []pdfRun
-	p.collectInline(r, start, end, styleBold, "", &runs)
+	p.collectInline(r, start, end, styleBold, "", pt, &runs)
 	if hasVisibleRuns(runs) {
 		if p.y > p.marginTop+0.01 {
 			p.gap(2.4)
@@ -211,7 +211,7 @@ func (p *pdfEngine) renderCodeBlock(r *renderer, n markdown.Node, ctx pdfCtx) in
 	if lang == "mermaid" {
 		p.renderMermaid(code, ctx)
 	} else {
-		p.renderCodeText(code, ctx)
+		p.renderCodeTextStyled(code, n.Lang, ctx)
 	}
 	p.gap(2.5)
 	return r.nodeLastLine(n) + 1
@@ -230,22 +230,6 @@ func (p *pdfEngine) renderIndented(r *renderer, rng markdown.Range, ctx pdfCtx) 
 		last = first
 	}
 	return last + 1
-}
-
-func (p *pdfEngine) renderMathBlock(r *renderer, n markdown.Node, ctx pdfCtx) int {
-	code := strings.TrimRight(n.Code, "\n")
-	if strings.TrimSpace(code) == "" {
-		first := r.lineOfDoc(n.Start)
-		last := r.nodeLastLine(n)
-		var raw []string
-		for i := first; i <= last && i < len(r.lines); i++ {
-			raw = append(raw, r.lines[i].text)
-		}
-		code = strings.Join(raw, "\n")
-	}
-	p.renderCodeText(code, ctx)
-	p.gap(2.5)
-	return r.nodeLastLine(n) + 1
 }
 
 func (p *pdfEngine) renderRawBlock(r *renderer, n markdown.Node, ctx pdfCtx) int {
@@ -267,24 +251,165 @@ func (p *pdfEngine) renderRawBlock(r *renderer, n markdown.Node, ctx pdfCtx) int
 	return r.nodeLastLine(n) + 1
 }
 
-// renderCodeText draws a shaded code panel. Long lines wrap by rune and the
-// panel splits across pages without losing lines.
+func pdfCodeToneColor(tone PDFCodeTone) pdfColor {
+	switch tone {
+	case PDFCodeKeyword:
+		return pdfColor{176, 55, 20}
+	case PDFCodeType:
+		return pdfColor{153, 84, 0}
+	case PDFCodeFunction:
+		return pdfColor{111, 45, 168}
+	case PDFCodeProperty:
+		return pdfColor{29, 78, 216}
+	case PDFCodeString:
+		return pdfColor{14, 116, 144}
+	case PDFCodeRegexp:
+		return pdfColor{21, 128, 61}
+	case PDFCodeHeading:
+		return pdfColor{29, 78, 216}
+	case PDFCodeComment:
+		return pdfColor{107, 114, 128}
+	case PDFCodeDeleted:
+		return pdfColor{185, 28, 28}
+	default:
+		return pdfColorCode
+	}
+}
+
+func (p *pdfEngine) appendCodeRun(out *[]pdfRun, text string, tone PDFCodeTone) {
+	if text == "" {
+		return
+	}
+	text = strings.ReplaceAll(text, "\t", "    ")
+	text = p.cov.sanitize(text)
+	if text == "" {
+		return
+	}
+	color := pdfCodeToneColor(tone)
+	if n := len(*out); n > 0 {
+		last := &(*out)[n-1]
+		if last.Math == nil && last.HasColor && last.Color == color && last.Style == styleCode && last.Link == "" {
+			last.Text += text
+			return
+		}
+	}
+	*out = append(*out, pdfRun{Text: text, Style: styleCode, HasColor: true, Color: color})
+}
+
+// codeLineRuns turns one source line plus optional highlight spans into styled
+// runs using the monospace face (CJK falls back to the CJK font). Token offsets
+// are byte offsets into line, so tabs are expanded only after slicing spans.
+func (p *pdfEngine) codeLineRuns(line string, toks []PDFCodeToken) []pdfRun {
+	var runs []pdfRun
+	if len(toks) == 0 {
+		p.appendCodeRun(&runs, line, PDFCodeText)
+		return runs
+	}
+	pos := 0
+	for _, t := range toks {
+		s, e := t.Start, t.End
+		if s < pos {
+			s = pos
+		}
+		if e > len(line) {
+			e = len(line)
+		}
+		if e <= s || e <= pos {
+			continue
+		}
+		if s > pos {
+			p.appendCodeRun(&runs, line[pos:s], PDFCodeText)
+		}
+		p.appendCodeRun(&runs, line[s:e], t.Tone)
+		pos = e
+	}
+	if pos < len(line) {
+		p.appendCodeRun(&runs, line[pos:], PDFCodeText)
+	}
+	return runs
+}
+
+// wrapCodeRuns wraps styled code runs by rune while preserving every space.
+func (p *pdfEngine) wrapCodeRuns(runs []pdfRun, maxW float64) [][]pdfRun {
+	if maxW < 1 {
+		maxW = 1
+	}
+	if len(runs) == 0 {
+		return [][]pdfRun{{}}
+	}
+	var out [][]pdfRun
+	var cur []pdfRun
+	curW := 0.0
+	flush := func() {
+		out = append(out, cur)
+		cur = nil
+		curW = 0
+	}
+	appendRune := func(r rune, style pdfTextStyle, hasColor bool, color pdfColor) {
+		if n := len(cur); n > 0 {
+			last := &cur[n-1]
+			if last.Math == nil && last.Style == style && last.HasColor == hasColor && last.Color == color && last.Link == "" {
+				last.Text += string(r)
+				return
+			}
+		}
+		cur = append(cur, pdfRun{Text: string(r), Style: style, HasColor: hasColor, Color: color})
+	}
+	for _, run := range runs {
+		for _, r := range run.Text {
+			rw := p.measureText(string(r), styleCode, pdfCodePt)
+			if curW+rw > maxW && len(cur) > 0 {
+				flush()
+			}
+			appendRune(r, styleCode, run.HasColor, run.Color)
+			curW += rw
+			if rw > maxW && curW > 0 {
+				flush()
+			}
+		}
+	}
+	if len(cur) > 0 || len(out) == 0 {
+		flush()
+	}
+	return out
+}
+
+// renderCodeText draws a shaded code panel (used for indented code, math and
+// raw-HTML fallbacks) with plain monospace text.
 func (p *pdfEngine) renderCodeText(code string, ctx pdfCtx) {
+	p.renderCodeTextStyled(code, "", ctx)
+}
+
+// renderCodeTextStyled draws a shaded code panel using the monospace face and
+// optional syntax-highlight spans. Long lines wrap by rune and the panel
+// splits across pages without losing lines.
+func (p *pdfEngine) renderCodeTextStyled(code, lang string, ctx pdfCtx) {
 	code = strings.ReplaceAll(code, "\r\n", "\n")
 	code = strings.ReplaceAll(code, "\r", "\n")
-	code = strings.ReplaceAll(code, "\t", "    ")
-	code = p.cov.sanitize(code)
+	lines := strings.Split(code, "\n")
+	var highlights [][]PDFCodeToken
+	if p.opts.Code != nil && lang != "" {
+		highlights = p.opts.Code(lang, code)
+		if len(highlights) != len(lines) {
+			highlights = nil
+		}
+	}
 	avail := p.avail(ctx) - 2*pdfCodePadX
 	if avail < 5 {
 		avail = 5
 	}
 	lineH := ptToMM(pdfCodePt) * pdfCodeLineFact
-	var rawLines []string
-	for _, line := range strings.Split(code, "\n") {
-		rawLines = append(rawLines, p.wrapCodeLine(line, avail)...)
+	var rawLines [][]pdfRun
+	for i, line := range lines {
+		var spans []PDFCodeToken
+		if i < len(highlights) {
+			spans = highlights[i]
+		}
+		runs := p.codeLineRuns(line, spans)
+		rawLines = append(rawLines, p.wrapCodeRuns(runs, avail)...)
 	}
 	if len(rawLines) == 0 {
-		rawLines = []string{""}
+		rawLines = [][]pdfRun{{}}
 	}
 	x := p.left(ctx)
 	w := p.avail(ctx)
@@ -311,7 +436,13 @@ func (p *pdfEngine) renderCodeText(code string, ctx pdfCtx) {
 		p.drawBars(ctx, chunkTop, chunkH)
 		for k := 0; k < take; k++ {
 			baseline := chunkTop + pdfCodePadY + float64(k)*lineH + lineBase
-			p.drawFontText(x+pdfCodePadX, baseline, rawLines[idx+k], styleCode, pdfCodePt, pdfColorCode, false)
+			cx := x + pdfCodePadX
+			for _, run := range rawLines[idx+k] {
+				if run.Text == "" {
+					continue
+				}
+				cx += p.drawFontText(cx, baseline, run.Text, styleCode, pdfCodePt, run.Color, false)
+			}
 		}
 		p.y = chunkTop + chunkH
 		idx += take
@@ -319,35 +450,6 @@ func (p *pdfEngine) renderCodeText(code string, ctx pdfCtx) {
 			p.newPage()
 		}
 	}
-}
-
-func (p *pdfEngine) wrapCodeLine(line string, maxW float64) []string {
-	if line == "" {
-		return []string{""}
-	}
-	var out []string
-	var cur strings.Builder
-	curW := 0.0
-	for _, r := range line {
-		part := string(r)
-		rw := p.measureText(part, styleCode, pdfCodePt)
-		if curW+rw > maxW && cur.Len() > 0 {
-			out = append(out, cur.String())
-			cur.Reset()
-			curW = 0
-		}
-		cur.WriteRune(r)
-		curW += rw
-		if rw > maxW {
-			out = append(out, cur.String())
-			cur.Reset()
-			curW = 0
-		}
-	}
-	if cur.Len() > 0 || len(out) == 0 {
-		out = append(out, cur.String())
-	}
-	return out
 }
 
 func (p *pdfEngine) renderQuote(r *renderer, i int, ctx pdfCtx) int {

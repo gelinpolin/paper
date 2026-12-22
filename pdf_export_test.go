@@ -175,8 +175,10 @@ func TestPDFMermaidRendererProducesHighResPNG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PNG decode: %v", err)
 	}
-	if float64(cfg.Width) < float64(img.Width)*2 || float64(cfg.Height) < float64(img.Height)*2 {
-		t.Fatalf("diagram raster too small: png %dx%d for logical %vx%v", cfg.Width, cfg.Height, img.Width, img.Height)
+	if cfg.Width != 3600 && cfg.Height != 3600 {
+		if float64(cfg.Width) < float64(img.Width)*7.9 || float64(cfg.Height) < float64(img.Height)*7.9 {
+			t.Fatalf("diagram raster too small: png %dx%d for logical %vx%v (want ~8x)", cfg.Width, cfg.Height, img.Width, img.Height)
+		}
 	}
 	again, err := m.Render("flowchart LR\n  A[开始] --> B[结束]")
 	if err != nil || !bytes.Equal(again.Data, img.Data) {
@@ -258,5 +260,104 @@ func TestPDFWriteFileBytesDefaultExtension(t *testing.T) {
 	data, _ := os.ReadFile(written)
 	if string(data) != "%PDF-1.7\n" {
 		t.Fatalf("data = %q", data)
+	}
+}
+
+func TestStartPDFExportActionIsNonBlockingAndReportsAsync(t *testing.T) {
+	dir := t.TempDir()
+	snap := shell.ExportData{Source: "# Hi\n", Title: "Hi", Path: filepath.Join(dir, "doc.md")}
+	var status string
+	sourceCalls := 0
+	var work func()
+	startPDFExportAction(pdfExportAction{
+		source: func() shell.ExportData {
+			sourceCalls++
+			return snap
+		},
+		documentsDir: dir,
+		save: func(o mygo.SaveDialogOptions) (string, error) {
+			if o.DefaultPath != filepath.Join(dir, "doc.pdf") {
+				t.Errorf("default path = %q", o.DefaultPath)
+			}
+			return filepath.Join(dir, "out"), nil
+		},
+		write: func(dest string, got shell.ExportData) (string, error) {
+			if dest != filepath.Join(dir, "out") || got.Source != snap.Source {
+				t.Errorf("write dest=%q snap=%+v", dest, got)
+			}
+			return filepath.Join(dir, "out.pdf"), nil
+		},
+		setStatus: func(s string) { status = s },
+	}, func(fn func()) { work = fn })
+	if sourceCalls != 1 || work == nil {
+		t.Fatalf("sourceCalls=%d workNil=%v", sourceCalls, work == nil)
+	}
+	if status != "" {
+		t.Fatalf("status changed before background work ran: %q", status)
+	}
+	work()
+	if status != "Exported to out.pdf" {
+		t.Fatalf("async success status = %q", status)
+	}
+
+	// Async write error reports Export failed.
+	status = ""
+	startPDFExportAction(pdfExportAction{
+		source:    func() shell.ExportData { return snap },
+		save:      func(mygo.SaveDialogOptions) (string, error) { return filepath.Join(dir, "x.pdf"), nil },
+		write:     func(string, shell.ExportData) (string, error) { return "", errors.New("disk full") },
+		setStatus: func(s string) { status = s },
+	}, func(fn func()) { fn() })
+	if status != "Export failed: disk full" {
+		t.Fatalf("async error status = %q", status)
+	}
+
+	// Cancel and dialog error never launch background work.
+	launched := 0
+	startPDFExportAction(pdfExportAction{
+		source: func() shell.ExportData { return snap },
+		save:   func(mygo.SaveDialogOptions) (string, error) { return "", nil },
+		write:  func(string, shell.ExportData) (string, error) { t.Fatal("write on cancel"); return "", nil },
+	}, func(fn func()) { launched++ })
+	status = ""
+	startPDFExportAction(pdfExportAction{
+		source:    func() shell.ExportData { return snap },
+		save:      func(mygo.SaveDialogOptions) (string, error) { return "", errors.New("dialog down") },
+		write:     func(string, shell.ExportData) (string, error) { t.Fatal("write on dialog error"); return "", nil },
+		setStatus: func(s string) { status = s },
+	}, func(fn func()) { launched++ })
+	if launched != 0 || status != "Export failed: dialog down" {
+		t.Fatalf("launched=%d status=%q", launched, status)
+	}
+	startPDFExportAction(pdfExportAction{}, func(fn func()) { launched++ })
+}
+
+func TestHighlightCodeForPDF(t *testing.T) {
+	lines := highlightCodeForPDF("go", "func main() {\n\t// comment\n\tx := 42\n\tfmt.Println(x)\n}")
+	if len(lines) != 5 {
+		t.Fatalf("lines = %d, want 5", len(lines))
+	}
+	has := func(line []export.PDFCodeToken, tone export.PDFCodeTone) bool {
+		for _, tok := range line {
+			if tok.Tone == tone {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(lines[0], export.PDFCodeKeyword) {
+		t.Fatalf("func line missing keyword tone: %+v", lines[0])
+	}
+	if !has(lines[1], export.PDFCodeComment) {
+		t.Fatalf("comment line missing comment tone: %+v", lines[1])
+	}
+	if !has(lines[2], export.PDFCodeProperty) {
+		t.Fatalf("number line missing property tone: %+v", lines[2])
+	}
+	if got := highlightCodeForPDF("definitely-not-a-real-language", "x := 1"); got != nil {
+		t.Fatalf("unknown language should return nil, got %+v", got)
+	}
+	if got := highlightCodeForPDF("go", ""); len(got) != 1 || len(got[0]) != 0 {
+		t.Fatalf("empty code = %+v", got)
 	}
 }

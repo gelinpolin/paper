@@ -705,7 +705,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 行内/块级 HTML 与扩展 CSS（属性选择器、结构伪类、兄弟组合器、!important、首字体族、行内根边框）、实体、
 代码语法高亮与 token 缓存、Mermaid（Pele/goja + MyGo SVG）、Untie 数学排版（显示块/行内）、
 交互式表格（单元格编辑、拖拽、滚动、指针与键盘网格选区、TSV）、大纲与工作区文件树、持久化视图偏好/缩放/全屏、
-File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 与 A4 PDF 导出（表格全量分页、Mermaid 整图）、查找替换与锚点、
+File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 与 A4 PDF 导出（表格全量分页、Mermaid 整图、向量数学、等宽高亮代码、后台导出）、查找替换与锚点、
 emoji 短代码、源码/渲染两种复制路径。
 
 ---
@@ -759,7 +759,7 @@ $$
 - **表格键盘网格选区**：活动单元格按 Esc 留下单格选区；方向键移动（钳制）、Shift+方向键扩展、Tab/Shift+Tab 行内有界移列、Home/End 首末列（Shift 扩展）、Ctrl/Cmd+A 仅选整表、Enter 打开焦点单元格、Esc 清除回文档、Delete/Backspace 清空、Ctrl/Cmd+C/X/V TSV；状态提示 `Table selection: arrows move, Shift+arrows extend, Enter edit, Esc clear`；源/版本/主选区/活动单元格/源码模式变化会使选区失效并回落；不跨表、无键盘调宽/移动列/行快捷键、Tab 不换行、无展开快捷键。
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
 - **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有原生打印/图片导出。
-- **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，内嵌 Droid Sans/Droid Sans Fallback（中文+英文），页脚 `<标题> · <页> / <总页>`；表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排；Mermaid 经 Pele + MyGo SVG 3× 栅格化后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF（GIF 首帧转 PNG，≤64 MiB）完整缩放嵌入，缺失/远程/`data:` 回退 `[image: alt]`；标题/段落/粗体/删除线/下划线/链接注释/行内代码/引用/列表/任务/代码/数学与 raw HTML 代码块回退；字体缺字形（emoji 等）替换 `?`，斜体不倾斜、粗体描边模拟、代码非等宽无高亮，数学不排版、raw HTML 不渲染。导出同步在 UI 线程执行。
+- **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，内嵌 Droid Sans 常规/粗体、Droid Sans Fallback（中文）与 Liberation Mono（等宽），页脚 `<标题> · <页> / <总页>`；保存后渲染与写盘在后台 goroutine 执行，完成后经 UI 线程更新状态栏，不阻塞窗口。表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排；Mermaid 经 Pele + MyGo SVG 8× 栅格化（每边≤3600 px，307+ DPI）后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF（GIF 首帧转 PNG，≤64 MiB）与 base64 `data:image/png|jpeg|gif` 完整缩放嵌入，缺失/远程/畸形回退 `[image: alt]`；标题/段落/真实拉丁粗体与斜体（CJK 粗体描边）/删除线/下划线/链接注释/行内代码/引用/列表/任务/围栏代码（等宽 + MyGo 分词器语法高亮，自动折行分页）/缩进代码/向量数学（Untie display list 绘制块级与行内，失败回退代码）/raw HTML 代码块回退；字体缺字形（emoji 等）替换 `?`。行内非独立段落图片显示 alt；不联网、不嵌入远程图片。
 - **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。
 - **仍需真实桌面手测**：原生菜单/对话框各平台行为、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038/0039 导出菜单（HTML/PDF）的实际保存/错误路径。
 
