@@ -1546,9 +1546,8 @@ func (a *App) PastePlain() {
 func (a *App) Save() {
 	// The cell field commits through a UI effect; a save must see the text
 	// the user last typed even if that effect has not run yet.
-	a.flushCell()
+	a.FlushPending()
 	if a.host != nil {
-		a.pushSnapshot()
 		if err := a.host.Save(); err != nil {
 			if errors.Is(err, ErrSaveCanceled) {
 				a.status.Set("Not saved")
@@ -1797,22 +1796,10 @@ func scriptTextWidth(text, family string, size float32) float32 {
 }
 
 // headingSize is the size of a heading's line, by level, scaled above the
-// document body font.
+// document body font. The projection package shares the same table so inline
+// CSS relative units resolve against the heading context.
 func headingSize(level int) float32 {
-	switch level {
-	case 1:
-		return 32
-	case 2:
-		return 28
-	case 3:
-		return 24
-	case 4:
-		return 21
-	case 5:
-		return 18
-	default:
-		return documentFontSize
-	}
+	return projection.HeadingFontSize(level)
 }
 
 // faces styles the runs of each line as bold, italic or code, through the

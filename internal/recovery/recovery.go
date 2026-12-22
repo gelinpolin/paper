@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,6 +125,44 @@ func (s *Store) Remove(key string) error {
 		return nil
 	}
 	return err
+}
+
+// Copy is one stored sidecar copy: its key, metadata and text.
+type Copy struct {
+	Key   string
+	Entry Entry
+	Text  []byte
+}
+
+// All returns every well-formed copy in the store, sorted by key. Malformed
+// or foreign files are skipped so one damaged sidecar cannot hide the others.
+func (s *Store) All() ([]Copy, error) {
+	items, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Copy
+	for _, item := range items {
+		name := item.Name()
+		if item.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(s.dir, name))
+		if err != nil {
+			continue
+		}
+		var rec record
+		if json.Unmarshal(data, &rec) != nil {
+			continue
+		}
+		out = append(out, Copy{
+			Key:   strings.TrimSuffix(name, ".json"),
+			Entry: rec.Entry,
+			Text:  rec.Text,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
 }
 
 // Restore loads a copy into the buffer as an unsaved edit, when the file is

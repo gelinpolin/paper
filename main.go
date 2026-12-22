@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -90,10 +92,20 @@ func checkFiles(files []string) error {
 		if info.IsDir() {
 			return fmt.Errorf("%s is a directory", path)
 		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s: not a regular file", path)
+		}
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".md", ".markdown":
 		default:
 			return fmt.Errorf("%s: unsupported file type (want .md or .markdown)", path)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -127,16 +139,27 @@ func main() {
 	// starts, so the first window mounts with the saved workspace, sidebar
 	// and zoom. A bad file logs and falls back to defaults.
 	settingsPath := ""
+	userDataDir := ""
 	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
 		log.Printf("paper: settings directory: %v", err)
 	} else {
+		userDataDir = dir
 		settingsPath = filepath.Join(dir, "settings.json")
 	}
 	prefs, err := loadPreferences(settingsPath)
 	if err != nil {
 		log.Printf("paper: settings: %v (using defaults)", err)
 	}
+	if n, err := migrateLegacyRecovery(userDataDir); err != nil {
+		log.Printf("paper: legacy recovery migration failed: %v", err)
+	} else if n > 0 {
+		log.Printf("paper: migrated %d legacy recovery copies", n)
+	}
 
+	// Register before NewDocuments: MyGo runs OnBeforeQuit listeners in
+	// order, and its document controller's listener saves; pending table-cell
+	// text must be flushed into the snapshot first.
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { flushAllWindowApps() })
 	documents = mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
 		Types: []mygo.DocumentType{
 			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
@@ -168,6 +191,12 @@ func readSnapshot(r io.Reader) (editor.Snapshot, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return editor.Snapshot{}, err
+	}
+	if !utf8.Valid(data) {
+		return editor.Snapshot{}, errors.New("file is not valid UTF-8 text")
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return editor.Snapshot{}, errors.New("file contains binary NUL bytes")
 	}
 	return editor.NewBuffer(string(data)).Snapshot(), nil
 }
@@ -271,6 +300,9 @@ func newDocumentWindow(doc *mygo.Document[editor.Snapshot], docs *mygo.Documents
 		StateKey: "main",
 		Content:  ui.View(app.Mount),
 	})
+	// Registered before MyGo's document close listener: commit any pending
+	// table-cell text so the close prompt/save sees the user's latest edit.
+	win.OnClose(func(_ *mygo.CloseEvent) { app.FlushPending() })
 	app.SetWorkspaceHost(&desktopWorkspaceHost{win: win, docs: docs})
 	registerWindowApp(win, app)
 	win.OnClosed(func() { unregisterWindowApp(win) })

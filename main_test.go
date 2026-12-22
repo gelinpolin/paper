@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -166,5 +167,33 @@ func TestCheckFiles(t *testing.T) {
 	}
 	if err := checkFiles([]string{txt}); err == nil {
 		t.Fatal("checkFiles accepted an unsupported file type")
+	}
+}
+
+func TestReadSnapshotRejectsInvalidUTF8AndNUL(t *testing.T) {
+	for _, bad := range []string{"bad\xff", "a\x00b"} {
+		if _, err := readSnapshot(strings.NewReader(bad)); err == nil {
+			t.Errorf("readSnapshot(%q) succeeded", bad)
+		}
+	}
+	if _, err := readSnapshot(strings.NewReader("中文\r\n")); err != nil {
+		t.Fatalf("valid UTF-8 rejected: %v", err)
+	}
+}
+
+func TestCheckFilesRejectsDirectoriesAndMissing(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkFiles([]string{dir}); err == nil {
+		t.Fatal("directory accepted by checkFiles")
+	}
+	if err := checkFiles([]string{filepath.Join(dir, "missing.md")}); err == nil {
+		t.Fatal("missing file accepted by checkFiles")
+	}
+	good := filepath.Join(dir, "ok.md")
+	if err := os.WriteFile(good, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFiles([]string{good}); err != nil {
+		t.Fatalf("valid markdown rejected: %v", err)
 	}
 }

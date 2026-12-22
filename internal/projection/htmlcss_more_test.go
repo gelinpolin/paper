@@ -112,3 +112,33 @@ before <span data-x="hi there" style="color: blue">hi</span> after
 		t.Fatalf("source changed to %q", got)
 	}
 }
+
+func TestInlineHTMLRelativeFontSizeUsesHeadingBase(t *testing.T) {
+	const src = "# 标题 <span style=\"font-size: 1em\">x</span>\n"
+	res := hiddenProjection(src)
+	if len(res.HTMLInlines) != 1 {
+		t.Fatalf("inline html count = %d, want 1", len(res.HTMLInlines))
+	}
+	inline := res.HTMLInlines[0]
+	if inline.HeadingLevel != 1 {
+		t.Fatalf("heading level = %d, want 1", inline.HeadingLevel)
+	}
+	var span *htmlcss.Node
+	var walk func(*htmlcss.Node)
+	walk = func(n *htmlcss.Node) {
+		if n == nil || n.IsText() || span != nil {
+			return
+		}
+		if n.Tag == "span" {
+			span = n
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(inline.Root)
+	if span == nil || span.Style.FontSize.Value != 32 {
+		t.Fatalf("span = %+v, want em base 32", span)
+	}
+}

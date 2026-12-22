@@ -22,6 +22,7 @@ const (
 // menuActions are the menu actions resolved against the window whose menu
 // was chosen (or the focused window when the platform supplies none).
 type menuActions struct {
+	save           func(*mygo.Window)
 	toggleFileTree func(*mygo.Window)
 	toggleOutline  func(*mygo.Window)
 	zoomIn         func(*mygo.Window)
@@ -52,7 +53,7 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		// RoleFileMenu still expands to MyGo's platform document roles; the
 		// Export item is added after Revert so those roles and their order
 		// stay intact.
-		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(exportItem)},
+		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(actions, exportItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{ID: "view.files", Label: "Toggle File Tree", Accelerator: accelToggleFileTree, Click: click(actions.toggleFileTree)},
@@ -81,11 +82,34 @@ func fileMenuBaseItems() []*mygo.MenuItem {
 	return expanded[0].Submenu
 }
 
-// fileMenuItems inserts exportItem after MyGo's Revert role, keeping every
-// expanded File role and its relative order. A separator is added only when
-// one does not already follow the insertion point.
-func fileMenuItems(exportItem *mygo.MenuItem) []*mygo.MenuItem {
+// fileMenuItems adapts MyGo's expanded File menu: Save becomes a custom item
+// that runs the shell's Save synchronously (flushing an active table cell and
+// pushing the latest snapshot before MyGo writes), and exportItem is inserted
+// after MyGo's Revert role. Every other expanded role keeps its order. A
+// separator is added only when one does not already follow an insertion point.
+func fileMenuItems(actions menuActions, exportItem *mygo.MenuItem) []*mygo.MenuItem {
 	base := fileMenuBaseItems()
+	saveClick := func(_ *mygo.MenuItem, win *mygo.Window) {
+		if actions.save != nil {
+			actions.save(win)
+		}
+	}
+	for i, it := range base {
+		if it.Role != mygo.RoleSave {
+			continue
+		}
+		label, accel := it.Label, it.Accelerator
+		if label == "" {
+			label = "Save"
+		}
+		if accel == "" {
+			accel = "CmdOrCtrl+S"
+		}
+		// A custom item must not keep the RoleSave too: MyGo runs a role and
+		// then Click, which would save twice through two different paths.
+		base[i] = &mygo.MenuItem{ID: saveMenuItemID, Label: label, Accelerator: accel, Click: saveClick}
+		break
+	}
 	at := len(base)
 	for i, it := range base {
 		if it.Role == mygo.RoleRevert {
@@ -107,8 +131,13 @@ func installAppMenu(actions menuActions) {
 	mygo.App.SetMenu(mygo.NewMenu(appMenuTemplate(actions)))
 }
 
+const saveMenuItemID = "file.save"
+
 func makeMenuActions() menuActions {
 	return menuActions{
+		save: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.Save() })
+		},
 		toggleFileTree: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ToggleFileTree() })
 		},
@@ -160,6 +189,22 @@ func appForWindow(win *mygo.Window) *shell.App {
 	windowRegistry.mu.Lock()
 	defer windowRegistry.mu.Unlock()
 	return windowRegistry.byWin[win]
+}
+
+// flushAllWindowApps commits pending table-cell text and snapshots for every
+// live window before MyGo's document quit handler decides what to save. It
+// runs in OnBeforeQuit on the main thread, before the listeners NewDocuments
+// registers.
+func flushAllWindowApps() {
+	windowRegistry.mu.Lock()
+	apps := make([]*shell.App, 0, len(windowRegistry.byWin))
+	for _, app := range windowRegistry.byWin {
+		apps = append(apps, app)
+	}
+	windowRegistry.mu.Unlock()
+	for _, app := range apps {
+		app.FlushPending()
+	}
 }
 
 // withWindowApp runs fn on the UI thread with the shell app of win, or of the

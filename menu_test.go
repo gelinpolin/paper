@@ -159,7 +159,7 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 	for _, it := range file.Submenu {
 		fileRoles[it.Role] = true
 	}
-	required := []mygo.MenuRole{mygo.RoleNew, mygo.RoleOpen, mygo.RoleOpenRecent, mygo.RoleSave, mygo.RoleRevert, mygo.RoleClose}
+	required := []mygo.MenuRole{mygo.RoleNew, mygo.RoleOpen, mygo.RoleOpenRecent, mygo.RoleRevert, mygo.RoleClose}
 	if runtime.GOOS == "darwin" {
 		required = append(required, mygo.RoleDuplicate, mygo.RoleRename, mygo.RoleMoveTo)
 	} else {
@@ -169,6 +169,13 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 		if !fileRoles[role] {
 			t.Errorf("File menu missing role %q", role)
 		}
+	}
+	if fileRoles[mygo.RoleSave] {
+		t.Error("File menu kept RoleSave alongside the custom Save item; a click would save twice")
+	}
+	save := viewItem(t, file.Submenu, saveMenuItemID)
+	if save.Label == "" || save.Accelerator == "" || save.Click == nil {
+		t.Errorf("custom Save item incomplete: label=%q accel=%q hasClick=%v", save.Label, save.Accelerator, save.Click != nil)
 	}
 
 	var exportItem *mygo.MenuItem
@@ -191,12 +198,12 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 		}
 	}
 
-	// The Export item is added without reordering or dropping RoleFileMenu's
-	// expanded document roles.
+	// Every expanded RoleFileMenu role is kept in order except RoleSave, which
+	// is replaced by the custom synchronous Save item.
 	base := fileMenuBaseItems()
 	baseRoles := make([]mygo.MenuRole, 0, len(base))
 	for _, it := range base {
-		if it.Role != "" {
+		if it.Role != "" && it.Role != mygo.RoleSave {
 			baseRoles = append(baseRoles, it.Role)
 		}
 	}
@@ -245,5 +252,30 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 	app := findTop(mygo.RoleAppMenu)
 	if len(app.Submenu) == 0 {
 		t.Fatal("RoleAppMenu did not expand")
+	}
+}
+
+func TestFileMenuSaveDispatch(t *testing.T) {
+	var calls int
+	var got *mygo.Window
+	items := appMenuTemplate(menuActions{save: func(win *mygo.Window) { calls++; got = win }})
+	var file *mygo.MenuItem
+	for _, it := range items {
+		if it.Role == mygo.RoleFileMenu {
+			file = it
+			break
+		}
+	}
+	if file == nil {
+		t.Fatal("RoleFileMenu missing")
+	}
+	save := viewItem(t, file.Submenu, saveMenuItemID)
+	if save.Accelerator != "CmdOrCtrl+S" && save.Accelerator != "Cmd+S" && save.Accelerator != "Ctrl+S" {
+		t.Errorf("Save accelerator = %q", save.Accelerator)
+	}
+	window := &mygo.Window{}
+	save.Click(save, window)
+	if calls != 1 || got != window {
+		t.Fatalf("save click calls=%d win=%v", calls, got)
 	}
 }

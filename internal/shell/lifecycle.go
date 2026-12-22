@@ -40,6 +40,15 @@ func (a *App) Bind(host FileHost) {
 	a.UpdateFileState(host.State())
 }
 
+// FlushPending commits an active table cell's typed text and pushes the
+// current buffer snapshot to the bound host. It is synchronous so a menu Save,
+// window close or quit sees edits that a deferred UI effect has not committed
+// yet. It is a no-op on an unbound app apart from flushing the cell.
+func (a *App) FlushPending() {
+	a.flushCell()
+	a.pushSnapshot()
+}
+
 // pushSnapshot sends the current buffer snapshot to the host when the source
 // version changed since the last push. Selection changes and repeated
 // Apply frames push nothing.

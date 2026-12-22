@@ -112,8 +112,12 @@ func prepareHTMLInlines(doc *markdown.Doc, rules []htmlcss.Rule, tableRanges []m
 		if !styled {
 			continue
 		}
-		htmlcss.ComputeInline(root, rules, htmlcss.DefaultFontSize)
 		line := doc.LineOf(open.start)
+		var baseSize float32 = htmlcss.DefaultFontSize
+		if level := headings[line]; level > 0 {
+			baseSize = HeadingFontSize(level)
+		}
+		htmlcss.ComputeInline(root, rules, baseSize)
 		if revealed(doc, markdown.Node{
 			Kind: markdown.InlineHTML, Start: open.start, End: n.End, Line: line,
 			BlockStart: open.blockStart, BlockEnd: open.blockEnd,
