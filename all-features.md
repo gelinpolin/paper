@@ -503,37 +503,88 @@ quadrantChart
 
 ---
 
-## 11. HTML
+## 11. HTML 与基础 CSS
 
 行内 HTML 标签：<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd>、<abbr title="HyperText Markup Language">HTML</abbr>、<sup>上标</sup>、<sub>下标</sub>、<mark>高亮</mark>。
 
-块级原始 HTML：
+带样式的行内 HTML（光标不在 span 内时按 CSS 渲染，光标进入后显示源码）：
+这是 <span style="color: #d33; font-weight: bold;">红色粗体</span>，以及 <span class="html-chip">类名样式</span>。
 
-<details>
-<summary>折叠组件（原始 HTML 块保持源码）</summary>
+<style>
+.html-note {
+    background-color: #f5f5f5;
+    padding: 12px;
+    border-radius: 8px;
+}
+.html-note strong {
+    color: #d33;
+}
+.html-chip {
+    color: #06c;
+    background-color: #eef;
+    padding: 0 4px;
+    border-radius: 4px;
+}
+.html-flex {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid #ccc;
+    padding: 8px;
+}
+</style>
 
-这里的原始 HTML 块不会被折叠，也不会被隐藏。
+块级 HTML（`.html-note` 使用上面的 `<style>` 规则）：
 
-</details>
-
-<div align="center">
-  原始 div 块保持源码，不居中。
+<div class="html-note">
+  <strong>Important</strong>
+  <p>Notice content.</p>
 </div>
 
+内联 style 的块与 flex 布局：
+
+<div style="padding: 12px; background-color: #f5f5f5; border-radius: 8px;">
+  <div style="color: #333;">父级颜色继承，<strong style="color: red;">子级覆盖为红色粗体</strong>。</div>
+</div>
+
+<div class="html-flex">
+  <span>左侧</span>
+  <span style="color: #06c;">右侧</span>
+</div>
+
+`<pre>` 保留重复空格和换行：
+
 <pre>
-原始 HTML 块（pre）也保持源码，可编辑。
+  a   b
+    c
 </pre>
+
+<details>
+<summary>details 块按原生块渲染（不支持交互折叠）</summary>
+details 内容也会作为原生块显示。
+</details>
 
 <!-- 这是一段块 HTML 注释，光标不在其中时整块隐藏；光标进入块内时显示源码。 -->
 
 **该看到**：
 
 - 普通行内标签（`kbd`、`abbr`、`sup`、`sub`、`mark` 等）标签本身隐藏，只显示内部文字；光标触及标签/内容时显示源码。
-- `<mark>` 用固定黄色背景 `rgba(255,214,0,0.35)` 高亮，不支持 `color` 或 `style` 属性。
+- `<mark>` 用固定黄色背景 `rgba(255,214,0,0.35)` 高亮，行内 `<mark>` 仍不解析 `color`/`style` 属性。
 - 简单成对 `<sup>/<sub>`（内部只有纯文本）缩小到 0.72× 并作基线偏移（上标 +0.30×字号，下标 −0.18×字号）；
   嵌套、实体、多行或不匹配的对回退为普通行内 HTML/源码行为。
-- 原始 HTML 块（`details` / `div` / `pre` 等）保持可编辑源码，不折叠、不居中；
-  `br`、`hr`、`img`、`input`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`style` 等行内标签也属于“保持源码”集合，
+- 带 `style` 或命中 `<style>` 规则的成对行内 HTML 元素，在光标不在 span 内时按计算后的 CSS 渲染为原生行内对象
+  （颜色、字号/字重/斜体/装饰、行内背景/内边距/圆角等）；光标进入 span 后恢复普通行内 HTML/源码行为。
+- `<style>` 规则只参与样式计算，不渲染为正文；支持标签、类、ID、复合、后代、子代和逗号选择器；
+  Inline Style > ID > Class > Tag，同优先级后定义覆盖先定义，支持常见继承属性。
+- 块级 HTML（`div` / `p` / `details` / `pre` 等）在光标不在块内时按原生块渲染并应用 CSS
+  （背景、padding、margin、border、border-radius、width/height、flex 布局等）；
+  光标进入块内时只显示源码，不显示原生块（与围栏代码块一致）；`<style>` 块隐藏，光标进入时显示源码。
+- `<pre>` 保留重复空格和换行。
+- `<script>` 不执行；`javascript:` URL、事件处理器、`expression()`、`url()`、`@import` 被忽略；
+  不加载外部 CSS；`<details>` 不实现交互折叠，`align="center"` 等 HTML 布局属性不作为 CSS 使用。
+- `br`、`hr`、`img`、`input`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`style` 等行内标签仍属于“保持源码”集合，
   并会让其后子树的标签保持源码直到匹配的关闭标签（可选结束标签可能延长上下文）。
 - 块 HTML 注释整块隐藏；上面示例是本节唯一的块注释。行内注释同样隐藏（写法如 `<!-- 行内注释 -->`）。
 - 单独一行的完整 `<img src alt title>` 原始 HTML 块是特例：会作为块级图片渲染（见第 9 节）。
@@ -626,7 +677,8 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | 写法或功能 | 当前行为 | 原因 / 说明 |
 | --- | --- | --- |
 | 脚注、告警 `[!NOTE]`、提及、issue 引用 | 没有专属预览/交互 | 解析器扩展不自动等于渲染特性，按普通文本或源码显示 |
-| 原始 HTML 块（`details` / `div` 等） | 保持可编辑源码 | 没有通用 HTML 渲染器，不折叠、不按属性居中 |
+| 原始 HTML 块（`details` / `div` / `pre` 等） | 原生渲染 + 基础 CSS；编辑时只显示源码 | 支持简单选择器与基础属性；无完整 HTML/CSS 引擎，`details` 不折叠、无 JS/事件处理器 |
+| HTML 内联/块 CSS | 支持基础属性与简单选择器 | 不支持伪类/媒体查询/外部 CSS/`font-family`/`!important`/完整 flex/grid；行内样式对象不自动换行 |
 | 行内 `br` / `hr` / `img` / `input` / 媒体 / `svg` 等 | 保持源码并可能延续子树的源码上下文 | 可见效果无法用当前原生预览正确绘制 |
 | `<mark>` 颜色属性 | 固定黄色背景 | 入口只用固定背景色；`color`/`style` 属性不解析 |
 | 表格单元格内数学公式 | 保持 `$...$` 源码 | 主投影与单元格投影都跳过表格内数学 |
@@ -644,7 +696,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | 换行保真与复制 | 保存逐字节保留行尾；复制使用 LF 快照 | CRLF/CR 文件复制结果会被规范化为 LF |
 
 已经实现且在本文件覆盖的能力：源码唯一权威的 Live Preview、span 级揭示、粗体/斜体/删除线及任意组合/行内代码、
-完整 CommonMark/GFM 列表/任务/引用/表格、块级图片与异步加载缓存、行内 HTML 与实体、
+完整 CommonMark/GFM 列表/任务/引用/表格、块级图片与异步加载缓存、行内/块级 HTML 与基础 CSS、实体、
 代码语法高亮与 token 缓存、Mermaid（Pele/goja + MyGo SVG）、Untie 数学排版（显示块/行内）、
 交互式表格（单元格编辑、拖拽、滚动、多选）、大纲、查找替换与锚点、emoji 短代码、
 源码/渲染两种复制路径，以及原子保存与崩溃恢复副本。

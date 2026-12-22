@@ -242,24 +242,36 @@ func TestCommentBlockKeepsContainerMarkers(t *testing.T) {
 	}
 }
 
-// Raw HTML blocks are source in K2b, whatever the caret does: no replacement,
-// no block stand-in, and no change to the bytes.
-func TestRawHTMLBlocksStaySource(t *testing.T) {
-	for _, src := range []string{
-		"<details>\n<summary>点我展开</summary>\n\nbody\n\n</details>\n",
-		"<div align=\"center\">\n  text\n</div>\n",
-		"<!DOCTYPE html>\n",
-	} {
-		t.Run(src, func(t *testing.T) {
-			d := markdown.Parse(src)
-			for at := 0; at <= len(src); at++ {
-				res := projection.Build(d, []projection.Selection{caret(at)}, projection.RevealSpan)
-				if len(res.Replacements) != 0 || len(res.Images) != 0 ||
-					len(res.Rules) != 0 || len(res.Tables) != 0 {
-					t.Fatalf("caret %d changed a raw HTML block: %+v", at, res)
-				}
-			}
-		})
+// A renderable raw HTML block is described for native rendering and its
+// source lines hide while the caret is outside; a caret on one of its lines
+// reveals the source. A declaration with no element stays source.
+func TestRawHTMLBlocksProjectAndStaySource(t *testing.T) {
+	const src = "<div align=\"center\">\n  text\n</div>\n"
+	d := markdown.Parse(src)
+	res := projection.Build(d, []projection.Selection{caret(len(src))}, projection.RevealSpan)
+	if len(res.HTMLBlocks) != 1 || len(res.Replacements) != 1 {
+		t.Fatalf("hidden block = %d descriptors, %d replacements: %+v", len(res.HTMLBlocks), len(res.Replacements), res)
+	}
+	hb := res.HTMLBlocks[0]
+	if hb.Revealed || hb.Start != 0 || hb.End != len(src) || hb.Root == nil {
+		t.Fatalf("block descriptor %+v", hb)
+	}
+	if res.Replacements[0].Start != 0 || res.Replacements[0].End != len(src) {
+		t.Fatalf("replacement %+v", res.Replacements[0])
+	}
+	// A caret on the opening line reveals the source; the block descriptor
+	// remains so the preview keeps its block while editing.
+	res = projection.Build(d, []projection.Selection{caret(1)}, projection.RevealSpan)
+	if len(res.HTMLBlocks) != 1 || !res.HTMLBlocks[0].Revealed || len(res.Replacements) != 0 {
+		t.Fatalf("revealed block: %+v", res)
+	}
+	if d.Src() != src {
+		t.Fatalf("source changed to %q", d.Src())
+	}
+	// A doctype has no renderable element and stays source.
+	res = projection.Build(markdown.Parse("<!DOCTYPE html>\n"), nil, projection.RevealSpan)
+	if len(res.Replacements) != 0 || len(res.HTMLBlocks) != 0 {
+		t.Fatalf("doctype changed: %+v", res)
 	}
 }
 

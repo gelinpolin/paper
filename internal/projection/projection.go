@@ -235,6 +235,8 @@ type Result struct {
 	Scripts      []Script
 	MathBlocks   []MathBlock
 	MathInline   []MathInline
+	HTMLBlocks   []HTMLBlock
+	HTMLInlines  []HTMLInline
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -242,6 +244,7 @@ type Result struct {
 // other construct's markers are hidden.
 func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	var res Result
+	htmlInfos, htmlRules := prepareHTMLBlocks(doc)
 	headings := make(map[int]bool)
 	tables := make(map[int]markdown.Table)
 	tableRanges := make([]markdown.Range, 0, len(doc.Tables()))
@@ -305,6 +308,29 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			}
 			for _, m := range n.Markers {
 				res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End})
+			}
+			continue
+		}
+		if n.Kind == markdown.HTMLBlock {
+			if info := htmlInfos[n.Start]; info != nil {
+				first := doc.LineOf(n.Start)
+				last := doc.LineOf(max(n.Start, n.End-1))
+				start := doc.LineStart(first)
+				end := min(doc.LineEnd(last)+1, len(doc.Src()))
+				if end > doc.LineEnd(last) && end > start {
+					revealed := linesRevealed(doc, first, last, sels)
+					if info.renderable {
+						res.HTMLBlocks = append(res.HTMLBlocks, HTMLBlock{
+							Line: first, First: first, Last: last, Start: start, End: end,
+							Revealed: revealed, Root: info.root,
+						})
+						if !revealed {
+							res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
+						}
+					} else if info.styleOnly && !revealed {
+						res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
+					}
+				}
 			}
 			continue
 		}
@@ -396,6 +422,10 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		}
 	}
 	res.Runs = resolveRuns(res.Runs)
+	res.HTMLInlines = prepareHTMLInlines(doc, htmlRules, tableRanges, sels, mode, res.Runs)
+	for _, hi := range res.HTMLInlines {
+		res.Replacements = append(res.Replacements, Replacement{Start: hi.Start, End: hi.End})
+	}
 	sort.SliceStable(res.Replacements, func(i, j int) bool {
 		if res.Replacements[i].Start != res.Replacements[j].Start {
 			return res.Replacements[i].Start < res.Replacements[j].Start

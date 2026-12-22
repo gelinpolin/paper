@@ -1,0 +1,823 @@
+package shell
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/gelinpolin/paper/internal/htmlcss"
+	"github.com/gelinpolin/paper/internal/projection"
+)
+
+// htmlContentWidth is the width used to resolve percentage padding, margins,
+// radii and gaps before the editor has laid out its first frame.
+func (a *App) htmlContentWidth() float32 {
+	if a.mounted {
+		if w := a.tableAvailableWidth(); w > 0 {
+			return w
+		}
+	}
+	return 600
+}
+
+// htmlBlock turns a projected HTML block into an editor block. The source
+// lines stay hidden by the projection's replacement while the block is not
+// revealed; a revealed block shows its source too, as a Mermaid block does.
+func (a *App) htmlBlock(hb projection.HTMLBlock, width float32) editor.Block {
+	root := hb.Root
+	return editor.Block{
+		Line:   hb.Line,
+		Above:  true,
+		Height: htmlBlockHeight(root, width),
+		Label:  "HTML",
+		Content: func(e ui.Element, _ editor.Block) {
+			e.Style(s.Of(s.Width(s.Fill), s.Direction(s.Vertical))).Children(func() {
+				a.emitHTMLChildren(root.Children, width, root.Style, false, false)
+			})
+		},
+	}
+}
+
+func cssColor(c htmlcss.Color) s.Color {
+	if !c.Set {
+		return s.Color{}
+	}
+	if c.A == 0 {
+		return s.Transparent
+	}
+	if c.A == 255 {
+		return s.RGB(c.R, c.G, c.B)
+	}
+	return s.RGBA(c.R, c.G, c.B, float32(c.A)/255)
+}
+
+func cssLengthAttrs(l htmlcss.Length, height bool, width float32) []s.Attr {
+	if !l.IsSet() || l.IsAuto() {
+		return nil
+	}
+	var v s.Length
+	switch l.Unit {
+	case htmlcss.UnitPx:
+		if l.Value > 0 {
+			v = s.Px(l.Value)
+		}
+	case htmlcss.UnitPercent:
+		v = s.Percent(l.Value)
+	}
+	if v == 0 {
+		return nil
+	}
+	if height {
+		return []s.Attr{s.Height(v)}
+	}
+	return []s.Attr{s.Width(v)}
+}
+
+func cssTextAlignAttr(a htmlcss.TextAlign) []s.Attr {
+	switch a {
+	case htmlcss.TextAlignCenter:
+		return []s.Attr{s.TextAlign(s.Center)}
+	case htmlcss.TextAlignRight:
+		return []s.Attr{s.TextAlign(s.End)}
+	case htmlcss.TextAlignLeft:
+		return []s.Attr{s.TextAlign(s.Start)}
+	case htmlcss.TextAlignJustify:
+		return []s.Attr{s.TextAlign(s.Start)}
+	}
+	return nil
+}
+
+func cssPadding(st htmlcss.Style, width float32) []s.Attr {
+	if !st.HasPadding() {
+		return nil
+	}
+	var v [4]float32
+	for i := 0; i < 4; i++ {
+		if px, ok := htmlcss.ResolvePx(st.Padding[i], width); ok && px > 0 {
+			v[i] = px
+		}
+	}
+	if v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0 {
+		return nil
+	}
+	return []s.Attr{s.Padding(v[0], v[1], v[2], v[3])}
+}
+
+func cssMargin(st htmlcss.Style, width float32) []s.Attr {
+	if !st.HasMargin() {
+		return nil
+	}
+	var v [4]float32
+	any := false
+	for i := 0; i < 4; i++ {
+		l := st.Margin[i]
+		if l.IsAuto() {
+			v[i] = s.AutoMargin
+			any = true
+			continue
+		}
+		if px, ok := htmlcss.ResolvePx(l, width); ok {
+			v[i] = px
+			if px != 0 {
+				any = true
+			}
+		}
+	}
+	if !any {
+		return nil
+	}
+	return []s.Attr{s.Margin(v[0], v[1], v[2], v[3])}
+}
+
+func cssBorder(st htmlcss.Style, width float32) []s.Attr {
+	if !st.HasBorder() || st.Border.Style == htmlcss.BorderNone || st.Border.Style == htmlcss.BorderUnset {
+		return nil
+	}
+	w, ok := htmlcss.ResolvePx(st.Border.Width, width)
+	if !ok || w <= 0 {
+		return nil
+	}
+	var attrs []s.Attr
+	attrs = append(attrs, s.BorderWidth(w))
+	if st.Border.Color.Set {
+		attrs = append(attrs, s.BorderColor(cssColor(st.Border.Color)))
+	} else if st.Color.Set {
+		attrs = append(attrs, s.BorderColor(cssColor(st.Color)))
+	} else {
+		attrs = append(attrs, s.BorderColor(s.Palette.Border))
+	}
+	if st.Border.Style == htmlcss.BorderDashed {
+		attrs = append(attrs, s.BorderStyle(s.Dashed))
+	} else {
+		attrs = append(attrs, s.BorderStyle(s.Solid))
+	}
+	return attrs
+}
+
+func cssRadius(st htmlcss.Style, width float32) []s.Attr {
+	if !st.HasBorderRadius() || st.BorderRadius.IsAuto() {
+		return nil
+	}
+	r, ok := htmlcss.ResolvePx(st.BorderRadius, width)
+	if !ok || r <= 0 {
+		return nil
+	}
+	return []s.Attr{s.Radius(r)}
+}
+
+func cssJustify(j htmlcss.Justify) []s.Attr {
+	switch j {
+	case htmlcss.JustifyCenter:
+		return []s.Attr{s.Justify(s.Center)}
+	case htmlcss.JustifyEnd:
+		return []s.Attr{s.Justify(s.End)}
+	case htmlcss.JustifySpaceBetween:
+		return []s.Attr{s.Justify(s.SpaceBetween)}
+	case htmlcss.JustifySpaceAround:
+		return []s.Attr{s.Justify(s.SpaceAround)}
+	case htmlcss.JustifySpaceEvenly:
+		return []s.Attr{s.Justify(s.SpaceEvenly)}
+	case htmlcss.JustifyStart:
+		return []s.Attr{s.Justify(s.Start)}
+	}
+	return nil
+}
+
+func cssAlignItems(a htmlcss.AlignItems) []s.Attr {
+	switch a {
+	case htmlcss.AlignCenter:
+		return []s.Attr{s.Align(s.Center)}
+	case htmlcss.AlignEnd:
+		return []s.Attr{s.Align(s.End)}
+	case htmlcss.AlignStart:
+		return []s.Attr{s.Align(s.Start)}
+	case htmlcss.AlignStretch:
+		return []s.Attr{s.Align(s.Stretch)}
+	case htmlcss.AlignBaseline:
+		return []s.Attr{s.Align(s.Baseline)}
+	}
+	return nil
+}
+
+// boxAttrs maps a computed CSS box and flex style to native attributes.
+func boxAttrs(st htmlcss.Style, block, inFlex bool, width float32) s.Attr {
+	var attrs []s.Attr
+	if st.BackgroundColor.Set {
+		attrs = append(attrs, s.Background(cssColor(st.BackgroundColor)))
+	}
+	if st.Width.IsSet() && !st.Width.IsAuto() {
+		attrs = append(attrs, cssLengthAttrs(st.Width, false, width)...)
+	} else if block && !inFlex {
+		attrs = append(attrs, s.Width(s.Fill))
+	}
+	if st.Height.IsSet() && !st.Height.IsAuto() {
+		attrs = append(attrs, cssLengthAttrs(st.Height, true, width)...)
+	}
+	attrs = append(attrs, cssPadding(st, width)...)
+	attrs = append(attrs, cssMargin(st, width)...)
+	attrs = append(attrs, cssBorder(st, width)...)
+	attrs = append(attrs, cssRadius(st, width)...)
+	if st.Display == htmlcss.DisplayFlex {
+		row := st.FlexDirection == 0 || st.FlexDirection == htmlcss.FlexRow || st.FlexDirection == htmlcss.FlexRowReverse
+		if row {
+			attrs = append(attrs, s.Direction(s.Horizontal))
+		} else {
+			attrs = append(attrs, s.Direction(s.Vertical))
+		}
+		if st.FlexDirection == htmlcss.FlexRowReverse || st.FlexDirection == htmlcss.FlexColumnReverse {
+			attrs = append(attrs, s.Reverse(true))
+		}
+		attrs = append(attrs, cssJustify(st.JustifyContent)...)
+		attrs = append(attrs, cssAlignItems(st.AlignItems)...)
+		if st.HasGap() {
+			if px, ok := htmlcss.ResolvePx(st.Gap, width); ok && px > 0 {
+				attrs = append(attrs, s.Gap(px))
+			}
+		}
+	}
+	return s.Of(attrs...)
+}
+
+// inlineBoxAttrs maps the inline-box properties MyGo's spans support:
+// background, padding, margins and radius.
+func inlineBoxAttrs(st htmlcss.Style, width float32) []s.Attr {
+	var attrs []s.Attr
+	if st.BackgroundColor.Set {
+		attrs = append(attrs, s.Background(cssColor(st.BackgroundColor)))
+	}
+	attrs = append(attrs, cssPadding(st, width)...)
+	attrs = append(attrs, cssMargin(st, width)...)
+	attrs = append(attrs, cssRadius(st, width)...)
+	return attrs
+}
+
+func spanTextAttrs(st htmlcss.Style, box, base []s.Attr) s.Attr {
+	attrs := make([]s.Attr, 0, len(box)+len(base)+8)
+	attrs = append(attrs, box...)
+	attrs = append(attrs, base...)
+	if st.Color.Set {
+		attrs = append(attrs, s.TextColor(cssColor(st.Color)))
+	}
+	if st.HasFontSize() && st.FontSize.IsSet() && st.FontSize.Unit == htmlcss.UnitPx && st.FontSize.Value > 0 {
+		attrs = append(attrs, s.FontSize(st.FontSize.Value))
+	}
+	if st.HasFontWeight() && st.FontWeight > 0 {
+		attrs = append(attrs, s.FontWeight(s.Weight(st.FontWeight)))
+	}
+	if st.HasFontStyle() {
+		italic := st.FontStyle == htmlcss.FontStyleItalic || st.FontStyle == htmlcss.FontStyleOblique
+		attrs = append(attrs, s.Italic(italic))
+	}
+	if st.HasTextDecoration() {
+		attrs = append(attrs,
+			s.Underline(st.TextDecoration&htmlcss.DecorationUnderline != 0),
+			s.Strikethrough(st.TextDecoration&htmlcss.DecorationLineThrough != 0))
+	}
+	return s.Of(attrs...)
+}
+
+func collapseSpaces(text string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range text {
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' {
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func collectSpans(n *htmlcss.Node, width float32, box, base []s.Attr, pre bool, out *[]ui.Span) {
+	if n == nil {
+		return
+	}
+	if n.IsText() {
+		text := n.Text
+		if !pre {
+			text = collapseSpaces(text)
+		}
+		if text == "" {
+			return
+		}
+		*out = append(*out, ui.Span{Text: text, Style: spanTextAttrs(n.Style, box, base)})
+		return
+	}
+	if htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
+		return
+	}
+	if n.Tag == "br" {
+		*out = append(*out, ui.Span{Text: "\n", Style: spanTextAttrs(n.Style, box, base)})
+		return
+	}
+	if n.Tag == "img" {
+		if alt := n.Attr("alt"); alt != "" {
+			*out = append(*out, ui.Span{Text: alt, Style: spanTextAttrs(n.Style, box, base)})
+		}
+		return
+	}
+	nextBox := box
+	if own := inlineBoxAttrs(n.Style, width); len(own) > 0 {
+		nextBox = make([]s.Attr, 0, len(box)+len(own))
+		nextBox = append(nextBox, box...)
+		nextBox = append(nextBox, own...)
+	}
+	if n.Tag == "pre" {
+		pre = true
+	}
+	for _, c := range n.Children {
+		collectSpans(c, width, nextBox, base, pre, out)
+	}
+}
+
+// normalizeSpans collapses whitespace across runs and trims the paragraph's
+// outer spaces, keeping a run's own style.
+func normalizeSpans(spans []ui.Span) []ui.Span {
+	out := make([]ui.Span, 0, len(spans))
+	prevSpace := false
+	started := false
+	for _, sp := range spans {
+		var b strings.Builder
+		for _, r := range sp.Text {
+			if r == ' ' || r == '\t' || r == '\r' || r == '\f' {
+				if !started || prevSpace {
+					continue
+				}
+				b.WriteByte(' ')
+				prevSpace = true
+				continue
+			}
+			if r == '\n' {
+				b.WriteRune(r)
+				prevSpace = false
+				started = true
+				continue
+			}
+			b.WriteRune(r)
+			prevSpace = false
+			started = true
+		}
+		if b.Len() > 0 {
+			sp.Text = b.String()
+			out = append(out, sp)
+		}
+	}
+	// Trim trailing spaces at the paragraph end.
+	for len(out) > 0 {
+		last := &out[len(out)-1]
+		trimmed := strings.TrimRight(last.Text, " ")
+		if trimmed != "" {
+			last.Text = trimmed
+			break
+		}
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+func (a *App) emitInlineParagraph(nodes []*htmlcss.Node, parentStyle htmlcss.Style, width float32, pre bool) {
+	var spans []ui.Span
+	for _, n := range nodes {
+		collectSpans(n, width, nil, nil, pre, &spans)
+	}
+	if !pre {
+		spans = normalizeSpans(spans)
+	}
+	if len(spans) == 0 {
+		return
+	}
+	attrs := []s.Attr{s.Width(s.Fill)}
+	attrs = append(attrs, cssTextAlignAttr(parentStyle.TextAlign)...)
+	ui.RichText(func() {
+		ui.Spans(spans)
+	}).Style(s.Of(attrs...))
+}
+
+func isBlockLevel(n *htmlcss.Node) bool {
+	if n == nil || n.IsText() {
+		return false
+	}
+	switch n.Style.Display {
+	case htmlcss.DisplayBlock, htmlcss.DisplayFlex:
+		return true
+	}
+	return false
+}
+
+func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentStyle htmlcss.Style, flex, pre bool) {
+	if flex {
+		for _, ch := range children {
+			if ch == nil {
+				continue
+			}
+			if ch.IsText() {
+				if !pre && strings.TrimSpace(ch.Text) == "" {
+					continue
+				}
+				var spans []ui.Span
+				collectSpans(ch, width, nil, nil, pre, &spans)
+				if !pre {
+					spans = normalizeSpans(spans)
+				}
+				if len(spans) > 0 {
+					ui.RichText(func() { ui.Spans(spans) })
+				}
+				continue
+			}
+			if htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
+				continue
+			}
+			a.emitHTMLBox(ch, width, true)
+		}
+		return
+	}
+	var inline []*htmlcss.Node
+	flush := func() {
+		if len(inline) > 0 {
+			a.emitInlineParagraph(inline, parentStyle, width, pre)
+			inline = nil
+		}
+	}
+	for _, ch := range children {
+		if ch == nil {
+			continue
+		}
+		if ch.IsText() {
+			inline = append(inline, ch)
+			continue
+		}
+		if htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
+			continue
+		}
+		if isBlockLevel(ch) {
+			flush()
+			a.emitHTMLBox(ch, width, false)
+			continue
+		}
+		inline = append(inline, ch)
+	}
+	flush()
+}
+
+func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool) {
+	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
+		return
+	}
+	if n.Tag == "hr" {
+		attrs := []s.Attr{s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border)}
+		if !inFlex {
+			attrs = append(attrs, s.Margin(8, 0))
+		}
+		ui.Box().Style(s.Of(attrs...))
+		return
+	}
+	block := n.Style.Display == htmlcss.DisplayBlock || n.Style.Display == htmlcss.DisplayFlex || n.Style.Display == 0
+	attrs := boxAttrs(n.Style, block, inFlex, width)
+	row := false
+	if n.Style.Display == htmlcss.DisplayFlex {
+		row = n.Style.FlexDirection == 0 || n.Style.FlexDirection == htmlcss.FlexRow ||
+			n.Style.FlexDirection == htmlcss.FlexRowReverse
+	}
+	pre := n.Tag == "pre"
+	build := func() {
+		a.emitHTMLChildren(n.Children, width, n.Style, n.Style.Display == htmlcss.DisplayFlex, pre)
+	}
+	if row {
+		ui.Row().Style(attrs).Children(build)
+	} else {
+		ui.Column().Style(attrs).Children(build)
+	}
+}
+
+func htmlTextWidth(n *htmlcss.Node) float32 {
+	if n == nil {
+		return 0
+	}
+	if n.IsText() {
+		size := n.Style.FontSize.Value
+		if size <= 0 {
+			size = htmlcss.DefaultFontSize
+		}
+		var w float32
+		for _, r := range n.Text {
+			if r <= 0x7f {
+				w += size * 0.55
+			} else {
+				w += size
+			}
+		}
+		return w
+	}
+	var w float32
+	for _, c := range n.Children {
+		w += htmlTextWidth(c)
+	}
+	return w
+}
+
+func htmlHasBlockChild(n *htmlcss.Node) bool {
+	for _, c := range n.Children {
+		if c == nil || c.IsText() {
+			continue
+		}
+		if htmlcss.IsSkippedTag(c.Tag) || c.Style.Display == htmlcss.DisplayNone {
+			continue
+		}
+		if isBlockLevel(c) {
+			return true
+		}
+		if htmlHasBlockChild(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func htmlNodeHeight(n *htmlcss.Node, width float32) float32 {
+	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
+		return 0
+	}
+	if n.IsText() {
+		return 0
+	}
+	if n.Tag == "hr" {
+		return 17
+	}
+	pad := cssPadding(n.Style, width)
+	var extra float32
+	if len(pad) > 0 {
+		var top, right, bottom, left float32
+		for i := 0; i < 4; i++ {
+			if px, ok := htmlcss.ResolvePx(n.Style.Padding[i], width); ok && px > 0 {
+				switch i {
+				case 0:
+					top = px
+				case 1:
+					right = px
+				case 2:
+					bottom = px
+				case 3:
+					left = px
+				}
+			}
+		}
+		extra += top + bottom
+		width -= left + right
+	}
+	if n.Style.HasMargin() {
+		if px, ok := htmlcss.ResolvePx(n.Style.Margin[0], width); ok && px > 0 {
+			extra += px
+		}
+		if px, ok := htmlcss.ResolvePx(n.Style.Margin[2], width); ok && px > 0 {
+			extra += px
+		}
+	}
+	if n.Style.HasBorder() && n.Style.Border.Style != htmlcss.BorderNone {
+		if w, ok := htmlcss.ResolvePx(n.Style.Border.Width, width); ok && w > 0 {
+			extra += 2 * w
+		}
+	}
+	if width < 80 {
+		width = 80
+	}
+	var content float32
+	if n.Style.Display == htmlcss.DisplayFlex && (n.Style.FlexDirection == 0 || n.Style.FlexDirection == htmlcss.FlexRow || n.Style.FlexDirection == htmlcss.FlexRowReverse) {
+		for _, c := range n.Children {
+			if c == nil || c.IsText() {
+				continue
+			}
+			if h := htmlNodeHeight(c, width); h > content {
+				content = h
+			}
+		}
+		if content == 0 {
+			content = htmlTextHeight(n, width)
+		}
+	} else if htmlHasBlockChild(n) {
+		for _, c := range n.Children {
+			if c == nil || c.IsText() {
+				continue
+			}
+			if isBlockLevel(c) || htmlHasBlockChild(c) {
+				content += htmlNodeHeight(c, width)
+			}
+		}
+		content += htmlInlineContentHeight(n, width)
+	} else {
+		content = htmlTextHeight(n, width)
+	}
+	if n.Style.Height.IsSet() && !n.Style.Height.IsAuto() {
+		if h, ok := htmlcss.ResolvePx(n.Style.Height, width); ok && h > 0 {
+			content = h
+		}
+	}
+	if content <= 0 {
+		content = 16
+	}
+	return content + extra
+}
+
+// htmlInlineContentHeight estimates only the inline text directly inside n,
+// skipping block children whose heights are already added separately. This
+// avoids double-counting a block's text through its parent.
+func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
+	if n == nil {
+		return 0
+	}
+	var textW float32
+	maxSize := n.Style.FontSize.Value
+	if maxSize <= 0 {
+		maxSize = htmlcss.DefaultFontSize
+	}
+	var add func(*htmlcss.Node)
+	add = func(c *htmlcss.Node) {
+		if c == nil || htmlcss.IsSkippedTag(c.Tag) || c.Style.Display == htmlcss.DisplayNone {
+			return
+		}
+		if c.IsText() {
+			if strings.TrimSpace(c.Text) == "" {
+				return
+			}
+			textW += htmlTextWidth(c)
+			if c.Style.FontSize.Value > maxSize {
+				maxSize = c.Style.FontSize.Value
+			}
+			return
+		}
+		if isBlockLevel(c) {
+			return
+		}
+		if c.Style.FontSize.Value > maxSize {
+			maxSize = c.Style.FontSize.Value
+		}
+		if c.Tag == "br" {
+			textW += 1
+			return
+		}
+		for _, ch := range c.Children {
+			add(ch)
+		}
+	}
+	for _, c := range n.Children {
+		add(c)
+	}
+	if textW <= 0 {
+		return 0
+	}
+	line := maxSize * 1.45
+	lines := int(textW/width) + 1
+	if float32(lines-1)*width >= textW {
+		lines--
+	}
+	if lines < 1 {
+		lines = 1
+	}
+	return float32(lines) * line
+}
+
+func htmlTextHeight(n *htmlcss.Node, width float32) float32 {
+	textW := htmlTextWidth(n)
+	maxSize := float32(htmlcss.DefaultFontSize)
+	var walk func(*htmlcss.Node)
+	walk = func(x *htmlcss.Node) {
+		if x == nil || x.IsText() {
+			return
+		}
+		if x.Style.FontSize.Value > maxSize {
+			maxSize = x.Style.FontSize.Value
+		}
+		for _, c := range x.Children {
+			walk(c)
+		}
+	}
+	walk(n)
+	line := maxSize * 1.45
+	if textW <= 0 {
+		return line
+	}
+	lines := int(textW/width) + 1
+	if float32(lines-1)*width >= textW {
+		lines--
+	}
+	if lines < 1 {
+		lines = 1
+	}
+	return float32(lines) * line
+}
+
+func htmlInlineWidth(n *htmlcss.Node, family string, widthBase, baseSize float32) float32 {
+	var w float32
+	if baseSize <= 0 {
+		baseSize = documentFontSize
+	}
+	var walk func(*htmlcss.Node)
+	walk = func(x *htmlcss.Node) {
+		if x == nil || htmlcss.IsSkippedTag(x.Tag) || x.Style.Display == htmlcss.DisplayNone {
+			return
+		}
+		if x.IsText() {
+			size := baseSize
+			if x.Style.HasFontSize() && x.Style.FontSize.IsSet() && x.Style.FontSize.Value > 0 {
+				size = x.Style.FontSize.Value
+			}
+			w += scriptTextWidth(collapseSpaces(x.Text), family, size)
+			return
+		}
+		if x.Style.HasPadding() {
+			for _, i := range []int{1, 3} {
+				if px, ok := htmlcss.ResolvePx(x.Style.Padding[i], widthBase); ok && px > 0 {
+					w += px
+				}
+			}
+		}
+		if x.Style.HasMargin() {
+			for _, i := range []int{1, 3} {
+				if px, ok := htmlcss.ResolvePx(x.Style.Margin[i], widthBase); ok && px > 0 {
+					w += px
+				}
+			}
+		}
+		for _, c := range x.Children {
+			walk(c)
+		}
+	}
+	walk(n)
+	return w
+}
+
+func htmlInlineBase(hi projection.HTMLInline) (attrs []s.Attr, fontSize float32) {
+	fontSize = documentFontSize
+	if hi.HeadingLevel > 0 {
+		fontSize = headingSize(hi.HeadingLevel)
+		attrs = append(attrs, s.FontSize(fontSize))
+	}
+	if hi.Context&projection.Bold != 0 {
+		attrs = append(attrs, s.FontWeight(s.Bold))
+	}
+	if hi.Context&projection.Italic != 0 {
+		attrs = append(attrs, s.Italic(true))
+	}
+	if hi.Context&projection.Underline != 0 {
+		attrs = append(attrs, s.Underline(true))
+	}
+	if hi.Context&projection.Strikethrough != 0 {
+		attrs = append(attrs, s.Strikethrough(true))
+	}
+	return attrs, fontSize
+}
+
+func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement {
+	widthBase := a.htmlContentWidth()
+	baseAttrs, baseSize := htmlInlineBase(hi)
+	var spans []ui.Span
+	for _, c := range hi.Root.Children {
+		collectSpans(c, widthBase, nil, baseAttrs, false, &spans)
+	}
+	spans = normalizeSpans(spans)
+	family := ""
+	if a.ctx != nil {
+		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
+	}
+	width := htmlInlineWidth(hi.Root, family, widthBase, baseSize)
+	if width <= 0 {
+		width = 8
+	}
+	label := "HTML inline"
+	if hi.Tag != "" {
+		label = "HTML inline " + hi.Tag
+	}
+	return editor.Replacement{
+		Start: hi.Start, End: hi.End, Width: width, Label: label,
+		Content: func(e ui.Element, _ editor.Replacement) {
+			e.Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start))).Children(func() {
+				ui.RichText(func() { ui.Spans(spans) })
+			})
+		},
+	}
+}
+
+func htmlBlockHeight(root *htmlcss.Node, width float32) float32 {
+	if root == nil {
+		return 20
+	}
+	if width <= 0 {
+		width = 600
+	}
+	h := htmlNodeHeight(root, width)
+	if h <= 0 {
+		for _, c := range root.Children {
+			h += htmlNodeHeight(c, width)
+		}
+	}
+	if h < 20 {
+		h = 20
+	}
+	return h
+}

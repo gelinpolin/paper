@@ -102,19 +102,32 @@ func TestHTMLCommentRendersNothing(t *testing.T) {
 	sameCaret(t, a, len(tagged), b, len(plain), "line end")
 }
 
-// Raw HTML blocks are not hidden: the editor keeps their source lines, and no
-// block element stands in for them.
-func TestRawHTMLBlocksStaySource(t *testing.T) {
-	const src = "<details>\n<summary>点我展开</summary>\n\nbody\n\n</details>\n\n" +
-		"<div align=\"center\">\n  text\n</div>\n"
-	a, _ := blockApp(t, src)
+// Renderable raw HTML blocks become native blocks with their source hidden;
+// a caret inside one block reveals only that block's source.
+func TestRawHTMLBlocksRenderAndStaySource(t *testing.T) {
+	const src = "<div align=\"center\">\n  text\n</div>\n\n" +
+		"<p style=\"color: red;\">Hi</p>\n"
+	a, tr := blockApp(t, src)
 	a.State().Select(len(src), len(src))
 	a.Apply()
-	if rs := a.State().Replacements(); len(rs) != 0 {
-		t.Fatalf("raw HTML blocks hide %+v", rs)
+	tr.Frame()
+	if rs := a.State().Replacements(); len(rs) != 2 {
+		t.Fatalf("raw HTML block replacements = %+v, want both blocks hidden", rs)
 	}
-	if blocks := a.State().Blocks(); len(blocks) != 0 {
-		t.Fatalf("raw HTML blocks draw stand-ins %+v", blocks)
+	if blocks := a.State().Blocks(); len(blocks) != 2 {
+		t.Fatalf("raw HTML blocks draw = %+v, want two native blocks", blocks)
+	} else {
+		for _, b := range blocks {
+			if b.Label != "HTML" || b.Content == nil || b.Height <= 0 {
+				t.Fatalf("block %+v is not a native HTML block", b)
+			}
+		}
+	}
+	a.State().Select(1, 1)
+	a.Apply()
+	tr.Frame()
+	if rs := a.State().Replacements(); len(rs) != 1 || rs[0].Start != strings.Index(src, "<p") {
+		t.Fatalf("revealing the first block left replacements %+v", rs)
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("the source changed to %q", got)

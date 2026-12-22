@@ -788,6 +788,10 @@ func (a *App) Apply() {
 	for _, sc := range res.Scripts {
 		scriptRanges[markdown.Range{Start: sc.Start, End: sc.End}] = true
 	}
+	htmlInlineRanges := make(map[markdown.Range]bool, len(res.HTMLInlines))
+	for _, hi := range res.HTMLInlines {
+		htmlInlineRanges[markdown.Range{Start: hi.Start, End: hi.End}] = true
+	}
 	failedMathBlocks := make(map[markdown.Range]bool, len(res.MathBlocks))
 	for i, mb := range res.MathBlocks {
 		if mathBlockViews[i].status == mathFailed {
@@ -798,10 +802,10 @@ func (a *App) Apply() {
 	for i, mi := range res.MathInline {
 		mathInlineRanges[markdown.Range{Start: mi.Start, End: mi.End}] = mathViews[i]
 	}
-	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline))
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline)+len(res.HTMLInlines))
 	for _, r := range res.Replacements {
 		key := markdown.Range{Start: r.Start, End: r.End}
-		if scriptRanges[key] || failedMathBlocks[key] {
+		if scriptRanges[key] || failedMathBlocks[key] || htmlInlineRanges[key] {
 			continue
 		}
 		if _, ok := mathInlineRanges[key]; ok {
@@ -831,6 +835,9 @@ func (a *App) Apply() {
 	}
 	for _, sc := range res.Scripts {
 		rs = append(rs, a.scriptReplacement(sc))
+	}
+	for _, hi := range res.HTMLInlines {
+		rs = append(rs, a.htmlInlineReplacement(hi))
 	}
 	for i, mi := range res.MathInline {
 		if mathViews[i].status != mathReady {
@@ -872,7 +879,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams)+len(res.MathBlocks))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams)+len(res.MathBlocks)+len(res.HTMLBlocks))
 	for _, t := range res.Tables {
 		table := t
 		index := a.tableIndexOf(table)
@@ -945,6 +952,18 @@ func (a *App) Apply() {
 		blocks = append(blocks, a.mathBlockFor(mb, view, blockHeight))
 	}
 	a.mathHeights, a.mathCodeHeights = mathHeights, mathCodeHeights
+	if len(res.HTMLBlocks) > 0 {
+		htmlWidth := a.htmlContentWidth()
+		for _, hb := range res.HTMLBlocks {
+			if hb.Revealed {
+				// While the block's source is shown for editing, draw no
+				// native block: like a fenced code block, the editor shows
+				// one representation, never rendered content plus source.
+				continue
+			}
+			blocks = append(blocks, a.htmlBlock(hb, htmlWidth))
+		}
+	}
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	// Fenced code lines carry a subtle surface background, also for unknown

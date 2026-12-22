@@ -1,0 +1,72 @@
+# ADR 0032: Native HTML Block and Inline Rendering with Basic CSS
+
+- Status: Accepted
+- Date: 2026-12-22
+- Related: ADR 0001 (source is authoritative), ADR 0003 (parser boundary), ADR 0004
+  (live preview reveal), ADR 0014 (inline HTML comments/breaks), ADR 0027 (inline HTML script
+  safety), owner request: extend existing HTML inline/block support with basic CSS.
+
+## Context
+
+Raw HTML blocks were previously kept as visible source (K2b), while inline HTML tags were
+hidden around their text. The owner asked for basic CSS support on HTML content: inline style
+attributes, <style> rules, simple selectors, common text/box/flex properties, cascade and
+inheritance, native rendering, and unchanged source/edit/undo semantics.
+
+MyGo's editor token pipeline has a fixed set of token kinds and cannot carry arbitrary CSS
+colors, sizes or box properties. MyGo does provide native `ui.Spans`/`ui.RichText` runs with
+font/color/background/padding/radius, `ui.Column`/`ui.Row` flex containers, and style attrs
+for width, height, margins, padding, borders, radius, alignment and gaps.
+
+## Decision
+
+1. **Pure style layer.** Add `internal/htmlcss`, independent of MyGo UI. It parses HTML
+   fragments and the supported CSS subset, parses selectors (tag, class, id, compound,
+   descendant, child, comma lists), computes specificity/order cascade with inline style
+   priority, inherits common text properties, applies small browser-like defaults, resolves
+   em/rem font-relative lengths to px and keeps percentages for the shell. Unsupported
+   properties, values, selectors, at-rules, malformed declarations and unsafe values
+   (`expression()`, `javascript:`, `url()`, `@import`, behavior) are ignored without
+   invalidating other declarations.
+2. **Projection descriptors, source untouched.** `projection.Build` parses every raw HTML
+   block once, collects `<style>` text in document order into the rule set, computes styles,
+   and emits `HTMLBlock` descriptors. Renderable blocks hide their source lines through the
+   existing replacement mechanism and reveal on a selection touching the block, like a Mermaid
+   block. Style-only blocks (only `<style>`/metadata) never become preview content; they hide
+   when not revealed and show source for editing when touched. Declarations/script-only blocks
+   stay source. Existing inline HTML tags without CSS keep their previous behavior.
+3. **Inline HTML CSS.** Paired inline HTML elements in a Markdown paragraph with an inline
+   `style` attribute or at least one matched CSS rule emit `HTMLInline` descriptors and render
+   as a measured native inline object while the caret is away; touching the span reveals the
+   ordinary inline tags/text for editing. Existing `<sup>/<sub>`, `<u>/<ins>`, `<mark>`,
+   source-only tags and multi-line spans are left to their existing paths.
+4. **Native rendering in the shell only.** The shell maps computed styles to MyGo: text runs
+   through `ui.Spans` in `ui.RichText` (color, font size/weight/style, underline/strikethrough,
+   inline background/padding/margin/radius), and block boxes through `ui.Column`/`ui.Row` with
+   background, width/height, padding/margin, border, radius, flex-direction/reverse,
+   justify-content, align-items and gap. `<style>`, `<script>`, metadata and `display:none`
+   elements are never drawn. No WebView, HTML renderer, JavaScript execution, event handlers,
+   external CSS loading or new dependency is introduced.
+5. **Scope and limits.** Supported properties: `color`, `font-size`, `font-weight`,
+   `font-style`, `text-decoration`, `text-align`, `background-color`, `width`, `height`,
+   `margin`, `padding`, `border`, `border-radius`, `display`, `flex-direction`,
+   `justify-content`, `align-items`, `gap`. Supported colors: named common colors,
+   `#rgb/#rgba/#rrggbb/#rrggbbaa`, `rgb()/rgba()`, `hsl()/hsla()`. Pseudo-classes,
+   pseudo-elements, attribute/universal/sibling selectors, media queries, external CSS, full CSS
+   grid/flex engine, `font-family`, inline border/width/height/flex, wrapping inline styled
+   objects, and `!important` precedence are not implemented. Percentage box spacing and radius
+   use the editor content width; percentage width/height use MyGo's native percent lengths.
+
+## Consequences
+
+- HTML blocks now render natively and are hidden from source while outside the caret; source
+  bytes, line endings, parser ranges and undo history are unchanged. `<style>` rules affect
+  only rendering.
+- Markdown and existing inline HTML/tag reveal, table, math, Mermaid, image, selection and
+  Undo/Redo behavior remain intact; the old "raw HTML blocks stay source" tests were updated to
+  the new projection contract (with doctype still staying source).
+- Tests: `internal/htmlcss/htmlcss_test.go` (parsing, cascade, inheritance, unsafe values,
+  units, defaults, border/flex), `internal/projection/htmlcss_test.go` (acceptance A-E),
+  `internal/projection/html_inline_test.go`, `internal/shell/htmlcss_test.go` (native blocks,
+  reveal, style element, Markdown mix, source integrity/Undo/Redo, flex/script safety) and
+  `internal/shell/html_inline_test.go`.

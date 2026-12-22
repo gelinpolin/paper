@@ -77,6 +77,37 @@
   (ADR 0027), image revalidation (ADR 0026), table drag/scroll (ADR 0025), Mermaid interaction
   (ADR 0024) and deferred cleanup batch 1 (ADR 0023).
 
+## Latest session — HTML/CSS rendering extension (2026-12-22)
+
+- Added `internal/htmlcss` (pure Go): HTML fragment parser, CSS stylesheet/declaration parser,
+  selector matching (tag/class/id/compound/descendant/child/comma), specificity/order cascade
+  with inline priority, inheritance, browser-like defaults, px/em/rem/percent resolution, common
+  color formats and safe rejection of `expression()`/`javascript:`/`url()`/`@import`.
+- `internal/projection`: parses HTML blocks once, collects `<style>` rules document-wide,
+  computes styles and emits `HTMLBlock` / `HTMLInline` descriptors. Renderable blocks hide
+  source when outside the caret and reveal on touch; style-only blocks never render as content;
+  inline HTML with `style` or matched rules renders as a measured native inline object while
+  away and reveals ordinary tags/text on touch.
+- `internal/shell`: maps computed CSS to native MyGo `ui.Spans`/`ui.RichText` and
+  `ui.Column`/`ui.Row` styles (text color/size/weight/style/decoration, inline background/
+  padding/radius, block background/width/height/margin/padding/border/radius, flex direction/
+  justify/align/gap). No WebView/JavaScript/external CSS/dependency added.
+- Tests: `internal/htmlcss/htmlcss_test.go`; `internal/projection/htmlcss_test.go` (A-E);
+  `internal/projection/html_inline_test.go`; `internal/shell/htmlcss_test.go` (A-D, F,
+  source integrity/Undo-Redo, flex/script safety); `internal/shell/html_inline_test.go`.
+  Old raw-HTML-block tests updated to the new projection contract (doctype stays source).
+- Verification executed: `gofmt -l .` (no output), `go build ./...`, `go vet ./...`,
+  `go test -count=1 ./...` (all 12 packages ok), `go test -race -count=1 ./internal/htmlcss
+  ./internal/projection ./internal/shell` (all ok). ADR 0032 records the decision.
+- Limits: no pseudo/media/attribute/sibling selectors, external CSS, full CSS grid/flex engine,
+  `font-family`, `!important` priority, inline border/width/height/flex, or wrapping inline
+  styled objects; percentage spacing/radius resolves against editor content width.
+- Issue #14 follow-up fixed three review defects: HTML block height double-counting, inline
+  HTML CSS forcing 16px/400 instead of inheriting heading/strong context, and `<pre>` whitespace/
+  newline collapsing. Regression tests added in `internal/shell/html_issue14_test.go`,
+  `internal/shell/html_internal_test.go` and `internal/projection/html_inline_test.go`; full
+  gates and focused race tests pass; issue left open on GitHub.
+
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
