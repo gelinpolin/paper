@@ -24,7 +24,7 @@ func forbidden(path string) bool {
 }
 
 func TestShellOnlyImportsUI(t *testing.T) {
-	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing", "../mermaid", "../math"} {
+	for _, dir := range []string{"../markdown", "../projection", "../document", "../editing", "../mermaid", "../math", "../export"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -60,6 +60,7 @@ func TestParserBoundary(t *testing.T) {
 		{"../markdown", "github.com/egoist/mygo/ui/markdown/parser"},
 		{"../projection", ""},
 		{"../math", ""},
+		{"../export", ""},
 	} {
 		files, err := filepath.Glob(filepath.Join(tc.dir, "*.go"))
 		if err != nil {

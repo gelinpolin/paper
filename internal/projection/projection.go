@@ -531,10 +531,15 @@ func mathBlock(doc *markdown.Doc, n markdown.Node, sels []Selection) (MathBlock,
 
 // diagramBlock describes a Mermaid block, and reports false when the block
 // must stay source. An empty block has nothing to draw. A block whose last
-// line has no line ending cannot be hidden by an empty replacement: MyGo hides
-// lines up to LineOf(End)-1, and an unterminated final line is LineOf(End), so
-// it would stay visible below the diagram. Appending a newline to the source
-// to make it hideable is forbidden, so the block stays source instead.
+// line has no line ending cannot be hidden by an empty replacement: MyGo's
+// editor (ui/editor/replace.go replacedLines, v1.0.0-beta.14) hides lines up
+// to LineOf(End)-1, and LineOf(len(src)) on an unterminated final line is that
+// line itself, so the closing fence would stay visible below the diagram.
+// The parser wrapper does parse the block (Node.Open false); only the editor
+// line-hiding rule blocks the preview. MyGo exposes no public API to hide an
+// unterminated final line, and appending a newline to the source to make it
+// hideable is forbidden, so the block stays source instead. See the projection
+// and shell EOF tests and the ADR 0018 amendment.
 func diagramBlock(doc *markdown.Doc, n markdown.Node, sels []Selection) (Diagram, bool) {
 	if strings.TrimSpace(n.Code) == "" {
 		return Diagram{}, false

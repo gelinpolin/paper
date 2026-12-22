@@ -138,3 +138,35 @@ preview is derived state and may be discarded at any time.
 - `docs/images/m5-mermaid-block.png`, `docs/images/m5-mermaid-revealed.png`,
   `docs/images/m5-mermaid-dark.png`
 - MyGo `v1.0.0-beta.12`: `ui/image.go`, `internal/svg/`, `ui/editor/blocks.go`
+
+## Amendment 2026-12-22 — EOF fence limitation verified
+
+The limitation recorded in decision 6 is confirmed against MyGo `v1.0.0-beta.14`,
+and the root cause is in the editor line-hiding layer, not in the Markdown parser
+wrapper or projection calculation:
+
+- `internal/markdown` parses a fenced Mermaid block whose closing fence is the file's
+  last bytes with no trailing newline as a **closed** `CodeBlock` node (`Open == false`,
+  `End == len(src)`, both fence markers present, `Code == "graph TD\n"`). Regression test:
+  `internal/markdown.TestMermaidClosingFenceAtEOFWithoutNewlineParsed`.
+- MyGo's `ui/editor/replace.go` (`replacedLines`) hides only the lines
+  `LineOf(Start) .. LineOf(End)-1`. `internal/rope/text.go`'s `LineOf(len(text))` on a
+  file without a final newline is the last line itself, so a whole-range replacement
+  through EOF cannot hide the closing fence line; that line remains below the diagram.
+  This was measured in `docs/research/MERMAID_BLOCK_SPIKE.md` and is unchanged in beta.14.
+- `projection.diagramBlock` therefore rejects that EOF shape, falling back to ordinary
+  fenced-code source. The projection and shell regression tests make the fallback explicit:
+  `internal/projection.TestMermaidClosingFenceAtEOFWithoutNewlineStaysSource` and
+  `internal/shell.TestMermaidClosingFenceAtEOFWithoutNewlineStaysSource`. The block stays
+  editable/revealable, no render is requested, the buffer bytes are unchanged, and only a
+  user edit adding the missing newline enables the preview.
+- `State` has no public API for hiding an arbitrary unterminated final line, and the only
+  editor mechanisms that hide lines (folds, diff-collapsed lines, replacements) are either
+  user folding or diff-only. Appending a newline to the buffer for rendering would rewrite
+  Markdown source and violate ADR 0001. A small shell workaround would require a private
+  fold hack or zero-height line styling, neither is a clean public contract.
+
+Resolution: keep the source-only fallback and the explicit tests until MyGo's
+`replacedLines` hides an unterminated final line covered completely by an empty
+whole-line replacement. That upstream change would also fix images, tables and display
+math ending at EOF without a newline; no fork or source rewrite is introduced here.

@@ -1881,3 +1881,79 @@ func TestMermaidFullScreenFitAfterResize(t *testing.T) {
 		t.Fatalf("resize/fit changed source to %q", got)
 	}
 }
+
+// A closing fence at EOF without a trailing newline stays ordinary source:
+// no diagram block, no render request, the ordinary fence markers hide while
+// the caret is outside, and entering the block reveals its source with the
+// buffer bytes unchanged. Appending the missing newline (a user edit, never
+// done by rendering) is what allows the preview to appear.
+//
+// MyGo v1.0.0-beta.14 ui/editor/replace.go replacedLines cannot hide the
+// unterminated final line; see the projection test and ADR 0018 amendment.
+func TestMermaidClosingFenceAtEOFWithoutNewlineStaysSource(t *testing.T) {
+	const src = "intro\n\n```mermaid\ngraph TD\n```"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	a.State().Select(0, 0)
+	a.Apply()
+	tr.Frame()
+
+	if blocks := a.State().Blocks(); len(blocks) != 0 {
+		t.Fatalf("an EOF fence without a newline produced blocks: %+v", blocks)
+	}
+	if calls, reqs, _ := f.snapshot(); calls != 0 || len(reqs) != 0 {
+		t.Fatalf("an EOF fence requested %d renders: %+v", calls, reqs)
+	}
+	start := strings.Index(src, "```mermaid")
+	closeStart := strings.LastIndex(src, "```")
+	rs := a.State().Replacements()
+	if len(rs) != 2 {
+		t.Fatalf("replacements %+v, want the two ordinary fence markers", rs)
+	}
+	if rs[0].Start != start || rs[0].End != start+len("```mermaid\n") || rs[1].Start != closeStart || rs[1].End != len(src) {
+		t.Fatalf("replacements %+v, want fence markers %d..%d and %d..%d",
+			rs, start, start+len("```mermaid\n"), closeStart, len(src))
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("rendering changed the EOF source to %q", got)
+	}
+
+	// The block is editable source: a caret inside shows both fences as
+	// written, with nothing hidden over the block.
+	inside := strings.Index(src, "graph TD")
+	a.State().Select(inside, inside)
+	a.Apply()
+	tr.Frame()
+	if got := a.State().Replacements(); len(got) != 0 {
+		t.Fatalf("revealed EOF block still hides source: %+v", got)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("revealing the EOF block changed the source to %q", got)
+	}
+
+	// Only a user edit adding the missing newline enables the preview; the
+	// render then reads the Mermaid code and leaves the buffer alone.
+	a.doc.Replace(len(src), len(src), "\n")
+	a.State().Select(0, 0)
+	a.Apply()
+	tr.Frame()
+	settle(a, tr)
+	want := src + "\n"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("after appending a newline the source is %q, want %q", got, want)
+	}
+	blocks := a.State().Blocks()
+	if len(blocks) != 1 {
+		t.Fatalf("after appending a newline there are %d blocks, want one: %+v", len(blocks), blocks)
+	}
+	b := blocks[mermaidBlock(t, a)]
+	if b.Height != 100 || b.Label != "Mermaid flowchart diagram" {
+		t.Fatalf("EOF-after-newline diagram block %+v", b)
+	}
+	if calls, reqs, _ := f.snapshot(); calls != 1 || reqs[0].Source != "graph TD\n" {
+		t.Fatalf("renders %d requests %+v, want one \"graph TD\\n\"", calls, reqs)
+	}
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("the preview render changed the source to %q", got)
+	}
+}

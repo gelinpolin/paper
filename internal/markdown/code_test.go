@@ -1,6 +1,7 @@
 package markdown_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gelinpolin/paper/internal/markdown"
@@ -135,5 +136,42 @@ func TestUnclosedFenceNode(t *testing.T) {
 	res := projection.Build(d, []projection.Selection{{Anchor: 0, Head: 0}}, projection.RevealSpan)
 	if len(res.Code) != 1 || res.Code[0].First != 3 || res.Code[0].Last != 4 {
 		t.Fatalf("code spans %+v, want lines 3 and 4", res.Code)
+	}
+}
+
+// A closing fence at the end of the file with no trailing newline is still a
+// closed Mermaid block to the parser wrapper: the block has both fence
+// markers, an inner range that keeps the code newline, and Open false. The
+// source-only fallback lives in projection because MyGo's editor cannot hide
+// an unterminated final line (tested in projection/diagram_test.go).
+func TestMermaidClosingFenceAtEOFWithoutNewlineParsed(t *testing.T) {
+	const src = "intro\n\n" + "```" + "mermaid\ngraph TD\n" + "```"
+	d := markdown.Parse(src)
+	var cb *markdown.Node
+	for i := range d.Nodes() {
+		if d.Nodes()[i].IsMermaid() {
+			cb = &d.Nodes()[i]
+		}
+	}
+	if cb == nil {
+		t.Fatalf("no Mermaid block parsed in %q", src)
+	}
+	if cb.Open {
+		t.Fatal("a closed fence at EOF without a newline is open")
+	}
+	if cb.Start != strings.Index(src, "```mermaid") || cb.End != len(src) {
+		t.Fatalf("block range %d..%d, want %d..%d", cb.Start, cb.End, strings.Index(src, "```mermaid"), len(src))
+	}
+	if got := src[cb.InnerStart:cb.InnerEnd]; got != "graph TD\n" {
+		t.Fatalf("inner source %q, want %q", got, "graph TD\n")
+	}
+	if cb.Code != "graph TD\n" {
+		t.Fatalf("Mermaid code %q, want %q", cb.Code, "graph TD\n")
+	}
+	if len(cb.Markers) != 2 || cb.Markers[1].Start != strings.LastIndex(src, "```") || cb.Markers[1].End != len(src) {
+		t.Fatalf("fence markers %+v, want opening and closing fences through EOF", cb.Markers)
+	}
+	if d.Src() != src {
+		t.Fatalf("parser changed the source to %q", d.Src())
 	}
 }
