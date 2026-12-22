@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui/editor"
+
 	"github.com/gelinpolin/paper/internal/document"
 )
 
@@ -336,6 +338,76 @@ func TestExternalChangeTable(t *testing.T) {
 				t.Fatalf("after Reload, Save wrote %q, want %q", got, tc.wantSrc)
 			}
 		})
+	}
+}
+
+// A snapshot carries the exact source bytes: per-line endings, a missing
+// final newline, empty content and CJK all survive a document built from it.
+func TestNewFromSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"lf", "a\nb\n"},
+		{"crlf", "a\r\nb\r\n"},
+		{"cr", "a\rb\r"},
+		{"mixed", "a\r\nb\nc\rd"},
+		{"no final newline", "abc"},
+		{"empty", ""},
+		{"cjk", "中文\r\n粗体\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := editor.NewBuffer(tc.src).Snapshot()
+			doc := document.NewFromSnapshot("note.md", snap)
+			if doc.Path() != "note.md" {
+				t.Fatalf("path %q", doc.Path())
+			}
+			if got := doc.Bytes(); !bytes.Equal(got, []byte(tc.src)) {
+				t.Fatalf("bytes %q, want %q", got, tc.src)
+			}
+			if doc.Modified() {
+				t.Fatal("a document from a snapshot is modified")
+			}
+		})
+	}
+}
+
+// Reloading a snapshot replaces the buffer with its exact bytes and clears
+// undo history, as a file read does.
+func TestResetSnapshot(t *testing.T) {
+	doc := document.New("note.md", "old")
+	doc.Replace(0, 3, "dirty")
+	snap := editor.NewBuffer("中文\r\nbody\r\n").Snapshot()
+	doc.ResetSnapshot(snap)
+	if got := string(doc.Bytes()); got != "中文\r\nbody\r\n" {
+		t.Fatalf("bytes %q", got)
+	}
+	if doc.Modified() {
+		t.Fatal("a reset document is modified")
+	}
+	if doc.Buffer().CanUndo() {
+		t.Fatal("reset kept undo history")
+	}
+}
+
+// SetPath retargets later saves to the new file.
+func TestSetPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "moved.md")
+	doc := document.New("", "text")
+	doc.SetPath(path)
+	if doc.Path() != path {
+		t.Fatalf("path %q, want %q", doc.Path(), path)
+	}
+	if err := doc.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "text" {
+		t.Fatalf("wrote %q", got)
 	}
 }
 

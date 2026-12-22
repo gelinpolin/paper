@@ -1,117 +1,256 @@
 // Paper is a native Markdown editor whose source is the document.
 //
-//	go run . README.md
+//	paper [flags] [file.md ...]
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/document"
-	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
-func main() {
-	doc, err := open(os.Args[1:])
-	if err != nil {
-		log.Fatal(err)
-	}
-	app := shell.New(doc)
-	var keeper *recovery.Keeper
-	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:   title(doc),
-			Width:   900,
-			Height:  700,
-			Content: ui.View(app.Mount),
-		})
-		keeper = startRecovery(app, doc, win)
-	})
-	err = mygo.App.Run()
-	if keeper != nil {
-		keeper.Stop()
-	}
-	if err != nil {
-		// An abnormal exit keeps the recovery copy: nothing was saved, and
-		// the next launch should offer it back.
-		log.Fatal(err)
-	}
-	if err := finish(doc, keeper); err != nil {
-		log.Printf("not saved on exit: %v", err)
-	}
+// version is the build version, overridden with
+// -ldflags "-X main.version=...".
+var version = "dev"
+
+const usageText = `Paper — native Markdown editor
+
+Usage:
+  paper [flags] [file.md ...]
+
+Flags:
+  -h, --help      show this help
+  -v, --version   show the version
+
+Use -- before a file name that starts with -.`
+
+type cliAction int
+
+const (
+	cliRun cliAction = iota
+	cliHelp
+	cliVersion
+)
+
+type cliOptions struct {
+	action cliAction
+	files  []string
 }
 
-// finish saves a clean exit's unsaved edits, so the file and the window agree,
-// then drops the recovery copy. If the save is refused, the copy stays for the
-// next launch; the .md is never written over another writer's change.
-func finish(doc *document.Document, keeper *recovery.Keeper) error {
-	if doc.Modified() {
-		if err := doc.Save(); err != nil {
+// parseArgs separates Paper's flags from the Markdown files MyGo opens.
+func parseArgs(args []string) (cliOptions, error) {
+	var opts cliOptions
+	flags := true
+	for _, arg := range args {
+		if flags && arg == "--" {
+			flags = false
+			continue
+		}
+		if flags {
+			switch arg {
+			case "-h", "--help":
+				return cliOptions{action: cliHelp}, nil
+			case "-v", "--version":
+				return cliOptions{action: cliVersion}, nil
+			}
+			if strings.HasPrefix(arg, "-") && arg != "-" {
+				return cliOptions{}, fmt.Errorf("unknown flag: %s", arg)
+			}
+		}
+		opts.files = append(opts.files, arg)
+	}
+	return opts, nil
+}
+
+// checkFiles rejects missing files, directories and unsupported extensions up
+// front: MyGo's command line scan only opens existing regular files of a
+// registered document type.
+func checkFiles(files []string) error {
+	for _, path := range files {
+		info, err := os.Stat(path)
+		if err != nil {
 			return err
 		}
-	}
-	if keeper != nil {
-		keeper.Discard()
+		if info.IsDir() {
+			return fmt.Errorf("%s is a directory", path)
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".md", ".markdown":
+		default:
+			return fmt.Errorf("%s: unsupported file type (want .md or .markdown)", path)
+		}
 	}
 	return nil
 }
 
-// startRecovery restores the copy of unsaved edits a previous run left, when
-// the file is still the one it was made from, and starts writing a new copy
-// while the buffer is dirty. It returns nil when there is nothing to recover.
-// The keeper's error callback runs on the keeper goroutine, so it reaches the
-// status line through win.Update.
-func startRecovery(app *shell.App, doc *document.Document, win *mygo.Window) *recovery.Keeper {
-	path := doc.Path()
-	if path == "" {
-		return nil
-	}
-	dir, err := mygo.App.Path(mygo.PathUserData)
+func main() {
+	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
-		app.SetStatus("Recovery unavailable: " + err.Error())
-		return nil
+		fmt.Fprintf(os.Stderr, "paper: %v\n", err)
+		fmt.Fprintln(os.Stderr, "Try 'paper --help' for usage.")
+		os.Exit(2)
 	}
-	store, err := recovery.New(filepath.Join(dir, "recovery"))
-	if err != nil {
-		app.SetStatus("Recovery unavailable: " + err.Error())
-		return nil
+	switch opts.action {
+	case cliHelp:
+		fmt.Println(usageText)
+		return
+	case cliVersion:
+		fmt.Printf("paper %s\n", version)
+		return
 	}
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
+	if err := checkFiles(opts.files); err != nil {
+		fmt.Fprintf(os.Stderr, "paper: %v\n", err)
+		os.Exit(1)
 	}
-	key := recovery.Key(path)
-	if recovery.Restore(store, key, doc.Buffer(), path) {
-		app.SetStatus("Restored unsaved changes")
-	}
-	k := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	k.OnError(func(err error) {
-		win.Update(func() { app.SetStatus("Recovery failed: " + err.Error()) })
+	// MyGo opens the documents named in os.Args itself; pass only the
+	// positional files so flags can never look like document paths.
+	os.Args = append([]string{os.Args[0]}, opts.files...)
+	mygo.App.SetName("Paper")
+	mygo.App.SetVersion(version)
+	mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
+		Types: []mygo.DocumentType{
+			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
+		},
+		New:   func() editor.Snapshot { return editor.NewBuffer("").Snapshot() },
+		Read:  readSnapshot,
+		Write: writeSnapshot,
+		// Undoing back to what the file holds makes the document unedited.
+		Equal: snapshotsEqual,
+		// Auto-save in place after a pause; close/quit asks when it can't.
+		Autosave:      mygo.AutosaveInPlace,
+		AutosaveDelay: 2 * time.Second,
+		AskOnQuit:     true,
+		Window:        newDocumentWindow,
 	})
-	k.Start()
-	app.SetOnSaved(k.Discard)
-	return k
-}
-
-func open(args []string) (*document.Document, error) {
-	switch len(args) {
-	case 0:
-		return document.New("", ""), nil
-	case 1:
-		return document.Open(args[0])
-	default:
-		return nil, fmt.Errorf("usage: paper [file.md]")
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
 	}
 }
 
-func title(doc *document.Document) string {
-	if path := doc.Path(); path != "" {
-		return path
+// readSnapshot saves the exact bytes of the file: per-line endings and all
+// characters stay in the editor buffer's immutable snapshot.
+func readSnapshot(r io.Reader) (editor.Snapshot, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return editor.Snapshot{}, err
 	}
-	return "Untitled — Paper"
+	return editor.NewBuffer(string(data)).Snapshot(), nil
+}
+
+// writeSnapshot writes the snapshot's exact bytes, each line with its own
+// ending.
+func writeSnapshot(w io.Writer, snap editor.Snapshot) error {
+	_, err := snap.WriteTo(w)
+	return err
+}
+
+// snapshotsEqual compares the source text byte for byte and each line's
+// ending. Snapshot.String keeps only LF, so endings are compared separately.
+func snapshotsEqual(a, b editor.Snapshot) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	if !snapshotContentEqual(a, b) {
+		return false
+	}
+	lines := a.LineCount()
+	if b.LineCount() != lines {
+		return false
+	}
+	for i := 0; i < lines; i++ {
+		if a.LineEndingAt(i) != b.LineEndingAt(i) {
+			return false
+		}
+	}
+	return true
+}
+
+// snapshotContentEqual compares the normalized text chunk by chunk without
+// copying either snapshot into one string.
+func snapshotContentEqual(a, b editor.Snapshot) bool {
+	same, off := true, 0
+	a.Chunks(0, a.Len(), func(sa string) bool {
+		pos := 0
+		b.Chunks(off, off+len(sa), func(sb string) bool {
+			if len(sb) > len(sa)-pos || sa[pos:pos+len(sb)] != sb {
+				same = false
+				return false
+			}
+			pos += len(sb)
+			return true
+		})
+		if same && pos != len(sa) {
+			same = false
+		}
+		off += len(sa)
+		return same
+	})
+	return same && off == a.Len()
+}
+
+// documentHost adapts MyGo's Document to the shell's FileHost interface.
+type documentHost struct {
+	doc *mygo.Document[editor.Snapshot]
+}
+
+func (h *documentHost) SetSnapshot(snap editor.Snapshot) { h.doc.Set(snap) }
+
+func (h *documentHost) Save() error {
+	if err := h.doc.Save(); err != nil {
+		if errors.Is(err, mygo.ErrCanceled) {
+			return shell.ErrSaveCanceled
+		}
+		return err
+	}
+	return nil
+}
+
+func (h *documentHost) State() shell.FileState { return fileStateOf(h.doc.State()) }
+
+func fileStateOf(s mygo.DocumentState) shell.FileState {
+	return shell.FileState{
+		Name:     s.Name,
+		Path:     s.Path,
+		Edited:   s.Edited,
+		ReadOnly: s.ReadOnly,
+		Conflict: s.Conflict,
+		Deleted:  s.Deleted,
+	}
+}
+
+// newDocumentWindow builds the shell app for a MyGo document. MyGo sets the
+// window title, represented file and edited state; the shell binds its
+// status bar and source buffer to the document's content and state.
+func newDocumentWindow(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
+	state := doc.State()
+	d := document.NewFromSnapshot(state.Path, doc.Content())
+	app := shell.New(d)
+	app.Bind(&documentHost{doc: doc})
+	var win *mygo.Window
+	win = mygo.NewWindow(mygo.WindowOptions{
+		Width:    900,
+		Height:   700,
+		StateKey: "main",
+		Content:  ui.View(app.Mount),
+	})
+	doc.OnStateChange(func(s mygo.DocumentState) {
+		win.Update(func() { app.UpdateFileState(fileStateOf(s)) })
+	})
+	doc.OnReload(func() {
+		snap := doc.Content()
+		win.Update(func() { app.Reload(snap) })
+	})
+	return win
 }

@@ -7,6 +7,7 @@
 package shell
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"runtime"
@@ -79,6 +80,15 @@ type App struct {
 	st     *editor.State
 	mode   projection.Mode
 	status *ui.Signal[string]
+
+	// host is the file lifecycle in bound mode (MyGo Document in production,
+	// a fake in tests); nil keeps the standalone document save path. hostState
+	// is the bound file status shown by the status bar. pushedVersion avoids
+	// pushing an unchanged snapshot back to the host.
+	host          FileHost
+	hostState     *ui.Signal[FileState]
+	pushed        bool
+	pushedVersion uint64
 
 	// revision changes when the file's saved state does, so the filename's
 	// unsaved mark follows a save: Buffer.MarkSaved does not change the
@@ -228,6 +238,7 @@ func New(doc *document.Document) *App {
 		},
 		mode:               projection.RevealSpan,
 		status:             ui.NewSignal(""),
+		hostState:          ui.NewSignal(FileState{}),
 		revision:           ui.NewSignal[uint64](0),
 		hint:               ui.NewSignal(""),
 		hoverLink:          ui.NewSignal[markdown.Range](markdown.Range{}),
@@ -312,7 +323,12 @@ func (a *App) Mount() {
 	// on macOS and Ctrl elsewhere; the platform-specific entries branch where
 	// Typora itself uses different chords.
 	mac := runtime.GOOS == "darwin"
-	ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
+	if a.host == nil {
+		// A bound window saves through MyGo's File > Save role, whose
+		// Cmd/Ctrl+S accelerator is the one save shortcut; registering this
+		// too could save twice. Standalone (unit test) apps have no menu.
+		ui.Shortcut(ui.Cmd, ui.KeyS, a.Save)
+	}
 	// Format: strong, emphasis, underline, code, strike, hyperlink, image,
 	// clear format.
 	ui.Shortcut(ui.Cmd, ui.KeyB, a.ToggleBold)
@@ -383,6 +399,13 @@ func (a *App) Mount() {
 	// editor's own bindings use Cmd+Alt+F on macOS and Ctrl+H elsewhere,
 	// so this adds the one shortcut the app promises where it is missing.
 	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyF, func() { a.st.Run(editor.FindReplace) })
+	ui.Effect(func() {
+		a.st.Version()
+		ui.Untrack(func() struct{} {
+			a.pushSnapshot()
+			return struct{}{}
+		})
+	})
 	ui.Effect(func() {
 		a.cellEpoch.Get()
 		st := a.cellState
@@ -622,6 +645,17 @@ func outlineIndent(level int) float32 {
 func (a *App) statusBar() {
 	ui.Row().Style(statusRow).Children(func() {
 		ui.Text(func() string {
+			if a.host != nil {
+				st := a.hostState.Get()
+				name := st.Name
+				if name == "" {
+					name = "Untitled"
+				}
+				if st.Edited {
+					name += " •"
+				}
+				return name
+			}
 			a.st.Version()
 			a.revision.Get()
 			name := a.doc.Path()
@@ -641,6 +675,11 @@ func (a *App) statusBar() {
 		ui.Text(func() string {
 			if h := a.hint.Get(); h != "" {
 				return h
+			}
+			if a.host != nil {
+				if msg := fileStateNotice(a.hostState.Get()); msg != "" {
+					return msg
+				}
 			}
 			return a.status.Get()
 		}).Style(small)
@@ -733,6 +772,7 @@ func (a *App) ensureParsed() *markdown.Doc {
 }
 
 func (a *App) Apply() {
+	a.pushSnapshot()
 	// A table that is reinstalled or reindexed also invalidates the cell the
 	// pointer was last over: a context menu must not act on a stale table.
 	a.hoverCellSet = false
@@ -1417,11 +1457,30 @@ func (a *App) PastePlain() {
 	}
 }
 
-// Save writes the document back, unless the file changed on disk under it.
+// Save writes the document back: through the bound host when there is one
+// (MyGo's Document handles untitled Save As, read-only and conflict prompts),
+// otherwise directly through the standalone document and its CanSave guard.
 func (a *App) Save() {
 	// The cell field commits through a UI effect; a save must see the text
 	// the user last typed even if that effect has not run yet.
 	a.flushCell()
+	if a.host != nil {
+		a.pushSnapshot()
+		if err := a.host.Save(); err != nil {
+			if errors.Is(err, ErrSaveCanceled) {
+				a.status.Set("Not saved")
+				return
+			}
+			a.status.Set("Save failed: " + err.Error())
+			return
+		}
+		a.UpdateFileState(a.host.State())
+		a.status.Set("Saved")
+		if a.onSaved != nil {
+			a.onSaved()
+		}
+		return
+	}
 	if err := a.doc.CanSave(); err != nil {
 		a.status.Set("Not saved: " + err.Error())
 		return
