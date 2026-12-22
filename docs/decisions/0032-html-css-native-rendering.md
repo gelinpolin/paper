@@ -70,3 +70,42 @@ for width, height, margins, padding, borders, radius, alignment and gaps.
   `internal/projection/html_inline_test.go`, `internal/shell/htmlcss_test.go` (native blocks,
   reveal, style element, Markdown mix, source integrity/Undo/Redo, flex/script safety) and
   `internal/shell/html_inline_test.go`.
+
+## Amendment (2026-12-22): selectors, !important, font-family, inline root border
+
+Status: accepted on `feat/htmlcss-more`; no change to the source-first invariant.
+
+- **Selectors.** `internal/htmlcss` now matches attribute selectors
+  `[attr]`, `[attr=value]` (quoted or unquoted) and `~=`, `|=`, `^=`, `$=`, `*=`
+  with an optional `i` case-insensitive flag; adjacent (`+`) and general
+  sibling (`~`) combinators; structural pseudo-classes `:first-child`,
+  `:last-child`, `:only-child`, `:nth-child(an+b)` (odd/even/integers/basic
+  `an+b`) and `:not(simple-selector)`. Attribute selectors and pseudo-classes
+  count as class specificity; `:not()` contributes its argument's specificity.
+  Unsupported pseudo-classes/pseudo-elements, malformed selectors and at-rules
+  still parse to nothing without invalidating other rules.
+- **`!important`.** Stylesheet and inline-style declarations keep the flag and
+  cascade in author order: normal stylesheet rules (specificity/order), normal
+  inline declarations, important stylesheet rules (specificity/order), then
+  important inline declarations. This matches CSS precedence, including a
+  stylesheet `!important` overriding a normal inline style and inline
+  `!important` overriding a stylesheet `!important`.
+- **Inline and block mapping.** `font-family` is parsed (first family, bounded
+  quoting/name validation; CSS-wide keywords and unsafe values rejected),
+  inherited, and mapped through the verified MyGo `style.Font` attribute on
+  native RichText spans. A styled inline HTML root element's `border` (solid or
+  dashed) and `border-radius` are drawn natively on the replacement wrapper,
+  with its horizontal border width reserved in the measured replacement width;
+  existing inline background/padding/margin/radius span mapping and block
+  background/width/height/spacing/border/radius/flex mapping are unchanged.
+- **Remaining limits.** Still out of scope: pseudo-elements/state pseudo-classes
+  such as `:hover`, media queries, external CSS, a full CSS grid/flex engine,
+  wrapping inline styled objects, and inline width/height/flex or nested inline
+  borders (MyGo `ui.Span` has no box/border/width/height/flex properties and a
+  replacement occupies one editor row, so those remain deferred rather than
+  altering inline object geometry). `font-family` maps only the first family
+  and relies on MyGo's native family resolution; unknown families fall back to
+  the theme font. Tests: `internal/htmlcss/selectors_more_test.go`,
+  `internal/projection/htmlcss_more_test.go`,
+  `internal/shell/htmlcss_more_internal_test.go`,
+  `internal/shell/htmlcss_more_test.go`.

@@ -174,6 +174,7 @@ type Style struct {
 	JustifyContent  Justify
 	AlignItems      AlignItems
 	Gap             Length
+	FontFamily      string
 
 	set uint64
 }
@@ -207,6 +208,7 @@ const (
 	propJustifyContent
 	propAlignItems
 	propGap
+	propFontFamily
 	propCount
 )
 
@@ -231,6 +233,7 @@ func (s Style) HasBorder() bool {
 }
 func (s Style) HasBorderRadius() bool { return s.has(propBorderRadius) }
 func (s Style) HasGap() bool          { return s.has(propGap) }
+func (s Style) HasFontFamily() bool   { return s.has(propFontFamily) }
 func (s Style) HasPadding() bool {
 	return s.has(propPaddingTop) || s.has(propPaddingRight) ||
 		s.has(propPaddingBottom) || s.has(propPaddingLeft)
@@ -265,6 +268,10 @@ func (s *Style) inherit(parent Style) {
 	if parent.has(propTextAlign) {
 		s.TextAlign = parent.TextAlign
 		s.mark(propTextAlign)
+	}
+	if parent.has(propFontFamily) && parent.FontFamily != "" {
+		s.FontFamily = parent.FontFamily
+		s.mark(propFontFamily)
 	}
 }
 

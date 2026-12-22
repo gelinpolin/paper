@@ -275,6 +275,9 @@ func spanTextAttrs(st htmlcss.Style, box, base []s.Attr) s.Attr {
 			s.Underline(st.TextDecoration&htmlcss.DecorationUnderline != 0),
 			s.Strikethrough(st.TextDecoration&htmlcss.DecorationLineThrough != 0))
 	}
+	if st.HasFontFamily() && st.FontFamily != "" {
+		attrs = append(attrs, s.Font(st.FontFamily))
+	}
 	return s.Of(attrs...)
 }
 
@@ -773,6 +776,19 @@ func htmlInlineBase(hi projection.HTMLInline) (attrs []s.Attr, fontSize float32)
 	return attrs, fontSize
 }
 
+// htmlInlineRoot returns the descriptor's top-level inline element.
+func htmlInlineRoot(root *htmlcss.Node) *htmlcss.Node {
+	if root == nil {
+		return nil
+	}
+	for _, c := range root.Children {
+		if c != nil && !c.IsText() {
+			return c
+		}
+	}
+	return nil
+}
+
 func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement {
 	widthBase := a.htmlContentWidth()
 	baseAttrs, baseSize := htmlInlineBase(hi)
@@ -781,11 +797,28 @@ func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement
 		collectSpans(c, widthBase, nil, baseAttrs, false, &spans)
 	}
 	spans = normalizeSpans(spans)
+	// ui.Span supports text, background, padding, margin and radius, not
+	// borders. The root inline element's border can still be drawn natively on
+	// the replacement's wrapper; reserve its horizontal width so the inline
+	// object's measured width stays exact. Nested inline borders, width,
+	// height and flex remain deferred (ADR 0032 amendment).
+	root := htmlInlineRoot(hi.Root)
+	var rootAttrs []s.Attr
+	var borderExtra float32
+	if root != nil && root.Style.HasBorder() &&
+		root.Style.Border.Style != htmlcss.BorderNone &&
+		root.Style.Border.Style != htmlcss.BorderUnset {
+		if bw, ok := htmlcss.ResolvePx(root.Style.Border.Width, widthBase); ok && bw > 0 {
+			rootAttrs = append(rootAttrs, cssBorder(root.Style, widthBase)...)
+			rootAttrs = append(rootAttrs, cssRadius(root.Style, widthBase)...)
+			borderExtra = 2 * bw
+		}
+	}
 	family := ""
 	if a.ctx != nil {
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
 	}
-	width := htmlInlineWidth(hi.Root, family, widthBase, baseSize)
+	width := htmlInlineWidth(hi.Root, family, widthBase, baseSize) + borderExtra
 	if width <= 0 {
 		width = 8
 	}
@@ -793,10 +826,12 @@ func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement
 	if hi.Tag != "" {
 		label = "HTML inline " + hi.Tag
 	}
+	wrapperAttrs := []s.Attr{s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start)}
+	wrapperAttrs = append(wrapperAttrs, rootAttrs...)
 	return editor.Replacement{
 		Start: hi.Start, End: hi.End, Width: width, Label: label,
 		Content: func(e ui.Element, _ editor.Replacement) {
-			e.Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start))).Children(func() {
+			e.Style(s.Of(wrapperAttrs...)).Children(func() {
 				ui.RichText(func() { ui.Spans(spans) })
 			})
 		},

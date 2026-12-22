@@ -43,10 +43,16 @@ func compute(root *Node, rules []Rule, rootFontSize float32, blockDefaults bool)
 	}
 }
 
-type matchedRule struct {
-	rule *Rule
-	spec specificity
-	idx  int
+// declCandidate orders one declaration in the cascade: !important beats
+// normal, inline beats stylesheet at the same importance, then specificity
+// and source order. This matches author-origin CSS: a stylesheet !important
+// beats a normal inline style, and an inline !important beats both.
+type declCandidate struct {
+	decl      Decl
+	important bool
+	inline    bool
+	spec      specificity
+	order     int
 }
 
 func computeNode(n *Node, parent Style, rules []Rule, rootFontSize float32, blockDefaults bool) {
@@ -64,30 +70,45 @@ func computeNode(n *Node, parent Style, rules []Rule, rootFontSize float32, bloc
 
 	applyDefaults(&st, n.Tag, &rawFontSize, &haveFontSize)
 
-	var matched []matchedRule
+	var cands []declCandidate
+	order := 0
 	for i := range rules {
-		if rules[i].Selector.matches(n) {
-			matched = append(matched, matchedRule{rule: &rules[i], spec: rules[i].Selector.spec, idx: i})
+		if !rules[i].Selector.matches(n) {
+			continue
 		}
-	}
-	sort.SliceStable(matched, func(i, j int) bool {
-		if matched[i].spec.less(matched[j].spec) {
-			return true
-		}
-		if matched[j].spec.less(matched[i].spec) {
-			return false
-		}
-		return matched[i].idx < matched[j].idx
-	})
-	for _, m := range matched {
-		for _, d := range m.rule.Decls {
-			applyDecl(&st, d, &rawFontSize, &haveFontSize)
+		for _, d := range rules[i].Decls {
+			cands = append(cands, declCandidate{
+				decl: d, important: d.important, spec: rules[i].Selector.spec, order: order,
+			})
+			order++
 		}
 	}
 	if inline := n.Attr("style"); inline != "" {
 		for _, d := range parseDeclarations(inline) {
-			applyDecl(&st, d, &rawFontSize, &haveFontSize)
+			cands = append(cands, declCandidate{
+				decl: d, important: d.important, inline: true, order: order,
+			})
+			order++
 		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		a, b := cands[i], cands[j]
+		if a.important != b.important {
+			return !a.important
+		}
+		if a.inline != b.inline {
+			return !a.inline
+		}
+		if a.spec.less(b.spec) {
+			return true
+		}
+		if b.spec.less(a.spec) {
+			return false
+		}
+		return a.order < b.order
+	})
+	for _, c := range cands {
+		applyDecl(&st, c.decl, &rawFontSize, &haveFontSize)
 	}
 	parentFS := rootFontSize
 	if parent.has(propFontSize) && parent.FontSize.IsSet() {
@@ -178,6 +199,9 @@ func applyDecl(s *Style, d Decl, rawFontSize *Length, haveFontSize *bool) {
 	case propGap:
 		s.Gap = d.length
 		s.mark(propGap)
+	case propFontFamily:
+		s.FontFamily = d.fontFamily
+		s.mark(propFontFamily)
 	}
 }
 

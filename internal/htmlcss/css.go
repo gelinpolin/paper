@@ -25,6 +25,8 @@ type Decl struct {
 	flexDirection FlexDirection
 	justify       Justify
 	alignItems    AlignItems
+	fontFamily    string
+	important     bool
 }
 
 // ParseStylesheet parses the supported CSS subset. Malformed rules, unknown
@@ -85,23 +87,30 @@ func parseDeclarations(text string) []Decl {
 		}
 		name := strings.ToLower(strings.TrimSpace(part[:colon]))
 		value := strings.TrimSpace(part[colon+1:])
-		value = stripImportant(value)
+		value, important := splitImportant(value)
 		if name == "" || value == "" || unsafeValue(value) {
 			continue
 		}
 		if d, ok := parseDeclaration(name, value); ok {
+			d.important = important
 			decls = append(decls, d)
 		}
 	}
 	return decls
 }
 
-func stripImportant(v string) string {
-	l := strings.ToLower(v)
-	if strings.HasSuffix(l, "!important") {
-		return strings.TrimSpace(v[:len(v)-len("!important")])
+// splitImportant removes a trailing !important flag, allowing whitespace
+// between ! and important as CSS does. Anything else stays as the value.
+func splitImportant(v string) (string, bool) {
+	s := strings.TrimSpace(v)
+	i := strings.LastIndexByte(s, '!')
+	if i < 0 {
+		return v, false
 	}
-	return v
+	if !strings.EqualFold(strings.TrimSpace(s[i+1:]), "important") {
+		return v, false
+	}
+	return strings.TrimSpace(s[:i]), true
 }
 
 func parseDeclaration(name, value string) (Decl, bool) {
@@ -259,8 +268,60 @@ func parseDeclaration(name, value string) (Decl, bool) {
 			return Decl{}, false
 		}
 		return Decl{prop: propGap, length: l}, true
+	case "font-family":
+		family, ok := parseFontFamily(value)
+		if !ok {
+			return Decl{}, false
+		}
+		return Decl{prop: propFontFamily, fontFamily: family}, true
 	}
 	return Decl{}, false
+}
+
+// parseFontFamily takes the first family from a CSS font-family list. The
+// name is bounded to simple family names and quoted names without escapes.
+func parseFontFamily(v string) (string, bool) {
+	parts := splitTopLevel(v, ',')
+	if len(parts) == 0 {
+		return "", false
+	}
+	first := strings.TrimSpace(parts[0])
+	if first == "" {
+		return "", false
+	}
+	if first[0] == '"' || first[0] == '\'' {
+		q := first[0]
+		if len(first) < 2 || first[len(first)-1] != q {
+			return "", false
+		}
+		inner := first[1 : len(first)-1]
+		if inner == "" || strings.ContainsRune(inner, rune(q)) || strings.ContainsAny(inner, "\\\r\n") {
+			return "", false
+		}
+		first = inner
+	} else if strings.ContainsAny(first, "\"'()\\;{}") {
+		return "", false
+	}
+	if first == "" || len(first) > 128 {
+		return "", false
+	}
+	switch strings.ToLower(first) {
+	case "inherit", "initial", "unset", "revert", "revert-layer":
+		return "", false
+	}
+	for _, r := range first {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+		if r >= 0x80 {
+			continue
+		}
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == ' ' || r == '-' || r == '_' {
+			continue
+		}
+		return "", false
+	}
+	return first, true
 }
 
 func parseFontSize(v string) (Length, bool) {
@@ -397,192 +458,6 @@ func parseBorder(v string) (Border, bool) {
 		b.Width = Px(1)
 	}
 	return b, true
-}
-
-// Selector is a parsed supported selector: a chain of compound selectors with
-// descendant or child combinators.
-type Selector struct {
-	parts []compound
-	combs []combinator
-	spec  specificity
-}
-
-type combinator uint8
-
-const (
-	combDescendant combinator = iota + 1
-	combChild
-)
-
-type compound struct {
-	tag     string
-	id      string
-	classes []string
-}
-
-type specificity struct {
-	ids, classes, tags int
-}
-
-func (a specificity) less(b specificity) bool {
-	if a.ids != b.ids {
-		return a.ids < b.ids
-	}
-	if a.classes != b.classes {
-		return a.classes < b.classes
-	}
-	return a.tags < b.tags
-}
-
-func parseSelector(s string) (Selector, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.ContainsAny(s, ":[]+~*()\"'\\") {
-		return Selector{}, false
-	}
-	// Normalize child combinators so they tokenize like whitespace-separated
-	// parts.
-	s = strings.ReplaceAll(s, ">", " > ")
-	fields := strings.Fields(s)
-	var sel Selector
-	pendingChild := false
-	for _, f := range fields {
-		if f == ">" {
-			if len(sel.parts) == 0 || pendingChild {
-				return Selector{}, false
-			}
-			pendingChild = true
-			continue
-		}
-		c, ok := parseCompound(f)
-		if !ok {
-			return Selector{}, false
-		}
-		if len(sel.parts) > 0 {
-			if pendingChild {
-				sel.combs = append(sel.combs, combChild)
-			} else {
-				sel.combs = append(sel.combs, combDescendant)
-			}
-		}
-		pendingChild = false
-		sel.parts = append(sel.parts, c)
-		if c.id != "" {
-			sel.spec.ids++
-		}
-		sel.spec.classes += len(c.classes)
-		if c.tag != "" {
-			sel.spec.tags++
-		}
-	}
-	if len(sel.parts) == 0 || pendingChild {
-		return Selector{}, false
-	}
-	return sel, true
-}
-
-func parseCompound(s string) (compound, bool) {
-	var c compound
-	i := 0
-	// Optional tag at the start.
-	if i < len(s) && isNameStart(s[i]) {
-		j := i
-		for j < len(s) && isTagByte(s[j]) {
-			j++
-		}
-		c.tag = strings.ToLower(s[i:j])
-		i = j
-	}
-	for i < len(s) {
-		switch s[i] {
-		case '.', '#':
-			kind := s[i]
-			i++
-			j := i
-			for j < len(s) && isNameByte(s[j]) {
-				j++
-			}
-			if j == i {
-				return compound{}, false
-			}
-			name := s[i:j]
-			if kind == '.' {
-				c.classes = append(c.classes, name)
-			} else {
-				if c.id != "" {
-					return compound{}, false
-				}
-				c.id = name
-			}
-			i = j
-		default:
-			return compound{}, false
-		}
-	}
-	if c.tag == "" && c.id == "" && len(c.classes) == 0 {
-		return compound{}, false
-	}
-	return c, true
-}
-
-func isNameStart(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
-}
-
-func isNameByte(c byte) bool {
-	return isNameStart(c) || c >= '0' && c <= '9' || c == '-'
-}
-
-func isTagByte(c byte) bool {
-	return isNameByte(c)
-}
-
-func (c compound) matches(n *Node) bool {
-	if n == nil || n.IsText() {
-		return false
-	}
-	if c.tag != "" && !strings.EqualFold(c.tag, n.Tag) {
-		return false
-	}
-	if c.id != "" && c.id != n.ID {
-		return false
-	}
-	for _, want := range c.classes {
-		if !n.HasClass(want) {
-			return false
-		}
-	}
-	return true
-}
-
-// matches reports whether n matches the selector.
-func (s Selector) matches(n *Node) bool {
-	if len(s.parts) == 0 || n == nil || n.IsText() {
-		return false
-	}
-	return matchSelectorAt(s.parts, s.combs, len(s.parts)-1, n)
-}
-
-func matchSelectorAt(parts []compound, combs []combinator, idx int, n *Node) bool {
-	if !parts[idx].matches(n) {
-		return false
-	}
-	if idx == 0 {
-		return true
-	}
-	comb := combs[idx-1]
-	if comb == combChild {
-		p := n.Parent
-		if p == nil || p.Tag == "#root" {
-			return false
-		}
-		return matchSelectorAt(parts, combs, idx-1, p)
-	}
-	for p := n.Parent; p != nil && p.Tag != "#root"; p = p.Parent {
-		if matchSelectorAt(parts, combs, idx-1, p) {
-			return true
-		}
-	}
-	return false
 }
 
 func stripComments(css string) string {
