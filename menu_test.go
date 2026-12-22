@@ -2,6 +2,7 @@ package main
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -77,6 +78,58 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 	}
 }
 
+func TestAppMenuTemplateExportItemAndClickDispatch(t *testing.T) {
+	var calls int
+	var gotWin *mygo.Window
+	items := appMenuTemplate(menuActions{exportHTML: func(win *mygo.Window) {
+		calls++
+		gotWin = win
+	}})
+	var file *mygo.MenuItem
+	for _, it := range items {
+		if it.Role == mygo.RoleFileMenu {
+			file = it
+			break
+		}
+	}
+	if file == nil {
+		t.Fatal("RoleFileMenu missing from template")
+	}
+	export := viewItem(t, file.Submenu, exportMenuItemID)
+	if export.Label != exportMenuItemLabel {
+		t.Errorf("label = %q, want %q", export.Label, exportMenuItemLabel)
+	}
+	if export.Role != "" {
+		t.Errorf("role = %q, want none", export.Role)
+	}
+	if export.Accelerator != "" {
+		t.Errorf("accelerator = %q, want none (CmdOrCtrl+Shift+E toggles the file tree)", export.Accelerator)
+	}
+	if export.Accelerator == accelToggleFileTree {
+		t.Fatalf("export accelerator collides with %s", accelToggleFileTree)
+	}
+	if export.Click == nil {
+		t.Fatal("export item has no Click handler")
+	}
+	window := &mygo.Window{}
+	export.Click(export, window)
+	if calls != 1 || gotWin != window {
+		t.Fatalf("click dispatched calls=%d win=%v, want 1 call with the given window", calls, gotWin)
+	}
+
+	// A nil action keeps a safe Click handler.
+	empty := appMenuTemplate(menuActions{})
+	var emptyFile *mygo.MenuItem
+	for _, it := range empty {
+		if it.Role == mygo.RoleFileMenu {
+			emptyFile = it
+			break
+		}
+	}
+	clickItem := viewItem(t, emptyFile.Submenu, exportMenuItemID)
+	clickItem.Click(clickItem, window)
+}
+
 func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 	// NewDocuments is what makes MyGo expand RoleFileMenu with the document
 	// roles; production calls it before installAppMenu for the same reason.
@@ -116,6 +169,69 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 		if !fileRoles[role] {
 			t.Errorf("File menu missing role %q", role)
 		}
+	}
+
+	var exportItem *mygo.MenuItem
+	for _, it := range file.Submenu {
+		if it.ID == exportMenuItemID {
+			exportItem = it
+		}
+	}
+	if exportItem == nil {
+		t.Error("expanded File menu missing Export to HTML item")
+	} else {
+		if exportItem.Label != exportMenuItemLabel {
+			t.Errorf("export label = %q, want %q", exportItem.Label, exportMenuItemLabel)
+		}
+		if exportItem.Accelerator != "" {
+			t.Errorf("export accelerator = %q, want none", exportItem.Accelerator)
+		}
+		if exportItem.Click == nil {
+			t.Error("export item has no Click handler")
+		}
+	}
+
+	// The Export item is added without reordering or dropping RoleFileMenu's
+	// expanded document roles.
+	base := fileMenuBaseItems()
+	baseRoles := make([]mygo.MenuRole, 0, len(base))
+	for _, it := range base {
+		if it.Role != "" {
+			baseRoles = append(baseRoles, it.Role)
+		}
+	}
+	template := appMenuTemplate(makeMenuActions())
+	var templateFile *mygo.MenuItem
+	for _, it := range template {
+		if it.Role == mygo.RoleFileMenu {
+			templateFile = it
+			break
+		}
+	}
+	if templateFile == nil {
+		t.Fatal("template missing RoleFileMenu")
+	}
+	gotRoles := make([]mygo.MenuRole, 0, len(baseRoles))
+	exportAt, revertAt := -1, -1
+	for i, it := range templateFile.Submenu {
+		if it.Role != "" {
+			gotRoles = append(gotRoles, it.Role)
+			if it.Role == mygo.RoleRevert {
+				revertAt = i
+			}
+		}
+		if it.ID == exportMenuItemID {
+			exportAt = i
+		}
+	}
+	if exportAt < 0 {
+		t.Fatal("template File menu missing Export item")
+	}
+	if !slices.Equal(gotRoles, baseRoles) {
+		t.Errorf("File role order changed: got %v, want %v", gotRoles, baseRoles)
+	}
+	if revertAt >= 0 && exportAt <= revertAt {
+		t.Errorf("Export item at %d, want after Revert at %d", exportAt, revertAt)
 	}
 
 	edit := findTop(mygo.RoleEditMenu)
