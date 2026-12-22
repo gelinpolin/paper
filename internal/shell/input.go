@@ -126,6 +126,9 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			if a.tableSelectionValid() {
 				return a.pasteTableSelection()
 			}
+			if a.cell == nil && a.pasteClipboardImage() {
+				return true
+			}
 		}
 		return false
 	case editor.InputScroll:
@@ -170,6 +173,9 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 		return a.clickLink(ev)
 	case editor.InputKeyDown:
+		if a.cell == nil && ev.Mods == ui.Cmd && ev.Key == ui.KeyV && a.pasteClipboardImage() {
+			return true
+		}
 		switch ev.Key {
 		case ui.KeyC:
 			switch ev.Mods {

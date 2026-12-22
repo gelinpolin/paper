@@ -25,6 +25,10 @@ import (
 // -ldflags "-X main.version=...".
 var version = "dev"
 
+// documents is the MyGo document controller, captured so file drops can open
+// Markdown documents through the shared instance.
+var documents *mygo.Documents[editor.Snapshot]
+
 const usageText = `Paper — native Markdown editor
 
 Usage:
@@ -119,7 +123,7 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, opts.files...)
 	mygo.App.SetName("Paper")
 	mygo.App.SetVersion(version)
-	mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
+	documents = mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
 		Types: []mygo.DocumentType{
 			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
 		},
@@ -251,6 +255,10 @@ func newDocumentWindow(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
 	doc.OnReload(func() {
 		snap := doc.Content()
 		win.Update(func() { app.Reload(snap) })
+	})
+	app.BindMedia(&dialogMediaHost{win: win})
+	win.OnFileDrop(func(e *mygo.FileDropEvent) {
+		handleFileDrop(win, app, documents, e.Paths)
 	})
 	return win
 }

@@ -89,6 +89,9 @@ type App struct {
 	hostState     *ui.Signal[FileState]
 	pushed        bool
 	pushedVersion uint64
+	// media chooses image files natively when bound; nil keeps the inline
+	// image placeholder shortcut behavior.
+	media MediaHost
 
 	// revision changes when the file's saved state does, so the filename's
 	// unsaved mark follows a save: Buffer.MarkSaved does not change the
@@ -1296,8 +1299,15 @@ func (a *App) ToggleInlineCode() { a.applyInlineEdit(editing.ToggleCode) }
 // ToggleLink wraps or unwraps the current selection as a Markdown link.
 func (a *App) ToggleLink() { a.applyInlineEdit(editing.ToggleLink) }
 
-// InsertImage inserts a Markdown image at the selection.
-func (a *App) InsertImage() { a.applyInlineEdit(editing.InsertImage) }
+// InsertImage inserts a Markdown image at the selection: a native picker
+// when a media host is bound, otherwise the inline placeholder image.
+func (a *App) InsertImage() {
+	if a.media != nil {
+		a.insertImageWithPicker()
+		return
+	}
+	a.applyInlineEdit(editing.InsertImage)
+}
 
 // ClearInlineFormat removes inline markers overlapping the selection.
 func (a *App) ClearInlineFormat() { a.applyInlineEdit(editing.ClearInlineFormat) }
