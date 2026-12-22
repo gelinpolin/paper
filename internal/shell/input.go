@@ -24,6 +24,16 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 	if a.handleShortcutKey(ev) {
 		return true
 	}
+	// A live table selection owns grid navigation and cell-selection keys
+	// while no cell is being edited; a stale selection is dropped first and
+	// the event falls through to the normal document path.
+	if a.cell == nil && a.tableSel != nil &&
+		(ev.Kind == editor.InputKeyDown || ev.Kind == editor.InputCommand) {
+		a.dropStaleTableSelection()
+		if a.tableSelectionValid() && a.handleTableSelectionKey(ev) {
+			return true
+		}
+	}
 	// A pointer press in the editor means the keyboard left a table cell:
 	// leave the cell so the editor's own edit path applies. Do not leave on
 	// key events: modifier key-downs (Shift, Ctrl) and chords reach the
@@ -160,22 +170,6 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 		}
 		return a.clickLink(ev)
 	case editor.InputKeyDown:
-		a.dropStaleTableSelection()
-		if a.tableSelectionValid() {
-			switch {
-			case ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete):
-				a.clearTableSelection()
-				return true
-			case ev.Mods == 0 && ev.Key == ui.KeyEscape:
-				a.tableSel = nil
-				a.Apply()
-				return true
-			case ev.Mods == ui.Cmd && ev.Key == ui.KeyX:
-				return a.cutTableSelection()
-			case ev.Mods == ui.Cmd && ev.Key == ui.KeyV:
-				return a.pasteTableSelection()
-			}
-		}
 		switch ev.Key {
 		case ui.KeyC:
 			switch ev.Mods {
