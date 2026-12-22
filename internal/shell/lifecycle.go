@@ -68,6 +68,7 @@ func (a *App) UpdateFileState(st FileState) {
 		a.doc.MarkSaved()
 	}
 	a.hostState.Set(st)
+	a.syncCurrentFile(st.Path)
 	if pathChanged && a.mounted {
 		// Relative images and links resolve against the new path.
 		a.Apply()

@@ -119,7 +119,23 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, opts.files...)
 	mygo.App.SetName("Paper")
 	mygo.App.SetVersion(version)
-	mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
+
+	// Load persistent view preferences before MyGo's document controller
+	// starts, so the first window mounts with the saved workspace, sidebar
+	// and zoom. A bad file logs and falls back to defaults.
+	settingsPath := ""
+	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
+		log.Printf("paper: settings directory: %v", err)
+	} else {
+		settingsPath = filepath.Join(dir, "settings.json")
+	}
+	prefs, err := loadPreferences(settingsPath)
+	if err != nil {
+		log.Printf("paper: settings: %v (using defaults)", err)
+	}
+
+	var docs *mygo.Documents[editor.Snapshot]
+	docs = mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
 		Types: []mygo.DocumentType{
 			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
 		},
@@ -132,8 +148,13 @@ func main() {
 		Autosave:      mygo.AutosaveInPlace,
 		AutosaveDelay: 2 * time.Second,
 		AskOnQuit:     true,
-		Window:        newDocumentWindow,
+		Window: func(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
+			return newDocumentWindow(doc, docs, prefs)
+		},
 	})
+	// The application menu expands RoleFileMenu from MyGo's document
+	// controller, so install it after NewDocuments and before Run.
+	installAppMenu(makeMenuActions())
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
@@ -233,10 +254,13 @@ func fileStateOf(s mygo.DocumentState) shell.FileState {
 // newDocumentWindow builds the shell app for a MyGo document. MyGo sets the
 // window title, represented file and edited state; the shell binds its
 // status bar and source buffer to the document's content and state.
-func newDocumentWindow(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
+func newDocumentWindow(doc *mygo.Document[editor.Snapshot], docs *mygo.Documents[editor.Snapshot], prefs *preferencesStore) *mygo.Window {
 	state := doc.State()
 	d := document.NewFromSnapshot(state.Path, doc.Content())
 	app := shell.New(d)
+	if prefs != nil {
+		app.SetPreferences(shellPreferencesFromSettings(prefs.Snapshot()))
+	}
 	app.Bind(&documentHost{doc: doc})
 	var win *mygo.Window
 	win = mygo.NewWindow(mygo.WindowOptions{
@@ -245,6 +269,17 @@ func newDocumentWindow(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
 		StateKey: "main",
 		Content:  ui.View(app.Mount),
 	})
+	app.SetWorkspaceHost(&desktopWorkspaceHost{win: win, docs: docs})
+	registerWindowApp(win, app)
+	win.OnClosed(func() { unregisterWindowApp(win) })
+	if prefs != nil {
+		app.OnPreferencesChanged(func(p shell.Preferences) {
+			if err := prefs.ApplyShellPreferences(p); err != nil {
+				log.Printf("paper: settings: %v", err)
+			}
+			broadcastPreferences(win, app, shellPreferencesFromSettings(prefs.Snapshot()))
+		})
+	}
 	doc.OnStateChange(func(s mygo.DocumentState) {
 		win.Update(func() { app.UpdateFileState(fileStateOf(s)) })
 	})

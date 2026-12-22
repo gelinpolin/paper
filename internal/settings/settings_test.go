@@ -19,7 +19,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	in := Values{FontSize: 20.5, OutlineVisible: true, FileTreeVisible: true, Workspace: "/tmp/notes"}
+	in := Values{FontSize: 20.5, OutlineVisible: true, FileTreeVisible: true, Workspace: "/tmp/notes", Zoom: 1.25}
 	if err := Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -82,5 +82,65 @@ func TestValidFontSize(t *testing.T) {
 		if got := ValidFontSize(tc.size); got != tc.ok {
 			t.Errorf("ValidFontSize(%v) = %v, want %v", tc.size, got, tc.ok)
 		}
+	}
+}
+
+func TestLoadOldFileWithoutZoomUsesDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"fontSize":18,"outlineVisible":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if v.Zoom != DefaultZoom {
+		t.Fatalf("Zoom = %v, want %v", v.Zoom, DefaultZoom)
+	}
+	if v.FontSize != 18 || !v.OutlineVisible {
+		t.Fatalf("old fields lost: %+v", v)
+	}
+}
+
+func TestNormalizeZoomClamps(t *testing.T) {
+	cases := []struct {
+		in   float32
+		want float32
+	}{
+		{0, DefaultZoom},
+		{-2, DefaultZoom},
+		{0.1, 0.5},
+		{0.5, 0.5},
+		{1.75, 1.75},
+		{3, 3},
+		{99, 3},
+	}
+	for _, tc := range cases {
+		if got := Normalize(Values{Zoom: tc.in}).Zoom; got != tc.want {
+			t.Errorf("Normalize(Zoom=%v).Zoom = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestConcurrentSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	done := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		i := i
+		go func() {
+			done <- Save(path, Values{FontSize: float32(12 + i), Zoom: float32(1 + float32(i)/10)})
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		if err := <-done; err != nil {
+			t.Errorf("Save: %v", err)
+		}
+	}
+	v, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !ValidFontSize(v.FontSize) || v.Zoom < 0.5 || v.Zoom > 3 {
+		t.Fatalf("bad saved values: %+v", v)
 	}
 }
