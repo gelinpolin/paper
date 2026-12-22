@@ -50,6 +50,8 @@ WAYLAND_DISPLAY go test -count=1 ./...` all 11 packages ok (editing 0.030s, shel
 `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell`
 editing 1.116s, shell 12.158s, exit 0. No test failure occurred in that run.
 
+Latest recorded run (2026-12-22, `feat/docs-project` worktree on base `c182105`; docs verification run for the production-readiness batch): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `go vet ./...` and `go mod tidy -diff` (no diff) exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.090s, assets 0.010s, boundary 0.022s, document 0.009s, editing 0.062s, export 0.009s, htmlcss 0.009s, markdown 0.107s, markdowntest 0.014s, math 0.332s, mermaid 0.600s, projection 0.861s, recovery 0.586s, settings 0.009s, shell 3.358s, workspace 0.003s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (shell 20.371s), exit 0. These runs cover the new production-batch packages and headless paths; they do not replace the real-window manual matrix.
+
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
 Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
 container prefixes and CJK/emoji byte offsets, CRLF/CR normalized snapshots, malformed bytes,
@@ -243,6 +245,52 @@ request:
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
 ```
 
+## Production-readiness batch coverage (2026-12-22)
+
+The desktop-hardening batch adds root-package and pure-Go tests plus headless shell tests:
+
+- **Root package (`main_test.go`, `media_test.go`, `menu_test.go`, `preferences_test.go`)**:
+  snapshot round-trip/equality (LF/CRLF/CR/mixed/no final newline/CJK), `parseArgs` (help/version,
+  unknown flags, `--`, positional files), `fileStateOf`, `checkFiles` (missing/directory/wrong
+  extension), image open dialog options, drop path classification/dispatch/status aggregation,
+  menu template roles and View accelerators, MyGo document role expansion, preferences store
+  loading old/corrupt/missing files, persisting shell preferences, and applying preferences to a
+  headless shell App.
+- **`internal/settings`** (8 tests): missing/corrupt files, save/load round-trip, normalization
+  and clamping (font size and zoom), old files without zoom, concurrent saves.
+- **`internal/workspace`** (6 tests): hidden/non-Markdown filtering, directory-first sorting,
+  tree depth/children, name validation, create/rename/remove, unique paths, Markdown extension
+  check.
+- **`internal/assets`** (5 tests): PNG/JPEG/GIF validation and rejection (empty, wrong format,
+  oversized, dimension/pixel limits), unique `assets/` naming, in-place references inside the
+  document folder vs copying outside it, path containment rejection, escaped Markdown image
+  references.
+- **`internal/export`** (17 tests): standalone document/title, headings, inline formatting/links/
+  images/entities, nested lists/tasks/loose items, quotes/breaks/rules, code/math/Mermaid
+  fallback, Mermaid fence at EOF without newline, aligned tables, raw HTML escaped and script
+  never emitted, unsafe URLs omitted, CJK/emoji/CRLF, empty/malformed Markdown, escaped blocks
+  and comments, bare autolinks/linked images, safe inline HTML spans, indented code/EOF fences,
+  mixed list markers/continuation.
+- **`internal/shell` lifecycle tests**: bound status from FileState, path updates (Save As/
+  Rename/Move To), exact-byte reload resetting undo/table state, snapshot push per source version
+  (including cell writes and undo), and Save delegation/cancellation.
+- **`internal/shell` file-tree/preferences tests**: filters/sorting/controls, mutually exclusive
+  Outline/Files switches, nested folder expand/open via fake host, bound-file highlight and
+  ancestor expansion, prompt validation and Enter/Escape, rename/delete/refresh with native
+  confirmation callbacks, empty/missing workspace states, path/root containment guards, zoom
+  stops/clamping and shortcuts, and native `ui.Context.SetZoom` use.
+- **`internal/shell` image tests**: picker inside/outside folder, collision naming, CJK alt and
+  selection offsets, cancel/untitled/failure no-ops, Save As path retarget, active-cell insertion,
+  multi-image drop as one undo, clipboard PNG preference over text, corrupt clipboard fallback,
+  untitled rejection, text paste fallback, and table-selection/active-cell paste precedence.
+- **`internal/shell` table keyboard tests**: arrow navigation/clamping, Shift+arrow extension,
+  Tab/Home/End and table-scoped Select All, Enter opens cell/Escape clears, copy/delete/undo,
+  stale-selection fallthrough to document arrows, and scrolling focus into the grid viewport.
+- **HTML/CSS tests**: `internal/htmlcss` parsing/cascade/unsafe values/units/defaults/flex and
+  selector/`!important`/`font-family` extension tests; projection descriptor tests; shell
+  tests for native block rendering, reveal, style elements, Markdown mixes, source integrity and
+  undo/redo, script safety, inline border/font-family rendering and reveal.
+
 ## Interaction motion (ADR 0033)
 
 Phase 1 motion runs natively through MyGo's `ui.Transition`, `ui.Animation`,
@@ -264,27 +312,29 @@ by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
 
 ## What CI covers
 
-`.github/workflows/ci.yml` runs the pure packages
-(`markdown`, `projection`, `editing`, `document`, `recovery`, `boundary`,
-`markdowntest`, `math`) on Ubuntu, macOS and Windows, with gofmt/vet and a Linux race
-run. A Linux `ui` job additionally runs gofmt over the whole tree, `go build
-./...`, `go vet ./...`, the headless `ui.Tester` shell/mermaid/math/boundary suites
-(`go test ./internal/shell ./internal/mermaid ./internal/math ./internal/boundary`) and
-focused `-race` tests; the same commands pass locally with `DISPLAY` unset.
-Real-window rendering, OS clipboard, IME, real Ctrl/Cmd+click and
-assistive-technology checks still need a desktop and stay in the manual matrix
-below rather than pretending a headless runner is a desktop.
+`.github/workflows/ci.yml` has a pure-package job on Ubuntu, macOS and Windows that runs
+gofmt (Linux), `go vet` and `go test -count=1` over every package except `internal/shell`
+(dynamically listed), plus `go test -race -count=1` for those packages on Linux. A Linux
+`ui` job additionally runs gofmt over the whole tree, `go build ./...`, `go vet ./...`,
+`go test -count=1 ./...` and `go test -race -count=1 ./...` including the headless
+`ui.Tester` shell suite; the same commands pass locally with `DISPLAY` and
+`WAYLAND_DISPLAY` unset. Real-window menus/dialogs/autosave/drop/clipboard, OS clipboard,
+IME, real Ctrl/Cmd+click and assistive-technology checks still need a desktop and stay in
+the manual matrix below rather than pretending a headless runner is a desktop.
 
 ## Manual UI matrix
 
-Use `all-features.md` (launch it with `./paper all-features.md`) as the document. Opening a
-file is a launch argument only — there is no in-app open command or `Ctrl/Cmd+O` shortcut.
-Run the same checklist on Linux, macOS and Windows when changing the shell, MyGo pin or
-platform code.
+Use `all-features.md` (launch it with `./paper all-features.md`) as the document. Files can
+also be opened from the native File > Open menu, OS open-file events or drag-and-drop; launch
+arguments remain one entry point. Run the same checklist on Linux, macOS and Windows when
+changing the shell, MyGo pin or platform code. Rows below that record a 2026-12-20 real-window
+pass retain their historical evidence for those paths; the **Production-readiness native UI
+matrix (2026-12-22 batch)** at the end of this section covers the new native lifecycle,
+file-tree, image/export and keyboard paths and is **NOT YET MANUALLY RUN**.
 
 | Area | Check |
 |---|---|
-| open/save | launch `./paper all-features.md` (opening is a launch argument; no in-app open dialog or `Ctrl/Cmd+O`); edit; Ctrl/Cmd+S writes; status shows `Saved` and the modified dot clears; no source normalization; a file changed/removed on disk refuses to save with `Not saved: …` |
+| open/save (pre-lifecycle baseline) | launch `./paper all-features.md`; edit; Ctrl/Cmd+S writes; status shows `Saved` and the modified dot clears; no source normalization; in the pre-lifecycle build a file changed/removed on disk refused to save with `Not saved: …`. Current native File menu, autosave, conflict/deleted/read-only prompts and recovery are listed in the production-readiness matrix below and have not yet been run manually. |
 | rendering | headings, quotes (continuous bar), nested lists, tasks, setext, rules, code, tables, images (relative, missing, data), inline HTML/comments (simple `<sup>/<sub>` raised/lowered and smaller; `<u>/<ins>` plain-text underline; entering the span reveals source), hard breaks, entities, links |
 | strikethrough/inline faces | **Checked 2026-12-20, Linux light theme, real 900×700 window**: `~~x~~`/`~x~` render struck in ordinary text colour with tildes hidden; bold/italic/strikethrough/code compose across the 15 non-underline combinations (`***Bold Italic***`, `~~**Bold Strike**~~`, `**~~Strike Bold~~**`, `~~*Italic Strike*~~`, `~~***All Three***`, bold/italic/strike + code, CJK forms) in document and table cells; `<u>under</u>` renders underlined with tags hidden; clicking inside `~~**粗体删除线**~~` reveals its `**~~…~~**` markers while neighbours stay rendered; clicking the combined table cell activates it and keeps bold+strike with markers hidden; a 5-row table shows its last row after removing the extra vertical padding; real `Alt+Shift+5` on caret 0 inserts `~~~~`, typing `strike` yields source `~~strike~~abc def`, and `Ctrl+S` saves those exact bytes (shown rendered once the caret leaves the span). Screenshots: `docs/images/strikethrough-rendered.png`, `docs/images/strikethrough-revealed.png`, `docs/images/strikethrough-active-cell.png`, `docs/images/strikethrough-command.png`; underline compositions, dark theme and other platforms remain unchecked manually |
 | code highlighting | recognized fenced-language blocks color comments/strings/numbers/keywords/types/functions and HTML tags/attributes in light and dark themes; unknown/no-language/Mermaid/indented fences stay plain monospace; entering the fence still reveals source with no byte changes |
@@ -319,6 +369,25 @@ row were checked on Linux real windows / AT-SPI and headless composition tests o
 2026-12-20; audible OS speech, physical IMEs and macOS/Windows real windows remain
 per-platform manual passes when those platforms are available.
 
+### Production-readiness native UI matrix (2026-12-22 batch) — NOT YET MANUALLY RUN
+
+These native paths have headless/unit coverage (see **Production-readiness batch coverage**
+above) but have **not** been checked in real Linux, macOS or Windows windows. Run them on each
+platform with a display before marking them complete.
+
+| Area | Check |
+|---|---|
+| Native File/Edit/View menus | Launch `./paper` and a file; inspect the native menu bar and platform accelerators. File exposes New, Open, Open Recent, Save, Save As/Revert/Close/Quit as appropriate (macOS DocumentGroup layout also shows Duplicate, Rename, Move To, and the Window/App menus); Edit uses the platform default; View shows Toggle File Tree (`CmdOrCtrl+Shift+E`), Toggle Outline (`CmdOrCtrl+Shift+L`), Zoom In (`CmdOrCtrl+Shift+=`), Zoom Out (`CmdOrCtrl+Shift+-`), Actual Size (`CmdOrCtrl+Shift+0`) and Toggle Full Screen (native role). Menu commands affect the focused window only; Save has one path (no double save/prompt); View chords do not shadow heading (`Cmd/Ctrl+0…6`), paragraph, outline or Source Code Mode shortcuts, including Shift+= on symbol/layout variants. |
+| Document lifecycle, autosave, prompts, recovery | With a saved writable file, edit and pause ≥2 s, then blur the window: file is written in place, the dirty dot/title clears, and no source bytes are normalized. Undo back to the saved text clears edited state without rewriting. Open a second file (separate window); re-open an already open file in-process (focuses it, no duplicate window). Untitled new window: Save/Save As uses the native save dialog; closing/quitting with unsaved changes prompts Save / Save As / Discard / Cancel and Cancel keeps the window open. Read-only file save prompts or asks for another path; externally modified file shows the conflict prompt and handles Save/Reload choices without silent loss; a file deleted on disk prompts or saves again; File > Revert restores exact bytes, clears undo and active table state. Kill/crash with unsaved edits and relaunch: recovery copy restores the edits with the `.md` unchanged; clean close/quit drops the recovery copy. On macOS, closing all windows keeps the app running and Dock activation makes an untitled window. Verify on Linux, macOS and Windows. |
+| Native OS dialogs | File > Open (Markdown filter, cancel, invalid/missing path), Save As (default name/folder, overwrite prompt, cancel), Open Folder for the workspace (directory picker, cancel), image picker (PNG/JPEG/GIF filter, single select, cancel), and Delete confirmation (Cancel vs destructive Delete) each attach to the correct window; cancel leaves state/source unchanged; errors appear in the status bar or native error dialog. |
+| OS open-with and drag-drop | Packaged with MyGo CLI (`fileAssociations`): Finder/Explorer/Linux desktop lists Paper for `.md`/`.markdown`; opening a file launches/focuses the document window. Dropping `.md` files opens/focuses documents; dropping one/multiple images inserts Markdown at the selection in the dropping window (one undo for multiple), mixed docs+images do both, unsupported files/folders/missing paths report status and leave source unchanged; dropping on another window never edits the wrong document. Plain `go build` binaries do not register file associations. |
+| OS clipboard PNG paste | Copy a real PNG from a browser/image editor and paste into a saved document: `<docDir>/assets/pasted image.png` (unique name) plus Markdown image at the caret as one undo, status `Image pasted`. Clipboard containing both PNG and text prefers PNG; text-only clipboard pastes text normally; untitled document reports save-first status; corrupt/oversized PNG reports failure and leaves source unchanged; live table selection and active table cell paste remain table TSV/cell paste, not image paste. Test platform Edit/Paste as well as Cmd/Ctrl+V. |
+| Native zoom/fullscreen/settings | View zoom in/out steps through stops to 0.5–3, Actual Size returns to 1, Toggle Full Screen enters/exits the native full-screen state; zoom scales layout sharply and persists across restart together with workspace and sidebar visibility in user-data `settings.json` (0600); other open windows receive the shared values; corrupt/missing settings start with defaults. Verify menu and shortcut paths and a symbol-heavy keyboard layout on each platform. |
+| Workspace file tree operations | Toggle File Tree/Outline from status switches and View menu (mutually exclusive, one sidebar); no workspace shows welcome + Open Folder; missing/unreadable workspace shows an error state with control; folders expand/collapse via arrow, click and keyboard, Markdown files only, hidden entries skipped, bound document highlighted with ancestors expanded; New File/New Folder/Rename in-window prompts validate names, Enter submits, Escape cancels, errors stay inline/status; Delete shows native confirm and Cancel keeps the entry; root/outside paths refused; Refresh picks up external changes; opening a file focuses its window; no watcher or trash expected. |
+| HTML/CSS native rendering | Supported raw HTML blocks and inline styles render natively (colors, fonts, sizes, decorations, background, border/radius, flex basics, attribute/structural/sibling selectors, `!important`, `font-family`); `<style>` rules apply without being drawn; caret entry reveals exact source and leaving restores preview; editing/undo changes only source bytes; script/unsafe values ignored; style-only blocks hide; resize/theme switches keep legible layout; unsupported HTML remains source. |
+| Table keyboard grid selection | Shift+click/drag or Escape from an active cell starts a live grid selection with status hint; arrows move and clamp, Shift+arrows extend a rectangle, plain arrows collapse to focus, Tab/Shift+Tab move within the row, Home/End reach row edges, Cmd/Ctrl+A selects the whole table only while a live selection exists; Enter opens the focused cell, Escape clears and returns to the editor; Cmd/Ctrl+C/X/V and Delete act on the rectangle; moving document selection/editing/Source Code Mode makes it stale and falls through; focus scrolls into the grid viewport. No cross-table or column-resize keyboard shortcut expected. |
+| HTML export save dialog and output | After `feat/export-menu` is merged, File > Export to HTML… opens a native save dialog with a suggested filename; Cancel writes nothing; saving produces a standalone HTML file opening in a browser with title, embedded CSS, headings/lists/tasks/quotes/tables/code/math/Mermaid fallback, CJK/CRLF; raw HTML is escaped, no script or unsafe URL is emitted; the `.md` bytes and undo state are untouched; write errors are reported. Confirm the exact menu label against the merged branch (ADR 0038 was not present on base `c182105`). |
+
 ## Known product limits
 
 - Math previews natively through `internal/math` (Untie v0.5.1, embedded unmodified STIX Two
@@ -348,16 +417,40 @@ per-platform manual passes when those platforms are available.
   fidelity follows Pele's Mermaid 12.1.0 target, not Mermaid.js pixel-for-pixel; the parsed-SVG cache
   is process-lifetime and bounded to 64 entries / 32 MiB, but entries the current projection shows
   are pinned so a document with more simultaneous diagrams exceeds that bound until they leave it.
+- Desktop document lifecycle, workspace tree, settings, image assets, HTML/CSS, table keyboard
+  selection and HTML export have headless tests and wired desktop hosts, but the native
+  menus/dialogs/accelerators, OS finder/explorer open-with and drag-drop, OS clipboard PNG
+  paste, real-window autosave/conflict/deleted/read-only prompts and full-screen/zoom persistence
+  are covered only by the pending manual matrix above (no real-window pass yet). `internal/recovery`
+  remains compiled and tested but is no longer wired into production; MyGo Documents owns
+  recovery. File-tree operations are manual-refresh only (no watcher, no trash, no filesystem
+  undo); a Delete confirmation is the only guard. The workspace, sidebar visibility and zoom
+  are persisted in `settings.json` under MyGo user data; there is no general settings/theme UI.
+  Imported image copies are not removed on undo or after a partially failed multi-image import;
+  clipboard paste accepts PNG only and untitled documents must be saved before image insertion.
+  Standalone HTML export path is `internal/export`; the native `File > Export to HTML…` menu
+  entry is being added by the parallel `feat/export-menu` branch (ADR 0038) and is **not yet
+  manually verified**. HTML/CSS is a bounded native subset (common properties, selectors and
+  flex basics; no external CSS, media queries, `:hover`/pseudo-elements, script execution, full
+  flex/grid or nested inline boxes).
 - Closing the window cancels an in-flight diagram render and the worker closes the engine; the UI
   does not join a render, so a renderer that ignored its context could delay that close by its own
   deadline (the real renderer honors it).
-- Raw HTML blocks (`div`, `details`) stay source; inline HTML tags hide except tags whose effect
-  cannot be drawn. A standalone single-line raw HTML `<img src alt title>` block renders as a
-  native block image (ADR 0023); inline or mixed HTML images remain source. `<mark>` spans paint
-  a background and quote text is muted (code lines excluded); simple inline `<sup>/<sub>` pairs
-  render smaller and baseline-shifted via measured replacement objects (ADR 0027), while nested
-  markup/entities/multiline pairs fall back to plain inline text and active table-cell editors
-  show the inner text at normal baseline.
+- HTML/CSS (ADR 0032 and its 2026-12-22 amendment) renders supported raw HTML blocks and inline
+  tags natively with a bounded CSS subset: color, font-size, font-weight/style, text-decoration,
+  background-color, width/height, margin/padding, border, border-radius, display, flex-direction,
+  justify-content, align-items, gap, `font-family` (first family), attribute/basic structural/
+  sibling selectors, `:not()`, `!important` and inline styles; `<style>` rules and `display:none`/
+  metadata/script blocks are handled as documented. Scripts never execute and unsafe values are
+  ignored; reveal shows source without changing bytes. Limits: no external stylesheets, media
+  queries, pseudo-elements/`:hover` and other state pseudo-classes, full CSS flex/grid layout,
+  wrapping inline styled boxes, inline width/height/flex or nested inline borders; doctype and
+  unsupported raw HTML blocks/tags stay source, and inline/mixed HTML images stay source (a
+  standalone single-line raw HTML `<img src alt title>` block still renders as a block image,
+  ADR 0023). `<mark>` spans paint a background and quote text is muted (code lines excluded);
+  simple inline `<sup>/<sub>` pairs render smaller and baseline-shifted via measured replacement
+  objects (ADR 0027), while nested markup/entities/multiline pairs fall back to plain inline text
+  and active table-cell editors show the inner text at normal baseline.
 - A block image decodes percent paths, fits the editor content width (width refit deferred
   while a table cell is active), shows its title as a native tooltip, opens when linked, and
   reloads when file existence/size/mtime changes without touching the source. Validation runs
@@ -387,8 +480,12 @@ per-platform manual passes when those platforms are available.
   line shifts/restart) that removes the vertical clamp, keeps horizontal inner scroll and
   leaves vertical wheel to the document; row reorder maps pointer Y through rendered cell bounds. Multi-cell
   selection uses Shift+click or pointer drag with TSV Copy/Cut/Paste (single-value fill and
-  automatic row/column extension, one undo) and Delete/Backspace clearing; an in-grid keyboard
-  range-selection mode remains deferred. Row/column moves preserve spacing, per-row outer pipes,
+  automatic row/column extension, one undo) and Delete/Backspace clearing; a live grid selection
+  owns keyboard navigation (arrows/Tab/Home/End move, Shift extends, Enter edits, Escape clears
+  and returns to the editor, Ctrl/Cmd+A selects the table only while selected, focus scrolls into
+  the grid viewport) and becomes stale when the document selection moves. There is no keyboard
+  navigation across tables, keyboard column resize or row/column reorder shortcut, and Tab does
+  not wrap between rows (ADR 0030 2026-12-22 amendment). Row/column moves preserve spacing, per-row outer pipes,
   delimiter token spelling, task-list prefixes and positional line endings (ADR 0031); a short row
   that needs a newly materialized inner slot uses standard single-space padding for that row
   only; `finalizeRawTableRow` adds required leading/trailing pipes for empty edge cells and a
@@ -411,5 +508,6 @@ per-platform manual passes when those platforms are available.
   platform manual matrix not rerun.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
-- The outline is session-only and its rows are visually indented; task names can
-  repeat when two tasks share text and state.
+- The outline's expanded/scroll presentation is session state and its rows are visually
+  indented; task names can repeat when two tasks share text and state. Outline/Files visibility,
+  the selected workspace and zoom are persisted in user-data `settings.json`.

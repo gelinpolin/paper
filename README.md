@@ -4,7 +4,7 @@
 
 <img src="assets/icon.png" width="128" alt="Paper 图标" align="right">
 
-Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编写的桌面 Markdown 编辑器。它不是 WebView 包装器：编辑区、表格、图片、数学公式、Mermaid 图表和界面控件全部由原生 UI 绘制。编辑体验对齐 Typora Live Preview：语法标记在光标离开时隐藏，在光标进入时按源码范围揭示。
+Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编写的桌面 Markdown 编辑器。它不是 WebView 包装器：编辑区、表格、图片、数学公式、Mermaid 图表、文件树和界面控件全部由原生 UI 绘制。编辑体验对齐 Typora Live Preview：语法标记在光标离开时隐藏，在光标进入时按源码范围揭示。
 
 **Markdown 源码是唯一事实来源。** 缓冲区里的普通 Markdown 文本就是文档本身；解析树、语法节点、投影、装饰、布局缓存和渲染控件都是派生状态，可以随时丢弃并从源码重建。渲染和编辑命令不会悄悄改写源码；保存时逐行保留原有行尾和拼写。
 
@@ -18,19 +18,23 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 | **数学公式** | **Mermaid 图表** |
 | ![数学公式](docs/images/math-rendering.png) | ![Mermaid 图表](docs/images/m5-mermaid-block.png) |
 
-更多截图（大纲、图片、HTML/CSS、表格交互、Mermaid 缩放与全屏、Source Code Mode 等）见 [`docs/images/`](docs/images/)。
+更多截图（大纲、图片、表格交互、Mermaid 缩放与全屏、Source Code Mode 等）见 [`docs/images/`](docs/images/)。HTML/CSS、文件树与导出菜单目前以无头测试和人工矩阵条目覆盖，没有新增真实窗口截图。
 
 ## 核心特性
 
-- **Live Preview**：标题、粗体/斜体/删除线/下划线/行内代码、链接、引用、列表、任务列表、表格、围栏代码、图片、行内 HTML、数学公式和 Mermaid 图表在编辑区按需渲染；光标进入时揭示精确源码，离开后恢复预览。
+- **Live Preview**：标题、粗体/斜体/删除线/下划线/行内代码、链接、引用、列表、任务列表、表格、围栏代码、图片、HTML/CSS、数学公式和 Mermaid 图表在编辑区按需渲染；光标进入时揭示精确源码，离开后恢复预览。
 - **源码唯一事实来源**：所有格式和结构命令都转换为源缓冲区编辑；撤销/重做作用于源码；保存保持原始行尾、空格和语法拼写。
 - **完整编辑能力**：标题 1–6 与段落命令、引用、有序/无序列表、任务列表、围栏代码块、表格、图片、链接、行内代码、`<u>/<ins>` 下划线、删除线、清除格式、块内拆分、emoji 短代码、查找替换、跳转行、大纲侧栏、Source Code Mode。
-- **表格交互**：单元格直接编辑、工具栏/右键菜单、行列增删、拖拽重排、列宽调整、多行 `<br>` 与 CJK 软换行、多单元格选区与 TSV 复制/剪切/粘贴、展开/收起。
+- **原生文件工作流**：通过 MyGo Documents 提供每文档独立窗口、File 菜单（New / Open / Open Recent / Save / Save As 或 Rename/Move To / Revert / Close / Quit，macOS 使用系统文档菜单布局并含 Duplicate / Rename / Move To）、原生打开/保存对话框、最近文件、2 秒停顿或失焦时原地自动保存、未保存/只读/外部修改/文件被删除时的提示与恢复副本、退出确认。一个文档一个窗口，不做标签页或分屏。
+- **文件树与持久化设置**：状态栏 `Files` / `Outline` 共享同一侧栏（互斥切换）；选择工作区文件夹后可浏览目录、打开 Markdown、新建文件/文件夹、重命名、删除（带原生确认）和刷新；工作区路径、侧栏选择和窗口缩放持久化到用户数据目录的 `settings.json`。文件树是手动刷新快照，不是实时目录监视器，删除不使用系统回收站。
+- **图片插入、粘贴与拖放**：原生图片选择器（PNG/JPEG/GIF）、系统剪贴板 PNG 粘贴和文件拖放都会生成普通 Markdown 图片语法；位于文档目录内的图片原地引用，其他图片复制到文档旁的 `assets/` 并自动去重命名；单次操作一个撤销步骤，活动表格单元格同样可用。未保存文档需先保存后才能插图；撤销不会删除已复制到 `assets/` 的文件。
+- **HTML/CSS 原生渲染**：受支持的 raw HTML 块和行内标签使用原生控件绘制基本 CSS（颜色、字号、字重/样式、文本装饰、背景、宽高、margin/padding、边框、圆角、display/flex 子集、gap，以及属性/结构选择器、兄弟选择器、`!important` 和首个 `font-family`）；`<style>` 规则只影响显示，光标进入时揭示源码，不执行脚本、不加载外部资源。
+- **表格交互**：单元格直接编辑、工具栏/右键菜单、行列增删、拖拽重排、列宽调整、多行 `<br>` 与 CJK 软换行、多单元格矩形选区与 TSV 复制/剪切/粘贴、展开/收起，以及键盘网格范围选择（方向键移动、`Shift`+方向键扩展、`Tab`/`Home`/`End`、`Enter` 编辑、`Esc` 清除、`Ctrl/Cmd+A` 选中整表）。
 - **数学公式**：内联/显示公式，使用 Untie TeX 排版内核和嵌入式 STIX Two Math 字体，纯 Go 渲染，不依赖外部 LaTeX。
 - **Mermaid 图表**：内嵌 goja 运行 Pele 渲染 SVG，支持缩放、平移、全屏查看和在位源码编辑；不访问浏览器 DOM 或网络。
+- **独立 HTML 导出**：菜单提供 `File > Export to HTML…`，经原生保存对话框输出带内嵌 CSS 的独立 HTML 文档；脚本和危险 URL 不会写入输出，raw HTML 以转义文本呈现，源文件不被修改。
 - **原生 UI**：复用 MyGo `ui/editor` 的缓冲区、选区、撤销/重做、IME 和布局；没有 WebView、HTML 或 JavaScript 作为主编辑器。
-- **文件可靠性**：原子保存、外部修改保护（拒绝覆盖其他写入者的修改）和未保存编辑的崩溃恢复侧车副本。
-- **Typora 对齐快捷键**：macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`；完整列表见用户手册。
+- **编辑与视图快捷键**：保留 Typora 对齐的格式快捷键，并新增 View 菜单的文件树、大纲、缩放和全屏命令；macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。
 
 ## 环境要求
 
@@ -64,7 +68,7 @@ make build
 | `make test` | `go test -count=1 ./...` |
 | `make race` | `go test -race -count=1 ./...` |
 | `make vet` | `go vet ./...` |
-| `make fmt` / `make fmt-check` | 格式化 / 检查全部 Go 文件（`gofmt`） |
+| `make fmt` / `make fmt-check` | `go fmt ./...` / 检查 `gofmt -l .` 是否为空 |
 | `make install` | 安装到 `$(DESTDIR)$(PREFIX)/bin`（默认 `/usr/local/bin`，可用 `PREFIX=$HOME/.local`） |
 | `make dist` | 交叉构建发布归档与校验和到 `dist/` |
 
@@ -72,30 +76,39 @@ make build
 
 ## 命令行
 
-合入生命周期改造后的目标 CLI：
-
 ```text
 paper [--help] [--version] [file.md ...]
 ```
 
-- `paper`：打开一个无路径的 `Untitled` 空缓冲区（无路径文档不能保存）。
-- `paper file.md`：打开已有 Markdown 文件；文件不存在或不可读时报错退出。
-- `paper a.md b.md ...`：为每个文件分别打开窗口。
-- `--help`：打印用法和全部标志说明。
-- `--version`：打印构建版本（由 `-ldflags "-X main.version=..."` 注入）。
+- `paper`：打开一个无路径的 `Untitled` 空缓冲区；可通过 `File > Save` / Save As 使用原生保存对话框保存。
+- `paper file.md`：打开已有 Markdown 文件；文件不存在、目录或非 `.md`/`.markdown` 时报错退出（退出码 1）。
+- `paper a.md b.md ...`：为每个文件分别打开窗口；同进程内通过菜单或拖放打开已存在的文档会聚焦现有窗口。
+- `-h` / `--help`：打印用法和全部标志说明。
+- `-v` / `--version`：打印构建版本（由 `-ldflags "-X main.version=..."` 注入）。
+- `--`：结束标志解析，之后以 `-` 开头的文件名按文件路径处理；未知标志以退出码 2 拒绝。
 
-> 说明：生命周期改造合入前的旧版 `main.go` 只接受 0 或 1 个文件参数且没有标志。实际可用标志以当前构建的 `paper --help` 输出为准。
+系统文件管理器“打开方式”/打开文件事件由 MyGo Documents 接管：`mygo.json` 为 `.md`/`.markdown` 声明了 `fileAssociations`，经 MyGo CLI 打包后系统可在 Finder/资源管理器/桌面条目中提供 Paper；普通 `go build` 二进制不会自行注册系统文件关联。
+
+## 菜单与视图
+
+默认的 File 与 Edit 菜单由 MyGo Documents 提供文档角色；Paper 另外安装 View 和 macOS Window 菜单：
+
+- **File**：New、Open、Open Recent、Save、Save As（Linux/Windows；macOS 为 Duplicate / Rename / Move To）、Revert、Close、Quit。
+- **Edit**：系统/MyGo 默认编辑菜单。
+- **View**：Toggle File Tree（`CmdOrCtrl+Shift+E`）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
+- 缩放按固定档位在 0.5–3 倍间切换并持久化，所有打开的文档窗口共享；不实现主题切换或完整偏好设置面板。
 
 ## 快捷键摘要
 
-macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。完整表格（包括表格活动单元格覆盖键位和未实现的 Typora 快捷键）见 [用户手册第 14.3 节](docs/USER_MANUAL.md#14-右键菜单工具栏与快捷键总表)。
+macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。File 菜单的文档快捷键由原生菜单和平台约定提供；完整表格（包括表格活动单元格覆盖键位和未实现的 Typora 快捷键）见 [用户手册第 14.3 节](docs/USER_MANUAL.md#14-右键菜单工具栏与快捷键总表)。
 
 | 操作 | macOS | Linux / Windows |
 |---|---|---|
 | 保存 | `Cmd+S` | `Ctrl+S` |
+| 新建 / 打开 | `Cmd+N` / `Cmd+O` | `Ctrl+N` / `Ctrl+O` |
 | 粗体 / 斜体 / 下划线 | `Cmd+B` / `Cmd+I` / `Cmd+U` | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` |
-| 行内代码 | ``Cmd+Shift+` `` | ``Ctrl+Shift+` `` |
-| 删除线 | ``Ctrl+Shift+` `` | `Alt+Shift+5` |
+| 行内代码 | `` `Cmd+Shift+` `` | `` `Ctrl+Shift+` `` |
+| 删除线 | ``Ctrl+Shift+``` | `Alt+Shift+5` |
 | 链接 / 图片 | `Cmd+K` / `Cmd+Ctrl+I` | `Ctrl+K` / `Ctrl+Shift+I` |
 | 清除格式 | `Cmd+\` | `Ctrl+\` |
 | 标题 1–6 / 段落 | `Cmd+1…6` / `Cmd+0` | `Ctrl+1…6` / `Ctrl+0` |
@@ -104,7 +117,9 @@ macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。完整表格（包括表格�
 | 代码围栏 / 数学块 | `Cmd+Alt+C` / `Cmd+Alt+B` | `Ctrl+Shift+K` / `Ctrl+Shift+M` |
 | 查找 / 替换 | `Cmd+F` / `Cmd+H` | `Ctrl+F` / `Ctrl+H` |
 | Source Code Mode | `Cmd+/` | `Ctrl+/` |
+| 文件树侧栏 | `Cmd+Shift+E` | `Ctrl+Shift+E` |
 | 大纲侧栏 | `Cmd+Ctrl+1` 或 `Cmd+Shift+L` | `Ctrl+Shift+1` 或 `Ctrl+Shift+L` |
+| 放大 / 缩小 / 实际大小 | `Cmd+Shift+=` / `Cmd+Shift+-` / `Cmd+Shift+0` | `Ctrl+Shift+=` / `Ctrl+Shift+-` / `Ctrl+Shift+0` |
 | 复制渲染文本 / 复制源码 | `Cmd+C` / `Cmd+Shift+C` | `Ctrl+C` / `Ctrl+Shift+C` |
 | 粘贴纯文本 | `Cmd+Shift+V` | `Ctrl+Shift+V` |
 | 块内拆分 | `Cmd+Enter` | `Ctrl+Enter` |
@@ -124,17 +139,17 @@ Linux 无显示环境可运行 `env -u DISPLAY -u WAYLAND_DISPLAY go test -count
 
 GitHub Actions：
 
-- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：Ubuntu 运行完整构建、vet、测试和 race；macOS/Windows 运行纯 Go 包测试（自动排除 `internal/shell`，避免漏掉新包）。
-- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签或手动 `workflow_dispatch` 时，交叉构建 `linux`、`darwin`、`windows` 的 `amd64`/`arm64` 归档（`paper-<version>-<os>-<arch>.tar.gz`）和 `checksums.txt`，上传到 GitHub Release。
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：Ubuntu 运行 gofmt、完整构建、vet、全部 16 个包的测试和 race；macOS/Windows 运行除 `internal/shell` 外的全部纯 Go 包测试（动态列出包，新增包不会遗漏）。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签或手动 `workflow_dispatch` 时，运行 gofmt 与完整测试，交叉构建 `linux`、`darwin`、`windows` 的 `amd64`/`arm64` 归档（`paper-<version>-<os>-<arch>.tar.gz`）和 `checksums.txt`，上传到 GitHub Release。
 
-当前发布归档是**普通 Go 可执行文件**的 tar.gz，不包含 macOS `.app`/`.dmg`、Windows NSIS 安装程序、Linux `.deb`/`.rpm`/桌面条目或 `install.sh`，也没有代码签名或 Apple 公证。仓库提供了 [`mygo.json`](mygo.json) 打包元数据（名称、标识符、版本、MIT 许可证、图标），供以后接入 MyGo CLI 时使用；当前模块没有把 MyGo CLI 固定为 `go tool`，发布流程使用可验证的纯 Go 构建。详见 [docs/INSTALL.md](docs/INSTALL.md)。
+当前发布归档是**普通 Go 可执行文件**的 tar.gz，不包含 macOS `.app`/`.dmg`、Windows NSIS 安装程序、Linux `.deb`/`.rpm`/桌面条目或 `install.sh`，也没有代码签名或 Apple 公证。仓库提供了 [`mygo.json`](mygo.json) 打包元数据（名称、标识符、版本、MIT 许可证、图标和 `.md`/`.markdown` 文件关联），供以后接入 MyGo CLI 时使用；当前模块没有把 MyGo CLI 固定为 `go tool`，发布流程使用可验证的纯 Go 构建。详见 [docs/INSTALL.md](docs/INSTALL.md)。
 
 ## 文档索引
 
 | 文档 | 内容 |
 |---|---|
-| [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 用户操作手册与内核设计：语法逐项指南、表格、公式、Mermaid、查找/大纲、快捷键、保存与恢复、已知限制、测试命令 |
-| [docs/INSTALL.md](docs/INSTALL.md) | 平台构建/运行、Makefile、交叉编译与发布、可选 MyGo 打包、安装与故障排查 |
+| [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 用户操作手册与内核设计：语法逐项指南、表格、公式、Mermaid、HTML/CSS、查找/大纲、快捷键、文件工作流、已知限制、测试命令 |
+| [docs/INSTALL.md](docs/INSTALL.md) | 平台构建/运行、Makefile、交叉编译与发布、可选 MyGo 打包、文件关联、安装与故障排查 |
 | [docs/TESTING.md](docs/TESTING.md) | 自动化测试、截图、性能与人工验证矩阵 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 源码优先架构基线和数据流 |
 | [docs/PRODUCT.md](docs/PRODUCT.md) | 产品定位、体验目标和范围 |
@@ -148,13 +163,15 @@ GitHub Actions：
 
 完整清单见 [用户手册第 17 节](docs/USER_MANUAL.md#17-已知限制清单)。以下是影响日常使用的主要边界：
 
-- 没有标签页、分屏、最近文件列表、打开/另存为对话框、设置/偏好面板、主题切换界面或快捷键自定义；文件路径来自启动参数，无路径的 `Untitled` 文档不能保存。
-- 没有通用 HTML/CSS 渲染器：raw HTML 块（`div`、`details` 等）保持源码，仅支持有限的 `<mark>`、`<sup>/<sub>`、`<u>/<ins>` 和独立 `<img>` 块。
-- 图片仅支持 PNG/JPEG/GIF，不联网，远程 URL 显示占位；不支持粘贴/拖放保存图片、附件管理或自动重写相对路径。
+- 没有标签页、分屏、跨文档切换器、焦点模式/打字机模式、PDF/打印导出或完整偏好设置面板；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性和缩放。
+- 文件树是手动刷新快照，不监视工作区目录；删除直接移除文件/目录，不进入系统回收站，也不能撤销文件系统操作；删除工作区根目录和越界路径会被拒绝。
+- 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、自动保存、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
+- HTML/CSS 只支持文档中列出的原生子集：没有通用浏览器/CSS 引擎，不支持媒体查询、外部样式表、伪元素/状态伪类（如 `:hover`）、完整 grid/flex 或嵌套行内盒模型；不支持的值被忽略，`<script>` 不执行，raw HTML 块在导出 HTML 中按转义文本输出。
+- 图片仅支持本地 PNG/JPEG/GIF，不联网、不下载远程图片；剪贴板仅读取 PNG 表示；撤销/多图失败后已复制的 `assets/` 文件不会自动清理；未保存文档不能插入图片。
 - Markdown 解析器是 MyGo 内置实现，不是 CommonMark 一致性认证；每次源变化完整解析，大文档可能停顿；代码高亮首次分词在 UI 线程同步执行。
-- 数学公式只支持 Untie 的 TeX 方言，内嵌 STIX 字体没有 CJK 字形；表格单元格内公式和 Mermaid 保持源码；Mermaid 不保证与 Mermaid.js 像素级一致，部分图表类型会回退到源码/错误卡片。
-- 表格必须是 GFM 语法；自定义列宽、展开/收起状态是会话内 UI 状态，不写入 Markdown；没有键盘网格范围选择、合并单元格或导出 PNG/SVG 菜单。
-- 发布产物未签名/未公证：macOS 可能触发 Gatekeeper 提示；Windows 纯 Go 构建不嵌入图标/版本资源和清单；Linux 需要系统已有 GTK 4。真实窗口的 IME、系统剪贴板、辅助技术和各平台视觉验证仍需人工执行（详见 [docs/TESTING.md](docs/TESTING.md) 与手册 17.9）。
+- 数学公式只支持 Untie 的 TeX 方言，内嵌 STIX 字体没有 CJK 字形；表格单元格内公式和 Mermaid 保持源码；Mermaid 不保证与 Mermaid.js 像素级一致，部分图表类型会回退到源码/错误卡片，闭合围栏位于文件末尾且没有换行时保持源码。
+- 表格必须是 GFM 语法；单元格内 `<br/>` 等非规范拼写、代码 span 内 `<br>`、行内公式/图片保持源码；自定义列宽、展开/收起状态是会话内 UI 状态，不写入 Markdown；没有合并单元格、跨表键盘导航或列宽/行列重排键盘快捷键；TSV 制表符歧义、纯空值无法通过剪贴板表达等限制仍然存在。
+- 发布产物未签名/未公证：macOS 可能触发 Gatekeeper 提示；Windows 纯 Go 构建不嵌入图标/版本资源和清单；Linux 需要系统已有 GTK 4。真实窗口的 IME、系统剪贴板、辅助技术和各平台视觉验证仍需人工执行（详见 [docs/TESTING.md](docs/TESTING.md) 与用户手册第 17 节）。
 
 ## 许可证
 
@@ -166,11 +183,11 @@ Paper 以 [MIT License](LICENSE) 发布，Copyright (c) 2026 mew。
 
 ## English summary
 
-**Paper** is a native desktop Markdown WYSIWYG editor written in Go with [MyGo](https://github.com/egoist/mygo) Native UI, following the Typora Live Preview experience. The editor surface, tables, images, math and Mermaid diagrams are drawn by the native toolkit — there is no WebView or browser-based editor.
+**Paper** is a native desktop Markdown WYSIWYG editor written in Go with [MyGo](https://github.com/egoist/mygo) Native UI, following the Typora Live Preview experience. The editor surface, tables, images, math, HTML/CSS and Mermaid diagrams are drawn by the native toolkit — there is no WebView or browser-based editor.
 
 **Source-first by design:** the Markdown buffer is the single source of truth. The syntax tree, projections, decorations, layout caches and rendered widgets are derived and disposable; rendering never silently rewrites source; every formatting command edits the source buffer; save preserves line endings and spelling.
 
-**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, inline HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV multi-cell clipboard, drag reorder and column resize; find/replace, outline and Source Code Mode; atomic save, external-change protection and crash recovery; Typora-aligned shortcuts.
+**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, autosave after a 2-second pause or on blur, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; Typora-aligned shortcuts.
 
 **Requirements:** Go 1.27.3+ to build (no cgo, no Bun/Node, no WebView toolchain); runtime needs GTK 4 on Linux (Vulkan when available), macOS 13+, or Windows 10/11.
 
@@ -182,14 +199,14 @@ go build -o paper .
 # or: make build && ./paper README.md
 ```
 
-**CLI (after lifecycle integration):** `paper [--help] [--version] [file.md ...]` — each file opens in its own window; `--help` and `--version` print usage/version. See `paper --help` for the authoritative flags. Older checkouts before that integration accept only zero or one file argument.
+**CLI:** `paper [--help] [--version] [file.md ...]` — each file opens in its own window; with no arguments an untitled window opens (savable via Save/Save As); `--` ends flags; unknown flags exit with code 2; `--help` and `--version` print usage/version.
 
 **Test:** `make test`, `make race`, `make vet`, `make fmt-check`, or `go test -count=1 ./...`. On headless Linux, unset `DISPLAY` and `WAYLAND_DISPLAY`.
 
-**Release:** `.github/workflows/release.yml` runs on `v*` tags or `workflow_dispatch`, cross-builds plain Go binaries for linux/darwin/windows on amd64/arm64, packs `paper-<version>-<os>-<arch>.tar.gz` with `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`, writes `checksums.txt`, and uploads them to a GitHub Release. Artifacts are unsigned and not notarized; macOS `.app`/`.dmg`, Windows installers and Linux packages are not produced by this workflow. `mygo.json` is provided as verified MyGo packaging metadata for future MyGo CLI packaging.
+**Release:** `.github/workflows/release.yml` runs on `v*` tags or `workflow_dispatch`, runs gofmt/tests and cross-builds plain Go binaries for linux/darwin/windows on amd64/arm64, packs `paper-<version>-<os>-<arch>.tar.gz` with `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`, writes `checksums.txt`, and uploads them to a GitHub Release. Artifacts are unsigned and not notarized; macOS `.app`/`.dmg`, Windows installers and Linux packages are not produced by this workflow. `mygo.json` declares MyGo packaging metadata including `.md`/`.markdown` `fileAssociations` for future MyGo CLI packaging; plain `go build` binaries do not register associations with the OS.
 
 **Docs:** [User manual](docs/USER_MANUAL.md) · [Install/build guide](docs/INSTALL.md) · [Testing](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Third-party notices](THIRD_PARTY_NOTICES.md).
 
-**Known limitations:** no tabs/splits/recent files/open-or-save dialogs/settings or theme UI; raw HTML blocks stay source; images limited to PNG/JPEG/GIF without remote loading; parser is MyGo's built-in implementation (not CommonMark-certified); math and Mermaid have documented dialect/rendering limits; release artifacts are unsigned plain executables. See [User manual section 17](docs/USER_MANUAL.md#17-已知限制清单) for the complete list.
+**Known limitations:** no tabs/splits/document switcher, focus/typewriter mode, PDF/print or full settings/theme UI; workspace file tree is a manually refreshed snapshot with no trash or watcher; HTML/CSS is a limited native subset with no script execution or external resources; images are local PNG/JPEG/GIF only and imported assets are not cleaned up on undo; parser is MyGo's built-in implementation (not CommonMark-certified) with full parse on each edit; math and Mermaid have documented dialect/rendering limits (including Mermaid fences ending at EOF without a newline); release artifacts are unsigned plain executables; real-window native menu/dialog/drop/clipboard/IME verification is a pending per-platform manual matrix. See [User manual section 17](docs/USER_MANUAL.md#17-已知限制清单) and [docs/TESTING.md](docs/TESTING.md) for the complete list.
 
 **License:** MIT (Copyright (c) 2026 mew); third-party dependencies and the embedded STIX font (SIL OFL 1.1) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

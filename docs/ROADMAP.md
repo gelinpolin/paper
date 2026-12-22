@@ -2,6 +2,8 @@
 
 Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. Change a status only when repository evidence supports it.
 
+Commit-status note (2026-12-22): historical paragraphs below that call earlier batches “uncommitted” record their state when written; those batches are merged in local `main` history through `c182105`. Local `main` is ahead of `origin/main` (`bc01b46`), with parallel `feat/export-menu`, `feat/docs-manual` and `feat/docs-project` merges pending root integration.
+
 ## M0 — Feasibility and editor spike
 
 Status: Done — tracked as [gelinpolin/paper#1](https://github.com/gelinpolin/paper/issues/1);
@@ -58,8 +60,10 @@ Status: Complete — M2a (fenced code blocks, `docs/images/m2a-code-block.png`),
 setext headings, thematic breaks) and the Typora-aligned quote/task pass
 (`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
 and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
-outline and find/replace slice is done (`docs/images/m2-outline.png`); raw HTML blocks stay source
-by design. Fenced-code syntax highlighting (ADR 0021, `docs/issues/0007`) is merged into `main`, and the
+outline and find/replace slice is done (`docs/images/m2-outline.png`). Raw HTML blocks originally
+stayed source by design; native HTML/CSS rendering now covers the supported subset (ADR 0032 and
+its amendment, production-hardening section below). Fenced-code syntax highlighting (ADR 0021,
+`docs/issues/0007`) is merged into `main`, and the
 kernel-completion pass (ADR 0022, `docs/issues/0008-kernel-completion.md`) resolved the
 documented kernel limits and polish items.
 
@@ -70,8 +74,9 @@ documented kernel limits and polish items.
 - [x] Tables (M2b); interactive cell editing, toolbar/context commands and column alignment added
      2026-12-15 (ADR 0019).
 - [x] Setext headings and thematic breaks (K1).
-- [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML details/div blocks stay
-      source; standalone raw HTML `<img>` blocks render as images, ADR 0023).
+- [x] Inline HTML, comments, hard breaks and entities (K2b; raw HTML rendering extended by the
+      native HTML/CSS subset in ADR 0032; standalone raw HTML `<img>` blocks render as images,
+      ADR 0023).
 - [x] Find/replace and outline (M2 final slice).
 - [x] Code syntax highlighting for fenced code blocks through MyGo's syntax tokenizers and the
       editor's theme token colors (ADR 0021; merged).
@@ -208,6 +213,50 @@ speech checks remain in the general manual matrix. Decisions in ADR 0018 and ADR
 Exit condition: a fenced `mermaid` block previews as native SVG, reveals its exact source while
 editing, survives malformed input and stale async results, and leaves the Markdown buffer
 byte-identical when the document is unchanged.
+
+## Production hardening (2026-12-22 batch)
+
+Status: **In Progress** — implementation merged in local `main` through `c182105` and
+headlessly verified; the real-window manual matrix has not been run, and the HTML export menu
+UI (ADR 0038) is pending the parallel `feat/export-menu` branch.
+
+- [x] Desktop document lifecycle via MyGo Documents: CLI flags, one window per document, native
+      File roles/menus, Open Recent, 2 s autosave/blur, Save As/Revert/Close/Quit, conflicts,
+      deleted/read-only handling, recovery copies, quit prompt (ADR 0035; commits `3c0b0e8`,
+      `3592f79`).
+- [x] Workspace file tree + persistent preferences + View menu/zoom: mutually exclusive
+      Files/Outline sidebar, folder picker, New File/Folder/Rename/Delete/Refresh with native
+      confirmation, `settings.json`, zoom 0.5–3 and full screen (ADR 0036; commits `397ed3e`,
+      `595f463`, merged by `c182105`).
+- [x] Image insertion, clipboard PNG paste and drag/drop: native picker, PNG preference over
+      text, `assets/` imports/in-place references, one undo per insertion, drop routing for
+      documents/images and status reports (ADR 0037; commits `5bf4500`, `06caa70`, `683a757`).
+- [x] Table keyboard grid range selection: arrows/Shift extension, Tab/Home/End, table-scoped
+      Select All, Enter edit/Escape clear, focus scroll, stale-selection fallthrough
+      (ADR 0030 2026-12-22 amendment; commits `baa378f`, `0b248f3`).
+- [x] Standalone HTML export (`internal/export`) and Mermaid EOF-without-newline verification
+      (commits `8c913b8`, `422d964`; ADR 0018 2026-12-22 amendment).
+- [x] HTML/CSS native rendering + selectors/`!important`/`font-family`/inline-border
+      amendment (ADR 0032 and 2026-12-22 amendment; commits `1d586c3`, `b0b6748`).
+- [x] Interaction motion Phase 1 (ADR 0033; `2d4afa0`) and Mermaid viewer usability (ADR 0034;
+      full-stage viewer, pointer zoom/pan, Typora in-place source reveal).
+- [x] Packaging metadata, README, install docs and release workflow (packaging batch
+      `9b060f9`, `ac7ec36`; refreshed by `feat/docs-project` including `fileAssociations`).
+- [ ] **Manual real-window verification** on Linux, macOS and Windows for all new native paths:
+      File/Edit/View menus and accelerators, document roles, close/quit prompts, autosave,
+      conflict/deleted/read-only/recovery, native dialogs, OS open-with/associations,
+      drag-drop, OS clipboard PNG paste, zoom/fullscreen persistence, file-tree ops/delete
+      confirm, HTML/CSS rendering, table keyboard selection (matrix rows marked **NOT YET
+      MANUALLY RUN** in `docs/TESTING.md`).
+- [ ] **HTML export menu UI merge + manual verification**: `File > Export to HTML…` and ADR 0038
+      are not present on base `c182105`; merge `feat/export-menu`, confirm the exact menu
+      label/behavior, then verify the native save dialog and generated HTML.
+- [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
+      Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
+
+Exit condition: the new native paths pass the per-platform manual matrix with recorded
+evidence, the export menu matches its ADR, and any release artifacts are intentionally built
+and verified.
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
