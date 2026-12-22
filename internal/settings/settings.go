@@ -1,0 +1,124 @@
+// Package settings persists the desktop editor's user preferences as one small
+// JSON file. It has no UI dependencies so the shell and the desktop entry point
+// can share it across platforms and tests.
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+)
+
+// DefaultFontSize is the document body size in DIPs when the settings file does
+// not choose one. It matches the shell's historical default.
+const DefaultFontSize float32 = 16
+
+const (
+	minFontSize float32 = 10
+	maxFontSize float32 = 32
+)
+
+// Values is the persisted user preference set. The zero values are normalized
+// by Normalize, so older files that only contain some fields stay valid.
+type Values struct {
+	// FontSize is the document body size in DIPs, or 0 for DefaultFontSize.
+	FontSize float32 `json:"fontSize,omitempty"`
+	// OutlineVisible remembers whether the outline sidebar is open.
+	OutlineVisible bool `json:"outlineVisible,omitempty"`
+	// FileTreeVisible remembers whether the workspace file-tree sidebar is open.
+	FileTreeVisible bool `json:"fileTreeVisible,omitempty"`
+	// Workspace is the folder shown in the file tree, or "" for none.
+	Workspace string `json:"workspace,omitempty"`
+}
+
+// Default returns the built-in preferences.
+func Default() Values {
+	return Values{FontSize: DefaultFontSize}
+}
+
+// Normalize clamps and fills a loaded value so callers never see zero or
+// nonsensical sizes. It returns a copy.
+func Normalize(v Values) Values {
+	if math.IsNaN(float64(v.FontSize)) || math.IsInf(float64(v.FontSize), 0) || v.FontSize == 0 {
+		v.FontSize = DefaultFontSize
+	}
+	if v.FontSize < minFontSize {
+		v.FontSize = minFontSize
+	}
+	if v.FontSize > maxFontSize {
+		v.FontSize = maxFontSize
+	}
+	return v
+}
+
+// ValidFontSize reports whether size is in the supported body-size range.
+func ValidFontSize(size float32) bool {
+	f := float64(size)
+	return !math.IsNaN(f) && !math.IsInf(f, 0) && size >= minFontSize && size <= maxFontSize
+}
+
+// Load reads preferences from path. A missing file yields Default with no
+// error. A corrupt file yields Default and an error so the caller can report
+// it while still starting with safe defaults.
+func Load(path string) (Values, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return Default(), nil
+		}
+		return Default(), err
+	}
+	var v Values
+	if err := json.Unmarshal(data, &v); err != nil {
+		return Default(), fmt.Errorf("settings: parse %s: %w", path, err)
+	}
+	return Normalize(v), nil
+}
+
+// Save writes v atomically through a temporary file in the destination
+// directory, syncs it, and renames it over path. The file is private to the
+// user (0600) because the workspace path can reveal local directory names.
+func Save(path string, v Values) error {
+	if path == "" {
+		return errors.New("settings: empty path")
+	}
+	v = Normalize(v)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(dir, ".settings-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		return err
+	}
+	return nil
+}

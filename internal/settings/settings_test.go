@@ -1,0 +1,86 @@
+package settings
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadMissingReturnsDefaults(t *testing.T) {
+	v, err := Load(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatalf("Load missing: %v", err)
+	}
+	if v != Default() {
+		t.Fatalf("got %+v, want %+v", v, Default())
+	}
+}
+
+func TestSaveLoadRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "settings.json")
+	in := Values{FontSize: 20.5, OutlineVisible: true, FileTreeVisible: true, Workspace: "/tmp/notes"}
+	if err := Save(path, in); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got != in {
+		t.Fatalf("got %+v, want %+v", got, in)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("permissions too open: %v", info.Mode().Perm())
+	}
+}
+
+func TestLoadCorruptReturnsDefaultsAndError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Load(path)
+	if err == nil {
+		t.Fatal("expected parse error")
+	}
+	if v != Default() {
+		t.Fatalf("got %+v, want defaults", v)
+	}
+}
+
+func TestNormalizeClampsAndFills(t *testing.T) {
+	cases := []struct {
+		in   Values
+		want float32
+	}{
+		{Values{}, DefaultFontSize},
+		{Values{FontSize: 1}, minFontSize},
+		{Values{FontSize: 999}, maxFontSize},
+		{Values{FontSize: 17}, 17},
+	}
+	for _, tc := range cases {
+		if got := Normalize(tc.in).FontSize; got != tc.want {
+			t.Errorf("Normalize(%v).FontSize = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+	data, _ := json.Marshal(Values{FontSize: 0})
+	if string(data) != "{}" {
+		t.Fatalf("zero omitted? %s", data)
+	}
+}
+
+func TestValidFontSize(t *testing.T) {
+	for _, tc := range []struct {
+		size float32
+		ok   bool
+	}{{minFontSize - 0.1, false}, {minFontSize, true}, {DefaultFontSize, true}, {maxFontSize, true}, {maxFontSize + 0.1, false}} {
+		if got := ValidFontSize(tc.size); got != tc.ok {
+			t.Errorf("ValidFontSize(%v) = %v, want %v", tc.size, got, tc.ok)
+		}
+	}
+}

@@ -1,0 +1,164 @@
+package workspace
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestListDirFiltersSortsAndHides(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "b.md"), "b")
+	write(t, filepath.Join(dir, "A.markdown"), "A")
+	write(t, filepath.Join(dir, "note.txt"), "txt")
+	write(t, filepath.Join(dir, ".hidden.md"), "hidden")
+	if err := os.Mkdir(filepath.Join(dir, "zeta"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := ListDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("got %d entries: %+v", len(entries), entries)
+	}
+	want := []string{"alpha", "zeta", "A.markdown", "b.md"}
+	for i, e := range entries {
+		if e.Name != want[i] {
+			t.Fatalf("entry %d = %q, want %q (%+v)", i, e.Name, want[i], entries)
+		}
+		if (i < 2) != e.IsDir {
+			t.Fatalf("entry %d IsDir = %v", i, e.IsDir)
+		}
+	}
+}
+
+func TestTreeDepthAndChildren(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "notes", "sub", "deep.md"), "deep")
+	write(t, filepath.Join(dir, "notes", "one.md"), "one")
+	write(t, filepath.Join(dir, "root.md"), "root")
+	entries, err := Tree(dir, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// root.md and notes; notes has one.md and sub (no children past depth).
+	var notes *Entry
+	for i := range entries {
+		if entries[i].Name == "notes" {
+			notes = &entries[i]
+		}
+	}
+	if notes == nil || len(notes.Children) != 2 {
+		t.Fatalf("notes children: %+v", entries)
+	}
+	if notes.Children[0].Name != "sub" || notes.Children[0].Children != nil {
+		t.Fatalf("depth limit not respected: %+v", notes.Children[0])
+	}
+	deep, err := Tree(dir, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deep[0].Name != "notes" || len(deep[0].Children) != 2 || len(deep[0].Children[0].Children) != 1 {
+		t.Fatalf("deep tree: %+v", deep)
+	}
+}
+
+func TestValidateName(t *testing.T) {
+	for _, ok := range []string{"note.md", "我的笔记.md", "folder 1", "a-b_c.md"} {
+		if err := ValidateName(ok); err != nil {
+			t.Errorf("ValidateName(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", "a\\b", "a\x00b"} {
+		if err := ValidateName(bad); err == nil {
+			t.Errorf("ValidateName(%q) accepted", bad)
+		}
+	}
+}
+
+func TestCreateRenameRemove(t *testing.T) {
+	dir := t.TempDir()
+	path, err := CreateMarkdownFile(dir, "note", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(path) != "note.md" {
+		t.Fatalf("path %q", path)
+	}
+	if _, err := CreateMarkdownFile(dir, "note", "again"); err == nil {
+		t.Fatal("create overwrote existing file")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "hello" {
+		t.Fatalf("content %q %v", got, err)
+	}
+	folder, err := CreateFolder(dir, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateFolder(dir, "sub"); err == nil {
+		t.Fatal("creating existing folder succeeded")
+	}
+	write(t, filepath.Join(folder, "child.md"), "child")
+	newPath, err := Rename(path, "renamed.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(newPath) != "renamed.md" {
+		t.Fatalf("renamed to %q", newPath)
+	}
+	if _, err := Rename(newPath, "sub"); err == nil {
+		t.Fatal("rename overwrote existing destination")
+	}
+	if err := Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("folder still exists: %v", err)
+	}
+	if err := Remove(""); err == nil {
+		t.Fatal("removed empty path")
+	}
+}
+
+func TestUniquePath(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "note.md")
+	if got := UniquePath(base); got != base {
+		t.Fatalf("missing base changed to %q", got)
+	}
+	write(t, base, "x")
+	if got := UniquePath(base); got != filepath.Join(dir, "note 2.md") {
+		t.Fatalf("got %q", got)
+	}
+	write(t, filepath.Join(dir, "note 2.md"), "y")
+	if got := UniquePath(base); got != filepath.Join(dir, "note 3.md") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMarkdownExt(t *testing.T) {
+	for _, ok := range []string{"a.md", "A.MD", "b.markdown"} {
+		if !MarkdownExt(ok) {
+			t.Errorf("MarkdownExt(%q) false", ok)
+		}
+	}
+	for _, no := range []string{"a.mdx", "a.txt", "md", ""} {
+		if MarkdownExt(no) {
+			t.Errorf("MarkdownExt(%q) true", no)
+		}
+	}
+}
