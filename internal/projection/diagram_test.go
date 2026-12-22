@@ -130,7 +130,15 @@ func TestMermaidLineEndings(t *testing.T) {
 
 // A closing fence that is the file's last byte with no line ending cannot be
 // hidden by MyGo, so the block stays source: fences hide as an ordinary code
-// block and there is no diagram to leak the closing line below.
+// block, the code stays in its monospace face and the source is untouched.
+//
+// Verified root cause (MyGo v1.0.0-beta.14): the parser wrapper parses this as
+// a closed Mermaid block (Node.Open false, see markdown's EOF test), but
+// ui/editor/replace.go's replacedLines hides only lines
+// LineOf(Start)..LineOf(End)-1. For a file without a final newline,
+// LineOf(len(text)) is the closing fence's own line, so that line is
+// subtracted and leaks below the diagram. MyGo exposes no public way to hide
+// an unterminated final line, and appending a newline would rewrite the source.
 func TestMermaidClosingFenceAtEOFWithoutNewlineStaysSource(t *testing.T) {
 	const src = "intro\n\n```mermaid\ngraph TD\n```"
 	d := markdown.Parse(src)
@@ -141,6 +149,28 @@ func TestMermaidClosingFenceAtEOFWithoutNewlineStaysSource(t *testing.T) {
 	}
 	if got, want := ranges(res.Replacements), itoa(start)+":"+itoa(start+len("```mermaid\n"))+" "+itoa(start+len("```mermaid\ngraph TD\n"))+":"+itoa(len(src)); got != want {
 		t.Fatalf("replacements %q, want the ordinary fence pair %q", got, want)
+	}
+	if len(res.Code) != 1 || res.Code[0].First != 3 || res.Code[0].Last != 3 {
+		t.Fatalf("code spans %+v, want the one code line", res.Code)
+	}
+	if got := d.Src(); got != src {
+		t.Fatalf("projection changed the source to %q", got)
+	}
+
+	// The EOF block remains editable source: with a caret inside it, no fence
+	// marker is hidden and the diagram still stays out of the result.
+	inside := strings.Index(src, "graph TD")
+	revealed := projection.Build(d, at(inside), projection.RevealSpan)
+	if len(revealed.Diagrams) != 0 {
+		t.Fatalf("caret inside an EOF block produced diagrams: %+v", revealed.Diagrams)
+	}
+	for _, r := range revealed.Replacements {
+		if r.Start < len(src) && r.End > 0 {
+			t.Fatalf("caret inside the EOF block left a replacement: %+v", r)
+		}
+	}
+	if got := d.Src(); got != src {
+		t.Fatalf("reveal changed the source to %q", got)
 	}
 }
 
