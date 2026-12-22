@@ -1,0 +1,11 @@
+{
+  "name": "Paper",
+  "slug": "paper",
+  "identifier": "com.gelinpolin.paper",
+  "version": "0.1.0",
+  "copyright": "Copyright © 2026 mew",
+  "publisher": "mew",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "out": "build"
+}
