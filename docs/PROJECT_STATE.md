@@ -12,29 +12,31 @@
 
 ## Last Verified
 
-- **2026-12-22**, from `feat/docs-project` worktree on base commit `c182105` (documentation verification run for the production-readiness batch):
+- **2026-12-22**, on final `main` after all workstream merges, review hardening and docs updates:
   - `gofmt -l .` — no output.
   - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0.
   - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
+  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root, assets, boundary, document, editing, export, htmlcss, markdown, markdowntest, math, mermaid, projection, recovery, settings, shell 3.314s, workspace).
+  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (shell 18.664s).
   - `go mod tidy -diff` — no diff.
-  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root, assets, boundary, document, editing, export, htmlcss, markdown, markdowntest, math, mermaid, projection, recovery, settings, shell, workspace; shell 3.358s).
-  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (shell 20.371s).
+  - `git diff --check` — clean.
 - These are headless/unit runs only. Real-window native paths added in this batch remain a manual matrix (see `docs/TESTING.md`).
 
 ## Current Status
 
-- `main` is at local commit `c182105` (ahead of `origin/main`, which points at `bc01b46`); no push/merge has been made from the docs worktree.
+- Production-hardening batch is merged on local `main` (base `bc01b46`) and pushed to `origin/main` on 2026-12-22. All workstream branches were integrated by the root session; no pending merges remain.
 - Completed and merged in local `main` history (all verified by the commands above where applicable):
   - **Desktop document lifecycle** via MyGo Documents (ADR 0035, merged `3592f79`/`3c0b0e8`): CLI flags, one window per document, File roles/menus, Open Recent, autosave, Save As, conflict/deleted/read-only handling, recovery, quit prompt, Revert/Close/Quit.
   - **Workspace file tree, persistent preferences, View menu and zoom** (ADR 0036, merged from `feat/filetree-settings` `595f463`): file tree/outline single sidebar slot, folder picker, New File/Folder/Rename/Delete/Refresh with native confirmation, persisted `settings.json` (workspace/sidebar/zoom), View menu and zoom/full-screen.
   - **Image insertion, clipboard PNG paste and file drop** (ADR 0037, merged `683a757`/`06caa70`; asset helpers `5bf4500`): native image picker, clipboard PNG preference, Markdown image insertion into `assets/` or in-place, multi-image one-undo, drop routing for documents/images.
   - **Table keyboard grid range selection** (ADR 0030 2026-12-22 amendment, merged `0b248f3`/`baa378f`): arrows/Shift extend/Tab/Home/End/Ctrl-Cmd+A, Enter/Escape, focus scroll, stale-selection fallthrough.
-  - **Standalone HTML export** (`internal/export`, merged `422d964`/`8c913b8`): pure-Go standalone HTML + embedded CSS with safe escaping/URL policy; Mermaid EOF-without-newline upstream limit verified and pinned (ADR 0018 amendment). Native export menu UI/ADR 0038 is pending on parallel `feat/export-menu` branch and was **not present** on base `c182105`.
+  - **Standalone HTML export and native menu** (`internal/export`, merged `422d964`/`8c913b8`; menu/atomic writer merged `8d09125`/`c4866e5`, ADR 0038): pure-Go standalone HTML + embedded CSS with safe escaping/URL policy; native `File > Export to HTML…` save dialog with `Exported to <basename>` / `Export failed: …`; Mermaid EOF-without-newline upstream limit verified and pinned (ADR 0018 amendment).
   - **HTML/CSS native rendering + amendment** (ADR 0032 and 2026-12-22 amendment, merges `1d586c3`/`b0b6748` plus base `2988a0b`): pure-Go `internal/htmlcss`, native block/inline rendering, selectors, `!important`, `font-family`, inline border; bounded subset.
   - **Interaction motion Phase 1** (ADR 0033, `2d4afa0`) and **Mermaid viewer usability** (ADR 0034, local `main` history including `bc01b46` upstream point; full-stage viewer, pointer zoom/pan, Typora in-place source reveal, sharp vector re-rasterization).
   - Prior baselines: Live Preview, Markdown kernel (quotes/tasks/setext/breaks/entities/inline HTML), tables multi-line/auto-height/TSV/source-preserving moves, code syntax highlighting, math (Untie), Mermaid preview (Pele/goja), outline/find, Source Code Mode, Typora shortcuts, motion/caches, README/packaging/release workflow.
-- Parallel documentation worktree `feat/docs-manual` owns `docs/USER_MANUAL.md` and `all-features.md`; root must reconcile its content with this batch. This docs worktree updated `README.md`, `docs/INSTALL.md`, `mygo.json`, `THIRD_PARTY_NOTICES.md`, `docs/TESTING.md`, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`, `docs/WORK_LOCK.md` only.
-- Build artifacts `paper` / `dist/` are untracked/ignored; no release build was run in this docs session.
+- **Review hardening** (commit `54e445a`): workspace delete rejects `..`/root traversal; `UniquePath` cannot spin on permission errors; case-only renames handled; HTML raw-text parser is ASCII-fold byte-safe (Unicode U+023A panic fixed); settings Windows permission test; asset imports reject non-regular files, cap reads, refuse escaping assets symlinks and escape Markdown alt text; inline CSS relative font sizes resolve against heading size (`projection.HeadingFontSize`).
+- **Lifecycle hardening** (commit `af8b052`): CLI rejects non-regular/unreadable files; snapshot read rejects invalid UTF-8/NUL; custom synchronous File > Save menu flushes active table cells and pushes the latest snapshot (replacing RoleSave); `OnClose`/`OnBeforeQuit` flush pending cell edits before MyGo prompts/saves; startup migrates legacy `recovery/` sidecars into MyGo recovery layout with `recovery.legacy` backup.
+- Manual user guide (`docs/USER_MANUAL.md`) and feature checklist (`all-features.md`) updated (merge `e1be20c`); README/INSTALL/TESTING/project docs updated (merge `818d535`).
 
 ## Architecture / Package Map
 
@@ -56,7 +58,7 @@ internal/export/         standalone HTML export with embedded CSS and safe escap
 internal/settings/       atomic JSON preferences (fontSize, workspace, sidebar, zoom)
 internal/workspace/      workspace listing/tree/filter and guarded file operations
 internal/shell/          only package importing MyGo ui/style/editor; headless-testable App
-internal/recovery/       legacy recovery keeper kept + tested, not wired in production
+internal/recovery/       legacy sidecar store + tests, used only by one-time startup migration
 internal/boundary/       boundary test enforcing parser/UI separation
 docs/                    manual, ADRs, testing/matrix, roadmap/state/handoff
 ```
@@ -71,30 +73,28 @@ docs/                    manual, ADRs, testing/matrix, roadmap/state/handoff
 2. Native MyGo UI only; no WebView/HTML/JavaScript editor model. Coordinate canonical is UTF-8 byte offsets.
 3. Parser boundary wraps MyGo's source-preserving parser; `internal/markdown` exposes no MyGo types (ADR 0003).
 4. Inline syntax reveals span-by-span with caret/tag/range reveal; line/block reveal choices documented in ADRs 0004/0011/0014/0027/0032/0034.
-5. Desktop lifecycle uses MyGo Documents (ADR 0035): snapshot is immutable content, `Equal` compares byte content + per-line endings, autosave is `AutosaveInPlace` after 2 s, `AskOnQuit`, one window per document, native File/Edit roles. Shell `Cmd/Ctrl+S` is only registered standalone; in bound mode MyGo Save role is the single path.
+5. Desktop lifecycle uses MyGo Documents (ADR 0035): snapshot is immutable content, `Equal` compares byte content + per-line endings, autosave is `AutosaveInPlace` after 2 s, `AskOnQuit`, one window per document, native File/Edit roles. In bound mode the File menu's Save is a custom synchronous item that flushes the active table cell and pushes the snapshot before `Document.Save`; close/quit listeners flush pending edits before MyGo's prompts/save. Leftover `recovery/` sidecars are migrated once at startup.
 6. Workspace/preferences (ADR 0036): file tree and outline share one sidebar surface (mutually exclusive); workspace tree is a recursive snapshot (depth 32) with guarded file ops; delete always confirms, no trash/watcher; settings JSON atomic 0600 with font size preserved; zoom uses native `ui.Context.SetZoom` 0.5–3; View menu roles are installed after `NewDocuments`.
 7. Images (ADR 0037): every insertion produces ordinary Markdown image syntax in one source transaction; untitled docs must be saved first; images inside doc folder referenced in place, otherwise copied to `<docDir>/assets/` with unique names; PNG clipboard wins over text; active cell/table selection routing unchanged; no orphan cleanup.
 8. Tables (ADR 0030/0031 + amendments): rendered grid editing, multi-line/wrap, row/col moves preserve source spelling where recoverable, TSV range clipboard, keyboard grid selection, stale-selection policy, Source Code Mode invalidation, Expand/Collapse session state; `finalizeRawTableRow` repair exceptions documented.
 9. HTML/CSS (ADR 0032 + amendment): supported raw HTML/CSS renders natively from pure `internal/htmlcss` descriptors; unsupported/unsafe values ignored, scripts never execute, source reveal intact.
-10. Math (ADR 0028) uses Untie + embedded STIX Two Math; Mermaid (ADR 0018/0024/0034) uses Pele/goja and Typora in-place reveal with full-stage zoom/pan; both keep source bytes authoritative. Standalone HTML export is pure Go (ADR 0018 amendment for EOF fence).
+10. Math (ADR 0028) uses Untie + embedded STIX Two Math; Mermaid (ADR 0018/0024/0034) uses Pele/goja and Typora in-place reveal with full-stage zoom/pan; both keep source bytes authoritative. Standalone HTML export is pure Go with a native `File > Export to HTML…` menu and atomic writer (ADR 0018 amendment for EOF fence, ADR 0038 for export UI).
 11. Interaction motion (ADR 0033) uses native MyGo transitions/animations in Phase 1; motion tokens in `internal/shell/motion.go`.
 
 ## Current Constraints / Known Limits / Blockers
 
 - **Manual real-window matrix pending for this batch**: native File/Edit/View menus and accelerators, document roles (New/Open/Open Recent/Save/Save As/Revert/Close/Quit, macOS Duplicate/Rename/Move To), close/quit prompts, autosave 2 s/blur, conflict/deleted/read-only/recovery on Linux/macOS/Windows, native dialogs, OS open-with/drag-drop, OS clipboard PNG paste, zoom/fullscreen persistence, file-tree ops/delete confirmation, HTML/CSS rendering, table keyboard selection, and export save-dialog/output have **not** been manually run on any platform in this batch. Rows are marked NOT YET MANUALLY RUN in `docs/TESTING.md`.
-- **Export UI pending**: `feat/export-menu` (ADR 0038) is not merged on base `c182105`; docs describe the intended `File > Export to HTML…` path generically and mark verification pending. Confirm exact label/behavior after merge.
 - **Release artifacts**: unsigned/unnotarized plain executable tar.gz archives only; no macOS `.app`/`.dmg`, Windows installer/resources/icon, Linux packages/desktop entry/install.sh, or signing/notarization. No real release build run in this docs session; release workflow is configured for `v*` tags.
 - **System integration**: `mygo.json` declares `md`/`markdown` `fileAssociations` (verified against MyGo beta.14 config and `NewDocuments` `App.OnOpenFile` wiring); registration only takes effect through MyGo CLI packaging, not a plain `go build`. MyGo CLI is not pinned as a `go tool`; offline environment did not run `go run .../cmd/mygo`.
 - **Upstream MyGo limits**: Mermaid fence closing at EOF without newline stays source (cannot hide unterminated final line); soft-wrapped quote border/wrapIndent limitation; 25 token kinds mean underline cannot compose with other faces in editor; some inline object geometry limitations (nested inline borders/width/height/flex). Incremental stateful parser diffing remains deferred (full parse on each edit; unchanged-source parse/doc reuse cached).
-- **Feature limits**: no tabs/splits/document switcher/focus/typewriter/PDF/print/theme-switching/full settings panel/custom shortcuts; file tree has no watcher/trash/filesystem undo; images are local PNG/JPEG/GIF only (no remote download; clipboard paste PNG only; no asset cleanup on undo); HTML/CSS only documented native subset (no external CSS/media queries/state pseudo-classes/pseudo-elements/full flex/grid/script execution); Markdown parser not CommonMark-certified; math/table-cell math limits as documented; table limits (no merged cells, non-canonical `<br/>` stays source, inline math/images in cells stay source, TSV tab ambiguity, empty-value clipboard limitation, no keyboard cross-table/column-resize/reorder shortcuts); `internal/recovery` is dead production code retained for tests.
+- **Feature limits**: no tabs/splits/document switcher/focus/typewriter/PDF/print/theme-switching/full settings panel/custom shortcuts; file tree has no watcher/trash/filesystem undo; images are local PNG/JPEG/GIF only (no remote download; clipboard paste PNG only; no asset cleanup on undo); HTML/CSS only documented native subset (no external CSS/media queries/state pseudo-classes/pseudo-elements/full flex/grid/script execution); Markdown parser not CommonMark-certified; math/table-cell math limits as documented; table limits (no merged cells, non-canonical `<br/>` stays source, inline math/images in cells stay source, TSV tab ambiguity, empty-value clipboard limitation, no keyboard cross-table/column-resize/reorder shortcuts); `internal/recovery` is retained for its tests and the one-time startup migration only (the keeper is no longer started).
 - **Physical platform verification**: physical CJK IME, screen-reader speech/AT-SPI on macOS/Windows, real OS Ctrl/Cmd+click and crash-kill recovery checks are per-platform manual items; existing 2026-12-20 Linux evidence predates this batch's lifecycle paths.
 
 ## Next Action
 
-1. Root session: review and merge `feat/docs-project` with parallel `feat/export-menu` and `feat/docs-manual`, reconcile README/TESTING/manual references to the actual merged Export menu/ADR 0038 and any renamed labels, then push only with owner approval.
-2. Run the `docs/TESTING.md` production-readiness manual matrix on real Linux windows first, then macOS and Windows; record actual dates/evidence and update limits/rows.
-3. When approved, build/tag a release (`v*`) and verify release archives/checksums; optionally set up MyGo CLI packaging (with `fileAssociations`) and platform signing/installers as a separate task.
-4. Optional follow-ups: MyGo upstream wrap-indent/EOF/token-kind gaps, incremental parsing, asset cleanup on undo, tab/theme/focus features, and cleanup of unmerged local branches/worktrees.
+1. Run the `docs/TESTING.md` production-readiness manual matrix on real Linux windows first, then macOS and Windows (native menus/dialogs/roles, autosave/close/quit prompts, recovery/conflict, OS open-with/drop, clipboard PNG, zoom/fullscreen persistence, file tree ops/delete confirm, HTML export save dialog/output); record dates/evidence and update limits/rows.
+2. When a release is wanted, tag `v*` so the release workflow builds/checksums archives; optionally set up MyGo CLI packaging (with `fileAssociations`) and platform signing/notarization/installers as a separate task.
+3. Optional follow-ups: MyGo upstream wrap-indent/EOF/token-kind gaps, incremental parsing, asset cleanup on undo, tab/theme/focus features, and cleanup of merged local branches/worktrees.
 
 ## Last Session Handoff
 

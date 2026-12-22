@@ -3,8 +3,8 @@
 > 适用基线：本地 `main` 分支（2026-12-22 工作树，含 MyGo `v1.0.0-beta.14`
 > 文档生命周期（多窗口、New/Open/Save As、2 秒自动保存、退出提示与恢复副本）、
 > 工作区文件树与持久化视图偏好、图片选择/剪贴板粘贴/文件拖放、HTML/CSS 选择器与
-> `!important`/`font-family` 扩展、表格键盘网格选区，以及并行分支中的
-> File > Export to HTML… 菜单），Go 1.27.3，MyGo `v1.0.0-beta.14`，Untie `v0.5.1`，
+> `!important`/`font-family` 扩展、表格键盘网格选区，以及
+> File > Export to HTML… 菜单，ADR 0038），Go 1.27.3，MyGo `v1.0.0-beta.14`，Untie `v0.5.1`，
 > Pele `1.13.0`（goja）。
 > 本文档只描述**已经实现并有源码/测试证据**的行为；未实现、受限或仅计划中的能力会在“已知限制”
 > 与各节“限制”中明确标出。因此“100%”指覆盖当前实现提供的全部用户可见功能与全部主要内核逻辑，
@@ -424,7 +424,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0035 | MyGo Documents 桌面文档生命周期（多窗口、菜单、自动保存、提示、恢复） |
 | 0036 | 工作区文件树、持久化偏好、View 菜单与缩放 |
 | 0037 | 图片选择、剪贴板粘贴与文件拖放 |
-| 0038 | HTML 导出菜单与原生保存对话框（并行分支实现；File > Export to HTML…，无快捷键） |
+| 0038 | HTML 导出菜单与原生保存对话框（File > Export to HTML…，无快捷键） |
 
 ---
 ## 4. 编辑基础操作
@@ -1602,6 +1602,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 编辑停止后 MyGo 为未保存变更写恢复副本；对无法自动保存的文档（Untitled、只读、冲突、已删除、写入失败）也保留恢复副本。恢复副本随文档保存/另存/重命名/移动而更新；保存成功或 Revert 成功后对应副本被清除/替换。
 - 崩溃、断电、强杀进程或退出被系统中止后，下次启动时 MyGo 会重新打开/恢复这些未保存文档（包括 Untitled 与已命名文档），恢复内容以“已编辑”状态出现；用户可检查后保存或放弃。
 - 恢复时间、会话文件布局、失败重试与提示框由 MyGo 决定；Paper 只通过 `OnStateChange` 把文件状态显示到状态栏/标题。旧状态 `Restored unsaved changes`、`Recovery unavailable/failed` 不再由 Paper 产生。
+- 从旧版升级时，启动前会把旧 `<userData>/recovery/` 中仍与磁盘文件匹配的副本一次性迁移到 MyGo 恢复目录，并把旧目录重命名为 `recovery.legacy` 备份（不删除内容）；旧版 keeper 不再运行。
 - 物理强杀/恢复提示的真实桌面验证仍待人工执行（见 18.5）。
 
 ### 15.5 外部变化、冲突、只读、删除与 Revert
@@ -1622,10 +1623,10 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 15.6 导出为 HTML（File > Export to HTML…）
 
-> 该菜单项由并行的 HTML 导出 UI 变更加入（ADR 0038，`docs/decisions/0038-html-export-ui.md`，合并后生效）；本节按约定的最终行为描述。独立的 `internal/export` 渲染器已在当前树中。
+> 该菜单项由 ADR 0038（`docs/decisions/0038-html-export-ui.md`）实现，独立渲染器位于 `internal/export`；以下描述与当前实现一致。
 
 - **入口**：应用菜单 File 下的 `Export to HTML…` 菜单项，**没有快捷键**。点击后经 native Save 对话框选择目标文件，默认文件名为 `<文档名>.html`（与当前文档同目录；去掉原扩展名加 `.html`），Untitled 文档默认 `Untitled.html`；取消则不改源、不写文件。
-- **写入与状态**：使用原子写入（临时文件 + rename，避免目标被截断），成功后状态栏显示 `Exported to <路径>`，失败显示 `Export failed: <错误>`；导出只读取当前源快照，不修改缓冲区、选区或撤销历史。
+- **写入与状态**：使用原子写入（临时文件 + rename，避免目标被截断），成功后状态栏显示 `Exported to <文件名>`，失败显示 `Export failed: <错误>`；导出只读取当前源快照，不修改缓冲区、选区或撤销历史。
 - **输出**：单个可离线打开的独立 HTML 文档（`<!DOCTYPE html>`、UTF-8 meta、viewport、`<title>` 取显式标题/首个标题/无标题时 `Untitled`，内嵌固定 CSS 样式表，含明暗配色与打印样式）；**不包含 JavaScript**，不加载外部 CSS/字体/脚本，不启动浏览器。
 - **内容映射**：标题及唯一 slug id、段落、强调/粗体/删除线/行内代码、链接、图片（相对 src 原样保留）、引用、有序/无序/任务列表（任务项输出 disabled checkbox）、GFM 表格（列对齐）、分隔线、围栏/缩进代码块（`pre/code` + 可选 `language-*` 类，不做编辑器语法配色）、实体和硬换行。数学不排成公式，而是以可读源码输出（显示块 `<pre class="math math-display"><code>…`，行内 `<code class="math math-inline">…`）；Mermaid 围栏不渲染 SVG，而是作为带 `language-mermaid` 类的 `pre/code` 可读源码输出。
 - **安全策略**：文本与属性统一 HTML 转义；原始 HTML 块不直通，而是转义为可见文本（`pre.raw-html`）；行内原始 HTML 标签也转义为文本，仅成对的编辑器标签 `<u>`/`<ins>` 和 `<sup>`/`<sub>` 输出为对应语义元素；HTML 注释直接丢弃（不进入导出文档）。链接/图片 URL 只允许相对路径、片段/查询以及 `http`/`https`/`mailto`/`tel`/`ftp`；`javascript:`、`vbscript:`、`data:` 等不安全 scheme 不生成 `href`/`src`（alt/title 仍保留），并会先剥离控制/空白字符、解码实体后再判定，防止混淆绕过。
@@ -1666,7 +1667,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | `Created <文件名>` / `Created folder <名称>` / `Renamed to <名称>` / `Deleted <名称>` | 状态栏 | 文件树新建/重命名/删除成功 |
 | `Open a folder first` / `Select a file or folder to rename` / `Select a file or folder to delete` | 状态栏 | 文件树操作缺少前置条件 |
 | `New File failed: <错误>` / `New Folder failed: <错误>` / `Rename failed: <错误>` / `Delete failed: <错误>` / `Rename: <错误>` / `Name failed: <错误>` | 状态栏（并显示在面板内） | 文件树操作/名称校验失败 |
-| `Exported to <路径>` / `Export failed: <错误>` | 状态栏（File > Export to HTML…，并行实现） | 独立 HTML 导出成功/失败 |
+| `Exported to <文件名>` / `Export failed: <错误>` | 状态栏（File > Export to HTML…） | 独立 HTML 导出成功/失败 |
 | 链接目标 URL | 状态栏（悬停时替换消息） | 鼠标所在链接的目标；移开后恢复 |
 | 无消息（空） | 状态栏 | 初始/无待显示消息 |
 
@@ -1688,7 +1689,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 文件树删除无法恢复 | 删除使用 `os.RemoveAll` 并弹确认，不进回收站 | 操作前确认；没有撤销/回收站 |
 | 图片插入/粘贴/拖放无反应 | Untitled 文档、未选文件、剪贴板无 PNG、表格单元格/网格选区拥有粘贴，或文件超限/格式不支持 | Untitled 先 Save As；看状态栏 `Save the document before...`/`Insert image failed: ...`；表格内粘贴走单元格/TSV；仅 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素 |
 | 表格方向键没移动选区 | 没有有效网格选区、主编辑器选区已移动、或正在单元格编辑/源码模式 | 在单元格按 Esc 留下单格选区，或 Shift+单击/拖动；用 Shift+方向键扩展（7.8） |
-| 导出找不到/失败 | 导出菜单来自并行 HTML 导出特性；失败看状态栏 | File > Export to HTML…（无快捷键）弹原生保存对话框，默认 `<文档名>.html`（Untitled 为 `Untitled.html`）；失败显示 `Export failed: <错误>` |
+| 导出找不到/失败 | 保存对话框取消/路径不可写/渲染失败 | File > Export to HTML…（无快捷键）弹原生保存对话框，默认 `<文档名>.html`（Untitled 为 `Untitled.html`）；取消不写文件，失败显示 `Export failed: <错误>` |
 | 图片只显示 alt 占位 | 文件不存在/相对路径错误/无文档路径/远程 URL/格式不支持（非 PNG/JPEG/GIF）或超尺寸 | 检查相对文档目录路径；不要用 http；转 PNG/JPEG/GIF；`data:` 必须 base64 |
 | 图片更新了却还显示旧图 | 请求驱动重查：同尺寸同 mtime 需 2s 冷却后的新请求 | 触发重绘（移动光标/缩放窗口/离开再回来）后等待；新会话最稳 |
 | 表格看起来变回 Markdown 源码 | 主编辑器选区与表格块非零重叠，或源码模式 | 点击单元格回网格；普通选区严格落入表格是源码回退路径 |
@@ -1964,16 +1965,16 @@ go build -o paper . && ./paper all-features.md
 
 ### 19.4 ADR 索引
 
-全部 37 篇已接受 ADR 位于 `docs/decisions/0001…0037`，主题摘要见第 3.14 节；另有本批次并行开发的 ADR 0038（HTML 导出 UI，路径 `docs/decisions/0038-html-export-ui.md`，合并后生效）。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
+全部 38 篇已接受 ADR 位于 `docs/decisions/0001…0038`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
 
 ### 19.5 文档可信度与已知过期内容
 
 - **权威顺序**：源码 + 测试 > `docs/decisions/` ADR > `docs/PROJECT_STATE.md` / `docs/ROADMAP.md` / `docs/TESTING.md` > 根目录演示/历史文档。
-- 本手册已按 2026-12-22 工作树更新：覆盖 MyGo 文档生命周期（多窗口/菜单/自动保存/退出提示/恢复）、工作区文件树与 `settings.json` 偏好、图片选择/粘贴/拖放、HTML/CSS 修正案选择器与级联、表格键盘网格选区、Mermaid EOF 限制、HTML 导出（并行 ADR 0038 菜单的最终行为）以及旧 keeper/finish 与单路径启动描述的移除。
+- 本手册已按 2026-12-22 工作树更新：覆盖 MyGo 文档生命周期（多窗口/菜单/自动保存/退出提示/恢复）、工作区文件树与 `settings.json` 偏好、图片选择/粘贴/拖放、HTML/CSS 修正案选择器与级联、表格键盘网格选区、Mermaid EOF 限制、HTML 导出（ADR 0038）以及旧 keeper/finish 与单路径启动描述的移除。
 - `all-features.md` 同步更新为当前实现的特性演示与回归语料（新增桌面集成/交互自检，修正 Mermaid EOF、HTML/CSS、表格键盘与图片/文件能力描述）；用 `./paper all-features.md` 或 File > Open… 打开。它与 `docs/TESTING.md` 的人工矩阵配合使用。
 - 历史 ADR 中仍保留的旧语料片段（例如 GPUI 链接示例、旧 Mermaid EOF 简述）只反映当时讨论，不代表当前实现；以 ADR 修正案/新 ADR 和源码为准。`docs/TESTING.md` 若仍含旧版单窗口/无 Ctrl+O 条目，以本手册、源码与 ADR 0035/0036/0037/0032/0030/0018 修正案为准（该文件由另一文档维护任务负责）。
 - `docs/TESTING.md`、`docs/PROJECT_STATE.md` 中的基准数字带有机型条件，不是跨机器性能承诺。第 18.1 节的历史验证记录仅代表当时批次，当前包数/测试数应以实际命令输出为准。
-- 本手册由文档维护角色基于当前本地分支源码、测试与 ADR 整理；任何后续源码行为变化都应同步更新本手册对应章节。并行合入 ADR 0038 的导出 UI 后应核对该节文案与默认文件名/状态消息是否与最终实现一致。
+- 本手册由文档维护角色基于当前本地分支源码、测试与 ADR 整理；任何后续源码行为变化都应同步更新本手册对应章节。导出菜单文案、默认文件名与状态消息已按合并后的 ADR 0038 实现核对。
 
 ---
 

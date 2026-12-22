@@ -748,7 +748,7 @@ $$
 
 ## 17. 桌面应用与新增交互自检
 
-这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0018 修正案；并行分支的 ADR 0038 提供 HTML 导出菜单）。
+这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0038/0018 修正案）。
 
 - **CLI 与多窗口**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 打开两个独立文档窗口；没有参数打开 Untitled 窗口。
 - **File/Edit/View/Window 菜单**：File 有 New、Open…（原生多选 `.md/.markdown`）、Open Recent、Save、Save As…、Revert、Close、Quit（macOS 文档布局为 Duplicate、Rename…、Move To…、Revert to Saved）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle File Tree（`Ctrl/Cmd+Shift+E`）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）。
@@ -758,9 +758,9 @@ $$
 - **图片选择/粘贴/拖放**：Insert Image（`Ctrl/Cmd+Shift+I`；macOS `Cmd+Ctrl+I`）打开 PNG/JPEG/GIF 单选原生对话框；文档目录内相对引用，目录外复制到 `<文档目录>/assets/`（重名 `-2`…；扩展名规范）；成功 `Image inserted`、Untitled `Save the document before inserting images`、失败 `Insert image failed: <错误>`、取消静默。粘贴优先 PNG 于文本，成功 `Image pasted`，Untitled 报 `Save the document before pasting images`；活动表格单元格/网格选区保持自己的粘贴路由。拖入图片按当前选区插入（多图 `N images inserted`、一步撤销），拖入 `.md/.markdown` 打开/聚焦，缺失/目录/不支持分别报告；导入上限 32 MiB、单边 16384 px、64M 像素；撤销/部分失败不清理已复制 assets。
 - **表格键盘网格选区**：活动单元格按 Esc 留下单格选区；方向键移动（钳制）、Shift+方向键扩展、Tab/Shift+Tab 行内有界移列、Home/End 首末列（Shift 扩展）、Ctrl/Cmd+A 仅选整表、Enter 打开焦点单元格、Esc 清除回文档、Delete/Backspace 清空、Ctrl/Cmd+C/X/V TSV；状态提示 `Table selection: arrows move, Shift+arrows extend, Enter edit, Esc clear`；源/版本/主选区/活动单元格/源码模式变化会使选区失效并回落；不跨表、无键盘调宽/移动列/行快捷键、Tab 不换行、无展开快捷键。
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
-- **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <路径>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有 PDF/打印/图片导出。
+- **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有 PDF/打印/图片导出。
 - **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。
-- **仍需真实桌面手测**：原生菜单/对话框各平台行为、自动保存/退出提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038 导出菜单合入后的实际保存/错误路径。
+- **仍需真实桌面手测**：原生菜单/对话框各平台行为、自动保存/退出提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038 导出菜单的实际保存/错误路径。
 
 ---
 

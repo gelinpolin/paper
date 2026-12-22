@@ -2,7 +2,7 @@
 
 Status values: `Proposed`, `Ready`, `In Progress`, `Review`, `Done`, `Blocked`. Change a status only when repository evidence supports it.
 
-Commit-status note (2026-12-22): historical paragraphs below that call earlier batches “uncommitted” record their state when written; those batches are merged in local `main` history through `c182105`. Local `main` is ahead of `origin/main` (`bc01b46`), with parallel `feat/export-menu`, `feat/docs-manual` and `feat/docs-project` merges pending root integration.
+Commit-status note (2026-12-22): historical paragraphs below that call earlier batches “uncommitted” record their state when written; those batches are merged in local `main` history. The production-hardening batch (including the export menu, review hardening, legacy recovery migration, and documentation merges) was merged and pushed to `origin/main` on 2026-12-22; per-platform real-window manual verification remains open.
 
 ## M0 — Feasibility and editor spike
 
@@ -216,9 +216,9 @@ byte-identical when the document is unchanged.
 
 ## Production hardening (2026-12-22 batch)
 
-Status: **In Progress** — implementation merged in local `main` through `c182105` and
-headlessly verified; the real-window manual matrix has not been run, and the HTML export menu
-UI (ADR 0038) is pending the parallel `feat/export-menu` branch.
+Status: **In Progress** — implementation is merged on `main` (including the HTML export menu,
+ADR 0038, and review hardening) and headlessly verified; the real-window manual matrix has not
+been run.
 
 - [x] Desktop document lifecycle via MyGo Documents: CLI flags, one window per document, native
       File roles/menus, Open Recent, 2 s autosave/blur, Save As/Revert/Close/Quit, conflicts,
@@ -234,8 +234,13 @@ UI (ADR 0038) is pending the parallel `feat/export-menu` branch.
 - [x] Table keyboard grid range selection: arrows/Shift extension, Tab/Home/End, table-scoped
       Select All, Enter edit/Escape clear, focus scroll, stale-selection fallthrough
       (ADR 0030 2026-12-22 amendment; commits `baa378f`, `0b248f3`).
-- [x] Standalone HTML export (`internal/export`) and Mermaid EOF-without-newline verification
-      (commits `8c913b8`, `422d964`; ADR 0018 2026-12-22 amendment).
+- [x] Standalone HTML export (`internal/export`), native `File > Export to HTML…` menu with
+      atomic writer (ADR 0038; commits `8c913b8`, `422d964`, `c4866e5`, `8d09125`) and Mermaid
+      EOF-without-newline verification (ADR 0018 2026-12-22 amendment).
+- [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
+      raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
+      synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
+      recovery sidecar migration (commits `54e445a`, `af8b052`).
 - [x] HTML/CSS native rendering + selectors/`!important`/`font-family`/inline-border
       amendment (ADR 0032 and 2026-12-22 amendment; commits `1d586c3`, `b0b6748`).
 - [x] Interaction motion Phase 1 (ADR 0033; `2d4afa0`) and Mermaid viewer usability (ADR 0034;
@@ -248,9 +253,9 @@ UI (ADR 0038) is pending the parallel `feat/export-menu` branch.
       drag-drop, OS clipboard PNG paste, zoom/fullscreen persistence, file-tree ops/delete
       confirm, HTML/CSS rendering, table keyboard selection (matrix rows marked **NOT YET
       MANUALLY RUN** in `docs/TESTING.md`).
-- [ ] **HTML export menu UI merge + manual verification**: `File > Export to HTML…` and ADR 0038
-      are not present on base `c182105`; merge `feat/export-menu`, confirm the exact menu
-      label/behavior, then verify the native save dialog and generated HTML.
+- [ ] **HTML export native manual verification**: the `File > Export to HTML…` menu and ADR 0038
+      are merged and covered by headless tests; verify the native save dialog, default filename,
+      output and error paths on real windows together with the matrix above.
 - [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
       Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
 

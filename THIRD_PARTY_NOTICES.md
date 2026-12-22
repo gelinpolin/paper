@@ -46,6 +46,7 @@ above with their versions from Paper's `go.mod`.
 | Asset | Location | License | Attribution |
 |---|---|---|---|
 | STIX Two Math font (`STIXTwoMath-Regular.otf`) | `internal/math/fonts/STIXTwoMath-Regular.otf` | SIL Open Font License 1.1 | Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts), with Reserved Font Name "TM Math". STIX Fonts™ is a trademark of The Institute of Electrical and Electronics Engineers, Inc. The license text is in `internal/math/fonts/STIX-OFL-1.1.txt`. |
+| Pele Mermaid renderer bundle | `internal/mermaid/pele.min.iife.js` | MIT (Pele), MIT (Mermaid), ISC (Lucide reset icon) | Pele Copyright (c) 2026 kepano; Mermaid Copyright (c) 2014 - 2022 Knut Sveidqvist; the bundle includes the Lucide v1.14.0 "rotate-ccw" icon under the ISC License. Full texts are in `internal/mermaid/LICENSE-pele` (which includes the Lucide ISC notice) and `internal/mermaid/LICENSE-mermaid`. |
 | Paper icon | `assets/icon.png`, `assets/icon.svg` | MIT (same as Paper) | Created for this project. |
 
 No WebView or browser runtime is required at runtime. Mermaid code runs in

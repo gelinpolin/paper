@@ -99,8 +99,11 @@ Paper's source-first model.
 
 6. **Legacy recovery wiring removed.** The old keeper/`finish` flow is gone
    from `main.go`; MyGo Documents owns recovery and prompts. The
-   `internal/recovery` package and its tests are kept intact but are no longer
-   wired into production.
+   `internal/recovery` package and its tests are kept intact. On startup,
+   `migrateLegacyRecovery` converts matching copies from the old
+   `<userData>/recovery/` sidecar store into MyGo's `Recovery/Markdown-Document-md`
+   session format and renames the old folder to `recovery.legacy` as a backup,
+   so drafts from an earlier build are restored once rather than orphaned.
 
 ## Consequences
 

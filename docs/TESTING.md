@@ -386,7 +386,7 @@ platform with a display before marking them complete.
 | Workspace file tree operations | Toggle File Tree/Outline from status switches and View menu (mutually exclusive, one sidebar); no workspace shows welcome + Open Folder; missing/unreadable workspace shows an error state with control; folders expand/collapse via arrow, click and keyboard, Markdown files only, hidden entries skipped, bound document highlighted with ancestors expanded; New File/New Folder/Rename in-window prompts validate names, Enter submits, Escape cancels, errors stay inline/status; Delete shows native confirm and Cancel keeps the entry; root/outside paths refused; Refresh picks up external changes; opening a file focuses its window; no watcher or trash expected. |
 | HTML/CSS native rendering | Supported raw HTML blocks and inline styles render natively (colors, fonts, sizes, decorations, background, border/radius, flex basics, attribute/structural/sibling selectors, `!important`, `font-family`); `<style>` rules apply without being drawn; caret entry reveals exact source and leaving restores preview; editing/undo changes only source bytes; script/unsafe values ignored; style-only blocks hide; resize/theme switches keep legible layout; unsupported HTML remains source. |
 | Table keyboard grid selection | Shift+click/drag or Escape from an active cell starts a live grid selection with status hint; arrows move and clamp, Shift+arrows extend a rectangle, plain arrows collapse to focus, Tab/Shift+Tab move within the row, Home/End reach row edges, Cmd/Ctrl+A selects the whole table only while a live selection exists; Enter opens the focused cell, Escape clears and returns to the editor; Cmd/Ctrl+C/X/V and Delete act on the rectangle; moving document selection/editing/Source Code Mode makes it stale and falls through; focus scrolls into the grid viewport. No cross-table or column-resize keyboard shortcut expected. |
-| HTML export save dialog and output | After `feat/export-menu` is merged, File > Export to HTML… opens a native save dialog with a suggested filename; Cancel writes nothing; saving produces a standalone HTML file opening in a browser with title, embedded CSS, headings/lists/tasks/quotes/tables/code/math/Mermaid fallback, CJK/CRLF; raw HTML is escaped, no script or unsafe URL is emitted; the `.md` bytes and undo state are untouched; write errors are reported. Confirm the exact menu label against the merged branch (ADR 0038 was not present on base `c182105`). |
+| HTML export save dialog and output | File > Export to HTML… (ADR 0038) opens a native save dialog with a suggested `<document>.html` path (Untitled: `Untitled.html` in Documents); Cancel writes nothing; saving atomically writes a standalone HTML file opening in a browser with title, embedded CSS, headings/lists/tasks/quotes/tables/code/math/Mermaid fallback, CJK/CRLF; raw HTML is escaped, no script or unsafe URL is emitted; the `.md` bytes and undo state are untouched; success shows `Exported to <basename>`, errors show `Export failed: <error>`. |
 
 ## Known product limits
 
@@ -422,17 +422,17 @@ platform with a display before marking them complete.
   menus/dialogs/accelerators, OS finder/explorer open-with and drag-drop, OS clipboard PNG
   paste, real-window autosave/conflict/deleted/read-only prompts and full-screen/zoom persistence
   are covered only by the pending manual matrix above (no real-window pass yet). `internal/recovery`
-  remains compiled and tested but is no longer wired into production; MyGo Documents owns
-  recovery. File-tree operations are manual-refresh only (no watcher, no trash, no filesystem
-  undo); a Delete confirmation is the only guard. The workspace, sidebar visibility and zoom
-  are persisted in `settings.json` under MyGo user data; there is no general settings/theme UI.
-  Imported image copies are not removed on undo or after a partially failed multi-image import;
-  clipboard paste accepts PNG only and untitled documents must be saved before image insertion.
-  Standalone HTML export path is `internal/export`; the native `File > Export to HTML…` menu
-  entry is being added by the parallel `feat/export-menu` branch (ADR 0038) and is **not yet
-  manually verified**. HTML/CSS is a bounded native subset (common properties, selectors and
-  flex basics; no external CSS, media queries, `:hover`/pseudo-elements, script execution, full
-  flex/grid or nested inline boxes).
+  is retained for its legacy sidecar tests and the one-time startup migration of old
+  `<userData>/recovery/` copies into MyGo's recovery session layout (`recovery.legacy` backup);
+  MyGo Documents owns live recovery. File-tree operations are manual-refresh only (no watcher,
+  no trash, no filesystem undo); a Delete confirmation is the only guard. The workspace, sidebar
+  visibility and zoom are persisted in `settings.json` under MyGo user data; there is no general
+  settings/theme UI. Imported image copies are not removed on undo or after a partially failed
+  multi-image import; clipboard paste accepts PNG only and untitled documents must be saved
+  before image insertion. Standalone HTML export path is `internal/export` with the native
+  `File > Export to HTML…` menu entry (ADR 0038, **not yet manually verified**). HTML/CSS is a
+  bounded native subset (common properties, selectors and flex basics; no external CSS, media
+  queries, `:hover`/pseudo-elements, script execution, full flex/grid or nested inline boxes).
 - Closing the window cancels an in-flight diagram render and the worker closes the engine; the UI
   does not join a render, so a renderer that ignored its context could delay that close by its own
   deadline (the real renderer honors it).

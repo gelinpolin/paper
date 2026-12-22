@@ -3,13 +3,18 @@
 Default policy: one coding agent writes to one Git working tree at a time.
 
 - Status: FREE
-- Owner Session / Agent: root session (production-readiness batch; docs worker finished documentation update in parallel worktree)
-- Issue: none (owner request: production-readiness batch; docs/project update delegated to worker)
-- Branch: feat/docs-project (based on local main c182105)
-- Worktree path: /home/nikki/Documents/go/paper-wt/docs-project
-- Scope: README.md, docs/INSTALL.md, mygo.json, THIRD_PARTY_NOTICES.md, docs/TESTING.md, docs/PROJECT_STATE.md, docs/ROADMAP.md, docs/HANDOFF.md, docs/WORK_LOCK.md; completed and verified
-- Parallel worktrees used: feat/file-lifecycle, feat/filetree-settings, feat/image-management, feat/table-keyboard, feat/export-eof, feat/htmlcss-more, feat/packaging (merged into local main through c182105); feat/docs-manual and feat/export-menu remain pending root integration
+- Owner Session / Agent: root implementation session (production-readiness batch: file lifecycle,
+  workspace file tree/preferences, image management, table keyboard selection, HTML export,
+  HTML/CSS extensions, packaging, review hardening, docs)
+- Issue: none (owner request: implement all production-readiness gaps, test, and push)
+- Branch: main
+- Worktree path: /home/nikki/Documents/go/paper
+- Scope: all batch work merged on main and pushed 2026-12-22; parallel workstreams used separate
+  git worktrees under /home/nikki/Documents/go/paper-wt (file-lifecycle, htmlcss-more,
+  export-eof, packaging, table-keyboard, filetree-settings, image-management, export-menu,
+  docs-manual, docs-project) and are merged.
 - Released at: 2026-12-22 (Asia/Shanghai)
-- Expected handoff: root reviews/merges feat/docs-project with feat/docs-manual and feat/export-menu, runs the pending real-window manual matrix and finalizes release/push if approved
+- Expected handoff: per-platform real-window manual matrix remains (see docs/TESTING.md and
+  docs/HANDOFF.md); no active writer holds this worktree.
 
 Before editing, claim this lock. Before another writer takes over, the current owner must hand off and release it. For parallel implementation, use separate Git worktrees rather than sharing one checkout.
