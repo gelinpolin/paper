@@ -45,14 +45,17 @@ var (
 	// right separating the two. The sidebar's own look supplies the surface
 	// background, padding and scrolling; this adds the size and the border.
 	outlinePane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+		ui.Animate(controlTransition),
+		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
 	noHeadings = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
 	// outlineToggle is the status bar's switch: muted with the outline hidden,
 	// pressed in the surface colour while it shows.
 	outlineToggle = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(4),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+		s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		ui.Animate(quickTransition))
 )
 
 const (
@@ -161,6 +164,10 @@ type App struct {
 	ctx          *ui.Context
 	editor       ui.Element
 	mounted      bool
+	// scrollAnim drives programmatic viewport motion on the frame clock;
+	// scrollActive gates the effect so unrelated frames never write scroll.
+	scrollAnim   *ui.Animated
+	scrollActive bool
 
 	// cell is the table cell being edited, nil when the rendered grid is
 	// showing alone. cellState is its small MyGo editor, whose inline
@@ -293,6 +300,10 @@ func (a *App) Mount() {
 	})
 	ui.OnCleanup(func() {
 		a.mounted = false
+		a.scrollActive = false
+		if a.scrollAnim != nil {
+			a.scrollAnim.Stop()
+		}
 		a.images.close()
 		a.mermaid.close()
 		a.math.close()
@@ -410,6 +421,24 @@ func (a *App) Mount() {
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
+
+	// Programmatic viewport motion: one derived value drives SetScrollY only
+	// while a jump is active; it settles and asks for no frames at rest.
+	a.scrollAnim = ui.NewAnimated(0, motionScroll)
+	ui.Effect(func() {
+		y := a.scrollAnim.Get()
+		if a.scrollActive {
+			a.st.SetScrollY(float64(y))
+		}
+	})
+	// An input method composing owns the caret and viewport while it lasts;
+	// a glide must never fight its candidate placement or reveal.
+	ui.Effect(func() {
+		if a.st.Composing() {
+			a.cancelScrollMotion()
+		}
+	})
+
 	ui.Column().Style(page).Children(func() {
 		ui.Row().Style(workspace).Children(func() {
 			// The outline comes and goes with the switch; the editor keeps
@@ -446,7 +475,7 @@ func (a *App) Mount() {
 		if err != nil || !a.mounted {
 			return
 		}
-		a.st.ScrollTo(line)
+		a.scrollToLine(line)
 		// A row pressed by the pointer gives the keyboard back, so typing
 		// continues where the caret was. A row chosen with the keyboard or
 		// assistive technology keeps the sidebar focused: Down and Up, Home
@@ -534,7 +563,7 @@ func (a *App) outlineView() {
 				// are a tree, and visual indentation alone tells assistive
 				// technology nothing.
 				ui.SidebarItem(id, nil, outlineLabel(h.Text)).Level(h.Level).
-					Style(s.Padding(6, 8, 6, outlineIndent(h.Level))).
+					Style(s.Padding(6, 8, 6, outlineIndent(h.Level)), ui.Animate(quickTransition)).
 					OnPress(func(down bool) {
 						if !down {
 							return
@@ -554,7 +583,7 @@ func (a *App) outlineView() {
 							// and give the keyboard back so typing continues.
 							if a.mounted && a.outlineChosen.Peek() == id {
 								if line, err := strconv.Atoi(id); err == nil {
-									a.st.ScrollTo(line)
+									a.scrollToLine(line)
 								}
 								a.editor.Focus()
 							}
@@ -1358,7 +1387,7 @@ func (a *App) JumpToSelection() {
 	if a.cell != nil {
 		return
 	}
-	a.st.Run(editor.ScrollCursorCenter)
+	a.scrollCursorCenter()
 	a.Apply()
 	if a.mounted {
 		a.editor.Relayout()
@@ -1422,7 +1451,7 @@ func (a *App) openURL(dest string) {
 	if strings.HasPrefix(dest, "#") {
 		if a.parsed != nil {
 			if line, ok := a.parsed.AnchorLine(dest); ok {
-				a.st.ScrollTo(line)
+				a.scrollToLine(line)
 			}
 		}
 		return

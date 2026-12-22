@@ -56,6 +56,7 @@ func TestAnchorLinksScrollToHeadings(t *testing.T) {
 			tr.Press(p, ui.Ctrl)
 			tr.Release(p)
 			tr.Frame()
+			settleMotion(tr)
 			if len(tr.OpenedURLs()) != 0 {
 				t.Fatalf("anchor opened as an external URL: %q", tr.OpenedURLs())
 			}

@@ -3,87 +3,75 @@
 ## Session
 
 - Date/time: 2026-12-22 (Asia/Shanghai)
-- Agent role: root implementation session (Architect/Developer/Reviewer workflow combined for a
-  bounded incremental task)
+- Agent role: root implementation session (owner approved ADR 0033; Phase 1 implemented)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (all changes **uncommitted** in working tree; no commit, push, merge or PR)
-- Related ADR: `docs/decisions/0032-html-css-native-rendering.md`
+- Branch: main; Phase 1 committed and pushed to `main/main` (base `2988a0b`; no merge)
+- Related ADR: `docs/decisions/0033-interaction-motion.md` (Status: Accepted, Phase 1)
 
 ## Task
 
-Extend existing HTML inline/block support with basic CSS while keeping Markdown source as the
-only authoritative document, preserving source mapping, reveal, editing and Undo/Redo, and
-rendering through MyGo native UI only.
-
-## Issue 14 follow-up (2026-12-22)
-
-- Fixed GitHub Issue #14 ("Fix HTML/CSS native rendering review defects"):
-  1. HTML block height no longer double-counts text inside block children; `<p>Hi</p>` height is
-     one line (23.2) + 16px top/bottom margins = 55.2 DIP; `htmlInlineContentHeight` estimates
-     only direct inline content.
-  2. Inline HTML CSS uses `htmlcss.ComputeInline` (no injected root 16px/400 defaults),
-     `spanTextAttrs` emits only declared CSS typography plus surrounding Markdown context
-     (`HeadingLevel`, bold/italic/strike/underline from covering runs), and explicit CSS still
-     overrides it; inline width measurement uses the surrounding base font size.
-  3. `<pre>` threads a pre flag through `emitHTMLChildren`/`emitInlineParagraph`/`collectSpans`
-     and skips whitespace normalization, preserving repeated spaces and newlines.
-- Added regression tests: `internal/shell/html_issue14_test.go`
-  (`TestHTMLBlockHeightDoesNotDoubleCountText`, `TestHTMLPreRendersWhitespaceAndNewlines`),
-  `internal/shell/html_internal_test.go`
-  (`TestHTMLInlineAttrsRespectSurroundingTypography`, `TestHTMLPrePreservesWhitespaceAndNewlines`),
-  `internal/projection/html_inline_test.go`
-  (`TestHTMLCSSInlineSpanContextAndNoForcedTypography`).
-- Verification executed after fixes (all exit 0): `gofmt -l .` (no output), `go build ./...`,
-  `go vet ./...`, `go test -count=1 ./...` (all 12 packages ok),
-  `go test -race -count=1 ./internal/htmlcss ./internal/projection ./internal/shell`,
-  `git diff --check`, `go mod tidy -diff` (no diff). Issue #14 left open on GitHub for owner
-  review/close; no commit/push.
+Owner confirmed ADR 0033 and asked to implement and verify its Phase 1 scope.
 
 ## Outcome
 
-- New pure-Go `internal/htmlcss` package: HTML fragment/tag parser, CSS stylesheet and
-  declaration parser, supported selector parser/matcher (tag, class, id, compound, descendant,
-  child, comma lists), specificity + source-order + inline cascade, inheritance, browser-like
-  tag defaults, px/em/rem/percent resolution, named/hex/rgb/hsl colors, and safe rejection of
-  `expression()`, `javascript:`, `url()`, `@import`, behavior. No MyGo dependency.
-- `internal/projection`: `prepareHTMLBlocks` parses each raw HTML block once, collects all
-  `<style>` rules in document order, computes styles and emits `HTMLBlock` descriptors.
-  Renderable HTML blocks hide their source via existing replacements when the caret is outside
-  and reveal on line touch; style-only blocks are never rendered as preview content; doctype and
-  script-only blocks stay source. `prepareHTMLInlines` pairs inline HTML tags within a
-  Markdown block; elements with an inline style or a matched rule emit `HTMLInline` descriptors
-  rendered as a measured inline object while away, revealing ordinary inline tags/text on touch.
-  Existing inline HTML without CSS keeps its previous behavior.
-- `internal/shell`: maps computed CSS to native MyGo `ui.Spans`/`ui.RichText` runs and
-  `ui.Column`/`ui.Row` boxes. Supported CSS properties: color, font-size, font-weight,
-  font-style, text-decoration, text-align, background-color, width, height, margin, padding,
-  border, border-radius, display, flex-direction, justify-content, align-items, gap.
-- Old raw-HTML-block tests were updated to the new projection contract (doctype still stays
-  source). No new dependencies; no WebView/HTML/JS renderer.
+- New `internal/shell/motion.go`: shared motion tokens/transitions (quick 90 ms, control
+  140 ms with 110 ms exit, overlay 160 ms in / 120 ms exit, scroll 180 ms), menu Enter/Exit
+  style, and cancellable scroll helpers (`scrollToLine`, `scrollCursorCenter`,
+  `animateScroll`, `cancelScrollMotion`).
+- `internal/shell/shell.go`: outline toggle hover/checked transition, outline row transition,
+  outline sidebar Enter/Exit (fade + 8 DIP slide), scroll `ui.Animated` + active-frame effect
+  in `Mount`, IME composition cancel effect via `State.Composing()`, and routing of the
+  outline click/repeat-click, anchor link and `JumpToSelection` scrolls through the animator.
+  Motion writes only `State.SetScrollY`; it never calls `Apply`, parse, or buffer edits.
+- `internal/shell/input.go`: wheel/key/text/command/pointer input cancels an active scroll
+  glide before normal input handling.
+- `internal/shell/table.go`: hover transitions on table toolbar, row/column grips and column
+  resize handle; `menuMotion` applied to editor, cell, active-cell-editor and table context
+  menus; cell pointer/input and editor menu press cancel scroll motion.
+- `internal/shell/mermaid.go`: hover transition on diagram control buttons; full-screen
+  Mermaid viewer backdrop fade and panel fade/scale Enter/Exit through `DialogBase`.
+- Tests: new `internal/shell/motion_internal_test.go` (11 tests covering hover paint/ease/rest
+  without layout or bindings, table and diagram control hover, outline Enter/Exit, full-screen
+  modal Enter/Exit, modal reduced-motion scale, scroll mid/land, wheel cancel, retarget,
+  reduced-motion jump, IME cancellation, `JumpToSelection` glide, synchronous menu edits, and
+  source/version/selection invariants) and `motion_ext_test.go` (`settleMotion` helper).
+  Existing `outline_test.go`/`anchor_test.go` advance to settled motion before asserting
+  final geometry/scroll, and `outlineApp` settles the outline Enter animation.
+- Docs: ADR 0033 marked Accepted with implementation record and resolved open questions;
+  `docs/PROJECT_STATE.md` latest session/Next Action updated; `docs/TESTING.md` adds the
+  headless motion test command and a manual real-window motion row.
+- Unchanged by scope: no parser/projection/markdown/document/editing/storage changes, no new
+  dependencies, no goroutines/timers for motion. Phase 2 (keyed blocks + reactive content or
+  upstream MyGo replacement/motion hooks; marker reveal fade, block enter/exit, table height,
+  in-block Mermaid zoom easing/load crossfades) remains deferred.
 
-## Verification (actually executed)
+## Verification (actually executed, final source/test/doc state)
 
 - `gofmt -l .` -> no output (exit 0)
-- `go build ./...` -> exit 0
-- `go vet ./...` -> exit 0
-- `go test -count=1 ./...` -> all 12 packages ok (including new `internal/htmlcss`)
-- `go test -race -count=1 ./internal/htmlcss ./internal/projection ./internal/shell` -> all ok
-- `git diff --check` -> no output
-- `go mod tidy -diff` -> no diff (exit 0)
+- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 12 packages ok
+  (shell 2.269s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/shell` -> ok
+  13.268s, exit 0
+- `git diff --check` -> no output, exit 0
+- `go mod tidy -diff` -> no diff, exit 0
+- Focused motion suite also run with `go test -count=1 -run 'TestMotion' -v ./internal/shell`
+  earlier; all motion tests passed.
 
-## Known limitations
+## Not verified / known limits
 
-- No pseudo-classes/pseudo-elements, attribute/universal/sibling selectors, media queries,
-  external CSS files, full CSS grid/flex engine, `font-family`, `!important` priority,
-  inline border/width/height/flex, or line-wrapping inside a styled inline HTML object.
-- Percentage padding/margin/radius resolve against editor content width; percentage width/height
-  use MyGo native percent lengths. Named color set is common keywords, not all 148 CSS names.
-- HTML blocks at EOF without a trailing line ending stay source (same limitation as Mermaid
-  blocks) because MyGo cannot hide an unterminated final line.
+- No real-window Linux normal/reduced-motion visual pass was run (headless environment);
+  macOS/Windows and real desktop reduced-motion detection remain manual matrix passes.
+- Sidebar width and editor column reflow stay instantaneous by design; motion is paint-only.
+- In-block/replacement motion remains limited by `State.SetReplacements` dropping replacement
+  elements and `SetBlocks` dropping unkeyed blocks on `Apply`; do not animate via per-frame
+  `Apply`. Smooth scroll uses capture/restore around `ScrollTo`/`ScrollCursorCenter`; if a
+  real window shows jitter with editor reveal, the ADR's fallback is to keep items 1-4 and
+  amend item 5, not add layout animation.
 
 ## Exact next action
 
-If continuing: review the uncommitted diff, run the final full gates (`gofmt -l .`,
-`go build ./...`, `go vet ./...`, `go test -count=1 ./...`, focused `-race`,
-`git diff --check`, `go mod tidy -diff`), and decide whether to commit on `main`. No push or
-merge without owner approval.
+Run the `docs/TESTING.md` "interaction motion" row in a real Linux window in normal and
+reduced-motion modes; owner reviews any follow-ups before further commit/push. Phase 2 requires
+its own approved spike/ADR.

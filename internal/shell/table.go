@@ -73,7 +73,8 @@ var (
 	tableTool    = s.Of(s.FontSize(11), s.Padding(2, 6), s.Radius(4), s.Cursor(s.CursorPointer),
 		s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		ui.Animate(quickTransition))
 	tableToolMuted = s.Of(tableTool, s.Opacity(0.4))
 	tableGrid      = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(6), s.Background(s.Palette.Background))
@@ -91,13 +92,16 @@ var (
 	tableGutter          = s.Of(s.Width(tableGutterWidth), s.Height(s.Fill), s.AlignSelf(s.Stretch))
 	tableRowGrip         = s.Of(tableGutter, s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorGrab), s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		ui.Animate(quickTransition))
 	tableColumnGrip = s.Of(s.Position(s.Absolute), s.Left(3), s.Top(0), s.Bottom(0), s.Width(12),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorGrab), s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		ui.Animate(quickTransition))
 	tableColumnResize = s.Of(s.Position(s.Absolute), s.Right(0), s.Top(5), s.Bottom(5), s.Width(7),
-		s.Cursor(s.CursorResizeEW), s.Background(s.Palette.Border), s.Hover(s.Background(s.Palette.Accent)))
+		s.Cursor(s.CursorResizeEW), s.Background(s.Palette.Border), s.Hover(s.Background(s.Palette.Accent)),
+		ui.Animate(quickTransition))
 	tableGripText = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 )
 
@@ -185,7 +189,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 										a.beginCell(cur)
 									}).
 									OnHover(func(in bool) { a.cellHover(cur, in) }).
-									ContextMenu(func(m *ui.Menu) { a.tableMenu(m, cur) })
+									ContextMenu(func(m *ui.Menu) { menuMotion(m); a.tableMenu(m, cur) })
 								box = box.Children(func() {
 									if headerCell {
 										a.drawTableColumnGrip(index, col)
@@ -1064,6 +1068,7 @@ func (a *App) cellInput(ev editor.InputEvent, cur tableCursor, seq uint64) bool 
 	if a.cell == nil || a.cellSeq != seq || *a.cell != cur {
 		return false
 	}
+	a.cancelScrollMotion()
 	if a.handleShortcutKey(ev) {
 		return true
 	}
@@ -1464,6 +1469,7 @@ func (a *App) cellHover(cur tableCursor, in bool) {
 // opens. A press outside the active cell leaves the cell first, so the
 // document menu acts on the document selection rather than on the cell.
 func (a *App) editorMenuPress(at ui.Point) {
+	a.cancelScrollMotion()
 	a.menuAt = at
 	if a.cell == nil || a.cellState == nil {
 		return
@@ -1491,6 +1497,7 @@ func (a *App) editorMenuPress(at ui.Point) {
 // Otherwise it mirrors the editor's normal menu and appends table commands
 // when the pointer hovers a rendered cell.
 func (a *App) editorContextMenu(m *ui.Menu) {
+	menuMotion(m)
 	if a.cell != nil && a.cellState != nil && a.cellView.Valid() && a.cellView.Bounds().Contains(a.menuAt) {
 		a.cellContextMenu(m)
 		return
@@ -1682,6 +1689,7 @@ func (a *App) activateCursor(cur tableCursor) {
 	c := cur
 	st.OnInput = func(ev editor.InputEvent) bool { return a.cellInput(ev, c, seq) }
 	st.ContextMenu = func(m *ui.Menu) {
+		menuMotion(m)
 		m.Separator()
 		a.tableMenu(m, c)
 	}
@@ -2375,6 +2383,7 @@ func (a *App) cellPointer(cur tableCursor, ev ui.PointerEvent) {
 	}
 	switch ev.Kind {
 	case ui.PointerPress:
+		a.cancelScrollMotion()
 		if ev.Mods&ui.Shift != 0 {
 			if a.tableSel != nil && a.tableSel.table == cur.table && a.tableSel.version == a.doc.Version() {
 				a.tableSel.focus = cur

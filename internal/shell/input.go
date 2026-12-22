@@ -15,6 +15,12 @@ import (
 // being typed at the caret. Enter is left to the editor, whose Markdown newline
 // already continues lists and clears an empty item, and so is every other key.
 func (a *App) onInput(ev editor.InputEvent) bool {
+	// Any user input cancels a programmatic scroll glide so the user's
+	// wheel, pointer or keyboard always wins.
+	switch ev.Kind {
+	case editor.InputScroll, editor.InputKeyDown, editor.InputText, editor.InputCommand, editor.InputPointerDown:
+		a.cancelScrollMotion()
+	}
 	if a.handleShortcutKey(ev) {
 		return true
 	}

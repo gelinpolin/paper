@@ -1045,8 +1045,17 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 	}
 	m := &st.motion
 	m.clamp()
-	backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.55)))
-	panel.Style(diagramFullPanel).Label("Mermaid diagram full screen")
+	backdrop.Style(s.Of(
+		s.Background(s.RGBA(0, 0, 0, 0.55)),
+		ui.Animate(overlayTransition),
+		s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+	))
+	panel.Style(s.Of(
+		diagramFullPanel,
+		ui.Animate(overlayTransition),
+		s.Enter(s.Opacity(0), s.Scale(0.98)),
+		s.Exit(s.Opacity(0), s.Scale(0.98)),
+	)).Label("Mermaid diagram full screen")
 	panel.Children(func() {
 		ui.Row().Style(diagramFullHeader).Children(func() {
 			ui.Text(st.label).Style(diagramFullTitle)
@@ -1127,7 +1136,7 @@ var (
 	diagramHeaderControls     = s.Of(s.Direction(s.Horizontal), s.Gap(3), s.Align(s.Center))
 	diagramControlButtonStyle = s.Of(s.FontSize(11), s.Padding(1, 5), s.Radius(4),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.Text), s.Background(s.Palette.Surface),
-		s.Hover(s.Background(s.Palette.SurfaceHover)))
+		s.Hover(s.Background(s.Palette.SurfaceHover)), ui.Animate(quickTransition))
 	diagramControlText = s.Of(s.FontSize(11), s.TextColor(s.Palette.Text))
 	diagramFullPanel   = s.Of(s.Width(s.Percent(96)), s.Height(s.Percent(94)), s.Padding(12),
 		s.Direction(s.Vertical), s.Gap(8), s.Background(s.Palette.Background),

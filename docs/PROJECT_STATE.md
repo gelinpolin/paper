@@ -108,6 +108,41 @@
   `internal/shell/html_internal_test.go` and `internal/projection/html_inline_test.go`; full
   gates and focused race tests pass; issue left open on GitHub.
 
+## Latest session — interaction motion Phase 1 (ADR 0033, 2026-12-22)
+
+- **Owner approved ADR 0033; Phase 1 is implemented, verified and committed/pushed on `main`.** New
+  `internal/shell/motion.go` centralizes the motion tokens and helpers (quick 90 ms, control
+  140 ms with 110 ms exit, overlay 160 ms in / 120 ms exit, scroll 180 ms) and the cancellable
+  `scrollToLine`/`scrollCursorCenter`/`animateScroll`/`cancelScrollMotion` helpers.
+- **Shell chrome, overlays, menus and scroll:** hover/checked paint transitions added to
+  `outlineToggle`, outline rows, `tableTool`/`tableToolMuted`, row/column grips, column
+  resize and `diagramControlButtonStyle`; shared Enter/Exit menu style through `menuMotion`
+  on editor, cell, cell-editor and table menus; full-screen Mermaid viewer backdrop fade and
+  panel fade+scale through `DialogBase`; outline sidebar Enter/Exit fade+8 DIP slide; outline
+  click/repeat click, anchor links and `JumpToSelection` glide via one `ui.Animated` writing
+  only `State.SetScrollY` on the frame clock; any wheel/pointer/key/text/command input, cell
+  input or menu press cancels the glide; IME composition (`State.Composing()`) also cancels
+  it; reduced motion makes scroll and modal scale land at once; nothing calls `Apply`/parse
+  from an animation.
+- **Tests:** new `internal/shell/motion_internal_test.go` (hover paint/ease/rest with no
+  bindings or layout, table and diagram control hover, outline Enter/Exit, full-screen modal
+  Enter/Exit, modal reduced-motion scale, programmatic scroll mid/land, wheel cancel, retarget,
+  reduced-motion jump, IME cancellation, `JumpToSelection` glide, immediate menu edits, with
+  source/version/selection invariants) and `motion_ext_test.go` (`settleMotion` helper);
+  existing outline/anchor tests advance to settled motion before asserting final geometry.
+- **Constraints unchanged/documented:** `SetReplacements` drops replacement elements and
+  `SetBlocks` drops unkeyed block elements on every `Apply`; in-content motion (marker reveal
+  fade, block enter/exit, Mermaid zoom easing, loading crossfades, table height, task micro
+  feedback) stays deferred to Phase 2 with keyed blocks + reactive content or an upstream MyGo
+  API. Marker reveal stays instantaneous.
+- **Verification executed (all exit 0):** `gofmt -l .` (no output), `env -u DISPLAY -u
+  WAYLAND_DISPLAY go build ./...`, `go vet ./...`, `go test -count=1 ./...` (all 12
+  packages ok), `go test -race -count=1 ./internal/shell`, `git diff --check`,
+  `go mod tidy -diff` (no diff). Real-window Linux normal/reduced-motion visual check has not
+  been run yet (manual matrix row added to `docs/TESTING.md`); macOS/Windows remain manual.
+- **Git:** base `2988a0b`; Phase 1 changes committed and pushed to `main/main` on
+  2026-12-22; no merge or GitHub Issue touched.
+
 ## Current Status
 
 - Overall phase: **M4 complete; M5 Mermaid preview merged through M5c plus post-M5 Mermaid
@@ -772,22 +807,18 @@ Race, screenshot tests, CI-on-GitHub and real-window manual matrix were not re-r
 
 ## Next Action
 
-The ADR 0030/0031 table batch (multi-line/wrap cells, auto row/block heights, variable-row drag
-mapping, TSV multi-cell Copy/Cut/Paste, source-preserving row/column moves), the 2026-12-21
-ragged-TSV / source-preserving paste / EOL / selection-routing amendments, and the second/third
-editing-round raw-safety/compact-pipeless/task-prefix fixes plus second shell-round
-stale-selection/unavailable-clipboard policy, and the final Source Code Mode selection
-invalidation / EOF-without-newline deletion fixes are implemented and verified by all automated
-gates and focused `-race`; their changes are **uncommitted on local `main`**. Review the diff and
-commit locally when appropriate (no push/merge without approval). After that, next steps are
-optional/deferred:
-
-- Remaining deferred items: raw HTML details/div centering/folding, Mermaid clickable nodes and
-  EOF fence, MyGo soft-wrap quote border (upstream change).
+- **Current:** ADR 0033 Phase 1 is implemented, verified and pushed to `main/main`. Run the
+  Linux real-window normal/reduced-motion visual pass (`docs/TESTING.md`); commit or push
+  follow-ups only with owner approval.
+- Defer Phase 2 (keyed blocks + reactive content or upstream MyGo replacement-element/motion
+  hooks) until Phase 1 lands and an identity spike is approved.
+- Optional/deferred thereafter: raw HTML details/div centering/folding, Mermaid clickable nodes
+  and EOF fence, MyGo soft-wrap quote border (upstream change).
 - Run the per-platform manual matrix on macOS/Windows (real-window light/dark legibility, Mermaid
   pointer/shield/resize, audible screen-reader output, physical OS IME composition, math manual
-  pass and shell/clipboard/IME checks) when those platforms are available; Linux M5d rows and
-  headless composition tests are already recorded in `docs/TESTING.md`.
+  pass and shell/clipboard/IME checks, plus normal/reduced-motion passes) when those platforms
+  are available; Linux M5d rows and headless composition tests are already recorded in
+  `docs/TESTING.md`.
 - If underline composed with bold/italic/strikethrough/code in the editor becomes required,
   extend MyGo `ui/syntax.TokenKind`/token style upstream or introduce a documented local
   extension; the current 25-kind limit is recorded in ADR 0005/0029.

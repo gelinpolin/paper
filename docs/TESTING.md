@@ -243,6 +243,21 @@ request:
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
 ```
 
+## Interaction motion (ADR 0033)
+
+Phase 1 motion runs natively through MyGo's `ui.Transition`, `ui.Animation`,
+`ui.Animated`, `ui.Menu.Style` and `ui.DialogBase`; tokens live in
+`internal/shell/motion.go`. Headless tests cover hover easing/rest without
+bindings or layout, table and diagram control hover, outline Enter/Exit, the
+full-screen Mermaid modal Enter/Exit and reduced-motion scale, programmatic
+scroll animation/landing/wheel cancel/retarget/reduced-motion jump/IME
+cancellation, `JumpToSelection` glide, immediate menu edits, and unchanged
+source/version/selection:
+
+```sh
+go test ./internal/shell -run 'TestMotion' -v
+```
+
 The shell tests use MyGo's headless `ui.Tester`; they exercise the real editor,
 projection and image loader without a window. A caught fuzz crasher is replayed
 by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
@@ -279,6 +294,7 @@ platform code.
 | reveal | caret in a heading/quote/list/task/rule/image/HTML line shows the exact source; leaving hides it; a table boundary caret keeps the grid, a selection strictly inside a table falls back to its source |
 | find/replace | Cmd/Ctrl+F, Ctrl/Cmd+H (macOS Cmd+H), Cmd/Ctrl+Alt+F, next/previous, one replace, Replace All, Escape, one undo |
 | outline | Ctrl+Shift+1 / macOS Cmd+Ctrl+1, Cmd/Ctrl+Shift+L and the status switch; headings list; click scrolls and keeps the caret; keyboard browse; hide returns typing |
+| interaction motion | normal motion: hover outline switch/table toolbar/diagram controls eases colours (~90 ms); in-window menus and the full-screen Mermaid viewer enter/exit with short fade/slide/scale; the outline sidebar fades/slides in and out; outline click and anchor links glide the viewport (~180 ms) and wheel/pointer/key input cancels the glide mid-flight; switching the desktop's Reduce Motion preference makes scroll and modal scale jump at once while colour/opacity fades continue; source bytes, caret, selection and undo remain unchanged. Automated: `go test ./internal/shell -run 'TestMotion' -v`. **Not yet checked in a real window.** |
 | clipboard | Cmd/Ctrl+C copies rendered text (complete constructs lose markers; whole table as TSV; Mermaid keeps fenced source); with a multi-cell table selection Cmd/Ctrl+C/X and context Copy/Cut write/cut the rectangle as TSV, and Cmd/Ctrl+V or context Paste fills/extends cells from the top-left as one undo; Cmd/Ctrl+Shift+C copies the source selection (LF-normalized snapshot for CRLF/CR files); link/HTML/image lines behave as documented; Ctrl/Cmd+V pastes plain text; active table cells use their own cell Cut/Copy/Paste |
 | links | real OS Ctrl/Cmd+click a web/mail link opens it; F12; a relative path is left alone |
 | Mermaid | **Checked 2026-12-20, Linux light real window**: a tall CJK flowchart renders as native SVG under its heading; the whole fence is hidden; pressing the diagram reveals the exact source below the still-drawn diagram with the caret at the block start (`docs/images/m5d-mermaid-light.png`, `m5d-mermaid-revealed.png`); while revealed, pressing the diagram keeps the caret in the source (Ln 7, Col 12 unchanged) and does not move it into the fence info string; clicking a tail paragraph leaves the block and hides the source again; wheel scrolling moves the document. Headless tests `TestMermaidPreviewBlock`, `TestMermaidClickReachesSource`, `TestMermaidClickShieldWhileRevealed`, `TestMermaidKeyboardEntry` |

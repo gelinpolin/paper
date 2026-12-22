@@ -39,6 +39,7 @@ func outlineApp(t *testing.T, src string) (*shell.App, *ui.Tester) {
 	tr.Frame()
 	a.ToggleOutline()
 	tr.Frame()
+	settleMotion(tr)
 	return a, tr
 }
 
@@ -157,6 +158,7 @@ func TestOutlineClickScrollsAndKeepsSelection(t *testing.T) {
 		t.Fatalf("click Deep: %v", err)
 	}
 	tr.Frame()
+	settleMotion(tr)
 
 	if y := st.ScrollY(); y <= 0 {
 		t.Fatalf("the click did not scroll: ScrollY=%v", y)
@@ -215,6 +217,7 @@ func TestOutlineSameRowClickScrollsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleMotion(tr)
 	if st.ScrollY() <= 0 {
 		t.Fatal("the first click did not scroll")
 	}
@@ -228,6 +231,7 @@ func TestOutlineSameRowClickScrollsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleMotion(tr)
 	if st.ScrollY() <= 0 {
 		t.Fatal("the second click did not scroll back to the chosen row")
 	}
@@ -267,6 +271,7 @@ func TestOutlineToggle(t *testing.T) {
 
 	outlineShortcut(tr)
 	tr.Frame()
+	settleMotion(tr)
 	if !a.OutlineVisible() || !tr.HasText("One") {
 		t.Fatalf("Cmd+Shift+O did not show the outline: visible=%v %q", a.OutlineVisible(), tr.Texts())
 	}
@@ -285,6 +290,7 @@ func TestOutlineToggle(t *testing.T) {
 
 	outlineShortcut(tr)
 	tr.Frame()
+	settleMotion(tr)
 	if a.OutlineVisible() || tr.HasText("One") {
 		t.Fatalf("Cmd+Shift+O did not hide the outline: visible=%v %q", a.OutlineVisible(), tr.Texts())
 	}
@@ -302,6 +308,7 @@ func TestOutlineToggle(t *testing.T) {
 	button, _ = tr.AccessByRole(ui.RoleButton, "Outline")
 	tr.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tr.Frame()
+	settleMotion(tr)
 	if a.OutlineVisible() {
 		t.Fatal("the status switch did not hide the outline")
 	}
@@ -418,6 +425,7 @@ func TestOutlineScreenshot(t *testing.T) {
 	}
 	tr.Frame()
 	tr.Frame()
+	settleMotion(tr)
 
 	dir := filepath.Join("..", "..", "docs", "images")
 	path := filepath.Join(dir, "m2-outline.png")
@@ -527,6 +535,7 @@ func TestOutlineSameRowAfterToggle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleMotion(tr)
 	if st.ScrollY() <= 0 {
 		t.Fatal("the first click did not scroll")
 	}
@@ -535,8 +544,10 @@ func TestOutlineSameRowAfterToggle(t *testing.T) {
 	tr.Frame()
 	a.ToggleOutline()
 	tr.Frame()
+	settleMotion(tr)
 	a.ToggleOutline()
 	tr.Frame()
+	settleMotion(tr)
 	if info, _ := tr.AccessByRole(ui.RoleTreeItem, "Deep"); info.Selected {
 		t.Fatal("hiding the outline kept its chosen row")
 	}
@@ -544,6 +555,7 @@ func TestOutlineSameRowAfterToggle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleMotion(tr)
 	if st.ScrollY() <= 0 {
 		t.Fatal("clicking the same heading after the toggle did not scroll")
 	}
