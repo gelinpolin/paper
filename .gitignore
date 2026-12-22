@@ -1,2 +1,6 @@
 START_HERE.md
 /paper
+/dist/
+/build/
+/.mygo/
+mygo_windows_*.syso

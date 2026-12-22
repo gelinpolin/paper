@@ -20,21 +20,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: gofmt
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          out="$(gofmt -l internal/markdown internal/projection internal/editing internal/document internal/recovery internal/markdowntest internal/boundary internal/math)"
+          out="$(gofmt -l .)"
           test -z "$out" || { echo "$out"; exit 1; }
       - name: vet
-        run: go vet ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary ./internal/math
+        shell: bash
+        run: |
+          pkgs="$(go list ./... | grep -v '/internal/shell$')"
+          go vet $pkgs
       - name: test
-        run: go test ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/markdowntest ./internal/boundary ./internal/math
+        shell: bash
+        run: |
+          pkgs="$(go list ./... | grep -v '/internal/shell$')"
+          go test -count=1 $pkgs
       - name: race
         if: runner.os == 'Linux'
-        run: go test -race ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/recovery ./internal/math
+        shell: bash
+        run: |
+          pkgs="$(go list ./... | grep -v '/internal/shell$')"
+          go test -race -count=1 $pkgs
 
   ui:
     name: headless UI suite (ubuntu)
@@ -43,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: gofmt
         shell: bash
@@ -54,7 +63,7 @@ jobs:
         run: go build ./...
       - name: vet
         run: go vet ./...
-      - name: headless shell, mermaid, math and boundary tests
-        run: go test ./internal/shell ./internal/mermaid ./internal/math ./internal/boundary
-      - name: race (shell and pure packages)
-        run: go test -race ./internal/shell ./internal/markdown ./internal/projection ./internal/editing ./internal/document ./internal/math
+      - name: test
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
+      - name: race
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
