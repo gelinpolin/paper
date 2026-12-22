@@ -25,7 +25,7 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 - **Live Preview**：标题、粗体/斜体/删除线/下划线/行内代码、链接、引用、列表、任务列表、表格、围栏代码、图片、HTML/CSS、数学公式和 Mermaid 图表在编辑区按需渲染；光标进入时揭示精确源码，离开后恢复预览。
 - **源码唯一事实来源**：所有格式和结构命令都转换为源缓冲区编辑；撤销/重做作用于源码；保存保持原始行尾、空格和语法拼写。
 - **完整编辑能力**：标题 1–6 与段落命令、引用、有序/无序列表、任务列表、围栏代码块、表格、图片、链接、行内代码、`<u>/<ins>` 下划线、删除线、清除格式、块内拆分、emoji 短代码、查找替换、跳转行、大纲侧栏、Source Code Mode。
-- **原生文件工作流**：通过 MyGo Documents 提供每文档独立窗口、File 菜单（New / Open / Open Recent / Save / Save As 或 Rename/Move To / Revert / Close / Quit，macOS 使用系统文档菜单布局并含 Duplicate / Rename / Move To）、原生打开/保存对话框、最近文件、2 秒停顿或失焦时原地自动保存、未保存/只读/外部修改/文件被删除时的提示与恢复副本、退出确认。一个文档一个窗口，不做标签页或分屏。
+- **原生文件工作流**：通过 MyGo Documents 提供每文档独立窗口、File 菜单（New / Open / Open Recent / Save / Save As 或 Rename/Move To / Revert / Close / Quit，macOS 使用系统文档菜单布局并含 Duplicate / Rename / Move To）、原生打开/保存对话框、最近文件、仅显式保存（无后台自动保存）、关闭/退出时对未保存修改弹保存/放弃/取消提示、未保存/只读/外部修改/文件被删除时的提示与恢复副本。一个文档一个窗口，不做标签页或分屏。
 - **文件树与持久化设置**：状态栏 `Files` / `Outline` 共享同一侧栏（互斥切换）；选择工作区文件夹后可浏览目录、打开 Markdown、新建文件/文件夹、重命名、删除（带原生确认）和刷新；工作区路径、侧栏选择和窗口缩放持久化到用户数据目录的 `settings.json`。文件树是手动刷新快照，不是实时目录监视器，删除不使用系统回收站。
 - **图片插入、粘贴与拖放**：原生图片选择器（PNG/JPEG/GIF）、系统剪贴板 PNG 粘贴和文件拖放都会生成普通 Markdown 图片语法；位于文档目录内的图片原地引用，其他图片复制到文档旁的 `assets/` 并自动去重命名；单次操作一个撤销步骤，活动表格单元格同样可用。未保存文档需先保存后才能插图；撤销不会删除已复制到 `assets/` 的文件。
 - **HTML/CSS 原生渲染**：受支持的 raw HTML 块和行内标签使用原生控件绘制基本 CSS（颜色、字号、字重/样式、文本装饰、背景、宽高、margin/padding、边框、圆角、display/flex 子集、gap，以及属性/结构选择器、兄弟选择器、`!important` 和首个 `font-family`）；`<style>` 规则只影响显示，光标进入时揭示源码，不执行脚本、不加载外部资源。
@@ -165,7 +165,7 @@ GitHub Actions：
 
 - 没有标签页、分屏、跨文档切换器、焦点模式/打字机模式、PDF/打印导出或完整偏好设置面板；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性和缩放。
 - 文件树是手动刷新快照，不监视工作区目录；删除直接移除文件/目录，不进入系统回收站，也不能撤销文件系统操作；删除工作区根目录和越界路径会被拒绝。
-- 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、自动保存、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
+- 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、关闭/退出保存提示、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
 - HTML/CSS 只支持文档中列出的原生子集：没有通用浏览器/CSS 引擎，不支持媒体查询、外部样式表、伪元素/状态伪类（如 `:hover`）、完整 grid/flex 或嵌套行内盒模型；不支持的值被忽略，`<script>` 不执行，raw HTML 块在导出 HTML 中按转义文本输出。
 - 图片仅支持本地 PNG/JPEG/GIF，不联网、不下载远程图片；剪贴板仅读取 PNG 表示；撤销/多图失败后已复制的 `assets/` 文件不会自动清理；未保存文档不能插入图片。
 - Markdown 解析器是 MyGo 内置实现，不是 CommonMark 一致性认证；每次源变化完整解析，大文档可能停顿；代码高亮首次分词在 UI 线程同步执行。
@@ -187,7 +187,7 @@ Paper 以 [MIT License](LICENSE) 发布，Copyright (c) 2026 mew。
 
 **Source-first by design:** the Markdown buffer is the single source of truth. The syntax tree, projections, decorations, layout caches and rendered widgets are derived and disposable; rendering never silently rewrites source; every formatting command edits the source buffer; save preserves line endings and spelling.
 
-**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, autosave after a 2-second pause or on blur, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; Typora-aligned shortcuts.
+**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, explicit-save-only editing (no background autosave), Save/Discard/Cancel prompts on close or quit, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; Typora-aligned shortcuts.
 
 **Requirements:** Go 1.27.3+ to build (no cgo, no Bun/Node, no WebView toolchain); runtime needs GTK 4 on Linux (Vulkan when available), macOS 13+, or Windows 10/11.
 

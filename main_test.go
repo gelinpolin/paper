@@ -197,3 +197,16 @@ func TestCheckFilesRejectsDirectoriesAndMissing(t *testing.T) {
 		t.Fatalf("valid markdown rejected: %v", err)
 	}
 }
+
+func TestDocumentOptionsPromptBeforeSaving(t *testing.T) {
+	opts := documentOptions(nil)
+	if opts.Autosave != mygo.AutosaveOff {
+		t.Fatalf("Autosave = %v, want AutosaveOff so edits are not written silently", opts.Autosave)
+	}
+	if !opts.AskOnQuit {
+		t.Fatal("AskOnQuit = false, want true so quitting edited documents prompts")
+	}
+	if opts.Write == nil || opts.Read == nil || opts.Equal == nil || opts.Window == nil {
+		t.Fatal("document lifecycle callbacks must stay configured")
+	}
+}

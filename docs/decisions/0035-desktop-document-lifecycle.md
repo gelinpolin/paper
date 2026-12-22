@@ -46,21 +46,24 @@ Paper's source-first model.
 3. **Document options.**
    - Type: one `Markdown Document` with extensions `md`, `markdown`.
    - `New`: `editor.NewBuffer("").Snapshot()`.
-   - `Autosave: mygo.AutosaveInPlace`, `AutosaveDelay: 2 * time.Second`.
-     Saved, writable files write in place after a 2 s pause and on focus loss.
-     Untitled documents prompt on close; read-only, conflicted, deleted or
-     failed-write documents fall back to recovery copies and prompts.
-   - `AskOnQuit: true`: quitting asks to save documents with unsaved changes
-     rather than silently keeping them for next launch. MyGo still writes
-     recovery copies for crashes/forced exits and restores them next launch.
+   - `Autosave: mygo.AutosaveOff`, `AskOnQuit: true`. No background autosave:
+     edited documents are written to disk only by explicit Save (Ctrl/Cmd+S or
+     File > Save) or after the close/quit prompt (Save / Don't Save / Cancel).
+     Untitled documents prompt Save As when saved; read-only, conflicted,
+     deleted or failed-write documents also prompt. MyGo still writes recovery
+     copies of unsaved edits (including untitled ones) for crashes/forced exits
+     and restores them next launch. **2026-12-22 correction:** an earlier
+     revision used `AutosaveInPlace` with a 2 s delay, which made close/quit
+     write silently before asking; replaced so an edited document always asks
+     before saving on close or quit.
    - A window per document (`Width/Height 900x700`, `StateKey "main"`,
      `Content: ui.View(app.Mount)`). MyGo sets window title, represented file
      and edited state; the shell does not hand-roll `SetTitle`.
-   - Default MyGo File/Edit menus are used. Verified in the pinned module:
-     the File menu exposes New, Open, Open Recent, Save, Save As, Revert,
-     Close and Quit (macOS uses the document menu layout with Duplicate,
-     Rename, Move To and Revert), and Open Recent is populated from
-     `App.RecentDocuments`/`AddRecentDocument`. No custom menu is installed.
+   - App menus are installed by ADR 0036 (`appMenuTemplate`), retaining the
+     expanded File document roles (New/Open/Open Recent/Save As/Revert/Close/
+     Quit, macOS Duplicate/Rename/Move To/Revert) and adding View items and
+     ADR 0038 Export. The RoleSave item is replaced by a custom synchronous
+     Save item calling the shell's `App.Save`.
 
 4. **Shell <-> host bridge.** `internal/shell` defines a small
    `FileHost` interface (`SetSnapshot(editor.Snapshot)`, `Save() error`,
@@ -77,10 +80,12 @@ Paper's source-first model.
      resulting state/path. Unbound unit-test mode keeps the existing
      `document.CanSave/Save` behavior and status strings.
    - **One save shortcut path.** In bound mode the shell does not register its
-     `ui.Shortcut(Cmd+S)`; MyGo's File > Save role and its `Cmd/Ctrl+S`
-     accelerator are the single save path, avoiding a double save. All other
-     editor shortcuts remain `ui.Shortcut` registrations. Standalone shell
-     tests (no MyGo menu) still register `Cmd+S`.
+     `ui.Shortcut(Cmd+S)`; the File menu's custom Save item (accelerator
+     `CmdOrCtrl+S`) calls `App.Save`, which flushes the active cell, pushes the
+     snapshot, and calls MyGo `Document.Save`. Replacing RoleSave avoids a
+     double save through MyGo's role. All other editor shortcuts remain
+     `ui.Shortcut` registrations. Standalone shell tests (no MyGo menu) still
+     register `Cmd+S`.
    - `OnStateChange` updates the shell status bar filename/dirty mark from
      `FileState`, updates `document.Document`'s path on Save As/Rename/Move To
      (so relative images/links resolve in the new folder) and re-applies
@@ -113,16 +118,18 @@ Paper's source-first model.
 - Untitled documents can be saved via the native Save As dialog; read-only
   files, external conflicts and deleted files get MyGo prompts/status rather
   than Paper's old save-refusal-only guard.
-- Autosave writes after a 2 s pause and on blur; close/quit still prompts on
-  `AskOnQuit` when a document cannot autosave or is untitled.
+- No background autosave (`AutosaveOff`): edits stay in memory plus MyGo
+  recovery copies until explicit Save or the close/quit prompt; only unedited
+  documents close without a prompt.
 - Reloading clears undo history; this is accepted for Revert/external reload.
-- File > Save (menu/accelerator) is handled by MyGo's document role directly;
-  the shell's `App.Save` status text applies to saves initiated through the
-  shell path (and tests). Document state, dirty mark and conflict notices
-  update either way via `OnStateChange`. If a conflict prompt's Revert choice
-  runs inside MyGo `Save`, MyGo returns success after reload; `OnReload`
-  restores the file content, and the shell's transient status may briefly say
-  `Saved` for that edge case.
+- File > Save (menu/accelerator) calls the shell's synchronous `App.Save`
+  (flush cell, push snapshot, then `Document.Save`) and updates the status
+  text. File > Save As/Revert and other roles still run through MyGo directly;
+  document state, dirty mark and conflict notices update via `OnStateChange`
+  and may not write the shell's transient `Saved` text. If a conflict
+  prompt's Revert choice runs inside MyGo `Save`, MyGo returns success after
+  reload; `OnReload` restores the file content, and the shell's transient
+  status may briefly say `Saved` for that edge case.
 - `internal/recovery` remains as dead production code with its own tests;
   removal or reuse is a follow-up clean-up.
 - Documentation follow-up: `docs/USER_MANUAL.md` sections 15/16/17 still
@@ -136,7 +143,8 @@ Paper's source-first model.
   `TestResetSnapshot`, `TestSetPath`.
 - `main_test.go`: `TestSnapshotRoundTrip` (LF/CRLF/CR/mixed/no final
   newline/empty/CJK), `TestSnapshotsEqual` (content and ending differences),
-  `TestParseArgs`, `TestFileStateOf`, `TestCheckFiles`.
+  `TestParseArgs`, `TestFileStateOf`, `TestCheckFiles`,
+  `TestDocumentOptionsPromptBeforeSaving` (`AutosaveOff` + `AskOnQuit`).
 - `internal/shell/lifecycle_test.go`: `TestBoundStatusFollowsFileState`,
   `TestBoundStatePathUpdate`, `TestBoundReloadResetsBufferExactly`,
   `TestBoundEditPushesSnapshotPerVersion`, `TestBoundSaveDelegation`.
@@ -145,9 +153,13 @@ Paper's source-first model.
 
 ## Known limits
 
-- MyGo's native document framework is the owner of file watching, autosave
+- MyGo's native document framework is the owner of file watching, save-prompt
   timing and dialog wording; Paper can only surface its state.
-- Physical Linux/macOS/Windows manual verification of dialogs, menus, autosave
-  and recovery prompts was not run in this change (headless tests/fakes only).
-- Existing `USER_MANUAL.md` behavior/shortcut/limits sections are stale until
-  the follow-up documentation update.
+- Physical Linux/macOS/Windows manual verification of dialogs, menus,
+  close/quit prompts and recovery was not run in this change (headless
+  tests/fakes only). The `AutosaveOff` configuration is pinned by
+  `TestDocumentOptionsPromptBeforeSaving`; real-window behavior follows
+  MyGo's `documentsBeforeQuit` / `windowClosing` paths, which prompt for
+  every edited document when autosave is off.
+- MyGo recovery copies are still written after ~1 s of no edits, independent
+  of autosave; they are not a disk save of the `.md` file.

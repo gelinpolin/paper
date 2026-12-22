@@ -221,7 +221,7 @@ ADR 0038, and review hardening) and headlessly verified; the real-window manual 
 been run.
 
 - [x] Desktop document lifecycle via MyGo Documents: CLI flags, one window per document, native
-      File roles/menus, Open Recent, 2 s autosave/blur, Save As/Revert/Close/Quit, conflicts,
+      File roles/menus, Open Recent, explicit save only with close/quit prompts (no background autosave), Save As/Revert/Close/Quit, conflicts,
       deleted/read-only handling, recovery copies, quit prompt (ADR 0035; commits `3c0b0e8`,
       `3592f79`).
 - [x] Workspace file tree + persistent preferences + View menu/zoom: mutually exclusive
@@ -248,7 +248,7 @@ been run.
 - [x] Packaging metadata, README, install docs and release workflow (packaging batch
       `9b060f9`, `ac7ec36`; refreshed by `feat/docs-project` including `fileAssociations`).
 - [ ] **Manual real-window verification** on Linux, macOS and Windows for all new native paths:
-      File/Edit/View menus and accelerators, document roles, close/quit prompts, autosave,
+      File/Edit/View menus and accelerators, document roles, close/quit save prompts (no background autosave),
       conflict/deleted/read-only/recovery, native dialogs, OS open-with/associations,
       drag-drop, OS clipboard PNG paste, zoom/fullscreen persistence, file-tree ops/delete
       confirm, HTML/CSS rendering, table keyboard selection (matrix rows marked **NOT YET

@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
@@ -160,7 +159,22 @@ func main() {
 	// order, and its document controller's listener saves; pending table-cell
 	// text must be flushed into the snapshot first.
 	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { flushAllWindowApps() })
-	documents = mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
+	documents = mygo.NewDocuments(documentOptions(prefs))
+	// The application menu expands RoleFileMenu from MyGo's document
+	// controller, so install it after NewDocuments and before Run.
+	installAppMenu(makeMenuActions())
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// documentOptions configures the desktop document controller. Autosave is off:
+// an edited document is written to disk only by an explicit File > Save or
+// after the close/quit save prompt (Save / Don't Save / Cancel). MyGo still
+// keeps recovery copies of unsaved edits for crash recovery. AskOnQuit makes
+// quitting prompt for every edited document instead of writing it silently.
+func documentOptions(prefs *preferencesStore) mygo.DocumentsOptions[editor.Snapshot] {
+	return mygo.DocumentsOptions[editor.Snapshot]{
 		Types: []mygo.DocumentType{
 			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
 		},
@@ -168,20 +182,12 @@ func main() {
 		Read:  readSnapshot,
 		Write: writeSnapshot,
 		// Undoing back to what the file holds makes the document unedited.
-		Equal: snapshotsEqual,
-		// Auto-save in place after a pause; close/quit asks when it can't.
-		Autosave:      mygo.AutosaveInPlace,
-		AutosaveDelay: 2 * time.Second,
-		AskOnQuit:     true,
+		Equal:     snapshotsEqual,
+		Autosave:  mygo.AutosaveOff,
+		AskOnQuit: true,
 		Window: func(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
 			return newDocumentWindow(doc, documents, prefs)
 		},
-	})
-	// The application menu expands RoleFileMenu from MyGo's document
-	// controller, so install it after NewDocuments and before Run.
-	installAppMenu(makeMenuActions())
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
 	}
 }
 

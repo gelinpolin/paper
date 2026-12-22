@@ -5,7 +5,7 @@ Live Preview 实现（MyGo Native UI）。
 
 > **怎么用**：在仓库根目录执行 `./paper all-features.md`（或 `go run . all-features.md`），也可以用 File > Open…、Open Recent 或文件树打开；
 > 多个 `.md/.markdown` 文件可同时打开在各自窗口。配套图片在 `docs/images/` 下，本文用**相对文档目录**的路径引用，顺便验证图片解析。
-> 保存可用 `Ctrl/Cmd+S` 或等待 2 秒自动保存；File > Save As… 可另存；File > Export to HTML… 导出独立 HTML（无快捷键）。
+> 保存使用 `Ctrl/Cmd+S` / File > Save（无后台自动保存；关闭/退出对未保存修改弹保存/放弃/取消提示）；File > Save As… 可另存；File > Export to HTML… 导出独立 HTML（无快捷键）。
 >
 > 交互提示：本文的 Live Preview 没有独立的“渲染模式/编辑模式”切换；`Ctrl/Cmd+/` 可切换 Typora 的
 > Source Code Mode（显示纯源码并临时清空投影，不改源）。点任意一段 → 光标落进去；
@@ -668,7 +668,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 14. 任务复选框、图片、Mermaid、数学公式：点击任务框切换源码 `[ ]`↔`[x]`；
     点击未链接图片行可进入源码编辑；点击 Mermaid 图表一次揭示其围栏源码；
     光标进入数学公式块时公式保持可见且下方显示 TeX 源码。
-15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 由 MyGo 文档生命周期写回逐行原行尾、不补末尾换行、不规范化 Markdown；可写的已保存文件在停止编辑 2 秒或失焦时自动保存，Untitled 保存弹原生 Save As 对话框，File 菜单还提供 New/Open/Open Recent/Save As/Revert/Close/Quit（macOS 另有 Duplicate/Rename/Move To）。文件名/标题后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。退出时按 `AskOnQuit` 询问未保存文档；崩溃/强杀后由 MyGo 恢复副本在下次启动重新打开。
+15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存（`AutosaveOff`），暂停编辑或窗口失焦不会写盘。关闭已编辑文档或退出应用时，MyGo 按 `AskOnQuit: true` 弹出保存/放弃/取消提示（多文档为全部保存/放弃/取消）；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留窗口。File 菜单还提供 New/Open/Open Recent/Save As/Revert/Close/Quit（macOS 另有 Duplicate/Rename/Move To）。文件名/标题后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。崩溃/强杀后由 MyGo 恢复副本在下次启动重新打开。
 16. 表格完整交互（单击编辑、Tab/Enter、加删行列、拖拽排序/调宽、内部滚动、多选清空、
     撤销与外部变更回退）见第 8 节；数学公式见第 16 节；Mermaid 见第 7 节。
 17. 段落/格式快捷键：`Ctrl/Cmd+1…6`/`0` 设置标题/段落，`Ctrl/Cmd+=`/`-` 提升/降低标题级别，`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用，`Ctrl+Shift+[`/`]`（macOS `Cmd+Alt+O/U`）列表，`Ctrl+Shift+K`/`M`（macOS `Cmd+Alt+C`/`B`）代码围栏/数学块，`Ctrl+T`（macOS `Cmd+Alt+T`）插入表格；`Ctrl/Cmd+/` 切换 Source Code Mode。
@@ -705,7 +705,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 行内/块级 HTML 与扩展 CSS（属性选择器、结构伪类、兄弟组合器、!important、首字体族、行内根边框）、实体、
 代码语法高亮与 token 缓存、Mermaid（Pele/goja + MyGo SVG）、Untie 数学排版（显示块/行内）、
 交互式表格（单元格编辑、拖拽、滚动、指针与键盘网格选区、TSV）、大纲与工作区文件树、持久化视图偏好/缩放/全屏、
-File 菜单与多窗口 MyGo 文档生命周期（自动保存、退出提示、恢复副本）、独立 HTML 导出、查找替换与锚点、
+File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 导出、查找替换与锚点、
 emoji 短代码、源码/渲染两种复制路径。
 
 ---
@@ -752,7 +752,7 @@ $$
 
 - **CLI 与多窗口**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 打开两个独立文档窗口；没有参数打开 Untitled 窗口。
 - **File/Edit/View/Window 菜单**：File 有 New、Open…（原生多选 `.md/.markdown`）、Open Recent、Save、Save As…、Revert、Close、Quit（macOS 文档布局为 Duplicate、Rename…、Move To…、Revert to Saved）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle File Tree（`Ctrl/Cmd+Shift+E`）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）。
-- **保存、自动保存与退出**：可写的已保存文档停止编辑 2 秒或窗口失焦时原地自动保存；Untitled 按保存/关闭/退出时弹原生 Save As 对话框；关闭/退出对未保存或不可自动保存（Untitled/只读/冲突/已删除/写入失败）的文档弹出保存提示（`AskOnQuit: true`），取消中止关闭/退出；外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后的恢复副本由 MyGo 管理并在下次启动重新打开，保存/Revert 后清除。
+- **保存与退出提示**：仅显式 `Ctrl/Cmd+S` / File > Save 或关闭/退出提示中选择保存才写盘（`AutosaveOff`）；停止编辑或失焦不会自动保存。关闭已编辑文档或退出应用时（`AskOnQuit: true`）对每一篇未保存文档弹原生提示（保存/放弃/取消；多文档为全部保存/放弃/取消），Untitled 选择保存时弹 Save As 对话框；取消中止关闭/退出并保留窗口。外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后的恢复副本由 MyGo 管理并在下次启动重新打开，保存/放弃/Revert 后清除。
 - **文件树**：状态栏 `Files` / `Outline` 互斥切换；未选工作区显示 `Open a folder to browse files` 与 `Open Folder…`；按钮 `Open…`、`New File`、`New Folder`、`Rename`、`Delete`、`Refresh`；只显示非隐藏 `.md/.markdown` 与目录，跳过隐藏项、符号链接目录、`.git`/`node_modules`，深度上限 32；无 watcher，需 Refresh；Delete 弹出确认（Cancel/破坏性 Delete）并用 `os.RemoveAll` 永久删除，无撤销；New File/Rename 用窗口内输入面板（Enter 提交、Esc 取消），名称校验与工作区包含检查；文件树操作不改文档源/选区/撤销；绑定文档高亮并展开祖先目录。
 - **视图偏好与缩放**：缩放范围 0.5–3，档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3，Actual Size 为 1；写入 MyGo 用户数据目录的 `settings.json`（`workspace`、`outlineVisible`、`fileTreeVisible`、`zoom`，以及兼容保留的 `fontSize`）；缺失文件用默认值，损坏 JSON 记录日志并回退默认但不阻止启动；保存为原子替换（0600 文件/0700 目录）；变化实时广播到其它打开窗口；同时为 true 的侧栏解析为文件树优先。没有独立偏好窗口、主题选择器、字号 UI 或快捷键自定义。
 - **图片选择/粘贴/拖放**：Insert Image（`Ctrl/Cmd+Shift+I`；macOS `Cmd+Ctrl+I`）打开 PNG/JPEG/GIF 单选原生对话框；文档目录内相对引用，目录外复制到 `<文档目录>/assets/`（重名 `-2`…；扩展名规范）；成功 `Image inserted`、Untitled `Save the document before inserting images`、失败 `Insert image failed: <错误>`、取消静默。粘贴优先 PNG 于文本，成功 `Image pasted`，Untitled 报 `Save the document before pasting images`；活动表格单元格/网格选区保持自己的粘贴路由。拖入图片按当前选区插入（多图 `N images inserted`、一步撤销），拖入 `.md/.markdown` 打开/聚焦，缺失/目录/不支持分别报告；导入上限 32 MiB、单边 16384 px、64M 像素；撤销/部分失败不清理已复制 assets。
@@ -760,7 +760,7 @@ $$
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
 - **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有 PDF/打印/图片导出。
 - **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。
-- **仍需真实桌面手测**：原生菜单/对话框各平台行为、自动保存/退出提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038 导出菜单的实际保存/错误路径。
+- **仍需真实桌面手测**：原生菜单/对话框各平台行为、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038 导出菜单的实际保存/错误路径。
 
 ---
 

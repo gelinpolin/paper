@@ -2,7 +2,7 @@
 
 ## Session
 
-- Date/time: 2026-12-22 (Asia/Shanghai)
+- Date/time: 2026-12-22 (Asia/Shanghai; includes late follow-up fix for prompt-before-save behavior)
 - Agent role: root implementation session (owner request: implement all production-readiness gaps identified in the audit, test, and push)
 - Workspace / repository path: /home/nikki/Documents/go/paper
 - Branch: main (batch merged and pushed to origin/main/main; no pending merges)
@@ -20,8 +20,9 @@ tests, and push directly.
 - **Desktop document lifecycle (ADR 0035):** MyGo `NewDocuments` with immutable `editor.Snapshot`
   content; CLI `paper [-h|--help] [-v|--version] [--] [file.md ...]`; one window per document;
   native File/Edit roles (New/Open/Open Recent/Save/Save As/Revert/Close/Quit, macOS
-  Duplicate/Rename/Move To/Revert); 2 s in-place autosave + `AskOnQuit`; MyGo recovery, close/quit
-  prompts, conflict/deleted/read-only handling; relative paths follow Save As/Rename/Move; exact
+  Duplicate/Rename/Move To/Revert); explicit save only (`AutosaveOff`) + `AskOnQuit: true`
+  Save/Discard/Cancel prompts on close/quit for every edited document; MyGo recovery copies,
+  conflict/deleted/read-only handling; relative paths follow Save As/Rename/Move; exact
   line-ending/UTF-8 snapshot preservation.
 - **Workspace file tree + preferences + View menu/zoom (ADR 0036):** Files/Outline mutually
   exclusive sidebar; Open Folder, New File/New Folder/Rename prompt, confirmed Delete, Refresh;
@@ -48,6 +49,12 @@ tests, and push directly.
   scripts/build.sh, cross-platform release workflow, CI package coverage, verified `mygo.json`
   metadata including `fileAssociations`, third-party notices (including Pele/Mermaid/Lucide
   embedded bundle), updated user manual, feature checklist, testing matrix, roadmap and state.
+- **Prompt-before-save correction (late follow-up):** owner observed an edit saved immediately
+  on exit without a prompt because `AutosaveInPlace` + 2 s/blur autosave made MyGo's close/quit
+  path write silently. Switched `documentOptions` to `AutosaveOff` + `AskOnQuit: true`: pause/blur
+  never writes the `.md`; Ctrl/Cmd+S or choosing Save in the close/quit prompt is the only disk
+  write; Close/Quit prompt Save/Discard/Cancel for edited docs; recovery copies still protect
+  crashes. Added regression test `TestDocumentOptionsPromptBeforeSaving` and updated all docs.
 - **Review hardening:** workspace delete rejects `..`/roots and UniquePath cannot spin; case-only
   rename; HTML raw-text Unicode byte-length panic fixed; Windows settings permission test guard;
   asset imports reject non-regular files, cap reads, refuse escaping assets symlinks and escape
@@ -66,8 +73,8 @@ From `/home/nikki/Documents/go/paper` on final main (2026-12-22):
 - `gofmt -l .` -> no output, exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (shell 3.314s), exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (shell 18.664s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (shell 2.766s), exit 0 (includes `TestDocumentOptionsPromptBeforeSaving`)
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (shell 15.690s), exit 0
 - `go mod tidy -diff` -> no diff, exit 0
 - `git diff --check` -> clean, exit 0
 - CLI smoke: `go run . --help`, `go run . --version` -> usage / `paper dev`, exit 0
@@ -77,8 +84,9 @@ From `/home/nikki/Documents/go/paper` on final main (2026-12-22):
 ## Not verified / remaining manual work
 
 - **Real-window native matrix NOT YET RUN** for this batch on Linux/macOS/Windows: native
-  File/Edit/View menus, accelerators and document roles, close/quit prompts, autosave/blur,
-  conflict/deleted/read-only/recovery prompts and legacy recovery restore flow, OS open-with/file
+  File/Edit/View menus, accelerators and document roles, close/quit Save/Discard/Cancel prompts
+  and no-background-autosave checks, conflict/deleted/read-only/recovery prompts and legacy
+  recovery restore flow, OS open-with/file
   associations, native Open/Save/folder/image/confirm dialogs, OS clipboard PNG paste, drag/drop,
   zoom/fullscreen persistence, file-tree operations/delete confirmation, HTML/CSS rendering,
   table keyboard selection, and export save dialog/output. Headless/fake tests only; see
