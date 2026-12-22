@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -30,12 +31,14 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if got != in {
 		t.Fatalf("got %+v, want %+v", got, in)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("permissions too open: %v", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("permissions too open: %v", info.Mode().Perm())
+		}
 	}
 }
 

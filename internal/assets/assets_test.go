@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -143,6 +144,46 @@ func TestRelativePathRejectsOutside(t *testing.T) {
 	rel, err := RelativePath(doc, filepath.Join(dir, "a", "img.png"))
 	if err != nil || rel != "img.png" {
 		t.Fatalf("rel=%q err=%v", rel, err)
+	}
+}
+
+func TestImportFileRejectsNonRegular(t *testing.T) {
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "note.md")
+	if _, err := ImportFile(doc, dir); err == nil {
+		t.Fatal("directory imported as image")
+	}
+}
+
+func TestImportRefusesEscapingAssetsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	dir := t.TempDir()
+	docDir := filepath.Join(dir, "doc")
+	if err := os.MkdirAll(docDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(dir, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(docDir, "assets")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	doc := filepath.Join(docDir, "note.md")
+	if _, err := ImportBytes(doc, "x.png", pngBytes(t, 2, 2)); err == nil {
+		t.Fatal("import followed assets symlink outside document folder")
+	}
+	if items, _ := os.ReadDir(outside); len(items) != 0 {
+		t.Fatalf("wrote outside document folder: %v", items)
+	}
+}
+
+func TestMarkdownImageSanitizesMultilineAlt(t *testing.T) {
+	got := MarkdownImage("a[b]\nnext\r\rline", "a.png")
+	if got != "![a\\[b\\] next  line](a.png)" {
+		t.Fatalf("got %q", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -147,6 +148,73 @@ func TestUniquePath(t *testing.T) {
 	write(t, filepath.Join(dir, "note 2.md"), "y")
 	if got := UniquePath(base); got != filepath.Join(dir, "note 3.md") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestRemoveRejectsTraversalAndRoots(t *testing.T) {
+	parent := t.TempDir()
+	marker := filepath.Join(parent, "keep.txt")
+	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(parent, "child")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sep := string(filepath.Separator)
+	for _, bad := range []string{
+		"",
+		".",
+		"..",
+		"../..",
+		child + sep + "..",
+		parent + sep + "child" + sep + "..",
+		child + sep + ".." + sep + "..",
+	} {
+		if err := Remove(bad); err == nil {
+			t.Errorf("Remove(%q) succeeded", bad)
+		}
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "keep" {
+		t.Fatalf("parent marker damaged by rejected remove: %q %v", got, err)
+	}
+}
+
+func TestUniquePathStopsOnPermissionError(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires a non-root POSIX permission check")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	base := filepath.Join(locked, "note.md")
+	if got := UniquePath(base); got != base {
+		t.Fatalf("UniquePath on unsearchable dir = %q, want base", got)
+	}
+}
+
+func TestListDirSkipsSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.md")
+	write(t, target, "real")
+	if err := os.Symlink(target, filepath.Join(dir, "link.md")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	entries, err := ListDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "real.md" {
+		t.Fatalf("entries = %+v", entries)
 	}
 }
 

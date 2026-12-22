@@ -99,8 +99,9 @@ func Load(path string) (Values, error) {
 }
 
 // Save writes v atomically through a temporary file in the destination
-// directory, syncs it, and renames it over path. The file is private to the
-// user (0600) because the workspace path can reveal local directory names.
+// directory, syncs it, and renames it over path. On POSIX platforms the file is
+// private to the user (0600) because the workspace path can reveal local
+// directory names; Windows does not enforce POSIX mode bits.
 var saveMu sync.Mutex
 
 func Save(path string, v Values) error {

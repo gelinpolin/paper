@@ -160,25 +160,22 @@ func ParseFragment(src string) *Node {
 		parent.Children = append(parent.Children, node)
 		i = next
 		if rawTextTag(name) && !selfClosing {
-			closeTag := "</" + name
-			low := strings.ToLower(src[i:])
-			idx := strings.Index(low, closeTag)
+			idx := findClosingTag(src, i, name)
 			if idx < 0 {
 				if i < len(src) {
 					node.Children = append(node.Children, &Node{Text: src[i:], Parent: node})
 				}
 				break
 			}
-			content := src[i : i+idx]
+			content := src[i:idx]
 			if content != "" {
 				node.Children = append(node.Children, &Node{Text: content, Parent: node})
 			}
-			rest := src[i+idx+len(closeTag):]
-			gt := strings.IndexByte(rest, '>')
+			gt := strings.IndexByte(src[idx+2+len(name):], '>')
 			if gt < 0 {
 				i = len(src)
 			} else {
-				i += idx + len(closeTag) + gt + 1
+				i = idx + 2 + len(name) + gt + 1
 			}
 			continue
 		}
@@ -255,6 +252,46 @@ func isTagNameStart(c byte) bool {
 
 func isTagNameByte(c byte) bool {
 	return isTagNameStart(c) || c >= '0' && c <= '9' || c == '-' || c == ':' || c == '_'
+}
+
+// findClosingTag finds the closing tag of a raw-text element starting at
+// from, comparing only ASCII case like HTML does. It works on bytes of the
+// original string so non-ASCII characters whose case mapping changes byte
+// length (such as U+023A) can never shift a slice out of range.
+func findClosingTag(src string, from int, name string) int {
+	for i := from; i+2+len(name) <= len(src); i++ {
+		if src[i] != '<' || src[i+1] != '/' {
+			continue
+		}
+		j := i + 2
+		if !asciiEqualFoldTag(src[j:j+len(name)], name) {
+			continue
+		}
+		k := j + len(name)
+		if k < len(src) && !isSpace(src[k]) && src[k] != '>' {
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+// asciiEqualFoldTag compares a tag name of equal length to a lower-case ASCII
+// tag without changing byte lengths.
+func asciiEqualFoldTag(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		c := a[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func rawTextTag(tag string) bool {

@@ -51,10 +51,6 @@ func ListDir(dir string) ([]Entry, error) {
 			continue
 		}
 		if info.IsDir() {
-			// Do not descend into symlinked directories, which could form cycles.
-			if info.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
 			out = append(out, Entry{Name: name, Path: path, IsDir: true})
 			continue
 		}
@@ -70,8 +66,8 @@ func ListDir(dir string) ([]Entry, error) {
 // Tree reads root recursively up to maxDepth levels below root (maxDepth <= 0
 // returns only the root's children). Subdirectories deeper than maxDepth keep
 // Children nil so the UI can load them on demand. The root itself is not
-// included; each returned directory is prefixed by root. .git and
-// node_modules are skipped as noise.
+// included; each returned directory is prefixed by root. Symlinked entries are
+// skipped by ListDir; tree does not descend into .git or node_modules.
 func Tree(root string, maxDepth int) ([]Entry, error) {
 	if maxDepth < 1 {
 		maxDepth = 1
@@ -173,7 +169,10 @@ func CreateFolder(dir, name string) (string, error) {
 }
 
 // Rename renames oldPath within its directory to newName and returns the new
-// path. The name is validated and an existing destination is not overwritten.
+// path. The name is validated and an existing unrelated destination is not
+// overwritten. A case-only rename of the same file (on a case-insensitive
+// filesystem) is allowed. The check and rename are not atomic on filesystems
+// without a no-replace primitive.
 func Rename(oldPath, newName string) (string, error) {
 	if err := ValidateName(newName); err != nil {
 		return "", err
@@ -182,8 +181,14 @@ func Rename(oldPath, newName string) (string, error) {
 	if newPath == oldPath {
 		return oldPath, nil
 	}
-	if _, err := os.Lstat(newPath); err == nil {
-		return "", fmt.Errorf("destination already exists: %s", newName)
+	oldInfo, err := os.Lstat(oldPath)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Lstat(newPath); err == nil {
+		if !os.SameFile(oldInfo, info) {
+			return "", fmt.Errorf("destination already exists: %s", newName)
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -193,27 +198,62 @@ func Rename(oldPath, newName string) (string, error) {
 	return newPath, nil
 }
 
-// Remove deletes a file or directory tree. The shell must confirm with the
-// user before calling it.
-func Remove(path string) error {
-	if path == "" || filepath.Base(path) == "." || filepath.Base(path) == string(filepath.Separator) {
-		return errors.New("refusing to remove an empty or root path")
+// hasParentComponent reports whether path names a ".." component. filepath.Clean
+// would resolve it away and let a delete escape its intended folder, so the
+// original components are checked first.
+func hasParentComponent(path string) bool {
+	for _, part := range strings.FieldsFunc(path, func(r rune) bool {
+		return r == '/' || r == filepath.Separator
+	}) {
+		if part == ".." {
+			return true
+		}
 	}
-	return os.RemoveAll(path)
+	return false
+}
+
+// Remove deletes a file or directory tree. The shell must confirm with the
+// user before calling it. Paths with "..", the current directory and filesystem
+// roots are refused so a bad caller cannot delete a parent tree.
+func Remove(path string) error {
+	if path == "" {
+		return errors.New("refusing to remove an empty path")
+	}
+	if hasParentComponent(path) {
+		return errors.New("refusing to remove a path containing ..")
+	}
+	clean := filepath.Clean(path)
+	if clean == "." || clean == ".." || clean == string(filepath.Separator) {
+		return errors.New("refusing to remove the current directory or root")
+	}
+	vol := filepath.VolumeName(clean)
+	if vol != "" && (clean == vol || clean == vol+string(filepath.Separator)) {
+		return errors.New("refusing to remove a volume root")
+	}
+	if base := filepath.Base(clean); base == "." || base == ".." || base == string(filepath.Separator) {
+		return errors.New("refusing to remove a root path")
+	}
+	return os.RemoveAll(clean)
 }
 
 // UniquePath returns base with " 2", " 3", ... inserted before its extension
-// until the path does not exist.
+// until the path does not exist. It never loops on an unreadable path: if the
+// filesystem cannot answer, base is returned unchanged.
 func UniquePath(base string) string {
 	if _, err := os.Lstat(base); errors.Is(err, os.ErrNotExist) {
 		return base
 	}
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
-	for n := 2; ; n++ {
+	for n := 2; n <= 10000; n++ {
 		p := fmt.Sprintf("%s %d%s", stem, n, ext)
-		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+		_, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
 			return p
 		}
+		if err != nil {
+			return base
+		}
 	}
+	return base
 }
