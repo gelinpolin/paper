@@ -23,12 +23,16 @@ type tableCursor struct {
 }
 
 // tableSelection is an inclusive rectangle of table cells selected from a
-// shift-click or a pointer drag. It is valid only for the source version it
-// was made on and only while no cell is being edited.
+// shift-click, a pointer drag or keyboard navigation. It is valid only for
+// the source version it was made on and only while no cell is being edited.
+// Selections started by the shell also track the main editor selection they
+// were made beside, so moving the document selection drops the grid selection.
 type tableSelection struct {
 	table         int
 	anchor, focus tableCursor
 	version       uint64
+	trackEditor   bool
+	editorSel     editor.Selection
 }
 
 func (s *tableSelection) bounds() (r0, c0, r1, c1 int) {
@@ -219,7 +223,12 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 			if expanded {
 				scrollStyle = tableScrollBoxExpanded
 			}
-			ui.Box().TrackScroll(scroll).Role(ui.RoleScroll).Style(scrollStyle).Children(drawGrid)
+			view := ui.Box().TrackScroll(scroll).Role(ui.RoleScroll).Style(scrollStyle)
+			view.Children(drawGrid)
+			if a.tableViews == nil {
+				a.tableViews = make(map[int]ui.Element)
+			}
+			a.tableViews[t.First] = view
 		})
 	})
 }
@@ -1118,7 +1127,7 @@ func (a *App) cellInput(ev editor.InputEvent, cur tableCursor, seq uint64) bool 
 			}
 		case ui.KeyEscape:
 			if ev.Mods == 0 {
-				a.endCell(true)
+				a.exitCellToTableSelection(cur)
 				return true
 			}
 		case ui.KeyBackspace:
@@ -1228,6 +1237,9 @@ func (a *App) tableSelectionTSV() (string, bool) {
 func (a *App) tableSelectionValid() bool {
 	s := a.tableSel
 	if a.sourceMode || s == nil || a.cell != nil || s.version != a.doc.Version() {
+		return false
+	}
+	if s.trackEditor && s.editorSel != a.st.Selection() {
 		return false
 	}
 	if a.parsed == nil || s.table < 0 || s.table >= len(a.parsed.Tables()) {
@@ -2389,7 +2401,7 @@ func (a *App) cellPointer(cur tableCursor, ev ui.PointerEvent) {
 			if a.tableSel != nil && a.tableSel.table == cur.table && a.tableSel.version == a.doc.Version() {
 				a.tableSel.focus = cur
 			} else {
-				a.tableSel = &tableSelection{table: cur.table, anchor: cur, focus: cur, version: a.doc.Version()}
+				a.tableSel = a.newTableSelection(cur.table, cur, cur)
 			}
 			a.tablePress = &cur
 			a.tableGesture = true
@@ -2406,7 +2418,7 @@ func (a *App) cellPointer(cur tableCursor, ev ui.PointerEvent) {
 		}
 		if target, ok := a.tableCellAt(ev.Window); ok && target.table == a.tablePress.table {
 			if a.tableSel == nil || a.tableSel.table != target.table || a.tableSel.anchor != *a.tablePress {
-				a.tableSel = &tableSelection{table: target.table, anchor: *a.tablePress, focus: *a.tablePress, version: a.doc.Version()}
+				a.tableSel = a.newTableSelection(target.table, *a.tablePress, *a.tablePress)
 			}
 			if target != a.tableSel.focus {
 				a.tableSel.focus = target

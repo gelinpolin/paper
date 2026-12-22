@@ -303,3 +303,38 @@ canonical delimiter/row syntax and that stale table selections are absorbed by t
   `internal/shell/table_internal_test.go`.
 - Limits: expansion is per-table session UI state keyed by the first line and resets if that line
   changes (same as custom widths); there is no global Expand All setting or shortcut.
+
+## Amendment (2026-12-22): Keyboard Grid Range Selection
+
+- A live rendered-grid selection (no active cell, matching source version and table, not in Source
+  Code Mode) now owns grid navigation keys: Left/Right/Up/Down move focus by one cell clamped to the
+  table edges; Shift+arrows extend a rectangular range from the existing anchor; unmodified arrows
+  collapse the selection to the moved focus cell. Tab/Shift+Tab move focus one column right/left
+  within the current row (bounded, no row wrap), and Home/End move focus to the first/last column
+  (with Shift they extend from the anchor). Ctrl/Cmd+A and the platform `selectAll` command select
+  the whole table only while a live grid selection exists; otherwise the document editor keeps
+  select-all.
+- Enter on a live grid selection opens the focused cell for editing through the existing
+  `beginCell` path and clears the grid selection. Escape clears a live grid selection and returns
+  keyboard focus to the document editor. Delete/Backspace, Cmd/Ctrl+X/V and Cmd/Ctrl+C keep their
+  existing table-selection semantics on keyboard-selected ranges.
+- Keyboard start paths: Shift+click / pointer drag still starts a grid selection, and Escape from
+  an active cell now leaves a one-cell grid selection on that cell (second Escape clears it for
+  the document). Starting a selection shows a short status hint
+  (`Table selection: arrows move, Shift+arrows extend, Enter edit, Esc clear`). A shell-created
+  selection also records the main editor selection it was made beside and becomes stale when that
+  document selection moves, on top of the existing version, active-cell, source-mode and
+  valid-table checks; stale key routes drop the selection and fall through.
+- Moving focus scrolls the focused cell into the grid viewport through the table's existing
+  persistent `ScrollState` and the rendered scroll-box/cell bounds, without editing Markdown source
+  or moving the document viewport. Navigation calls `Apply` and leaves source, version, undo
+  history and modified state untouched; the main editor selection is not moved by grid navigation.
+- Tests: `internal/shell/tablekeys_test.go` (`TestTableKeyboardArrowNavigation`,
+  `TestTableKeyboardShiftExtendAndClamp`, `TestTableKeyboardTabHomeEndAndSelectAll`,
+  `TestTableKeyboardEnterOpensCellAndEscapeClears`, `TestTableKeyboardCopyDeleteAndUndo`,
+  `TestTableKeyboardStaleSelectionAndDocumentArrows`, `TestTableKeyboardScrollsFocusIntoView`).
+- Remaining limits: navigation does not cross between tables; no keyboard column resize or
+  row/column reorder shortcut; Tab does not wrap to the next row (bounded within the row); no
+  keyboard shortcut for table expand/collapse; the status hint is terse rather than a full help
+  overlay; Cmd/Ctrl+Arrow chords remain with the editor/host. Existing merged-cell, inline
+  math/image and TSV tab limits remain.

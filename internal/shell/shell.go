@@ -222,6 +222,9 @@ type App struct {
 	suppressCellClick bool
 	// tableCells maps each rendered cell to its element for drag hit-testing.
 	tableCells map[tableCursor]ui.Element
+	// tableView holds each rendered table's scroll box, keyed by the table's
+	// first line, so keyboard navigation can scroll the focused cell into view.
+	tableViews map[int]ui.Element
 	// sourceMode shows the raw Markdown source without projection (Typora's
 	// Source Code Mode, Ctrl/Cmd+/). It is derived UI state; the buffer is
 	// unchanged and toggling it off rebuilds the same projection.
@@ -254,6 +257,7 @@ func New(doc *document.Document) *App {
 		diagramFullOpen:    ui.NewSignal(false),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
+		tableViews:         make(map[int]ui.Element),
 		tableExpanded:      make(map[int]bool),
 		tableWidths:        make(map[int]*tableColumnLayout),
 		tableLayoutEpoch:   ui.NewSignal[uint64](0),
