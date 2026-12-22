@@ -19,14 +19,15 @@ const (
 	accelActualSize     = "CmdOrCtrl+Shift+0"
 )
 
-// menuActions are the View menu actions resolved against the window whose
-// menu was chosen (or the focused window when the platform supplies none).
+// menuActions are the menu actions resolved against the window whose menu
+// was chosen (or the focused window when the platform supplies none).
 type menuActions struct {
 	toggleFileTree func(*mygo.Window)
 	toggleOutline  func(*mygo.Window)
 	zoomIn         func(*mygo.Window)
 	zoomOut        func(*mygo.Window)
 	resetZoom      func(*mygo.Window)
+	exportHTML     func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. RoleFileMenu keeps every
@@ -41,9 +42,17 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			}
 		}
 	}
+	exportItem := &mygo.MenuItem{
+		ID:    exportMenuItemID,
+		Label: exportMenuItemLabel,
+		Click: click(actions.exportHTML),
+	}
 	return []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Role: mygo.RoleFileMenu},
+		// RoleFileMenu still expands to MyGo's platform document roles; the
+		// Export item is added after Revert so those roles and their order
+		// stay intact.
+		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(exportItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{ID: "view.files", Label: "Toggle File Tree", Accelerator: accelToggleFileTree, Click: click(actions.toggleFileTree)},
@@ -57,6 +66,41 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		}},
 		{Role: mygo.RoleWindowMenu},
 	}
+}
+
+// fileMenuBaseItems returns MyGo's expanded RoleFileMenu for the current
+// platform and document state. Expanding through a temporary menu keeps
+// MyGo's own role order and availability; the items are re-parented when the
+// application menu is prepared. The menu must be built after NewDocuments so
+// the document roles are present.
+func fileMenuBaseItems() []*mygo.MenuItem {
+	expanded := mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleFileMenu}}).Items()
+	if len(expanded) == 0 {
+		return nil
+	}
+	return expanded[0].Submenu
+}
+
+// fileMenuItems inserts exportItem after MyGo's Revert role, keeping every
+// expanded File role and its relative order. A separator is added only when
+// one does not already follow the insertion point.
+func fileMenuItems(exportItem *mygo.MenuItem) []*mygo.MenuItem {
+	base := fileMenuBaseItems()
+	at := len(base)
+	for i, it := range base {
+		if it.Role == mygo.RoleRevert {
+			at = i + 1
+			break
+		}
+	}
+	items := make([]*mygo.MenuItem, 0, len(base)+2)
+	items = append(items, base[:at]...)
+	if len(items) > 0 && items[len(items)-1].Type != mygo.MenuItemSeparator {
+		items = append(items, mygo.Separator())
+	}
+	items = append(items, exportItem)
+	items = append(items, base[at:]...)
+	return items
 }
 
 func installAppMenu(actions menuActions) {
@@ -79,6 +123,11 @@ func makeMenuActions() menuActions {
 		},
 		resetZoom: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ResetZoom() })
+		},
+		exportHTML: func(win *mygo.Window) {
+			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
+				runExportWindow(win, a)
+			})
 		},
 	}
 }
@@ -116,6 +165,12 @@ func appForWindow(win *mygo.Window) *shell.App {
 // withWindowApp runs fn on the UI thread with the shell app of win, or of the
 // focused window when the platform gave no window.
 func withWindowApp(win *mygo.Window, fn func(*shell.App)) {
+	withWindowAndApp(win, func(_ *mygo.Window, app *shell.App) { fn(app) })
+}
+
+// withWindowAndApp is withWindowApp passing the resolved window too, for
+// actions such as dialogs that need it as the parent.
+func withWindowAndApp(win *mygo.Window, fn func(*mygo.Window, *shell.App)) {
 	if win == nil {
 		win = mygo.FocusedWindow()
 	}
@@ -126,7 +181,7 @@ func withWindowApp(win *mygo.Window, fn func(*shell.App)) {
 	if app == nil {
 		return
 	}
-	win.Update(func() { fn(app) })
+	win.Update(func() { fn(win, app) })
 }
 
 // broadcastPreferences applies shared preferences to every other open
