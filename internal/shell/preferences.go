@@ -1,0 +1,157 @@
+package shell
+
+import (
+	"math"
+	"strings"
+)
+
+// Preferences are the view preferences shared across document windows and
+// persisted by the desktop host. The shell applies them and reports user
+// changes through OnPreferencesChanged; it does not read or write settings
+// files itself.
+type Preferences struct {
+	// Workspace is the folder shown in the File Tree sidebar, or "" for none.
+	Workspace string
+	// OutlineVisible and FileTreeVisible choose the one visible sidebar. When
+	// both arrive true, SetPreferences shows the file tree.
+	OutlineVisible  bool
+	FileTreeVisible bool
+	// Zoom is the window content zoom, 1 for actual size, clamped to 0.5..3.
+	Zoom float32
+}
+
+const (
+	zoomMin float32 = 0.5
+	zoomMax float32 = 3
+)
+
+// zoomSteps are the stops Zoom In and Zoom Out move between. They stay in the
+// settings' 0.5..3 range; a loaded zoom between stops steps to the next one.
+var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3}
+
+func clampZoom(z float32) float32 {
+	f := float64(z)
+	if math.IsNaN(f) || math.IsInf(f, 0) || z <= 0 {
+		return 1
+	}
+	if z < zoomMin {
+		return zoomMin
+	}
+	if z > zoomMax {
+		return zoomMax
+	}
+	return z
+}
+
+// SetPreferences applies shared view preferences to the shell without
+// reporting them back as a user change.
+func (a *App) SetPreferences(p Preferences) {
+	a.applyingPrefs = true
+	defer func() { a.applyingPrefs = false }()
+
+	root := normalizePath(strings.TrimSpace(p.Workspace))
+	changed := root != a.workspaceRoot.Peek()
+	if changed {
+		a.workspaceRoot.Set(root)
+		a.treeExpanded.Clear()
+	}
+	if changed || (root != "" && len(a.treeRoots) == 0 && a.workspaceError.Peek() == "") {
+		a.loadWorkspace()
+	}
+	if changed {
+		a.syncCurrentFile(a.currentFile())
+	}
+
+	outline := p.OutlineVisible
+	files := p.FileTreeVisible
+	if files {
+		outline = false
+	} else if outline {
+		files = false
+	}
+	a.outlineVisible.Set(outline)
+	a.fileTreeVisible.Set(files)
+	if !outline {
+		a.outlineChosen.Set("")
+		a.outlinePressed = ""
+	}
+	a.storeZoom(clampZoom(p.Zoom))
+}
+
+// Preferences returns the shell's current view preferences.
+func (a *App) Preferences() Preferences {
+	return Preferences{
+		Workspace:       a.workspaceRoot.Peek(),
+		OutlineVisible:  a.outlineVisible.Peek(),
+		FileTreeVisible: a.fileTreeVisible.Peek(),
+		Zoom:            a.Zoom(),
+	}
+}
+
+// OnPreferencesChanged sets fn to run when the user changes a preference in
+// this window. Applying preferences with SetPreferences does not call it.
+func (a *App) OnPreferencesChanged(fn func(Preferences)) { a.onPrefs = fn }
+
+func (a *App) notifyPreferences() {
+	if a.applyingPrefs || a.onPrefs == nil {
+		return
+	}
+	a.onPrefs(a.Preferences())
+}
+
+// Zoom returns the content zoom: 1 at actual size.
+func (a *App) Zoom() float32 {
+	if a.ctx != nil {
+		return a.ctx.Zoom()
+	}
+	if a.zoom <= 0 {
+		return 1
+	}
+	return a.zoom
+}
+
+// storeZoom records z and applies it to the mounted window when there is one.
+func (a *App) storeZoom(z float32) {
+	z = clampZoom(z)
+	a.zoom = z
+	if a.ctx != nil {
+		a.ctx.SetZoom(z)
+	}
+}
+
+// SetZoom sets the content zoom, clamped to 0.5..3, and reports the change.
+func (a *App) SetZoom(z float32) {
+	z = clampZoom(z)
+	if z == a.Zoom() {
+		return
+	}
+	a.storeZoom(z)
+	a.notifyPreferences()
+}
+
+// ZoomIn steps to the next zoom stop.
+func (a *App) ZoomIn() { a.SetZoom(nextZoomStop(a.Zoom(), 1)) }
+
+// ZoomOut steps to the previous zoom stop.
+func (a *App) ZoomOut() { a.SetZoom(nextZoomStop(a.Zoom(), -1)) }
+
+// ResetZoom returns the content to actual size (1).
+func (a *App) ResetZoom() { a.SetZoom(1) }
+
+// nextZoomStop returns the next stop above (dir > 0) or below (dir < 0) cur.
+func nextZoomStop(cur float32, dir int) float32 {
+	if dir > 0 {
+		for _, z := range zoomSteps {
+			if z > cur+0.001 {
+				return z
+			}
+		}
+		return zoomSteps[len(zoomSteps)-1]
+	}
+	for i := len(zoomSteps) - 1; i >= 0; i-- {
+		if zoomSteps[i] < cur-0.001 {
+			return zoomSteps[i]
+		}
+	}
+	return zoomSteps[0]
+}

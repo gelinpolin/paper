@@ -1,0 +1,519 @@
+package shell_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/shell"
+)
+
+type fakeWorkspaceHost struct {
+	chooseDir    string
+	chooseErr    error
+	chooseCalls  int
+	confirm      bool
+	confirmCalls []string
+	opened       []string
+}
+
+func (f *fakeWorkspaceHost) ChooseFolder() (string, error) {
+	f.chooseCalls++
+	return f.chooseDir, f.chooseErr
+}
+
+func (f *fakeWorkspaceHost) ConfirmDelete(path, name string) bool {
+	f.confirmCalls = append(f.confirmCalls, path)
+	return f.confirm
+}
+
+func (f *fakeWorkspaceHost) OpenFile(path string) {
+	f.opened = append(f.opened, path)
+}
+
+func writeWorkspaceFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fileTreeApp(t *testing.T, ws string, host *fakeWorkspaceHost, docPath string) (*shell.App, *ui.Tester) {
+	t.Helper()
+	if docPath == "" {
+		docPath = filepath.Join(ws, "active.md")
+	}
+	doc := document.New(docPath, "# Active\n\nbody\n")
+	app := shell.New(doc)
+	if host == nil {
+		host = &fakeWorkspaceHost{}
+	}
+	app.SetWorkspaceHost(host)
+	app.SetPreferences(shell.Preferences{Workspace: ws, FileTreeVisible: true, Zoom: 1})
+	tr := ui.NewTester(app.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	app.Apply()
+	tr.Frame()
+	settleMotion(tr)
+	tr.Frame()
+	return app, tr
+}
+
+func TestFileTreeShowsWorkspaceFiltersAndControls(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "my-notes")
+	writeWorkspaceFile(t, filepath.Join(base, "docs", "guide.md"), "guide")
+	writeWorkspaceFile(t, filepath.Join(base, "b.md"), "b")
+	writeWorkspaceFile(t, filepath.Join(base, "A.markdown"), "A")
+	writeWorkspaceFile(t, filepath.Join(base, "notes.txt"), "txt")
+	writeWorkspaceFile(t, filepath.Join(base, ".hidden.md"), "hidden")
+
+	host := &fakeWorkspaceHost{}
+	app, tr := fileTreeApp(t, base, host, "")
+
+	if !tr.HasText("my-notes") {
+		t.Fatalf("workspace basename is missing: %q", tr.Texts())
+	}
+	tree, ok := tr.AccessByRole(ui.RoleTree, "Files")
+	if !ok {
+		t.Fatal("the file tree has no accessible Files tree")
+	}
+	if tree.Bounds.W <= 0 || tree.Bounds.W > 220 {
+		t.Fatalf("file tree width %.1f, want inside the 220 DIP pane", tree.Bounds.W)
+	}
+	for _, want := range []string{"docs", "b.md", "A.markdown"} {
+		if !tr.HasText(want) {
+			t.Fatalf("tree lacks %q: %q", want, tr.Texts())
+		}
+	}
+	for _, gone := range []string{"notes.txt", ".hidden.md"} {
+		if tr.HasText(gone) {
+			t.Fatalf("tree filtered file %q is shown: %q", gone, tr.Texts())
+		}
+	}
+	for _, label := range []string{"Open Folder", "New File", "New Folder", "Rename", "Delete", "Refresh"} {
+		if _, ok := tr.AccessByRole(ui.RoleButton, label); !ok {
+			t.Fatalf("file tree lacks %q button", label)
+		}
+	}
+	files, ok := tr.AccessByRole(ui.RoleButton, "Files")
+	if !ok || !files.Checked {
+		t.Fatalf("status Files switch checked=%v found=%v", files.Checked, ok)
+	}
+	if got := app.Document().Buffer().String(); got != "# Active\n\nbody\n" {
+		t.Fatalf("file tree changed the document source to %q", got)
+	}
+}
+
+func TestFileTreeStatusSwitchesAreExclusive(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
+	app, tr := fileTreeApp(t, base, nil, "")
+
+	if !app.FileTreeVisible() || app.OutlineVisible() {
+		t.Fatalf("initial visibility files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
+	}
+	app.ToggleOutline()
+	tr.Frame()
+	if app.FileTreeVisible() || !app.OutlineVisible() {
+		t.Fatalf("after ToggleOutline files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Outline"); !ok {
+		t.Fatal("outline tree missing after ToggleOutline")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); ok {
+		t.Fatal("file tree still shows beside the outline")
+	}
+	app.ToggleFileTree()
+	tr.Frame()
+	if !app.FileTreeVisible() || app.OutlineVisible() {
+		t.Fatalf("after ToggleFileTree files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); !ok {
+		t.Fatal("file tree missing after ToggleFileTree")
+	}
+	// Status bar switch toggles the pane back off.
+	filesBtn, ok := tr.AccessByRole(ui.RoleButton, "Files")
+	if !ok {
+		t.Fatal("status Files button missing")
+	}
+	tr.ClickAt(filesBtn.Bounds.Center())
+	tr.Frame()
+	if app.FileTreeVisible() {
+		t.Fatal("status Files switch did not hide the tree")
+	}
+}
+
+func TestFileTreeExpandsNestedFoldersAndOpensFiles(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "docs", "sub", "deep.md"), "deep")
+	writeWorkspaceFile(t, filepath.Join(base, "docs", "guide.md"), "guide")
+	writeWorkspaceFile(t, filepath.Join(base, "root.md"), "root")
+
+	host := &fakeWorkspaceHost{}
+	_, tr := fileTreeApp(t, base, host, "")
+	if tr.HasExactText("guide.md") {
+		t.Fatalf("subfolder contents shown before expanding: %q", tr.Texts())
+	}
+	if err := tr.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if !tr.HasExactText("guide.md") || !tr.HasExactText("sub") {
+		t.Fatalf("expanding docs did not show children: %q", tr.Texts())
+	}
+	if err := tr.Click("sub"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if !tr.HasExactText("deep.md") {
+		t.Fatalf("expanding nested subfolder did not show deep.md: %q", tr.Texts())
+	}
+	guide, ok := tr.AccessByRole(ui.RoleTreeItem, "guide.md")
+	if !ok || guide.Level != 2 {
+		t.Fatalf("guide.md access = %+v found=%v, want level 2", guide, ok)
+	}
+	deep, ok := tr.AccessByRole(ui.RoleTreeItem, "deep.md")
+	if !ok || deep.Level != 3 {
+		t.Fatalf("deep.md access = %+v found=%v, want level 3", deep, ok)
+	}
+
+	if err := tr.Click("guide.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	want := filepath.Join(base, "docs", "guide.md")
+	if len(host.opened) == 0 || host.opened[0] != want {
+		t.Fatalf("opened = %q, want %q", host.opened, want)
+	}
+
+	// Clicking the folder row again collapses it.
+	if err := tr.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if tr.HasExactText("guide.md") {
+		t.Fatalf("collapsed docs still shows guide.md: %q", tr.Texts())
+	}
+}
+
+func TestFileTreeHighlightsBoundDocumentFromHostState(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	note := filepath.Join(base, "notes", "sub", "note.md")
+	other := filepath.Join(base, "other.md")
+	writeWorkspaceFile(t, note, "note")
+	writeWorkspaceFile(t, other, "other")
+
+	// Deliberately unclean path proves normalization against the tree.
+	unclean := filepath.Join(base, "notes", "sub", "..", "sub", "note.md")
+	doc := document.New(unclean, "note")
+	app := shell.New(doc)
+	fh := &fakeHost{state: shell.FileState{Name: "note.md", Path: unclean}}
+	app.Bind(fh)
+	app.SetWorkspaceHost(&fakeWorkspaceHost{})
+	app.SetPreferences(shell.Preferences{Workspace: base, FileTreeVisible: true, Zoom: 1})
+	tr := ui.NewTester(app.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	tr.Frame()
+	settleMotion(tr)
+	tr.Frame()
+
+	info, ok := tr.AccessByRole(ui.RoleTreeItem, "note.md")
+	if !ok {
+		t.Fatalf("note.md row missing after expanding ancestors: %q", tr.Texts())
+	}
+	if !info.Selected {
+		t.Fatal("bound document row is not highlighted")
+	}
+	if info.Level != 3 {
+		t.Fatalf("bound document row level = %d, want 3", info.Level)
+	}
+	if other, ok := tr.AccessByRole(ui.RoleTreeItem, "other.md"); !ok || other.Selected {
+		t.Fatalf("other.md selected=%v found=%v, want unselected", other.Selected, ok)
+	}
+
+	app.UpdateFileState(shell.FileState{Name: "other.md", Path: filepath.Join(base, "x", "..", "other.md")})
+	tr.Frame()
+	old, _ := tr.AccessByRole(ui.RoleTreeItem, "note.md")
+	cur, ok := tr.AccessByRole(ui.RoleTreeItem, "other.md")
+	if !ok || !cur.Selected {
+		t.Fatalf("updated bound row not highlighted: %+v found=%v", cur, ok)
+	}
+	if old.Selected {
+		t.Fatal("old bound row remained highlighted")
+	}
+}
+
+func TestFileTreePromptValidationAndCreate(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "active.md"), "active")
+	host := &fakeWorkspaceHost{}
+	_, tr := fileTreeApp(t, base, host, "")
+
+	if err := tr.Click("New File"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if _, ok := tr.AccessByRole(ui.RoleTextField, "Name"); !ok {
+		t.Fatalf("name prompt field missing: %q", tr.Texts())
+	}
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Type("bad/name")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if !tr.HasText("contains a path separator") {
+		t.Fatalf("invalid name error not shown inline: %q", tr.Texts())
+	}
+	if _, err := os.Stat(filepath.Join(base, "bad")); !os.IsNotExist(err) {
+		t.Fatalf("invalid prompt created something: %v", err)
+	}
+
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Type("new")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	path := filepath.Join(base, "new.md")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("New File did not create new.md: %v", err)
+	}
+	if len(host.opened) == 0 || host.opened[0] != path {
+		t.Fatalf("new file was not opened through the host: %q", host.opened)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "new.md"); !ok {
+		t.Fatalf("tree did not refresh with new.md: %q", tr.Texts())
+	}
+
+	// New Folder creates a folder, and Escape cancels another prompt.
+	if err := tr.Click("New Folder"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Type("draft")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if info, err := os.Stat(filepath.Join(base, "draft")); err != nil || !info.IsDir() {
+		t.Fatalf("New Folder did not create draft: %v", err)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "draft"); !ok {
+		t.Fatalf("tree missing created folder: %q", tr.Texts())
+	}
+
+	if err := tr.Click("New Folder"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Type("canceled")
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "canceled")); !os.IsNotExist(err) {
+		t.Fatalf("Escape still created the folder: %v", err)
+	}
+}
+
+func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
+	host := &fakeWorkspaceHost{}
+	_, tr := fileTreeApp(t, base, host, "")
+
+	if err := tr.Click("note.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Rename"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Type("renamed.md")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
+		t.Fatalf("rename did not create renamed.md: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "note.md")); !os.IsNotExist(err) {
+		t.Fatal("rename left the old file")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "renamed.md"); !ok {
+		t.Fatalf("tree missing renamed.md: %q", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "note.md"); ok {
+		t.Fatalf("tree kept note.md: %q", tr.Texts())
+	}
+
+	// Delete is refused while the host declines confirmation.
+	if err := tr.Click("renamed.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
+		t.Fatalf("declined delete removed the file: %v", err)
+	}
+	if len(host.confirmCalls) != 1 {
+		t.Fatalf("confirm calls = %d, want 1", len(host.confirmCalls))
+	}
+
+	host.confirm = true
+	if err := tr.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "renamed.md")); !os.IsNotExist(err) {
+		t.Fatal("confirmed delete kept the file")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "renamed.md"); ok {
+		t.Fatalf("tree kept deleted row: %q", tr.Texts())
+	}
+
+	// Refresh notices an external file.
+	writeWorkspaceFile(t, filepath.Join(base, "external.md"), "x")
+	if err := tr.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "external.md"); !ok {
+		t.Fatalf("refresh did not pick up external.md: %q", tr.Texts())
+	}
+}
+
+func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
+	host := &fakeWorkspaceHost{}
+	doc := document.New("", "")
+	app := shell.New(doc)
+	app.SetWorkspaceHost(host)
+	app.SetPreferences(shell.Preferences{FileTreeVisible: true, Zoom: 1})
+	tr := ui.NewTester(app.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	settleMotion(tr)
+	tr.Frame()
+	if !tr.HasText("Open a folder to browse files") {
+		t.Fatalf("empty state hint missing: %q", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); !ok {
+		t.Fatal("empty state lacks Open Folder button")
+	}
+
+	missing := filepath.Join(t.TempDir(), "gone")
+	app.SetPreferences(shell.Preferences{Workspace: missing, FileTreeVisible: true, Zoom: 1})
+	tr.Frame()
+	if !tr.HasText("Folder not found") {
+		t.Fatalf("missing workspace error missing: %q", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); !ok {
+		t.Fatal("missing workspace state lacks Open Folder button")
+	}
+
+	// Choosing a folder through the host loads it and reports preferences.
+	base := filepath.Join(t.TempDir(), "picked")
+	writeWorkspaceFile(t, filepath.Join(base, "picked.md"), "p")
+	host.chooseDir = base
+	var got []shell.Preferences
+	app.OnPreferencesChanged(func(p shell.Preferences) { got = append(got, p) })
+	if err := tr.Click("Open Folder"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "picked.md"); !ok {
+		t.Fatalf("chosen workspace not listed: %q", tr.Texts())
+	}
+	if len(got) == 0 || got[len(got)-1].Workspace != base {
+		t.Fatalf("preferences callback = %+v, want workspace %q", got, base)
+	}
+	if app.Document().Buffer().String() != "" {
+		t.Fatalf("folder open edited the source: %q", app.Document().Buffer().String())
+	}
+}
+
+func TestZoomPreferencesAndShortcuts(t *testing.T) {
+	doc := document.New("zoom.md", "zoom\n")
+	app := shell.New(doc)
+	var changes []shell.Preferences
+	app.OnPreferencesChanged(func(p shell.Preferences) { changes = append(changes, p) })
+	app.SetPreferences(shell.Preferences{Zoom: 1.5})
+	if len(changes) != 0 {
+		t.Fatalf("SetPreferences reported a user change: %+v", changes)
+	}
+	if got := app.Zoom(); got != 1.5 {
+		t.Fatalf("pre-mount zoom = %v, want 1.5", got)
+	}
+	tr := ui.NewTester(app.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	if got := app.Zoom(); got != 1.5 {
+		t.Fatalf("mounted zoom = %v, want 1.5", got)
+	}
+
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyEqual)
+	if got := app.Zoom(); got != 1.75 {
+		t.Fatalf("Zoom In gave %v, want 1.75", got)
+	}
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyMinus)
+	if got := app.Zoom(); got != 1.5 {
+		t.Fatalf("Zoom Out gave %v, want 1.5", got)
+	}
+	tr.Key(ui.Cmd|ui.Shift, ui.Key0)
+	if got := app.Zoom(); got != 1 {
+		t.Fatalf("Actual Size gave %v, want 1", got)
+	}
+	if len(changes) != 3 {
+		t.Fatalf("preference callbacks = %d, want 3: %+v", len(changes), changes)
+	}
+	if changes[len(changes)-1].Zoom != 1 {
+		t.Fatalf("last reported zoom = %v, want 1", changes[len(changes)-1].Zoom)
+	}
+
+	// Clamps to the settings range.
+	app.SetZoom(9)
+	if app.Zoom() != 3 {
+		t.Fatalf("high zoom = %v, want 3", app.Zoom())
+	}
+	app.SetZoom(0.01)
+	if app.Zoom() != 0.5 {
+		t.Fatalf("low zoom = %v, want 0.5", app.Zoom())
+	}
+}
+
+func TestPreferencesApplyWithoutCallbackAndOutlineChordStillWorks(t *testing.T) {
+	app := shell.New(document.New("p.md", "# H\n"))
+	var changes int
+	app.OnPreferencesChanged(func(shell.Preferences) { changes++ })
+	app.SetPreferences(shell.Preferences{OutlineVisible: true, FileTreeVisible: false, Zoom: 1.25})
+	if changes != 0 {
+		t.Fatalf("applying preferences called callback %d times", changes)
+	}
+	if !app.OutlineVisible() || app.FileTreeVisible() || app.Zoom() != 1.25 {
+		t.Fatalf("applied prefs = %+v", app.Preferences())
+	}
+	// Setting both flags keeps a single sidebar, preferring the file tree.
+	app.SetPreferences(shell.Preferences{OutlineVisible: true, FileTreeVisible: true})
+	if !app.FileTreeVisible() || app.OutlineVisible() {
+		t.Fatalf("both-visible prefs resolved to %+v", app.Preferences())
+	}
+	app.ToggleFileTree()
+	if changes != 1 {
+		t.Fatalf("toggle file tree callback count = %d, want 1", changes)
+	}
+}

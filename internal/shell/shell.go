@@ -26,6 +26,7 @@ import (
 	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/math"
 	"github.com/gelinpolin/paper/internal/projection"
+	work "github.com/gelinpolin/paper/internal/workspace"
 )
 
 var (
@@ -132,11 +133,10 @@ type App struct {
 	hoverLink *ui.Signal[markdown.Range]
 
 	// outline is the headings Apply derived from the last parse, and
-	// outlineVisible whether the sidebar shows: one switch for the session,
-	// not a preference stored across launches. It starts hidden, as Typora's
-	// outline does, so the editor keeps the full width until asked.
-	// outlineChosen is the sidebar's selected item, which a click sets and
-	// the scroll effect follows.
+	// outlineVisible whether the outline sidebar shows. outlineChosen is the
+	// sidebar's selected item, which a click sets and the scroll effect
+	// follows. The panes are mutually exclusive: at most one of outlineVisible
+	// and fileTreeVisible shows at a time.
 	outline        *ui.Signal[[]markdown.OutlineEntry]
 	outlineVisible *ui.Signal[bool]
 	outlineChosen  *ui.Signal[string]
@@ -146,6 +146,32 @@ type App struct {
 	// arrows and letters keep browsing the list. A press that does not become
 	// a choice clears itself on the next frame.
 	outlinePressed string
+
+	// File-tree sidebar state: the workspace folder and its recursive listing,
+	// the expanded directory keys, the selected row path, and the last load
+	// error. treeRoots is read through treeVersion so the tree rebuilds when a
+	// workspace refresh replaces it. fileTreeVisible shares the single visible
+	// sidebar with outlineVisible. The tree never edits a document buffer.
+	fileTreeVisible *ui.Signal[bool]
+	workspaceRoot   *ui.Signal[string]
+	workspaceError  *ui.Signal[string]
+	treeVersion     *ui.Signal[uint64]
+	treeRoots       []work.Entry
+	treeExpanded    *ui.Set[string]
+	treeChosen      *ui.Signal[string]
+	workspaceHost   WorkspaceHost
+	onPrefs         func(Preferences)
+	zoom            float32
+	applyingPrefs   bool
+
+	// The in-window name prompt for New File, New Folder and Rename.
+	promptOpen    *ui.Signal[bool]
+	promptTitle   *ui.Signal[string]
+	promptValue   *ui.Signal[string]
+	promptError   *ui.Signal[string]
+	promptConfirm *ui.Signal[string]
+	promptMode    promptMode
+	promptTarget  string
 
 	// images reads and decodes block images off the UI thread; mermaid renders
 	// diagram previews there. ctx and editor are what a finished job posts
@@ -266,8 +292,21 @@ func New(doc *document.Document) *App {
 		tableLayoutEpoch:   ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
-		outlineVisible: ui.NewSignal(false),
-		outlineChosen:  ui.NewSignal(""),
+		outlineVisible:  ui.NewSignal(false),
+		outlineChosen:   ui.NewSignal(""),
+		fileTreeVisible: ui.NewSignal(false),
+		workspaceRoot:   ui.NewSignal(""),
+		workspaceError:  ui.NewSignal(""),
+		treeVersion:     ui.NewSignal[uint64](0),
+		treeExpanded:    ui.NewSet[string](),
+		treeChosen:      ui.NewSignal(""),
+		workspaceHost:   nil,
+		zoom:            1,
+		promptOpen:      ui.NewSignal(false),
+		promptTitle:     ui.NewSignal(""),
+		promptValue:     ui.NewSignal(""),
+		promptError:     ui.NewSignal(""),
+		promptConfirm:   ui.NewSignal(""),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -298,6 +337,9 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 // the selections change.
 func (a *App) Mount() {
 	a.ctx = ui.Current()
+	if z := clampZoom(a.zoom); z != 1 {
+		a.ctx.SetZoom(z)
+	}
 	a.images.setPost(func() {
 		a.ctx.Post(func() {
 			a.images.refreshPosted()
@@ -388,8 +430,14 @@ func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.SetHeading(0) })
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, a.IncreaseHeading)
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, a.DecreaseHeading)
-	// View: Toggle Sidebar and Outline, Typora's chords.
+	// View: Toggle Sidebar and Outline, Typora's chords, plus Files and zoom.
+	// Zoom chords are Shift-modified so they never collide with Cmd+0
+	// paragraph or Cmd+= / Cmd+- heading levels.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, a.ToggleOutline)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, a.ToggleFileTree)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, a.ZoomIn)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, a.ZoomOut)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, a.ResetZoom)
 	// Editing helpers from Typora's table.
 	ui.Shortcut(ui.Cmd, ui.KeyD, a.SelectWord)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, a.DeleteWord)
@@ -471,8 +519,10 @@ func (a *App) Mount() {
 
 	ui.Column().Style(page).Children(func() {
 		ui.Row().Style(workspace).Children(func() {
-			// The outline comes and goes with the switch; the editor keeps
-			// the remaining width and the status bar stays under it.
+			// The file tree and the outline share one sidebar slot; whichever
+			// switch is on shows its pane, and the editor keeps the remaining
+			// width with the status bar under it.
+			ui.Show(a.fileTreeVisible, a.fileTreeView)
 			ui.Show(a.outlineVisible, a.outlineView)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
@@ -489,6 +539,9 @@ func (a *App) Mount() {
 	// time it opens from the last ready diagram, with its own zoom/pan state.
 	ui.DialogBase(a.diagramFullOpen, func(backdrop, panel ui.Element) {
 		a.drawDiagramFullscreen(backdrop, panel)
+	})
+	ui.DialogBase(a.promptOpen, func(backdrop, panel ui.Element) {
+		a.promptView(backdrop, panel)
 	})
 
 	// The sidebar's click chooses an item; this follows the choice, scrolling
@@ -690,8 +743,13 @@ func (a *App) statusBar() {
 			}
 			return a.status.Get()
 		}).Style(small)
-		// A pressed-in "Outline" while the sidebar shows. KeepFocus leaves
-		// the keyboard where it was, so pressing it never stops typing.
+		// Pressed-in switches while their sidebar shows. KeepFocus leaves
+		// the keyboard where it was, so pressing one never stops typing.
+		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Files").
+			Checked(func() bool { return a.fileTreeVisible.Get() }).
+			KeepFocus().OnClick(a.ToggleFileTree).Children(func() {
+			ui.Text("Files")
+		})
 		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Outline").
 			Checked(func() bool { return a.outlineVisible.Get() }).
 			KeepFocus().OnClick(a.ToggleOutline).Children(func() {
@@ -710,7 +768,9 @@ func (a *App) OutlineVisible() bool { return a.outlineVisible.Peek() }
 func (a *App) ToggleOutline() {
 	visible := !a.outlineVisible.Peek()
 	a.outlineVisible.Set(visible)
-	if !visible {
+	if visible {
+		a.fileTreeVisible.Set(false)
+	} else {
 		a.outlineChosen.Set("")
 		a.outlinePressed = ""
 		// The switch can be pressed while the sidebar has the keyboard
@@ -719,6 +779,7 @@ func (a *App) ToggleOutline() {
 			a.editor.Focus()
 		}
 	}
+	a.notifyPreferences()
 }
 
 // WaitImages waits until every block image asked for so far has been read and
@@ -1177,6 +1238,14 @@ func (a *App) handleShortcutKey(ev editor.InputEvent) bool {
 		a.ToggleOutline()
 	case mods == cmd|ui.Shift && key == ui.KeyL:
 		a.ToggleOutline()
+	case mods == cmd|ui.Shift && key == ui.KeyE:
+		a.ToggleFileTree()
+	case mods == cmd|ui.Shift && key == ui.KeyEqual:
+		a.ZoomIn()
+	case mods == cmd|ui.Shift && key == ui.KeyMinus:
+		a.ZoomOut()
+	case mods == cmd|ui.Shift && key == ui.Key0:
+		a.ResetZoom()
 	case mods == cmd && key == ui.KeyD:
 		a.SelectWord()
 	case mods == cmd|ui.Shift && key == ui.KeyD:

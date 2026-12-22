@@ -1,0 +1,152 @@
+package main
+
+import (
+	"sync"
+
+	"github.com/egoist/mygo"
+
+	"github.com/gelinpolin/paper/internal/shell"
+)
+
+// Menu accelerators. Zoom chords are Shift-modified so they never collide
+// with Cmd/Ctrl+0 (paragraph), Cmd/Ctrl+= / Cmd/Ctrl+- (heading level) or the
+// existing Cmd/Ctrl+Shift+L outline chord.
+const (
+	accelToggleFileTree = "CmdOrCtrl+Shift+E"
+	accelToggleOutline  = "CmdOrCtrl+Shift+L"
+	accelZoomIn         = "CmdOrCtrl+Shift+="
+	accelZoomOut        = "CmdOrCtrl+Shift+-"
+	accelActualSize     = "CmdOrCtrl+Shift+0"
+)
+
+// menuActions are the View menu actions resolved against the window whose
+// menu was chosen (or the focused window when the platform supplies none).
+type menuActions struct {
+	toggleFileTree func(*mygo.Window)
+	toggleOutline  func(*mygo.Window)
+	zoomIn         func(*mygo.Window)
+	zoomOut        func(*mygo.Window)
+	resetZoom      func(*mygo.Window)
+}
+
+// appMenuTemplate is the application menu template. RoleFileMenu keeps every
+// document role (New, Open, Open Recent, Save, Save As/Rename/Move To,
+// Revert, Close, Quit) that MyGo's Documents controller provides; RoleAppMenu
+// and RoleWindowMenu are hidden automatically off macOS by MyGo.
+func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
+	click := func(fn func(*mygo.Window)) func(*mygo.MenuItem, *mygo.Window) {
+		return func(_ *mygo.MenuItem, win *mygo.Window) {
+			if fn != nil {
+				fn(win)
+			}
+		}
+	}
+	return []*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Role: mygo.RoleFileMenu},
+		{Role: mygo.RoleEditMenu},
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			{ID: "view.files", Label: "Toggle File Tree", Accelerator: accelToggleFileTree, Click: click(actions.toggleFileTree)},
+			{ID: "view.outline", Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
+			mygo.Separator(),
+			{ID: "view.zoom-in", Label: "Zoom In", Accelerator: accelZoomIn, Click: click(actions.zoomIn)},
+			{ID: "view.zoom-out", Label: "Zoom Out", Accelerator: accelZoomOut, Click: click(actions.zoomOut)},
+			{ID: "view.actual-size", Label: "Actual Size", Accelerator: accelActualSize, Click: click(actions.resetZoom)},
+			mygo.Separator(),
+			{ID: "view.fullscreen", Label: "Toggle Full Screen", Role: mygo.RoleToggleFullScreen},
+		}},
+		{Role: mygo.RoleWindowMenu},
+	}
+}
+
+func installAppMenu(actions menuActions) {
+	mygo.App.SetMenu(mygo.NewMenu(appMenuTemplate(actions)))
+}
+
+func makeMenuActions() menuActions {
+	return menuActions{
+		toggleFileTree: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ToggleFileTree() })
+		},
+		toggleOutline: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ToggleOutline() })
+		},
+		zoomIn: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ZoomIn() })
+		},
+		zoomOut: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ZoomOut() })
+		},
+		resetZoom: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ResetZoom() })
+		},
+	}
+}
+
+// windowApps maps each live document window to its shell app for menu actions
+// and preference broadcasts. Entries are removed when the window closes.
+type windowApps struct {
+	mu    sync.Mutex
+	byWin map[*mygo.Window]*shell.App
+}
+
+var windowRegistry = &windowApps{byWin: map[*mygo.Window]*shell.App{}}
+
+func registerWindowApp(win *mygo.Window, app *shell.App) {
+	if win == nil || app == nil {
+		return
+	}
+	windowRegistry.mu.Lock()
+	windowRegistry.byWin[win] = app
+	windowRegistry.mu.Unlock()
+}
+
+func unregisterWindowApp(win *mygo.Window) {
+	windowRegistry.mu.Lock()
+	delete(windowRegistry.byWin, win)
+	windowRegistry.mu.Unlock()
+}
+
+func appForWindow(win *mygo.Window) *shell.App {
+	windowRegistry.mu.Lock()
+	defer windowRegistry.mu.Unlock()
+	return windowRegistry.byWin[win]
+}
+
+// withWindowApp runs fn on the UI thread with the shell app of win, or of the
+// focused window when the platform gave no window.
+func withWindowApp(win *mygo.Window, fn func(*shell.App)) {
+	if win == nil {
+		win = mygo.FocusedWindow()
+	}
+	if win == nil {
+		return
+	}
+	app := appForWindow(win)
+	if app == nil {
+		return
+	}
+	win.Update(func() { fn(app) })
+}
+
+// broadcastPreferences applies shared preferences to every other open
+// document window. The source window already holds the new state.
+func broadcastPreferences(sourceWin *mygo.Window, sourceApp *shell.App, p shell.Preferences) {
+	type entry struct {
+		win *mygo.Window
+		app *shell.App
+	}
+	windowRegistry.mu.Lock()
+	entries := make([]entry, 0, len(windowRegistry.byWin))
+	for win, app := range windowRegistry.byWin {
+		if win == sourceWin || app == sourceApp {
+			continue
+		}
+		entries = append(entries, entry{win, app})
+	}
+	windowRegistry.mu.Unlock()
+	for _, e := range entries {
+		e := e
+		e.win.Update(func() { e.app.SetPreferences(p) })
+	}
+}

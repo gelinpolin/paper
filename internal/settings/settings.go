@@ -11,15 +11,22 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // DefaultFontSize is the document body size in DIPs when the settings file does
 // not choose one. It matches the shell's historical default.
 const DefaultFontSize float32 = 16
 
+// DefaultZoom is the window content zoom when the settings file does not
+// choose one. One shows the view at its native size.
+const DefaultZoom float32 = 1
+
 const (
 	minFontSize float32 = 10
 	maxFontSize float32 = 32
+	minZoom     float32 = 0.5
+	maxZoom     float32 = 3
 )
 
 // Values is the persisted user preference set. The zero values are normalized
@@ -33,11 +40,13 @@ type Values struct {
 	FileTreeVisible bool `json:"fileTreeVisible,omitempty"`
 	// Workspace is the folder shown in the file tree, or "" for none.
 	Workspace string `json:"workspace,omitempty"`
+	// Zoom is the window content zoom, or 0 for DefaultZoom.
+	Zoom float32 `json:"zoom,omitempty"`
 }
 
 // Default returns the built-in preferences.
 func Default() Values {
-	return Values{FontSize: DefaultFontSize}
+	return Values{FontSize: DefaultFontSize, Zoom: DefaultZoom}
 }
 
 // Normalize clamps and fills a loaded value so callers never see zero or
@@ -51,6 +60,16 @@ func Normalize(v Values) Values {
 	}
 	if v.FontSize > maxFontSize {
 		v.FontSize = maxFontSize
+	}
+	z := float64(v.Zoom)
+	if math.IsNaN(z) || math.IsInf(z, 0) || v.Zoom <= 0 {
+		v.Zoom = DefaultZoom
+	}
+	if v.Zoom < minZoom {
+		v.Zoom = minZoom
+	}
+	if v.Zoom > maxZoom {
+		v.Zoom = maxZoom
 	}
 	return v
 }
@@ -82,7 +101,11 @@ func Load(path string) (Values, error) {
 // Save writes v atomically through a temporary file in the destination
 // directory, syncs it, and renames it over path. The file is private to the
 // user (0600) because the workspace path can reveal local directory names.
+var saveMu sync.Mutex
+
 func Save(path string, v Values) error {
+	saveMu.Lock()
+	defer saveMu.Unlock()
 	if path == "" {
 		return errors.New("settings: empty path")
 	}
