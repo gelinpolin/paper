@@ -1792,6 +1792,7 @@ func (a *App) writeCellRange(text string) {
 	a.doc.Replace(start, end, written)
 	a.cellStart, a.cellEnd = start, start+len(written)
 	a.cellWritten = text
+	a.pushSnapshot()
 	a.reparseDerived()
 }
 

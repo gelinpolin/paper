@@ -1,153 +1,170 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
-	"github.com/gelinpolin/paper/internal/document"
-	"github.com/gelinpolin/paper/internal/recovery"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/gelinpolin/paper/internal/shell"
 )
 
-// A clean exit saves the edits, so reopening shows the file rather than a
-// recovery copy, and the copy is dropped.
-func TestFinishSavesAndDiscardsOnCleanExit(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "note.md")
-	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
-		t.Fatal(err)
+func snapshotBytes(t *testing.T, snap editor.Snapshot) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := writeSnapshot(&b, snap); err != nil {
+		t.Fatalf("writeSnapshot: %v", err)
 	}
-	doc, err := document.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc.Replace(0, 0, "x")
-	store, err := recovery.New(filepath.Join(dir, "recovery"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := recovery.Key(path)
-	keeper := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	if err := store.Save(key, []byte("xone"), recovery.Entry{Path: path}); err != nil {
-		t.Fatal(err)
-	}
+	return b.String()
+}
 
-	if err := finish(doc, keeper); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "xone" {
-		t.Fatalf("file %q %v", got, err)
-	}
-	if _, _, ok := store.Load(key); ok {
-		t.Fatal("a clean exit left the recovery copy")
-	}
-	if doc.Modified() {
-		t.Fatal("the saved document is still modified")
+// The snapshot codec preserves exact bytes: per-line endings, no final
+// newline, empty content, CR and CJK.
+func TestSnapshotRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"lf", "a\nb\n"},
+		{"crlf", "a\r\nb\r\n"},
+		{"cr", "a\rb\r"},
+		{"mixed", "a\r\nb\nc\rd"},
+		{"no final newline", "abc"},
+		{"empty", ""},
+		{"cjk", "中文\r\n粗体\n"},
+		{"combining", "e\u0301\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := readSnapshot(bytes.NewBufferString(tc.src))
+			if err != nil {
+				t.Fatalf("readSnapshot: %v", err)
+			}
+			if got := snapshotBytes(t, snap); got != tc.src {
+				t.Fatalf("wrote %q, want %q", got, tc.src)
+			}
+			if got := editor.NewBuffer(tc.src).Snapshot(); !snapshotsEqual(snap, got) {
+				t.Fatal("a snapshot read from the bytes is not equal to the buffer's snapshot")
+			}
+		})
 	}
 }
 
-// A refused save keeps the copy: the app must not overwrite another writer's
-// file, and the unsaved edits should still be recoverable.
-func TestFinishKeepsCopyWhenSaveIsRefused(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "note.md")
-	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	doc, err := document.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc.Replace(0, 0, "x")
-	store, err := recovery.New(filepath.Join(dir, "recovery"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := recovery.Key(path)
-	keeper := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	if err := store.Save(key, []byte("xone"), recovery.Entry{Path: path}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("other"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := finish(doc, keeper); err == nil {
-		t.Fatal("finish overwrote a file that changed on disk")
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "other" {
-		t.Fatalf("file %q %v", got, err)
-	}
-	if _, _, ok := store.Load(key); !ok {
-		t.Fatal("a refused save discarded the recovery copy")
+// Equality is exact content and per-line ending equality: any byte or ending
+// difference is unequal, including LF/CRLF/CR and a missing final newline.
+func TestSnapshotsEqual(t *testing.T) {
+	snap := func(src string) editor.Snapshot { return editor.NewBuffer(src).Snapshot() }
+	for _, tc := range []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"same lf", "a\nb\n", "a\nb\n", true},
+		{"same crlf", "a\r\nb\r\n", "a\r\nb\r\n", true},
+		{"same mixed", "a\r\nb\nc\rd", "a\r\nb\nc\rd", true},
+		{"same cjk", "中文\r\n粗体", "中文\r\n粗体", true},
+		{"same empty", "", "", true},
+		{"content change", "a\nb\n", "a\nc\n", false},
+		{"lf vs crlf", "a\nb\n", "a\r\nb\r\n", false},
+		{"crlf vs cr", "a\r\nb\r\n", "a\rb\r", false},
+		{"cr vs lf", "a\rb\r", "a\nb\n", false},
+		{"mixed endings differ", "a\r\nb\nc\n", "a\nb\r\nc\n", false},
+		{"final newline", "abc", "abc\n", false},
+		{"cjk content", "中文", "中文\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := snapshotsEqual(snap(tc.a), snap(tc.b)); got != tc.want {
+				t.Fatalf("snapshotsEqual(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
 	}
 }
 
-// A file removed under the editor also refuses the clean-exit save, and the
-// recovery copy stays for the next launch.
-func TestFinishKeepsCopyWhenFileIsRemoved(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "note.md")
-	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	doc, err := document.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc.Replace(0, 0, "x")
-	store, err := recovery.New(filepath.Join(dir, "recovery"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := recovery.Key(path)
-	keeper := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	if err := store.Save(key, []byte("xone"), recovery.Entry{Path: path}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := finish(doc, keeper); err == nil {
-		t.Fatal("finish saved a file that was removed under it")
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("finish created the removed file: %v", err)
-	}
-	if _, _, ok := store.Load(key); !ok {
-		t.Fatal("a refused save discarded the recovery copy")
+// CLI parsing accepts multiple Markdown files, help/version flags, and --
+// before a leading-dash file name, and rejects unknown flags.
+func TestParseArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		action  cliAction
+		files   []string
+		wantErr bool
+	}{
+		{name: "no args", action: cliRun},
+		{name: "one file", args: []string{"note.md"}, files: []string{"note.md"}},
+		{name: "multiple files", args: []string{"a.md", "b.markdown"}, files: []string{"a.md", "b.markdown"}},
+		{name: "help long", args: []string{"--help"}, action: cliHelp},
+		{name: "help short", args: []string{"-h"}, action: cliHelp},
+		{name: "version long", args: []string{"--version"}, action: cliVersion},
+		{name: "version short", args: []string{"-v"}, action: cliVersion},
+		{name: "version with file", args: []string{"note.md", "--version"}, action: cliVersion},
+		{name: "unknown long flag", args: []string{"--bogus"}, wantErr: true},
+		{name: "unknown short flag", args: []string{"-x"}, wantErr: true},
+		{name: "unknown flag after file", args: []string{"note.md", "-x"}, wantErr: true},
+		{name: "terminator", args: []string{"--", "-note.md"}, files: []string{"-note.md"}},
+		{name: "flags stop at terminator", args: []string{"--", "--help"}, files: []string{"--help"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseArgs(tc.args)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("parseArgs(%q) = %+v, want an error", tc.args, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseArgs(%q): %v", tc.args, err)
+			}
+			if got.action != tc.action {
+				t.Fatalf("action %v, want %v", got.action, tc.action)
+			}
+			if !reflect.DeepEqual(got.files, tc.files) {
+				t.Fatalf("files %q, want %q", got.files, tc.files)
+			}
+		})
 	}
 }
 
-// An unmodified document drops a stale copy and leaves the file alone.
-func TestFinishDropsCopyWhenUnmodified(t *testing.T) {
+// MyGo's document state maps onto the shell's file state field by field.
+func TestFileStateOf(t *testing.T) {
+	in := mygo.DocumentState{
+		Name: "note.md", Path: "/tmp/note.md", Edited: true,
+		ReadOnly: true, Conflict: true, Deleted: true,
+	}
+	want := shell.FileState{
+		Name: "note.md", Path: "/tmp/note.md", Edited: true,
+		ReadOnly: true, Conflict: true, Deleted: true,
+	}
+	if got := fileStateOf(in); got != want {
+		t.Fatalf("fileStateOf = %+v, want %+v", got, want)
+	}
+}
+
+// checkFiles accepts an existing markdown file and rejects missing paths and
+// directories before the UI starts.
+func TestCheckFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "note.md")
-	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := document.Open(path)
-	if err != nil {
+	if err := checkFiles([]string{path}); err != nil {
+		t.Fatalf("checkFiles: %v", err)
+	}
+	if err := checkFiles([]string{filepath.Join(dir, "missing.md")}); err == nil {
+		t.Fatal("checkFiles accepted a missing file")
+	}
+	if err := checkFiles([]string{dir}); err == nil {
+		t.Fatal("checkFiles accepted a directory")
+	}
+	txt := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(txt, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	store, err := recovery.New(filepath.Join(dir, "recovery"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := recovery.Key(path)
-	keeper := recovery.NewKeeper(store, key, doc.Buffer(), path)
-	if err := store.Save(key, []byte("draft"), recovery.Entry{Path: path}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := finish(doc, keeper); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, ok := store.Load(key); ok {
-		t.Fatal("a clean exit left a stale copy")
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "one" {
-		t.Fatalf("file %q %v", got, err)
+	if err := checkFiles([]string{txt}); err == nil {
+		t.Fatal("checkFiles accepted an unsupported file type")
 	}
 }

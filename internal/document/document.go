@@ -67,8 +67,23 @@ func Open(path string) (*Document, error) {
 	return New(path, string(data)), nil
 }
 
+// NewFromSnapshot returns a document holding snap's exact bytes, with path
+// as its file. The snapshot's content and per-line endings are preserved.
+func NewFromSnapshot(path string, snap editor.Snapshot) *Document {
+	var b bytes.Buffer
+	_, _ = snap.WriteTo(&b)
+	return New(path, b.String())
+}
+
 // Path returns the file the document was opened from, empty for a new one.
 func (d *Document) Path() string { return d.path }
+
+// SetPath changes the file the document belongs to, as a Save As, rename or
+// move does, and records the file's current stamp for later saves.
+func (d *Document) SetPath(path string) {
+	d.path = path
+	d.saved = statOf(path)
+}
 
 // Buffer returns the authoritative text.
 func (d *Document) Buffer() *editor.Buffer { return d.buf }
@@ -172,9 +187,31 @@ func (d *Document) Reload() error {
 	if err != nil {
 		return err
 	}
-	d.buf.Reset(string(data))
-	d.saved = statOf(d.path)
+	d.ResetSource(string(data))
 	return nil
+}
+
+// ResetSource replaces the buffer with src exactly, as reading the file again
+// does: undo history is cleared and the buffer counts as saved. The source's
+// content and per-line endings are kept as given.
+func (d *Document) ResetSource(src string) {
+	d.buf.Reset(src)
+	d.saved = statOf(d.path)
+}
+
+// ResetSnapshot replaces the buffer with snap's exact bytes, as a reload from
+// disk would. It clears undo history and marks the buffer saved.
+func (d *Document) ResetSnapshot(snap editor.Snapshot) {
+	var b bytes.Buffer
+	_, _ = snap.WriteTo(&b)
+	d.ResetSource(b.String())
+}
+
+// MarkSaved makes the current buffer text the saved one, for a host that
+// saved the same snapshot it was given.
+func (d *Document) MarkSaved() {
+	d.buf.MarkSaved()
+	d.saved = statOf(d.path)
 }
 
 // Save writes the document back through a temporary file beside it, so a
