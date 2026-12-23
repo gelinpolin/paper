@@ -338,3 +338,55 @@ canonical delimiter/row syntax and that stale table selections are absorbed by t
   keyboard shortcut for table expand/collapse; the status hint is terse rather than a full help
   overlay; Cmd/Ctrl+Arrow chords remain with the editor/host. Existing merged-cell, inline
   math/image and TSV tab limits remain.
+
+## Amendment (2026-12-24): Images in Inactive Table Cells (issue #19)
+
+The earlier "inline math/images in cells remain source" limit applied before cell images were
+implemented. Inactive cells now render images as native inline objects while active cells keep
+their existing raw-source editing.
+
+- **Detection and source ranges.** For an inactive cell's decoded local text, the existing
+  synthetic cell parse (with document `DefinitionsText`) records `markdown.Image` nodes
+  (inline, reference-style resolved through definitions, and link-wrapped) and standalone
+  inline raw HTML `<img ...>` tags with a non-empty decoded `src`. Code spans, empty-src tags,
+  tags inside source-only HTML containers and nodes spanning a decoded `<br>` line break stay
+  source. Only the image's local byte range is cut out of the projected text pieces; hidden
+  markers, emphasis/strong runs, entities, code spans and canonical `<br>` line breaks around
+  it keep their existing projection and styles. Links enclosing an image (Markdown or raw HTML
+  anchor) become the image's open destination; their hidden markers stay out of the display.
+- **Native rendering.** Text runs and images are emitted into one `ui.RichText` paragraph, so
+  text, multiple images, linked images and CJK content flow, wrap and follow column alignment
+  together. Images use the existing async `imageLoader` with the same resolution rules as block
+  images (document-relative, absolute, percent-decoded, base64 `data:`; PNG/JPEG/GIF; no
+  network). While loading or for missing/unreadable/remote/unsupported destinations the cell
+  shows an alt-text placeholder chip (empty alt falls back to `Image`); raw source is never
+  shown and no UI-thread file I/O is added. Loader completion still uses the existing merged
+  post -> `Apply` + `Relayout` path.
+- **Sizing.** A loaded image uses its bitmap's pixel size in DIPs, never enlarged, narrowed to
+  the cell content width (column width less cell padding and right border) with aspect ratio
+  kept. Raw HTML `width`/`height` attributes are read as DIPs or percentages (percent width
+  resolves against the cell content width); inline-style `width`/`height` override the
+  attributes (`px` and percent width; percent height is ignored because a cell has no definite
+  content height). With one explicit dimension the other is derived from the bitmap aspect
+  ratio; with both explicit the box honors both (clamped to cell width). Width/height styles
+  follow the table layout epoch, so column resizes re-fit images live.
+- **Layout and accessibility.** Rows, the table grid and block height are measured from the
+  actual `ui.RichText` content, so rows grow/shrink after async loads and column resizes;
+  the collapsed 280 DIP viewport, inner scroll, expanded/collapsed table state, drag/resize
+  handles and TSV selection/copy/cut/paste behavior are unchanged. The cell accessible label is
+  the text pieces with each image named by its alt (or `Image`); image elements carry the same
+  alt label and optional title tooltip. Active cell editing still edits the raw Markdown
+  source; leaving the cell re-renders the image, and all rendering leaves source bytes
+  byte-identical.
+- **Tests.** `internal/shell/table_images_test.go` (Markdown image rendering/pixels, cell width
+  fit/aspect, references, raw HTML attribute/style/percent-width sizing/percent-decoded path,
+  mixed text/multiple images/CJK, links, placeholders, data URL, code-span source, active cell
+  edit/leave, multi-line cells, column resize reflow, tall scroll, expanded/collapsed table
+  source fidelity) and `internal/shell/table_images_internal_test.go` (blocked decode proves
+  placeholder -> loaded row/block growth moves following text).
+- **Remaining limits.** Active cell editors still show image Markdown as source (no inline
+  image object in the cell editor); mixed inline images outside tables, headings and
+  source-only HTML containers remain source; raw HTML img percent height, CSS `em`-based
+  intrinsic sizing beyond `htmlcss` inline resolution, SVG/WebP and remote fetches remain
+  unsupported; cell images have no separate resize/alt editor UI (HTML width/height/style are
+  honored). Existing inline math, TSV tab and merged-cell limits remain.

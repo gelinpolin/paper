@@ -193,3 +193,11 @@ empty-src, trailing-text and multi-line tags remain source.
   `TestHTMLImageBlockDisplayAttrsProject`, `internal/shell`
   `TestHTMLImageBlockREADMEIcon` / `TestHTMLImageBlockSizingAndAlignment` and
   `internal/shell/html_image_internal_test.go`.
+
+## Amendment (2026-12-24): images in inactive table cells
+
+Table cells are the exception to "inline images stay source": inactive table cells render
+Markdown images (including reference-style and link-wrapped forms) and standalone raw HTML
+`<img ...>` tags as native inline objects through the same async loader, while active cells
+keep raw-source editing. Details, sizing rules, limits and tests are recorded in the ADR 0030
+amendment "Images in Inactive Table Cells". Block image behavior in this ADR is unchanged.

@@ -167,10 +167,23 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 									continue
 								}
 								var spans []ui.Span
+								var pieces []cellPiece
+								hasImageCell := false
 								if cl, ok := t.Cell(row, col); ok {
-									spans = cellSpansWithDefs(a.doc.Src()[cl.Start:cl.End], a.defsText)
+									raw := a.doc.Src()[cl.Start:cl.End]
+									if cellMayHaveImage(raw) {
+										if ps, n := cellPiecesWithImages(raw, a.defsText); n > 0 {
+											pieces, hasImageCell = ps, true
+										}
+									}
+									if !hasImageCell {
+										spans = cellSpansWithDefs(raw, a.defsText)
+									}
 								}
 								display := spansDisplayText(spans)
+								if hasImageCell {
+									display = cellPiecesDisplayText(pieces)
+								}
 								role := ui.RoleCell
 								if headerCell {
 									role = ui.RoleColumnHeader
@@ -198,7 +211,12 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 									if headerCell {
 										a.drawTableColumnGrip(index, col)
 									}
-									if len(spans) == 0 {
+									if hasImageCell {
+										maxWidth := func() float32 {
+											return tableCellContentWidth(cellWidth(col), headerCell, col == t.Columns()-1)
+										}
+										a.drawCellPieces(pieces, maxWidth)
+									} else if len(spans) == 0 {
 										ui.Text(display).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
 									} else {
 										ui.RichText(func() {
