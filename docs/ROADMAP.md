@@ -294,7 +294,7 @@ Exit condition: the new native paths pass the per-platform manual matrix with re
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built
 and verified.
 
-## Image rendering polish (2026-12-24 batch, issues #18–#21)
+## Image rendering polish (2026-12-24 batch, issues #18–#22)
 
 Status: Done — merged on `main` and headlessly verified (full test + race); real-window manual matrix remains.
 
@@ -317,9 +317,15 @@ Status: Done — merged on `main` and headlessly verified (full test + race); re
       code/escaped-pipe alt), constrained/padded/flex HTML-block image content widths, loaded HTML
       image accessible labels + RoleGroup wrapper, PDF export CSS `max-width` clamp (ADR 0030/0032/
       0039 amendments).
-- Verified on `main` at `a411fa6`: gofmt clean, build/vet/tidy/diff-check clean, `go test -count=1 ./...`
-  all 16 packages ok, `go test -race -count=1 ./...` all 16 packages ok; headless README render
-  confirmed 128 px right-aligned icon and rendered screenshot table images.
+- [x] #22 follow-up verifier fixes: flex shares applied to nested/auto/fixed child boxes and propagated
+      into content-width/height measurement; flex gap subtracted from share space; wide natural inline
+      images clamped to editor column; PDF inline raw HTML `<img>` percentage width/max-width resolved
+      against laid-out paragraph width (ADR 0032 amendment; shell/export regression tests).
+- Verified on `main` at `519168a`: gofmt clean, build/vet/tidy/diff-check clean, `go test -count=1 ./...`
+  all 16 packages ok (root 0.768s, export 1.825s, shell 3.374s), `go test -race -count=1 ./...` all
+  16 packages ok (shell 23.016s, export 14.755s); headless README render confirmed 128 px right-aligned
+  icon and rendered screenshot table images; inline-image probe confirmed mixed text/heading/list/
+  quote/link/raw-HTML inline images.
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
