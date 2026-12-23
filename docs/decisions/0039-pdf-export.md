@@ -162,7 +162,11 @@ and Latin text readable offline, and add no browser/WebView runtime.
   rendered samples verified with `pdfinfo`/`pdfimages`/`pdftotext
   -layout`/`pdftoppm` (4 A4 pages, 45 rows, 45 second lines, 4 headers,
   2048×2360 Mermaid at 307 DPI; feature probe checked real bold/italic,
-  highlighted monospace code, vector inline/display math, data image).
+  highlighted monospace code, vector inline/display math, data image);
+  `TestPDFUnderlineDoesNotRecurse` pins `<u>/<ins>` Underline nodes to their
+  inner plain text (a recursive collectInline bug previously overflowed the
+  stack when exporting `all-features.md`), and `TestPDFAllFeaturesCorpus`
+  exports the real 30-page corpus with embedded local images in ~0.1 s.
 - `internal/export/file_test.go`: `TargetPathExt` and atomic
   `WriteFileBytes` default `.pdf`.
 - `pdf_export_test.go`: default path/dialog options, cancel/error/success
@@ -172,7 +176,11 @@ and Latin text readable offline, and add no browser/WebView runtime.
   mapping, menu item placement/dispatch, default extension.
 - `menu_test.go`/`export_menu_test.go`: existing HTML menu tests still pass;
   menu order check ensures the PDF item follows HTML.
-- Commands executed on 2026-12-23 after the limit-removal follow-up:
-  `gofmt -l .`, `go build ./...`, `go vet ./...`, `go test -count=1 ./...`,
-  `go test -race -count=1 ./...`, `go mod tidy -diff`, `git diff --check`
-  (all clean/ok; concurrent background Mermaid export also race-checked).
+- Commands executed on 2026-12-23 after the limit-removal follow-up and
+  underline-recursion fix: `gofmt -l .`, `go build ./...`, `go vet ./...`,
+  `go test -count=1 ./...` (all 16 packages ok, export 0.600s),
+  `go test -race -count=1 ./...` (all 16 packages ok, export 4.518s),
+  `go mod tidy -diff`, `git diff --check` (all clean/ok; concurrent background
+  Mermaid export also race-checked). A real `writePDFForDocument` run on
+  `all-features.md` produced 30 A4 pages (2281349 bytes, 13 Mermaid images)
+  in 1.82 s with no stack overflow.

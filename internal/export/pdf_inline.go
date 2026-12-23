@@ -147,7 +147,10 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		p.collectInline(r, innerStart, innerEnd, style|add, link, basePt, out)
 		return n.End
 	case markdown.Underline:
-		p.collectInline(r, n.Start, n.End, style|styleUnderline, link, basePt, out)
+		// An Underline node spans only its inner plain text (the paired tags are
+		// separate InlineHTML nodes), so draw it directly: recursing into the
+		// same range would re-visit this node and overflow the stack.
+		p.appendRun(out, r.src[n.Start:n.End], style|styleUnderline, link)
 		return n.End
 	case markdown.Code:
 		code := ""

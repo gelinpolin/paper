@@ -321,3 +321,58 @@ func TestPDFDataURLImages(t *testing.T) {
 		t.Fatalf("malformed data URL PDF err=%v", err)
 	}
 }
+
+func TestPDFUnderlineDoesNotRecurse(t *testing.T) {
+	p := testPDFEngine(t)
+	t.Cleanup(p.closeMath)
+	const src = "前 <u>下划线</u> 中 <ins>插入文字</ins> 后"
+	r := newRenderer(src, make(map[string]bool))
+	var runs []pdfRun
+	p.collectInline(r, 0, len(src), 0, "", pdfBodyPt, &runs)
+	var text strings.Builder
+	underlined := false
+	for _, run := range runs {
+		if run.Math == nil {
+			text.WriteString(run.Text)
+		}
+		if run.Style&styleUnderline != 0 {
+			underlined = true
+		}
+	}
+	got := text.String()
+	if !underlined {
+		t.Fatalf("underline style missing from runs: %+v", runs)
+	}
+	if !strings.Contains(got, "下划线") || !strings.Contains(got, "插入文字") {
+		t.Fatalf("underline text missing: %q", got)
+	}
+	if strings.Contains(got, "<u>") || strings.Contains(got, "</u>") || strings.Contains(got, "<ins>") {
+		t.Fatalf("raw underline tags leaked into text: %q", got)
+	}
+	// A whole document with paired underline (including malformed/nested
+	// cases) exports without stack overflow.
+	out, err := PDF(src+"\n\n**粗体 <u>嵌套</u>**\n\n<u>不支持 **嵌套**</u>\n", PDFOptions{})
+	if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
+		t.Fatalf("underline PDF err=%v len=%d", err, len(out))
+	}
+}
+
+func TestPDFAllFeaturesCorpus(t *testing.T) {
+	src, err := os.ReadFile("../../all-features.md")
+	if err != nil {
+		t.Fatalf("read corpus: %v", err)
+	}
+	out, err := PDF(string(src), PDFOptions{Title: "all-features", BaseDir: "../.."})
+	if err != nil {
+		t.Fatalf("PDF(all-features.md): %v", err)
+	}
+	if !bytes.HasPrefix(out, []byte("%PDF-")) || !bytes.Contains(out, []byte("%%EOF")) {
+		t.Fatal("corpus export is not a complete PDF")
+	}
+	if pages := strings.Count(string(out), "/Type /Page"); pages < 5 {
+		t.Fatalf("corpus PDF only has %d pages", pages)
+	}
+	if !bytes.Contains(out, []byte("/Subtype /Image")) {
+		t.Fatal("corpus PDF missing embedded local images")
+	}
+}

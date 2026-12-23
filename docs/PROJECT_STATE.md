@@ -16,11 +16,11 @@
   - `gofmt -l .` — no output.
   - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0.
   - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
-  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.578s, export 0.438s, shell 2.704s).
-  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 6.415s, export 3.373s, shell 15.723s).
+  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.598s, export 0.600s, shell 2.585s).
+  - `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 6.618s, export 4.518s, shell 15.757s).
   - `go mod tidy -diff` — no diff (fpdf v0.9.0 and x/image v0.47.0 direct; go.sum updated).
   - `git diff --check` — clean.
-  - Real Mermaid PDF sample: 4 A4 pages (181902 bytes), `pdfimages -list` embedded 2048×2360 PNG (307 DPI), `pdftotext -layout` 45/45 rows, 45/45 `<br>` second lines, 4 repeated headers, 0 leaked Mermaid source; `pdftoppm` showed the whole centered diagram uncropped. Feature probe visually confirmed real Latin bold + sheared italic, highlighted Liberation Mono code, vector inline/display math and `data:` image embedding; a 3-goroutine concurrent export passed under `-race`.
+  - Real Mermaid PDF sample: 4 A4 pages (181902 bytes), `pdfimages -list` embedded 2048×2360 PNG (307 DPI), `pdftotext -layout` 45/45 rows, 45/45 `<br>` second lines, 4 repeated headers, 0 leaked Mermaid source; `pdftoppm` showed the whole centered diagram uncropped. Feature probe visually confirmed real Latin bold + sheared italic, highlighted Liberation Mono code, vector inline/display math and `data:` image embedding; a 3-goroutine concurrent export passed under `-race`. Fixed an Underline recursive-collectInline stack overflow found while exporting `all-features.md`; `TestPDFUnderlineDoesNotRecurse` and `TestPDFAllFeaturesCorpus` cover it, and a full real export of `all-features.md` yields 30 A4 pages (2281349 bytes, 13 Mermaid images) in 1.82s.
 - Previous 2026-12-22 verification (all 16 packages, race, vet/build, tidy/diff-check) remains recorded in `docs/TESTING.md`. These are headless/CLI runs only; real-window native paths remain a manual matrix.
 
 ## Current Status

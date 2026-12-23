@@ -75,11 +75,11 @@ From `/home/nikki/Documents/go/paper` on main (2026-12-23, PDF export + limit-re
 - `gofmt -l .` -> no output, exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (root 0.578s, export 0.438s, shell 2.704s), exit 0
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (root 6.415s, export 3.373s, shell 15.723s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (root 0.598s, export 0.600s, shell 2.585s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (root 6.618s, export 4.518s, shell 15.757s), exit 0
 - `go mod tidy -diff` -> no diff, exit 0 (fpdf v0.9.0 and x/image v0.47.0 direct)
 - `git diff --check` -> clean, exit 0
-- PDF end-to-end sample (`PAPER_PDF_MAIN_OUT=/tmp/main_sample2.pdf go test -run TestWritePDFForDocumentTablesAndRealMermaid .`): `pdfinfo` A4/4 pages, 181902 bytes; `pdfimages -list` one 2048×2360 RGB image at 307 DPI; `pdftotext -layout` 45/45 rows, 45/45 `<br>` second lines, 4 headers, 0 leaked Mermaid source lines; `pdftoppm` showed whole centered diagram uncropped and crisp. Comprehensive feature probe (192096 bytes) visually confirmed bold/italic, Liberation Mono highlighted code, vector inline/display math and `data:` PNG image. Concurrent 3-goroutine export passed under `-race`.
+- PDF end-to-end sample (`PAPER_PDF_MAIN_OUT=/tmp/main_sample2.pdf go test -run TestWritePDFForDocumentTablesAndRealMermaid .`): `pdfinfo` A4/4 pages, 181902 bytes; `pdfimages -list` one 2048×2360 RGB image at 307 DPI; `pdftotext -layout` 45/45 rows, 45/45 `<br>` second lines, 4 headers, 0 leaked Mermaid source lines; `pdftoppm` showed whole centered diagram uncropped and crisp. Comprehensive feature probe (192096 bytes) visually confirmed bold/italic, Liberation Mono highlighted code, vector inline/display math and `data:` PNG image. Concurrent 3-goroutine export passed under `-race`. Owner then reported a panic exporting `all-features.md`: fixed the `<u>/<ins>` Underline node case to output its inner text directly (previously `collectInline` recursed on the same range and overflowed the stack); added `TestPDFUnderlineDoesNotRecurse` and `TestPDFAllFeaturesCorpus`. A full `writePDFForDocument` run on `all-features.md` now produces 30 A4 pages (2281349 bytes, 13 Mermaid images) in 1.82s with no panic.
 - Previous 2026-12-22 production-batch verification (all 16 packages, race 15.690s shell, build/vet/tidy/diff-check) was also executed and remains recorded in `docs/TESTING.md`.
 
 ## Not verified / remaining manual work
@@ -109,6 +109,8 @@ From `/home/nikki/Documents/go/paper` on main (2026-12-23, PDF export + limit-re
   and the startup migration helper.
 - Legacy recovery migration unit tests check the generated MyGo index/session layout, but a
   real crash-upgrade restore was not exercised in a window.
+- PDF Underline regression: paired `<u>/<ins>` spans are Underline nodes covering inner text;
+  the PDF renderer must draw them directly rather than recursing into the same range.
 - PDF still falls back to code panels for raw HTML blocks/inline HTML; embedded fonts lack
   emoji and some rare Unicode (shown as `?`); remote images are not fetched; inline
   non-paragraph images show alt text; Mermaid remains an 8× raster PNG; PDF is fixed A4.
