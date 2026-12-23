@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -365,5 +369,223 @@ func TestWorkbenchWorkspaceSeparateFromOpenedFiles(t *testing.T) {
 	}
 	if _, ok := tr.AccessByRole(ui.RoleButton, "Add Folder"); !ok {
 		t.Fatalf("Files footer Add Folder action missing: %q", tr.Texts())
+	}
+}
+
+func editWorkbenchTab(t *testing.T, tab *docTab, text string) {
+	t.Helper()
+	tab.app.Document().Replace(0, 0, text)
+	tab.app.FlushPending()
+	if !tab.host.State().Edited {
+		t.Fatal("edited tab is not marked edited")
+	}
+}
+
+func seedTabRecovery(t *testing.T, store *recovery.Store, path string) {
+	t.Helper()
+	st := recovery.StampOf(path)
+	if err := store.Save(recovery.Key(path), []byte("recovery draft\n"), recovery.Entry{Path: path, Size: st.Size, Mod: st.Mod}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Canceling a later close prompt after choosing Don't Save on an earlier tab
+// must leave that earlier tab open with its recovery copy and keeper intact.
+func TestCloseAllCancelAfterDontSaveKeepsRecoveryAndKeeper(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	writeTestDoc(t, a, "# A\n")
+	writeTestDoc(t, b, "# B\n")
+	store, err := recovery.New(filepath.Join(t.TempDir(), "recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb := newWorkbench(testWorkbenchPrefs(t, dir), store)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := wb.OpenFile(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, tab := range wb.tabs {
+		editWorkbenchTab(t, tab, "edited ")
+		seedTabRecovery(t, store, tab.path)
+	}
+	calls := 0
+	wb.promptClose = func(tab *docTab) closeDecision {
+		calls++
+		if calls == 1 {
+			return closeDiscard
+		}
+		return closeCancel
+	}
+	if wb.closeAll() {
+		t.Fatal("closeAll succeeded after Cancel")
+	}
+	if len(wb.tabs) != 2 {
+		t.Fatalf("tabs = %d after canceled close, want 2", len(wb.tabs))
+	}
+	for _, tab := range wb.tabs {
+		if tab.keeper == nil {
+			t.Fatalf("%s keeper stopped before the close was confirmed", tab.title())
+		}
+		if !tab.host.State().Edited {
+			t.Fatalf("%s lost its edited state after canceled close", tab.title())
+		}
+		if _, _, ok := store.Load(recovery.Key(tab.path)); !ok {
+			t.Fatalf("%s recovery copy removed before the close was confirmed", tab.title())
+		}
+	}
+}
+
+// Once every close prompt is answered, Don't Save clears every closing tab's
+// recovery copy and releases its keeper; a Save branch still writes the file.
+func TestCloseAllConfirmedDiscardsAndSaves(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	writeTestDoc(t, a, "# A\n")
+	writeTestDoc(t, b, "# B\n")
+	store, err := recovery.New(filepath.Join(t.TempDir(), "recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb := newWorkbench(testWorkbenchPrefs(t, dir), store)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := wb.OpenFile(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, tab := range wb.tabs {
+		editWorkbenchTab(t, tab, "edited ")
+		seedTabRecovery(t, store, tab.path)
+	}
+	wb.promptClose = func(tab *docTab) closeDecision { return closeDiscard }
+	if !wb.closeAll() {
+		t.Fatal("closeAll failed")
+	}
+	for _, tab := range wb.tabs {
+		if tab.keeper != nil {
+			t.Fatalf("%s keeper still running after close", tab.title())
+		}
+		if _, _, ok := store.Load(recovery.Key(tab.path)); ok {
+			t.Fatalf("%s recovery copy remained after Don't Save close", tab.title())
+		}
+	}
+	for _, path := range []string{a, b} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "# A\n" && string(data) != "# B\n" {
+			t.Fatalf("Don't Save wrote %s: %q", path, data)
+		}
+	}
+
+	// A Save choice writes the edited content and clears its recovery copy.
+	dir2 := t.TempDir()
+	c := filepath.Join(dir2, "c.md")
+	writeTestDoc(t, c, "# C\n")
+	store2, err := recovery.New(filepath.Join(t.TempDir(), "recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb2 := newWorkbench(testWorkbenchPrefs(t, dir2), store2)
+	if err := wb2.OpenFile(c); err != nil {
+		t.Fatal(err)
+	}
+	editWorkbenchTab(t, wb2.tabs[0], "saved ")
+	seedTabRecovery(t, store2, c)
+	wb2.promptClose = func(tab *docTab) closeDecision { return closeSave }
+	if !wb2.closeAll() {
+		t.Fatal("closeAll with Save failed")
+	}
+	data, err := os.ReadFile(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "saved # C\n" {
+		t.Fatalf("Save branch wrote %q", data)
+	}
+	if _, _, ok := store2.Load(recovery.Key(c)); ok {
+		t.Fatal("Save branch left its recovery copy behind")
+	}
+}
+
+func writeWorkbenchPNG(t *testing.T, path string, w, h int) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 120, G: 160, B: 210, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Switching tabs through the workbench keeps the image loader alive: an image
+// added after coming back to a tab still decodes and replaces its placeholder.
+func TestWorkbenchTabSwitchKeepsImageLoader(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	writeTestDoc(t, a, "# A\n")
+	writeTestDoc(t, b, "# B\n")
+	writeWorkbenchPNG(t, filepath.Join(dir, "pic.png"), 300, 220)
+
+	wb := newWorkbench(testWorkbenchPrefs(t, dir), nil)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := wb.OpenFile(b); err != nil {
+		t.Fatal(err)
+	}
+	tr := ui.NewTester(wb.Mount, 900, 700)
+	defer tr.Close()
+	tr.Frame()
+	tr.Frame()
+
+	if err := tr.Click("Show a.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Show b.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Show a.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+
+	tab := wb.activeTab()
+	if tab.path != a {
+		t.Fatalf("active tab = %s, want a.md", tab.title())
+	}
+	n := tab.app.Document().Buffer().Len()
+	tab.app.Document().Replace(n, n, "![pic](pic.png)\n")
+	tab.app.FlushPending()
+	tab.app.Apply()
+	tab.app.WaitImages()
+	tr.Frame()
+	tr.Frame()
+
+	loaded := false
+	for _, block := range tab.app.State().Blocks() {
+		if block.Label == "pic" && block.Height > 100 {
+			loaded = true
+			break
+		}
+	}
+	if !loaded {
+		t.Fatalf("image did not decode after tab switch: blocks=%+v", tab.app.State().Blocks())
 	}
 }

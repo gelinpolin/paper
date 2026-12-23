@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/document"
@@ -36,7 +37,20 @@ type appWorkbench struct {
 
 	store   *recovery.Store
 	closing bool
+
+	// promptClose asks whether an edited tab closes with Save or Don't Save;
+	// nil uses the native message dialog. Tests replace it.
+	promptClose func(tab *docTab) closeDecision
 }
+
+// closeDecision is the user's answer to a tab's close prompt.
+type closeDecision int
+
+const (
+	closeCancel closeDecision = iota
+	closeDiscard
+	closeSave
+)
 
 // docTab is one open document in the workbench.
 type docTab struct {
@@ -204,6 +218,7 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 	}
 	doc := document.NewFromSnapshot(path, snap)
 	app := shell.New(doc)
+	app.SetViewReusable(true)
 	host := &tabDocumentHost{
 		wb:    wb,
 		snap:  snap,
@@ -249,6 +264,18 @@ func (wb *appWorkbench) stopTab(tab *docTab) {
 	if tab.keeper != nil {
 		tab.keeper.Stop()
 		tab.keeper = nil
+	}
+}
+
+// releaseTab stops a tab's watcher and keeper and closes its background
+// loaders once the tab is actually removed or the window is going away.
+func (wb *appWorkbench) releaseTab(tab *docTab) {
+	if tab == nil {
+		return
+	}
+	wb.stopTab(tab)
+	if tab.app != nil {
+		tab.app.Close()
 	}
 }
 
@@ -832,13 +859,9 @@ func (wb *appWorkbench) checkTabDisk(tab *docTab) {
 	wb.refreshTabs()
 }
 
-func (wb *appWorkbench) confirmCloseTab(tab *docTab) bool {
-	if tab == nil {
-		return true
-	}
-	tab.app.FlushPending()
-	if !tab.host.State().Edited {
-		return true
+func (wb *appWorkbench) askCloseTab(tab *docTab) closeDecision {
+	if wb.promptClose != nil {
+		return wb.promptClose(tab)
 	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             wb.win,
@@ -851,16 +874,33 @@ func (wb *appWorkbench) confirmCloseTab(tab *docTab) bool {
 		DestructiveButtons: []int{1},
 	})
 	if err != nil {
-		return false
+		return closeCancel
 	}
 	switch res.Button {
-	case 0, -1:
-		return false
 	case 1:
-		wb.discardRecovery(tab)
-		wb.stopTab(tab)
-		return true
+		return closeDiscard
 	case 2:
+		return closeSave
+	}
+	return closeCancel
+}
+
+// confirmCloseTab asks about one edited tab. It writes a Save the user chose,
+// but discarding a tab's recovery copy and stopping its watcher/keeper is
+// deferred to the close that actually happens: a later Cancel must leave an
+// earlier Don't Save tab open with its recovery and watcher intact.
+func (wb *appWorkbench) confirmCloseTab(tab *docTab) bool {
+	if tab == nil {
+		return true
+	}
+	tab.app.FlushPending()
+	if !tab.host.State().Edited {
+		return true
+	}
+	switch wb.askCloseTab(tab) {
+	case closeDiscard:
+		return true
+	case closeSave:
 		if err := wb.saveTab(tab, false); err != nil {
 			if !errors.Is(err, shell.ErrSaveCanceled) {
 				tab.app.SetStatus("Save failed: " + err.Error())
@@ -888,7 +928,7 @@ func (wb *appWorkbench) removeTab(tab *docTab) {
 		return
 	}
 	wb.discardRecovery(tab)
-	wb.stopTab(tab)
+	wb.releaseTab(tab)
 	wasActive := wb.active == tab.id
 	var next *docTab
 	if wasActive {
@@ -953,10 +993,11 @@ func (wb *appWorkbench) closeAll() bool {
 	}
 	wb.closing = true
 	for _, tab := range wb.tabs {
-		if !tab.host.State().Edited {
-			wb.discardRecovery(tab)
-		}
-		wb.stopTab(tab)
+		// Every tab is closing now, including Don't Save choices whose
+		// recovery copy and watcher were deliberately left intact while
+		// later prompts could still cancel.
+		wb.discardRecovery(tab)
+		wb.releaseTab(tab)
 	}
 	return true
 }
@@ -967,5 +1008,14 @@ func (wb *appWorkbench) flushAll() {
 	}
 }
 
-// Mount builds the window content.
-func (wb *appWorkbench) Mount() { wb.shellWin.Mount() }
+// Mount builds the window content. When the window content is disposed, any
+// tab resources still alive (for example in tests or after an unprevented
+// window teardown) are released without discarding recovery copies.
+func (wb *appWorkbench) Mount() {
+	ui.OnCleanup(func() {
+		for _, tab := range append([]*docTab(nil), wb.tabs...) {
+			wb.releaseTab(tab)
+		}
+	})
+	wb.shellWin.Mount()
+}

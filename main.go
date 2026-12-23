@@ -156,6 +156,13 @@ func main() {
 			recStore = s
 		}
 	}
+	if recStore != nil {
+		if n, err := importLegacyRecovery(userDataDir, recStore); err != nil {
+			log.Printf("paper: recovery import: %v", err)
+		} else if n > 0 {
+			log.Printf("paper: imported %d recovery copies", n)
+		}
+	}
 
 	// One window holds every open document as a tab. Pending table-cell text
 	// is flushed into each tab's snapshot before the quit/close prompts decide

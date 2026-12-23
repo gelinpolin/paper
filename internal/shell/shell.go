@@ -230,6 +230,10 @@ type App struct {
 	ctx          *ui.Context
 	editor       ui.Element
 	mounted      bool
+	// viewReusable marks a tab app whose view may be unmounted and mounted
+	// again while the document stays open. Unmounting then suspends the view
+	// and keeps the background loaders alive until Close.
+	viewReusable bool
 	// scrollAnim drives programmatic viewport motion on the frame clock;
 	// scrollActive gates the effect so unrelated frames never write scroll.
 	scrollAnim   *ui.Animated
@@ -344,10 +348,26 @@ func New(doc *document.Document) *App {
 	return a
 }
 
-// teardownView drops the retained view state when the branch showing this
-// app goes away (a document tab switch). The document, undo history and
-// signals stay; mounting again rebuilds the editor and projection.
-func (a *App) teardownView() {
+// SetViewReusable marks this App as a document tab whose view may be
+// unmounted and mounted again while the document stays open. Unmounting then
+// suspends the view and keeps the background loaders alive; the caller must
+// call Close when the tab is finally removed.
+func (a *App) SetViewReusable(reusable bool) { a.viewReusable = reusable }
+
+// Close releases the background loaders after this App leaves its window. It
+// is safe to call more than once; background results finishing afterwards do
+// not post.
+func (a *App) Close() {
+	a.images.close()
+	a.mermaid.close()
+	a.math.close()
+}
+
+// suspendView drops the retained view state when the branch showing this app
+// goes away (a document tab switch or window close). The document, undo
+// history, signals and (for reusable views) loaders stay; mounting again
+// rebuilds the editor and projection from the same buffer.
+func (a *App) suspendView() {
 	if !a.mounted {
 		return
 	}
@@ -364,10 +384,19 @@ func (a *App) teardownView() {
 	a.tablePress = nil
 	a.tableGesture = false
 	a.tableDrag = tableDragState{}
+	a.hoverCell = tableCursor{}
 	a.hoverCellSet = false
 	a.tableViews = make(map[int]ui.Element)
 	a.tableCells = make(map[tableCursor]ui.Element)
 	a.tableScroll = make(map[int]*ui.ScrollState)
+	a.outlinePressed = ""
+	a.scrollActive = false
+	if a.scrollAnim != nil {
+		a.scrollAnim.Stop()
+	}
+	if !a.viewReusable {
+		a.Close()
+	}
 }
 
 // State returns the editor's state, for the view and for tests.
@@ -389,39 +418,35 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 // element, and the projection is an effect that runs again when the text or
 // the selections change.
 func (a *App) Mount() {
-	a.ctx = ui.Current()
+	ctx := ui.Current()
+	a.ctx = ctx
 	a.mounted = true
-	ui.OnCleanup(a.teardownView)
+	ui.OnCleanup(a.suspendView)
 	if z := clampZoom(a.zoom); z != 1 {
-		a.ctx.SetZoom(z)
+		ctx.SetZoom(z)
 	}
+	// Post closures capture ctx, not a.ctx: a background decode or render may
+	// finish while this tab's view is suspended, and the window's context is
+	// still the place to clear the loader's pending-post flag on the main
+	// thread. The refresh callbacks check mounted and Apply on remount catches
+	// up from the cache.
 	a.images.setPost(func() {
-		a.ctx.Post(func() {
+		ctx.Post(func() {
 			a.images.refreshPosted()
 			a.refreshImages()
 		})
 	})
 	a.mermaid.setPost(func() {
-		a.ctx.Post(func() {
+		ctx.Post(func() {
 			a.mermaid.refreshPosted()
 			a.refreshDiagrams()
 		})
 	})
 	a.math.setPost(func() {
-		a.ctx.Post(func() {
+		ctx.Post(func() {
 			a.math.refreshPosted()
 			a.refreshMath()
 		})
-	})
-	ui.OnCleanup(func() {
-		a.mounted = false
-		a.scrollActive = false
-		if a.scrollAnim != nil {
-			a.scrollAnim.Stop()
-		}
-		a.images.close()
-		a.mermaid.close()
-		a.math.close()
 	})
 	// Shortcuts follow Typora's official shortcut table. ui.Cmd is Command
 	// on macOS and Ctrl elsewhere; the platform-specific entries branch where
