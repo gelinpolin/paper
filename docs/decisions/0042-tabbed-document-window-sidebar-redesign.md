@@ -159,3 +159,39 @@ would make requirement 3 impossible.
   `sidebarPane`, `NoShrink` to the status row, Files header and Add Folder
   footer, and a `Grow(1)/MinHeight(0)` window body wrapper around the active
   tab branch.
+
+## 2026-12-23/24 review amendment (issues #15–#17)
+
+- **View suspend vs resource close (#15):** `shell.App.Mount` registers one
+  `suspendView` cleanup. `suspendView` clears `mounted`, `ctx`, the editor
+  element, active table cell/state/views, table selection/press/drag,
+  hover/tree scroll maps and outline press state, and stops scroll motion.
+  For a tab (`SetViewReusable(true)`), it leaves the image/Mermaid/math
+  loaders alive; `App.Close` closes them and is called by workbench
+  `releaseTab` on tab removal, confirmed window close, and workbench root
+  cleanup. Standalone apps keep auto-closing loaders on view cleanup.
+  Loader post closures capture the mount's window `Context` (not `a.ctx`)
+  and post `refreshPosted` + refresh to the main thread; the refresh checks
+  `mounted` and returns while suspended, and the remount's `Apply` reads the
+  updated cache. Regression tests: `TestReusableTabViewSwitchKeepsStateAndLoaders`,
+  `TestWorkbenchTabSwitchKeepsImageLoader`.
+- **Close prompts are side-effect free until the close succeeds (#16):**
+  `confirmCloseTab` returns `closeDecision` (`closeCancel`/`closeDiscard`/
+  `closeSave`); Don't Save no longer discards recovery or stops watcher/keeper.
+  `removeTab` handles single-tab discard/release; `closeAll` after every
+  prompt succeeds discards recovery and releases resources for all closing
+  tabs. `appWorkbench.promptClose` is the test seam for prompt answers.
+  Regression tests: `TestCloseAllCancelAfterDontSaveKeepsRecoveryAndKeeper`,
+  `TestCloseAllConfirmedDiscardsAndSaves`.
+- **One-time recovery import (#17):** startup calls `importLegacyRecovery`
+  before `restoreRecovery`; it reads file-backed entries from previous
+  `PathUserData/Recovery/Markdown-Document-md/<session>/index.json` sessions
+  and renamed `recovery.legacy*` internal stores, validates size/modtime
+  against the original file, rejects invalid IDs/UTF-8/NUL/unparseable or
+  unchanged snapshots, skips keys already in the current store, writes
+  non-destructively to `PathUserData/recovery`, and writes the
+  `PathUserData/recovery.imported` marker so sources are never re-imported
+  after a save clears the new copy. Untitled MyGo drafts stay out of scope.
+  Regression tests: `TestImportLegacyRecoveryMygoLayout`,
+  `TestImportLegacyRecoveryLegacyStoreAndExistingWins`,
+  `TestImportLegacyRecoverySkipsMalformedSessions`.
