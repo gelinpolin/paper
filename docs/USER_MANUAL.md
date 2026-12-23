@@ -118,7 +118,7 @@ go run . path/to/note.md     # 开发期直接运行
 │  侧栏(220)   │  编辑器（单文档、软换行、无行号）                       │
 │  Files 或    │                                                      │
 │  Outline     ├────────────────────────────────────────────────────┤
-│  默认隐藏    │  状态栏：文件名• | Ln x, Col y | 提示/通知 | Files Outline │
+│  默认隐藏    │  状态栏：Outline | Ln x, Col y | 提示/通知 | Files 文件名• │
 └──────────────┴────────────────────────────────────────────────────┘
 ```
 
@@ -126,10 +126,11 @@ go run . path/to/note.md     # 开发期直接运行
 - **侧栏**：位于编辑器左侧，宽 220 DIP，默认隐藏。文件树（Files）与大纲（Outline）**共享同一个侧栏槽且互斥**：显示一个会隐藏另一个；偏好中两者同时为 true 时解析为显示文件树。各自行为见第 12 节。
 - **编辑器**：软换行开启、行号关闭；`Markdown` 语言标记驱动列表续行、围栏判断与 token 着色。
 - **状态栏**（`internal/shell/shell.go` 的 `statusBar`）：
-  1. 左侧：绑定的 MyGo 文档名（无路径时 `Untitled`）；有未保存修改时末尾显示 ` •`。
+  1. 最左侧：`Outline` 开关（`RoleButton`、带按下态 `Checked`、`KeepFocus`，点击不抢编辑器键盘焦点）；为便于发现，放在原文件名位置。
   2. 位置：`Ln 行, Col 列`，均为 1 基显示（内部为 0 基行号/列偏移）。
   3. 提示/状态：优先显示鼠标悬停链接的目标；否则在文件有冲突/删除/只读状态时显示对应通知（见 15.5/16.1）；否则显示最近状态消息。
-  4. 右侧：`Files` 与 `Outline` 两个开关（`RoleButton`、带按下态 `Checked`、`KeepFocus`，点击不抢编辑器键盘焦点；互斥）。
+  4. 右侧：`Files` 开关（同样按钮样式、按下态 `Checked`、`KeepFocus`；与 Outline 互斥），随后是最右端的绑定文档名（无路径时 `Untitled`；未保存修改时末尾 ` •`）。
+  5. **开关样式**：`Files`/`Outline` 是带 Surface 底色、1 DIP 边框、圆角、半粗体与指针光标的按钮 chip，悬停变 SurfaceHover 并把边框提亮为 Accent，按下变 SurfacePressed，选中态为 Accent 底色 + AccentText 文本；与普通小号弱化状态文本明显区分，避免看不出可点击。
 - **原生菜单栏**：File / Edit / View / Window（macOS 还显示应用菜单）。File/Edit/Window 由 MyGo 角色展开；View 由 Paper 自定义，含 Toggle File Tree、Toggle Outline、Zoom In、Zoom Out、Actual Size、Toggle Full Screen。详见 14.3 与 15 节。
 
 ### 2.3 多文档窗口模型
@@ -1344,7 +1345,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 - **开关**：
   - 快捷键 `Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`（View > Toggle Outline）；
-  - 状态栏右侧 `Outline` 按钮（`RoleButton`，带按下态 `Checked`、`KeepFocus`）；
+  - 状态栏最左侧 `Outline` 按钮（`RoleButton`，带底色/边框/悬停/选中态 chip 样式与按下态 `Checked`、`KeepFocus`；文件名位于最右端）；
   - 与文件树（Files）共享同一侧栏槽并**互斥**：显示大纲会隐藏文件树，显示文件树也会隐藏大纲。
 - 默认隐藏；显示状态持久化到 `settings.json` 的 `outlineVisible`（两者同时为 true 时解析为文件树优先），启动挂载前应用；所选大纲行仍只属于当前会话，不持久化。
 - **内容**：每个 ATX/Setext 标题一行（含引用/列表容器里的标题），按文档顺序列出；行首内边距按级别加深：`8 + (level-1)*12` DIP（1 级 8，6 级 68）；无障碍读取为平坦列表但保留 `Level` 1–6；文档没有标题时显示 `No headings`。
@@ -1359,7 +1360,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 ### 12.4 工作区文件树（Files 侧栏）
 
-- **开关**：状态栏右侧 `Files` 按钮（`RoleButton`，按下态 `Checked`、`KeepFocus`）；快捷键 `Ctrl/Cmd+Shift+E`（View > Toggle File Tree）。与 Outline 互斥并共用 220 DIP 侧栏（见 12.3/12.5）。
+- **开关**：状态栏右侧、文件名之前的 `Files` 按钮（`RoleButton`，与 Outline 相同的 chip 样式、按下态 `Checked`、`KeepFocus`；文件名在最右端）；快捷键 `Ctrl/Cmd+Shift+E`（View > Toggle File Tree）。与 Outline 互斥并共用 220 DIP 侧栏（见 12.3/12.5）。
 - **空状态/错误**：未选工作区时显示 `Open a folder to browse files` 与 `Open Folder…`；工作区路径缺失/不是目录/读取失败时显示 `Folder not found`、`Not a folder`、`Could not open folder: <错误>` 或 `Could not read folder: <错误>` 以及 `Open Folder…` 按钮。
 - **标题与按钮**：顶部显示工作区文件夹基名（无工作区时 `Files`）与 `Open…`（标签/提示 `Open Folder`，打开标题为 `Open Folder` 的原生目录选择对话框）；随后两行按钮为 `New File`、`New Folder` 与 `Rename`、`Delete`、`Refresh`，均有无障碍标签/提示。
 - **列表规则**（`internal/workspace`）：只列出非隐藏目录与 `.md`/`.markdown` 文件（大小写不敏感）；隐藏条目跳过；符号链接目录不递归；`.git` 与 `node_modules` 不展开（跳过噪声）；目录排在文件前，各自按名称大小写不敏感排序；递归深度上限 **32**（更深目录不加载子项，当前没有点击懒加载）；**没有文件系统 watcher**，外部变化需 `Refresh`。
@@ -1835,6 +1836,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 ### 18.1 历史验证记录与本次文档更新说明
 
 - 本手册此次针对 **PDF 导出（HTML/CSS 排版、emoji/生僻字字体栈）以及编辑器与 PDF 的大纲/跳转** 更新（ADR 0039 的 2026-12-23 修正、ADR 0040、`internal/export` PDF 渲染器、PDF 书签/内部链接与编辑器原始 HTML 锚点跳转，并同步文档），在本会话（2026-12-23）实际运行了：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`、`go vet ./...`、`go test -count=1 ./...`（16 个包全部 ok，root 0.727s、export 1.851s、shell 3.038s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok，root 7.405s、export 15.401s、shell 17.641s）、`go mod tidy -diff`（无差异）与 `git diff --check`（干净）；新增 `internal/export/pdf_html_test.go`、`internal/export/pdf_nav_test.go`、`internal/htmlcss/html_pre_test.go`、`internal/markdown/html_anchor_test.go`、`internal/shell/html_anchor_test.go`。验证内容：PDF 书签/大纲（34 个 Markdown 标题书签、`/Outlines`、`/PageMode /UseOutlines`）、内部 `#标题` 跳转（Markdown、行内/块级 HTML 锚点、表格单元格与对应书签同页同 Y，重复/CJK/百分号编码，缺失锚点无注释）、外部 URI 保留；编辑器原始 HTML `<a href>` 的 Ctrl+单击滚动标题/打开实体解码外链且源码与选区不变；HTML/CSS 与 emoji/生僻字样例的既有视觉/字体扫描验证继续保留。最终 `all-features.md`（含第 10 节原始 HTML 锚点 fixture、第 12 节 emoji/生僻字样例）导出 23 页 A4、509841 字节、23 个链接注释，`pdftotext` 确认新 fixture 与 PDF 大纲说明。真实桌面 PDF 阅读器大纲面板与原生保存对话框仍未手测。
+- 状态栏布局/按钮样式调整（2026-12-23）：在本会话实际运行 `gofmt -l .`（无输出）、`go build ./...`、`go vet ./...`、`go test -count=1 ./...`（16 个包全部 ok，root 0.621s、export 1.717s、shell 2.981s）、`go test -race -count=1 ./...`（16 个包全部 ok，root 7.050s、export 14.756s、shell 16.744s）、`go mod tidy -diff`（无差异）与 `git diff --check`（干净）；新增 `TestStatusBarOutlineFirstFilenameLastAndButtonStyled` 锁定 Outline 按钮位于状态栏最左、文件名在最右（Files 之后）、按钮背景区别于状态栏普通文本、选中态颜色变化；无头 900×700 渲染检查了大纲隐藏（Surface 底色+边框按钮）和显示（Accent 选中态按钮）两种状态。真实窗口悬停/指针验证仍未手测。
 - 此前的 ADR 0030（表格多行/TSV 选区）与 ADR 0031（行列移动源码保真）会话在本地 `main` 上实际运行过：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`、`go vet ./...`、`go test -count=1 ./...`、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell`、`go mod tidy -diff`、`git diff --check`，并新增了表格多行/自适应高度/TSV 剪贴板与行列移动的回归测试（例如 `TestTableInactiveCellsRenderLineBreaksAndWrapCJK`、`TestTableActiveCellGrowthLiveUpdatesBlock`、`TestTableMultiCellSelectionCopyPasteTSV`、`TestTableTSVPasteFillAndExtend`、`TestMoveTableColumnPreservesSourceSpacing`、`TestMoveTableRowPreservesSpacingAndLineEndings` 等）；当时的命令输出记录为 11 个测试包。
 - 当前仓库自那以后新增了 `internal/assets`、`internal/export`、`internal/htmlcss`、`internal/settings`、`internal/workspace` 等包，以及 main/menu/media/preferences/workspace 和 shell 的 filetree/preferences/imageinsert/tablekeys/lifecycle/htmlcss_more 等测试；因此**不要再把“11 个包”当作当前总数**。当前验证请直接运行 18.2 的命令，不要依赖本文档抄录的历史数字。
 - 早期无头视觉证据（如 `docs/images/table-multiline.png`、`docs/images/k2-image.png` 等）保留在仓库；本批次新增/变更的真实窗口行为尚未由本会话截图或手工验收。
@@ -1877,7 +1879,7 @@ go build -o paper . && ./paper all-features.md
 | `internal/workspace` | `ListDir` Markdown/隐藏/符号链接/排序、`Tree` 深度上限、名称校验、创建/重命名/删除/只读或存在冲突保护 |
 | `internal/math` | 真实 Untie 集成、行内/显示、Unicode/CJK、非法公式诊断、MaxWidth 折行/对齐、Engine 边界、Key 区分请求 |
 | `internal/mermaid` | 12 类图族渲染、CJK 流图度量、主题/字体注入、畸形源码/不支持类型错误码、资源限制、超时恢复、并发/重复渲染、Close、bundle 摘要 |
-| `internal/shell` | 无头 `ui.Tester` 集成：Live Preview 揭示与编辑、IME 语义相关输入、复制过滤、emoji、查找/替换/撤销、大纲/锚点/原始 HTML 锚点跳转与无障碍、代码高亮与缓存、HTML/CSS（含修正案选择器/important/font-family/inline border）、实体/硬换行/脚本标签/下划线、图片加载/缓存/重验证/异步、图片选择/粘贴/拖放与表格路由、数学加载/缓存/揭示/回退/表格源码、Mermaid 交互/全屏/缩放/错误/缓存/主题、表格全部交互/拖拽/滚动/指针与键盘网格选区/撤销、Typora 对齐快捷键、文件树/偏好/生命周期宿主桥接、截图测试 |
+| `internal/shell` | 无头 `ui.Tester` 集成：Live Preview 揭示与编辑、IME 语义相关输入、复制过滤、emoji、查找/替换/撤销、大纲/锚点/原始 HTML 锚点跳转与无障碍、状态栏 Outline 最左/文件名最右顺序与按钮样式（`TestStatusBarOutlineFirstFilenameLastAndButtonStyled`）、代码高亮与缓存、HTML/CSS（含修正案选择器/important/font-family/inline border）、实体/硬换行/脚本标签/下划线、图片加载/缓存/重验证/异步、图片选择/粘贴/拖放与表格路由、数学加载/缓存/揭示/回退/表格源码、Mermaid 交互/全屏/缩放/错误/缓存/主题、表格全部交互/拖拽/滚动/指针与键盘网格选区/撤销、Typora 对齐快捷键、文件树/偏好/生命周期宿主桥接、截图测试 |
 | `internal/recovery` | 遗留 Store/Keeper/Restore 单元测试（生产不再接线，保留历史覆盖） |
 | `internal/boundary` | 导入边界守护：ui/style/editor.View 只允许 shell；goja 只允许 mermaid；Untie 只允许 math；markdown/projection 等不引入 UI；settings/workspace/assets/htmlcss/export 保持纯 Go |
 | `internal/markdowntest` | 测试辅助工具自身测试 |

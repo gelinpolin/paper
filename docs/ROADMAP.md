@@ -253,7 +253,9 @@ matrix has not been run.
       without synthetic nodes, PDF bookmark outline for Markdown headings with normalized levels,
       deferred internal `#fragment` link annotations matching bookmark destinations for Markdown,
       HTML and table links, missing-anchor omission and external URI preservation; tested headlessly
-      and with a 34-bookmark all-features export.
+      and with a 34-bookmark all-features export. Follow-up status-bar discoverability: Outline
+      switch at far left, filename at far right after Files, Files/Outline styled as distinct
+      clickable chips (ADR 0015 2026-12-23 amendment).
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy

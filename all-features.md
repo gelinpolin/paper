@@ -37,7 +37,7 @@ Setext 标题（下面的 `===` / `---` 是下划线行）：
 **该看到**：标题行字重 700，字号依次为 28 / 24 / 21 / 18 / 16 / 14 DIP。
 Setext H1/H2 与对应 ATX 标题视觉一致。
 `#` 前缀、闭合 `#` 与 Setext 下划线平时隐藏；光标/选区进入标题结构时显示源码。
-大纲（状态栏 `Outline` 按钮、`Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`）按标题文本派生条目，字号与官方 Markdown 语法无关。
+大纲（状态栏最左侧带底色/边框的 `Outline` 按钮、`Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`）按标题文本派生条目，字号与官方 Markdown 语法无关。
 
 ---
 
@@ -670,7 +670,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
     CRLF/CR 文件的复制换行会规范化为 LF）。应用内复制成功后状态栏显示 `Copied`。
 12. 查找替换：`Ctrl/Cmd+F` 查找，`Ctrl+H`（macOS `Cmd+H`）替换，另有 `Ctrl/Cmd+Alt+F`（以及 MyGo 平台默认的 macOS `Option+Cmd+F`/`Cmd+Shift+H`）；查询框 `Enter`/`Shift+Enter` 跳匹配，
     `Alt+Enter` 选中全部匹配；替换框 `Enter` 替换一个、`Ctrl/Cmd+Enter` 全部替换（一步撤销）；`Esc` 关闭。
-13. 大纲与文件树：点状态栏 `Outline` / `Files` 开关，或按 `Ctrl/Cmd+Shift+L` / `Ctrl/Cmd+Shift+E`（Outline 还支持 `Ctrl+Shift+1` / macOS `Cmd+Ctrl+1`）；两者共用同一侧栏且互斥。点大纲标题只滚动视口并高亮该行，不改光标/选区/源码；隐藏大纲且焦点在侧栏时焦点回到编辑器。大纲/文件树可见性持久化到 `settings.json`（同时为 true 时解析为文件树优先），所选大纲行是会话级。
+13. 大纲与文件树：点状态栏最左侧 `Outline` 或右侧文件名之前的 `Files` 按钮（均为带底色/边框/悬停/选中态的按钮，区别于普通状态文本；大纲按钮选中时为强调色），或按 `Ctrl/Cmd+Shift+L` / `Ctrl/Cmd+Shift+E`（Outline 还支持 `Ctrl+Shift+1` / macOS `Cmd+Ctrl+1`）；文件名显示在状态栏最右端；两者共用同一侧栏且互斥。点大纲标题只滚动视口并高亮该行，不改光标/选区/源码；隐藏大纲且焦点在侧栏时焦点回到编辑器。大纲/文件树可见性持久化到 `settings.json`（同时为 true 时解析为文件树优先），所选大纲行是会话级。
 14. 任务复选框、图片、Mermaid、数学公式：点击任务框切换源码 `[ ]`↔`[x]`；
     点击未链接图片行可进入源码编辑；点击 Mermaid 图表一次揭示其围栏源码；
     光标进入数学公式块时公式保持可见且下方显示 TeX 源码。

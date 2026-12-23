@@ -51,12 +51,17 @@ var (
 		ui.Animate(controlTransition),
 		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
 	noHeadings = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
-	// outlineToggle is the status bar's switch: muted with the outline hidden,
-	// pressed in the surface colour while it shows.
-	outlineToggle = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(4),
-		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+	// outlineToggle is the status bar's sidebar switch. It is a real looking
+	// button (surface fill, border, pointer cursor, hover and pressed states)
+	// so it reads as clickable beside the plain status texts; checked uses the
+	// accent colour while its sidebar is showing.
+	outlineToggle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.Padding(2, 8), s.Radius(5),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Accent)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Checked(s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
 		ui.Animate(quickTransition))
 )
 
@@ -700,10 +705,40 @@ func outlineIndent(level int) float32 {
 	return 8 + float32(level-1)*outlineIndentStep
 }
 
-// statusBar builds the row under the editor: the filename, the caret, the
-// link or command hint, and the outline switch.
+// statusBar builds the row under the editor: the outline switch first (so
+// the sidebar control is discoverable on the left), the caret, the link or
+// command hint, the Files switch, and the filename at the far right.
 func (a *App) statusBar() {
 	ui.Row().Style(statusRow).Children(func() {
+		// The sidebar switches are button-like chips so they stand out from
+		// the plain status texts. KeepFocus leaves the keyboard where it was,
+		// so pressing one never stops typing.
+		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Outline").
+			Checked(func() bool { return a.outlineVisible.Get() }).
+			KeepFocus().OnClick(a.ToggleOutline).Children(func() {
+			ui.Text("Outline")
+		})
+		ui.Box().Style(grow)
+		ui.Text(func() string {
+			pos := a.st.CursorPos()
+			return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
+		}).Style(small)
+		ui.Text(func() string {
+			if h := a.hint.Get(); h != "" {
+				return h
+			}
+			if a.host != nil {
+				if msg := fileStateNotice(a.hostState.Get()); msg != "" {
+					return msg
+				}
+			}
+			return a.status.Get()
+		}).Style(small)
+		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Files").
+			Checked(func() bool { return a.fileTreeVisible.Get() }).
+			KeepFocus().OnClick(a.ToggleFileTree).Children(func() {
+			ui.Text("Files")
+		})
 		ui.Text(func() string {
 			if a.host != nil {
 				st := a.hostState.Get()
@@ -727,34 +762,6 @@ func (a *App) statusBar() {
 			}
 			return name
 		}).Style(small)
-		ui.Box().Style(grow)
-		ui.Text(func() string {
-			pos := a.st.CursorPos()
-			return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
-		}).Style(small)
-		ui.Text(func() string {
-			if h := a.hint.Get(); h != "" {
-				return h
-			}
-			if a.host != nil {
-				if msg := fileStateNotice(a.hostState.Get()); msg != "" {
-					return msg
-				}
-			}
-			return a.status.Get()
-		}).Style(small)
-		// Pressed-in switches while their sidebar shows. KeepFocus leaves
-		// the keyboard where it was, so pressing one never stops typing.
-		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Files").
-			Checked(func() bool { return a.fileTreeVisible.Get() }).
-			KeepFocus().OnClick(a.ToggleFileTree).Children(func() {
-			ui.Text("Files")
-		})
-		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Outline").
-			Checked(func() bool { return a.outlineVisible.Get() }).
-			KeepFocus().OnClick(a.ToggleOutline).Children(func() {
-			ui.Text("Outline")
-		})
 	})
 }
 

@@ -16,7 +16,8 @@ Default policy: one coding agent writes to one Git working tree at a time.
   layout (reusing `internal/htmlcss`), inline Markdown/HTML images and emoji/rare-glyph font
   fallback stack with BMP PUA remapping (ADR 0039 2026-12-23 amendment) completed/tested with
   visual checks 2026-12-23; PDF bookmark outline/internal link jumps and editor raw HTML
-  `<a href>` navigation (ADR 0040) completed/tested 2026-12-23; parallel workstreams used separate
+  `<a href>` navigation (ADR 0040) completed/tested 2026-12-23; status bar Outline/filename swap and
+  styled Files/Outline switch chips completed/tested 2026-12-23 (ADR 0015 amendment); parallel workstreams used separate
   git worktrees under /home/nikki/Documents/go/paper-wt (file-lifecycle, htmlcss-more,
   export-eof, packaging, table-keyboard, filetree-settings, image-management, export-menu,
   docs-manual, docs-project) and are merged.

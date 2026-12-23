@@ -244,3 +244,18 @@ a sidebar or make a heading label clickable.
 - Remaining limits: line-keyed selection can move after structural edits; outline visibility is
   session-only; accessibility rows stay flat; hiding while find is open focuses the editor; very
   narrow widths elide status text.
+
+## Amendment (2026-12-23): status bar placement and switch styling
+
+- The status row now places the **Outline** switch at the far left (the old filename slot) so the
+  sidebar control is discoverable immediately, moves `Files` next to the far-right filename, and
+  leaves the filename at the far right. This keeps the same `KeepFocus`/`Checked`/mutual-exclusion
+  behavior and does not change outline derivation or source handling.
+- Both `Files` and `Outline` switches use a distinct button-chip style (surface background, 1 DIP
+  border, radius, semibold 12 DIP text, pointer cursor, hover/pressed/checked states using the
+  theme palette) rather than muted plain status text, so they read as clickable controls. Checked
+  uses the accent fill and accent text.
+- Existing outline click/keyboard/scroll/generation tests continue to pass;
+  `TestStatusBarOutlineFirstFilenameLastAndButtonStyled` pins the left Outline / right filename
+  ordering and checks that the switch paint differs from the status row and changes in the
+  checked state.
