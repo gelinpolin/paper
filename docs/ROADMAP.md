@@ -294,6 +294,33 @@ Exit condition: the new native paths pass the per-platform manual matrix with re
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built
 and verified.
 
+## Image rendering polish (2026-12-24 batch, issues #18–#21)
+
+Status: Done — merged on `main` and headlessly verified (full test + race); real-window manual matrix remains.
+
+- [x] #18 HTML `<img>` sizing/alignment and images inside rendered HTML blocks: standalone raw HTML
+      `<img>` honors `width`/`height` attributes, inline `style` `width`/`height`/`max-width`,
+      aspect ratio, column clamping and `align`; README icon renders 128×128 right-aligned; `<img>`
+      inside rendered HTML blocks draws through the shared async loader with alt fallback and
+      height updates; HTML presentation `align` and CSS `max-width` mapped (ADR 0013/0023/0032
+      amendments).
+- [x] #19 table-cell images: inactive cells render Markdown (inline, reference-style, link-wrapped)
+      and standalone raw HTML `<img>` images through the async loader with cell-width fitting,
+      HTML attribute/style sizes, column alignment, alt/placeholder fallback, automatic row/table
+      height growth and column-resize reflow; active cells keep source editing (ADR 0013/0030
+      amendments).
+- [x] #20 inline images: non-block Markdown images (mixed text, headings, lists, quotes, emphasis,
+      link-wrapped badges) and single-line raw HTML `<img>` outside source-only containers render
+      as measured one-row native inline objects (row-height cap, alt chip fallback, tooltip,
+      accessible alt, linked click, span reveal; ADR 0013/0032 #20 amendments).
+- [x] #21 review fixes: table-cell image range clipping (no raw Markdown leak for entity/emphasis/
+      code/escaped-pipe alt), constrained/padded/flex HTML-block image content widths, loaded HTML
+      image accessible labels + RoleGroup wrapper, PDF export CSS `max-width` clamp (ADR 0030/0032/
+      0039 amendments).
+- Verified on `main` at `a411fa6`: gofmt clean, build/vet/tidy/diff-check clean, `go test -count=1 ./...`
+  all 16 packages ok, `go test -race -count=1 ./...` all 16 packages ok; headless README render
+  confirmed 128 px right-aligned icon and rendered screenshot table images.
+
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
 One remaining Typora difference needs a MyGo change, not an app-level workaround; the app-side

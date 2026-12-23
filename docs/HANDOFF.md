@@ -2,52 +2,52 @@
 
 ## Session
 
-- Date/time: 2026-12-24 02:40 (Asia/Shanghai)
-- Agent role: reviewer → architect/developer (root implementation session)
+- Date/time: 2026-12-24 03:19–04:35 (Asia/Shanghai)
+- Agent role: architect/developer (root session) with worker and verifier subagents in separate Git worktrees
 - Workspace / repository path: /home/nikki/Documents/go/paper
 - Branch: main
-- Related ADRs: 0042 + 2026-12-23/24 review amendment (issues #15–#17)
+- Related ADRs: 0013, 0019, 0023, 0030, 0032, 0039 amendments (issues #18–#21)
 
 ## Task
 
-Owner asked for a code review of the ADR 0042 single-window document tabs
-change (uncommitted work at session start), GitHub issues for any problems,
-and resolution by the architect/developer role. Owner authorized completing
-the workflow and committing code without further confirmation.
+Owner reported that image display is still stiff — the 1024×1024 README icon with `width="128" align="right"` rendered huge and centered — and that tables cannot display images. Owner asked to organize all related rendering problems and have the team implement them, with full permission to use the remote repository and commit while they slept.
 
 ## Outcome
 
-- Committed baseline ADR 0042 feature work as `f6e2b90`.
-- Pushed local commits `f6e2b90..f329c03` to `main/main` on 2026-12-24 and closed issues #15–#17 after recording fix evidence.
-- Filed issues:
-  - #15 switching document tabs permanently closes image/Mermaid/math loaders and skips view teardown cleanup.
-  - #16 canceling a later close prompt after Don't Save destroys earlier tabs' recovery copy and stops their watcher/keeper.
-  - #17 recovery upgrade gap for previous MyGo Documents recovery drafts and `recovery.legacy`.
-- Fixed all three locally on `main` (review-fix commit `4366817` directly after `f6e2b90`):
-  - #15: `App.SetViewReusable`/`suspendView`/`Close` separate view suspend from loader close; workbench marks tab apps reusable, `releaseTab` closes resources on tab removal/confirmed close/root cleanup, and loader post closures capture the window context safely across tab switches. Stale active table cell/table selection/view state is cleared on suspend; flushed cell edits stay in source. Tests: `TestReusableTabViewSwitchKeepsStateAndLoaders`, `TestWorkbenchTabSwitchKeepsImageLoader`; existing `TestMermaidEngineClosesWithWindow` still covers standalone close.
-  - #16: `confirmCloseTab` now returns a `closeDecision`; Don't Save defers `discardRecovery`/`releaseTab` until `closeAll` confirms all prompts, then every closing tab is discarded/released. Single-tab close via `removeTab` still discards/releases. Test seam `appWorkbench.promptClose`; tests `TestCloseAllCancelAfterDontSaveKeepsRecoveryAndKeeper`, `TestCloseAllConfirmedDiscardsAndSaves`.
-  - #17: `recovery_import.go` imports valid file-backed drafts once at startup (marker `recovery.imported`) from `PathUserData/Recovery/Markdown-Document-md` sessions and `recovery.legacy*` internal stores into `PathUserData/recovery`, preserving sources and skipping existing/mismatched/invalid copies. Tests in `recovery_import_test.go`.
-- ADR 0042 amended; `docs/PROJECT_STATE.md`, this handoff and `docs/WORK_LOCK.md` updated.
+- Filed and closed issues #18–#21 on 2026-12-24 with implementation/test evidence comments:
+  - #18 HTML `<img>` attributes and rendered HTML-block images (README icon): standalone raw HTML `<img>` honors `width`/`height` attributes (px/percent), inline `style` `width`/`height`/`max-width`, aspect ratio, column clamp and `align="left|center|right"`; README icon renders 128×128 right-aligned. `<img>` inside rendered HTML blocks draws through the shared async image loader with alt fallback, title tooltip and block-height updates; HTML presentation `align` and CSS `max-width` mapped in `internal/htmlcss`.
+  - #19 Images in inactive table cells: Markdown images (inline, reference-style via document definitions, link-wrapped) and standalone raw HTML `<img>` tags render as native cell images via the shared async loader, fit cell content width preserving aspect ratio, honor HTML width/height attributes and inline style width/height, follow column alignment, show alt/placeholder fallbacks, and grow/shrink row and table heights on load/column resize. Active cells keep raw-source editing; TSV/selection/gestures/source fidelity unchanged.
+  - #20 Inline images: non-block Markdown images (mixed text, headings, list items, quotes, emphasis, link-wrapped badges) and single-line raw HTML `<img>` outside source-only containers render as measured one-row inline native objects using the shared loader, capped to MyGo row height (body 24 DIP; headings per level), with natural size kept when smaller, alt-chip placeholders for loading/missing/remote/unsupported, tooltip + accessible alt, clickable linked images and exact span reveal. Table active-cell source and export behavior preserved.
+  - #21 Review defect fixes from the independent verifier of #18/#19: `mergeCellImages` range clipping stops raw Markdown leakage for entity/emphasis/code/escaped-pipe alt text; effective container content widths propagate through fixed/padded/flex HTML block containers so percent-sized images fit and block height estimates match painted sizes; loaded HTML-block images carry an accessible Label (alt or `Image`) and the block wrapper exposes children as a group; PDF export clamps HTML image width by CSS `max-width` with aspect ratio.
+- Commits pushed to `main/main` on 2026-12-24:
+  - `e65a34f` feat: render HTML img sizing, alignment and images inside HTML blocks (#18)
+  - `1e0a437` feat: render Markdown and raw HTML images in inactive table cells (#19) (from branch commit `94c3e2a`)
+  - `098bd3a` feat: render inline Markdown and raw HTML images (#20) (from branch commit `0d91786`)
+  - `a411fa6` fix: resolve image rendering review defects (#21) (from branch commit `0698a74`)
+  - Plus this documentation commit (PROJECT_STATE, ROADMAP, HANDOFF, WORK_LOCK; README/JSDoc were updated in `a411fa6` and ADR/USER_MANUAL in the implementation commits).
+- Updated docs: `docs/USER_MANUAL.md` image/table/HTML/known-limits sections, `README.md` core features and limits, ADR 0013/0019/0023/0030/0032/0039 amendments, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md` (new image rendering polish batch), `docs/WORK_LOCK.md`, this handoff.
 
-## Verification executed (2026-12-24)
+## Verification executed (2026-12-24, from `/home/nikki/Documents/go/paper`, on `a411fa6`)
 
-From `/home/nikki/Documents/go/paper`:
 - `gofmt -l .` — no output.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
 - `go mod tidy -diff` — no diff.
-- `git diff --check` — exit 0.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.737s, export 1.668s, shell 2.824s).
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 7.012s, export 13.763s, shell 16.384s).
+- `git diff --check` — clean.
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.756s, export 1.747s, shell 3.204s).
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 7.099s, export 14.398s, shell 21.939s).
+- Headless `ui.Tester` render of the real `README.md`: `assets/icon.png` block measured 128×128 (block height 144 with pad) right-aligned; the screenshot table's image cells rendered native cell bitmaps instead of raw Markdown. Probe test removed.
+- Headless inline-image probe: mixed paragraph, heading, list item, quote, link-wrapped badge and inline raw HTML `<img>` rendered small row-height inline images; code span `![` stayed literal source; buffer stayed byte-identical. Probe test removed.
+- Worker branch gates (before cherry-pick): each branch ran gofmt/build/vet/full tests/race for changed packages and reported green; #21 additionally ran full `go test -count=1 ./...` and race for shell/export.
 
 ## Not verified / remaining
 
-- Real-window manual matrix (Linux first, then macOS/Windows) remains pending, including tab switch/close prompts, recovery restore after real crash, and prior-build recovery import on real user data.
-- Local commits are pushed to `main/main` (`f329c03`); GitHub issues #15–#17 are closed with fix evidence comments.
-- `docs/USER_MANUAL.md` and `docs/TESTING.md` manual rows still describe the prior one-window-per-document/tab placement model and need a docs pass.
-- Untitled crash recovery and directory-rename following remain unsupported per ADR 0042.
+- Real-window manual matrix on Linux, macOS and Windows remains pending for the existing production-hardening features and for the new image behavior (native menus/dialogs/roles, close/quit prompts, recovery, drag-drop/clipboard, HTML/PDF export dialogs, visual inspection of README icon/table images/inline images/HTML-block images/PDF widths).
+- Known image limits after this batch: inline images cannot exceed the MyGo editor row height (body 24 DIP; headings by level) and do not expand a row; very wide short images may exceed a row/column; HTML-block images do not float/wrap around text or open links; table-cell images render only in inactive cells (active cells edit source); math in table cells stays source; remote images are placeholders (no network fetch); only PNG/JPEG/GIF and base64 `data:` are supported; table flex-row proportional shrink is a simplified approximation for mixed auto/percent children.
+- Merged local branches/worktrees `feat/html-image-rendering`, `feat/table-cell-images`, `feat/inline-images`, `fix/image-render-review` under `/home/nikki/Documents/go/paper-wt/issue-{18,19,20,21}` remain for inspection; they are not needed for main.
+- The second independent verifier review of #20/#21 launched after integration was still running at handoff time; if it reports defects, fix in a follow-up commit/issue.
 
 ## Next Action
 
-1. Run the real-window manual matrix on Linux first, then macOS/Windows.
-2. Update `docs/USER_MANUAL.md` and `docs/TESTING.md` for ADR 0042.
+1. Run the real-window manual matrix (Linux first, then macOS/Windows) including the new image cases: README icon 128 px right-aligned, HTML-block `<img>` sizing/alignment inside fixed/padded/flex containers and alt accessibility, table-cell images with auto row-growth/column resize/missing/remote fallbacks, inline mixed-text/heading/list/quote/link images and reveal, PDF `max-width` output. Record dates/evidence and update `docs/TESTING.md`.
+2. Optional cleanup: remove merged worktrees/branches once no longer needed; tag `v*` when a release is wanted.
