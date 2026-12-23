@@ -122,10 +122,18 @@ func TestFileTreeShowsWorkspaceFiltersAndTabsWithoutButtons(t *testing.T) {
 		}
 	}
 
-	// The Files operations moved to the application menu; the sidebar no
-	// longer carries action buttons, and the status bar has one Sidebar
-	// switch instead of separate Files/Outline chips.
-	for _, label := range []string{"Open Folder", "New File", "New Folder", "Rename", "Delete", "Refresh"} {
+	// The Files panel carries the header icon actions, a footer Add Folder
+	// action, and no old wide sidebar action buttons; the status bar has one
+	// Sidebar switch instead of separate Files/Outline chips.
+	for _, label := range []string{"New File", "New Folder", "Add Folder"} {
+		if _, ok := tr.AccessByRole(ui.RoleButton, label); !ok {
+			t.Fatalf("Files panel missing %q button: %q", label, tr.Texts())
+		}
+	}
+	if !tr.HasText("Workspace actions") {
+		t.Fatalf("Files header missing its ellipsis actions button: %q", tr.Texts())
+	}
+	for _, label := range []string{"Open Folder", "Rename", "Delete", "Refresh"} {
 		if _, ok := tr.AccessByRole(ui.RoleButton, label); ok {
 			t.Fatalf("sidebar still has %q button", label)
 		}
@@ -134,6 +142,19 @@ func TestFileTreeShowsWorkspaceFiltersAndTabsWithoutButtons(t *testing.T) {
 		if _, ok := tr.AccessByRole(ui.RoleButton, label); ok {
 			t.Fatalf("status bar still has a separate %q switch", label)
 		}
+	}
+	// The sidebar tabs sit at the bottom and share its width equally.
+	if tabList.Bounds.Y <= tree.Bounds.Y {
+		t.Fatalf("sidebar tab list y=%.1f is not below the tree y=%.1f", tabList.Bounds.Y, tree.Bounds.Y)
+	}
+	if diff := outlineTab.Bounds.W - filesTab.Bounds.W; diff > 1.5 || diff < -1.5 {
+		t.Fatalf("sidebar tabs widths outline=%.1f files=%.1f, want equal", outlineTab.Bounds.W, filesTab.Bounds.W)
+	}
+	if tabList.Bounds.W < 180 {
+		t.Fatalf("sidebar tab list width=%.1f, want spanning the sidebar", tabList.Bounds.W)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "my-notes"); !ok {
+		t.Fatalf("workspace root row missing: %q", tr.Texts())
 	}
 	sidebar, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 	if !ok || !sidebar.Checked {
@@ -263,13 +284,14 @@ func TestFileTreeExpandsNestedFoldersAndOpensFiles(t *testing.T) {
 	if !tr.HasExactText("deep.md") {
 		t.Fatalf("expanding nested subfolder did not show deep.md: %q", tr.Texts())
 	}
+	// Levels include the synthetic workspace root row at level 1.
 	guide, ok := tr.AccessByRole(ui.RoleTreeItem, "guide.md")
-	if !ok || guide.Level != 2 {
-		t.Fatalf("guide.md access = %+v found=%v, want level 2", guide, ok)
+	if !ok || guide.Level != 3 {
+		t.Fatalf("guide.md access = %+v found=%v, want level 3", guide, ok)
 	}
 	deep, ok := tr.AccessByRole(ui.RoleTreeItem, "deep.md")
-	if !ok || deep.Level != 3 {
-		t.Fatalf("deep.md access = %+v found=%v, want level 3", deep, ok)
+	if !ok || deep.Level != 4 {
+		t.Fatalf("deep.md access = %+v found=%v, want level 4", deep, ok)
 	}
 
 	if err := tr.Click("guide.md"); err != nil {
@@ -320,8 +342,11 @@ func TestFileTreeHighlightsBoundDocumentFromHostState(t *testing.T) {
 	if !info.Selected {
 		t.Fatal("bound document row is not highlighted")
 	}
-	if info.Level != 3 {
-		t.Fatalf("bound document row level = %d, want 3", info.Level)
+	if info.Level != 4 {
+		t.Fatalf("bound document row level = %d, want 4", info.Level)
+	}
+	if !tr.HasText("Current") {
+		t.Fatalf("bound document row lacks the Current badge: %q", tr.Texts())
 	}
 	if other, ok := tr.AccessByRole(ui.RoleTreeItem, "other.md"); !ok || other.Selected {
 		t.Fatalf("other.md selected=%v found=%v, want unselected", other.Selected, ok)
@@ -344,6 +369,8 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	writeWorkspaceFile(t, filepath.Join(base, "active.md"), "active")
 	host := &fakeWorkspaceHost{}
 	app, tr := fileTreeApp(t, base, host, "")
+	edits := 0
+	app.SetOnWorkspaceEdit(func() { edits++ })
 
 	// Menu-style actions reveal the Files tab even from Outline.
 	clickSidebarTab(t, tr, "Outline")
@@ -384,6 +411,25 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	}
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "new.md"); !ok {
 		t.Fatalf("tree did not refresh with new.md: %q", tr.Texts())
+	}
+	if edits != 1 {
+		t.Fatalf("workspace edit callback calls after New File = %d, want 1", edits)
+	}
+	// Deleting the just-created file refreshes the tree and notifies peers.
+	host.confirm = true
+	if err := tr.Click("new.md"); err != nil {
+		t.Fatal(err)
+	}
+	app.DeleteSelected()
+	tr.Frame()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("DeleteSelected kept newly created file: %v", err)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "new.md"); ok {
+		t.Fatalf("tree kept deleted new.md: %q", tr.Texts())
+	}
+	if edits != 2 {
+		t.Fatalf("workspace edit callback calls after delete = %d, want 2", edits)
 	}
 
 	// New Folder creates a folder, and Escape cancels another prompt.

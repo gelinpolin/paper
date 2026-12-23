@@ -18,7 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
@@ -26,9 +26,8 @@ import (
 // -ldflags "-X main.version=...".
 var version = "dev"
 
-// documents is the MyGo document controller, captured so file drops can open
-// Markdown documents through the shared instance.
-var documents *mygo.Documents[editor.Snapshot]
+// workbench is the single window and its document tabs.
+var workbench *appWorkbench
 
 const usageText = `Paper — native Markdown editor
 
@@ -149,45 +148,75 @@ func main() {
 	if err != nil {
 		log.Printf("paper: settings: %v (using defaults)", err)
 	}
-	if n, err := migrateLegacyRecovery(userDataDir); err != nil {
-		log.Printf("paper: legacy recovery migration failed: %v", err)
-	} else if n > 0 {
-		log.Printf("paper: migrated %d legacy recovery copies", n)
+	var recStore *recovery.Store
+	if userDataDir != "" {
+		if s, err := recovery.New(filepath.Join(userDataDir, "recovery")); err != nil {
+			log.Printf("paper: recovery: %v", err)
+		} else {
+			recStore = s
+		}
 	}
 
-	// Register before NewDocuments: MyGo runs OnBeforeQuit listeners in
-	// order, and its document controller's listener saves; pending table-cell
-	// text must be flushed into the snapshot first.
-	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { flushAllWindowApps() })
-	documents = mygo.NewDocuments(documentOptions(prefs))
-	// The application menu expands RoleFileMenu from MyGo's document
-	// controller, so install it after NewDocuments and before Run.
+	// One window holds every open document as a tab. Pending table-cell text
+	// is flushed into each tab's snapshot before the quit/close prompts decide
+	// what to save.
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { workbench.flushAll() })
+	workbench = newWorkbench(prefs, recStore)
+	// The custom File menu is built by Paper itself; document tabs are
+	// workbench state rather than MyGo's one-window-per-document controller.
 	installAppMenu(makeMenuActions())
+	mygo.App.OnOpenFile(func(path string) {
+		mygo.App.WhenReady(func() {
+			win := workbench.win
+			if win == nil {
+				return
+			}
+			win.Update(func() {
+				if err := workbench.OpenFile(path); err != nil {
+					log.Printf("paper: open %s: %v", path, err)
+				}
+			})
+		})
+	})
+	mygo.App.WhenReady(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Width:    900,
+			Height:   700,
+			StateKey: "main",
+			Content:  ui.View(workbench.Mount),
+		})
+		workbench.win = win
+		win.OnClose(func(e *mygo.CloseEvent) {
+			workbench.flushAll()
+			if !workbench.closeAll() {
+				e.PreventDefault()
+			}
+		})
+		win.OnClosed(func() { unregisterWindowApp(win) })
+		win.OnFocus(func() {
+			win.Update(func() { workbench.refreshFileStates() })
+		})
+		win.OnFileDrop(func(e *mygo.FileDropEvent) {
+			handleFileDrop(win, workbench, e.Paths)
+		})
+		workbench.restoreRecovery()
+		for _, f := range opts.files {
+			if err := workbench.OpenFile(f); err != nil {
+				log.Printf("paper: open %s: %v", f, err)
+			}
+		}
+		if len(workbench.tabs) == 0 {
+			workbench.NewDocument()
+		}
+		for _, tab := range workbench.tabs {
+			if tab.path != "" {
+				_ = mygo.App.AddRecentDocument(tab.path)
+			}
+		}
+		workbench.refreshMenu()
+	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
-	}
-}
-
-// documentOptions configures the desktop document controller. Autosave is off:
-// an edited document is written to disk only by an explicit File > Save or
-// after the close/quit save prompt (Save / Don't Save / Cancel). MyGo still
-// keeps recovery copies of unsaved edits for crash recovery. AskOnQuit makes
-// quitting prompt for every edited document instead of writing it silently.
-func documentOptions(prefs *preferencesStore) mygo.DocumentsOptions[editor.Snapshot] {
-	return mygo.DocumentsOptions[editor.Snapshot]{
-		Types: []mygo.DocumentType{
-			{Name: "Markdown Document", Extensions: []string{"md", "markdown"}},
-		},
-		New:   func() editor.Snapshot { return editor.NewBuffer("").Snapshot() },
-		Read:  readSnapshot,
-		Write: writeSnapshot,
-		// Undoing back to what the file holds makes the document unedited.
-		Equal:     snapshotsEqual,
-		Autosave:  mygo.AutosaveOff,
-		AskOnQuit: true,
-		Window: func(doc *mygo.Document[editor.Snapshot]) *mygo.Window {
-			return newDocumentWindow(doc, documents, prefs)
-		},
 	}
 }
 
@@ -258,25 +287,6 @@ func snapshotContentEqual(a, b editor.Snapshot) bool {
 	return same && off == a.Len()
 }
 
-// documentHost adapts MyGo's Document to the shell's FileHost interface.
-type documentHost struct {
-	doc *mygo.Document[editor.Snapshot]
-}
-
-func (h *documentHost) SetSnapshot(snap editor.Snapshot) { h.doc.Set(snap) }
-
-func (h *documentHost) Save() error {
-	if err := h.doc.Save(); err != nil {
-		if errors.Is(err, mygo.ErrCanceled) {
-			return shell.ErrSaveCanceled
-		}
-		return err
-	}
-	return nil
-}
-
-func (h *documentHost) State() shell.FileState { return fileStateOf(h.doc.State()) }
-
 func fileStateOf(s mygo.DocumentState) shell.FileState {
 	return shell.FileState{
 		Name:     s.Name,
@@ -286,50 +296,4 @@ func fileStateOf(s mygo.DocumentState) shell.FileState {
 		Conflict: s.Conflict,
 		Deleted:  s.Deleted,
 	}
-}
-
-// newDocumentWindow builds the shell app for a MyGo document. MyGo sets the
-// window title, represented file and edited state; the shell binds its
-// status bar and source buffer to the document's content and state.
-func newDocumentWindow(doc *mygo.Document[editor.Snapshot], docs *mygo.Documents[editor.Snapshot], prefs *preferencesStore) *mygo.Window {
-	state := doc.State()
-	d := document.NewFromSnapshot(state.Path, doc.Content())
-	app := shell.New(d)
-	if prefs != nil {
-		app.SetPreferences(shellPreferencesFromSettings(prefs.Snapshot()))
-	}
-	app.Bind(&documentHost{doc: doc})
-	var win *mygo.Window
-	win = mygo.NewWindow(mygo.WindowOptions{
-		Width:    900,
-		Height:   700,
-		StateKey: "main",
-		Content:  ui.View(app.Mount),
-	})
-	// Registered before MyGo's document close listener: commit any pending
-	// table-cell text so the close prompt/save sees the user's latest edit.
-	win.OnClose(func(_ *mygo.CloseEvent) { app.FlushPending() })
-	app.SetWorkspaceHost(&desktopWorkspaceHost{win: win, docs: docs})
-	registerWindowApp(win, app)
-	win.OnClosed(func() { unregisterWindowApp(win) })
-	if prefs != nil {
-		app.OnPreferencesChanged(func(p shell.Preferences) {
-			if err := prefs.ApplyShellPreferences(p); err != nil {
-				log.Printf("paper: settings: %v", err)
-			}
-			broadcastPreferences(win, app, shellPreferencesFromSettings(prefs.Snapshot()))
-		})
-	}
-	doc.OnStateChange(func(s mygo.DocumentState) {
-		win.Update(func() { app.UpdateFileState(fileStateOf(s)) })
-	})
-	doc.OnReload(func() {
-		snap := doc.Content()
-		win.Update(func() { app.Reload(snap) })
-	})
-	app.BindMedia(&dialogMediaHost{win: win})
-	win.OnFileDrop(func(e *mygo.FileDropEvent) {
-		handleFileDrop(win, app, documents, e.Paths)
-	})
-	return win
 }

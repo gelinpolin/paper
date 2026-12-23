@@ -15,6 +15,7 @@ const (
 const (
 	sidebarTabOutlineIndex = iota
 	sidebarTabFilesIndex
+	sidebarTabCount
 )
 
 // Preferences are the view preferences shared across document windows and

@@ -17,18 +17,39 @@ import (
 const maxTreeDepth = 32
 
 var (
-	// filePanel fills the area below the sidebar's tab strip: the workspace
-	// title, the welcome/error notes and the file tree. The sidebar pane
-	// supplies the width, surface, border and enter/exit motion.
-	filePanel = s.Of(s.Direction(s.Vertical), s.Gap(2), s.Padding(6),
+	// filePanel fills the area above the bottom sidebar tabs: the Files
+	// header, the tree (rooted at the workspace folder) and the Add Folder
+	// footer. The sidebar pane supplies the width, surface and motion.
+	filePanel = s.Of(s.Direction(s.Vertical), s.Gap(0),
 		s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
-	treeHeader = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(2, 4))
-	treeTitle  = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-	treeEmpty  = s.Of(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(8), s.Padding(16, 8))
-	treeHint   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true), s.TextAlign(s.Center))
-	treeRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(4, 6), s.Radius(4))
-	treeName   = s.Of(s.FontSize(13), s.SingleLine(true))
+	treeHeader = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true), s.Padding(6, 10, 4, 10))
+	treeTitle  = s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(s.Palette.Text))
+	iconButton = s.Of(s.Padding(4), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)))
+	iconGlyph    = s.Of(s.Width(16), s.Height(16))
+	treeRule     = s.Of(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border), s.NoShrink(true))
+	treeEmpty    = s.Of(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(8), s.Padding(16, 8))
+	treeHint     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true), s.TextAlign(s.Center))
+	treeList     = s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(4, 6))
+	treeRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5), s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.Padding(4, 2), s.Radius(5))
+	treeIcon     = s.Of(s.Width(15), s.Height(15), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+	treeName     = s.Of(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+	currentBadge = s.Of(s.Padding(1, 5), s.Radius(9), s.FontSize(10), s.FontWeight(s.Semibold),
+		s.SingleLine(true), s.NoShrink(true),
+		s.Background(s.LightDark(s.RGBA(34, 160, 90, 0.16), s.RGBA(90, 204, 133, 0.20))),
+		s.TextColor(s.LightDark(s.RGBA(23, 122, 66, 1), s.RGBA(122, 217, 158, 1))))
+	rowMore = s.Of(s.Padding(2), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	addFolderRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true),
+		s.Width(s.Fill), s.Padding(6, 12), s.Cursor(s.CursorPointer),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)))
+	addFolderText = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 
 	promptPanel = s.Of(s.Width(360), s.Direction(s.Vertical), s.Gap(10), s.Padding(16),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8))
@@ -51,6 +72,28 @@ type WorkspaceHost interface {
 // SetWorkspaceHost installs the file tree's host integration.
 func (a *App) SetWorkspaceHost(h WorkspaceHost) { a.workspaceHost = h }
 
+// SetOnWorkspaceEdit sets what runs after a successful workspace tree edit
+// (new file/folder, rename, delete or refresh), so other tabs sharing the
+// workspace can reload their own trees.
+func (a *App) SetOnWorkspaceEdit(fn func()) { a.onWorkspaceEdit = fn }
+
+func (a *App) workspaceEdited() {
+	if a.onWorkspaceEdit != nil {
+		a.onWorkspaceEdit()
+	}
+}
+
+// ReloadWorkspaceTree re-reads the configured workspace folder into this
+// app's tree without changing status text, sidebar selection or preferences.
+// It is used to keep sibling tabs in sync after another tab edits the tree.
+func (a *App) ReloadWorkspaceTree() {
+	if normalizePath(a.workspaceRoot.Peek()) == "" {
+		return
+	}
+	a.loadWorkspace()
+	a.syncCurrentFile(a.currentFile())
+}
+
 // FileTreeVisible reports whether the Files tab is the shown sidebar panel.
 func (a *App) FileTreeVisible() bool {
 	return a.SidebarVisible() && a.sidebarTab.Peek() == sidebarTabFilesIndex
@@ -66,15 +109,19 @@ func (a *App) ToggleFileTree() {
 	a.showSidebarTab(sidebarTabFilesIndex)
 }
 
-// fileTreeView builds the Files tab panel: the folder's base name, the
-// welcome/error notes and the collapsible tree of folders and Markdown files.
-// All file operations live in the Workspace menu; the panel is navigation
-// only and never edits the document source.
+// fileTreeView builds the Files tab panel: a Files header with new-file,
+// new-folder and workspace actions, the collapsible tree rooted at the
+// workspace folder with a current-file badge, and an Add Folder footer that
+// opens or switches the workspace. The panel never edits the document source.
 func (a *App) fileTreeView() {
 	ui.Column().Style(filePanel).Children(func() {
 		ui.Row().Style(treeHeader).Children(func() {
-			ui.Text(func() string { return a.workspaceTitle() }).Style(treeTitle)
+			ui.Text("Files").Style(treeTitle)
+			a.iconButton("New File", filePlusIcon, a.NewFile)
+			a.iconButton("New Folder", folderPlusIcon, a.NewFolder)
+			a.workspaceMoreButton("Workspace actions")
 		})
+		ui.Box().Style(treeRule)
 		ui.Show(func() bool { return a.workspaceRoot.Get() == "" && a.workspaceError.Get() == "" }, func() {
 			ui.Column().Style(treeEmpty).Children(func() {
 				ui.Text("Open a folder to browse files").Style(treeHint)
@@ -91,7 +138,16 @@ func (a *App) fileTreeView() {
 			ui.Tree(
 				func() []work.Entry {
 					a.treeVersion.Get()
-					return a.treeRoots
+					root := normalizePath(a.workspaceRoot.Get())
+					if root == "" || a.workspaceError.Get() != "" {
+						return nil
+					}
+					return []work.Entry{{
+						Path:     root,
+						Name:     a.workspaceTitle(),
+						IsDir:    true,
+						Children: a.treeRoots,
+					}}
 				},
 				func(e work.Entry) string { return e.Path },
 				func(e work.Entry) []work.Entry {
@@ -110,10 +166,44 @@ func (a *App) fileTreeView() {
 						a.openEntry(e)
 					}
 				}).
-				Style(s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))).
+				Indent(12).
+				Style(treeList).
 				Label("Files")
 		})
+		ui.Box().Style(treeRule)
+		ui.Box().Style(addFolderRow).Role(ui.RoleButton).Label("Add Folder").
+			OnClick(a.OpenFolder).Children(func() {
+			ui.Icon(folderPlusIcon).Style(iconGlyph)
+			ui.Text("Add Folder").Style(addFolderText)
+		})
 	})
+}
+
+// iconButton is a compact icon-only action for the Files header.
+func (a *App) iconButton(label string, icon *ui.SVG, fn func()) ui.Element {
+	return ui.Box().Style(iconButton).Role(ui.RoleButton).Label(label).OnClick(fn).
+		Children(func() {
+			ui.Icon(icon).Style(iconGlyph)
+		})
+}
+
+// workspaceMoreButton opens the workspace/file actions menu from an ellipsis
+// icon, used in the Files header and on the workspace root row.
+func (a *App) workspaceMoreButton(label string) ui.Element {
+	return ui.Box().Style(iconButton).Role(ui.RoleButton).Label(label).
+		PopoverMenuButton(func(m *ui.Menu) {
+			m.Item("New File…").OnClick(a.NewFile)
+			m.Item("New Folder…").OnClick(a.NewFolder)
+			m.Separator()
+			m.Item("Rename…").OnClick(a.RenameSelected)
+			m.Item("Delete…").OnClick(a.DeleteSelected)
+			m.Separator()
+			m.Item("Refresh").OnClick(a.RefreshWorkspace)
+			m.Item("Open Folder…").OnClick(a.OpenFolder)
+		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
+		Children(func() {
+			ui.Icon(ellipsisIcon).Style(iconGlyph)
+		})
 }
 
 // workspaceTitle is the header's name: the workspace folder's base name, or
@@ -129,14 +219,21 @@ func (a *App) workspaceTitle() string {
 	return root
 }
 
-// fileTreeRow renders one entry. A single pointer click toggles a folder or
-// opens a Markdown file; the tree's arrow and keyboard keys still expand and
-// collapse. The bound document's row is tinted so it stays identifiable when
-// another row is selected for Rename or Delete.
+// fileTreeRow renders one entry: an icon, its name and, for the active
+// document, a rounded highlight and a Current badge. The workspace root also
+// carries an ellipsis workspace-actions button. A single pointer click
+// toggles a folder or opens a Markdown file; the tree's arrow and keyboard
+// keys still expand and collapse.
 func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 	entry := e
+	isRoot := entry.IsDir && normalizePath(entry.Path) == normalizePath(a.workspaceRoot.Peek())
 	r.Element().OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind != ui.PointerRelease || ev.Button != 0 || ev.Clicks != 1 {
+			return
+		}
+		// Clicks on the root row's ellipsis button open its menu; they must
+		// not also toggle the workspace folder.
+		if isRoot && ev.X >= r.Element().Size().Peek().Width-28 {
 			return
 		}
 		a.activateTreeEntry(entry)
@@ -147,12 +244,35 @@ func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 		}
 		return s.Of()
 	}))).Children(func() {
+		icon := fileTextIcon
+		if entry.IsDir {
+			icon = folderIcon
+		}
+		ui.Icon(icon).Style(treeIcon)
 		ui.Text(entry.Name).Style(s.Of(treeName, s.Dynamic(func() s.Attr {
 			if a.isCurrentFile(entry.Path) {
 				return s.Of(s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
 			}
 			return s.Of(s.TextColor(s.Palette.Text))
 		})))
+		ui.Show(func() bool { return !entry.IsDir && a.isCurrentFile(entry.Path) }, func() {
+			ui.Box().Style(currentBadge).Children(func() {
+				ui.Text("Current")
+			})
+		})
+		if isRoot {
+			ui.Box().Style(rowMore).Role(ui.RoleButton).Label("Workspace folder actions").
+				PopoverMenuButton(func(m *ui.Menu) {
+					m.Item("New File…").OnClick(a.NewFile)
+					m.Item("New Folder…").OnClick(a.NewFolder)
+					m.Separator()
+					m.Item("Refresh").OnClick(a.RefreshWorkspace)
+					m.Item("Open Folder…").OnClick(a.OpenFolder)
+				}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
+				Children(func() {
+					ui.Icon(ellipsisIcon).Style(s.Of(s.Width(14), s.Height(14)))
+				})
+		}
 	})
 }
 
@@ -225,6 +345,15 @@ func (a *App) currentFile() string {
 func (a *App) isCurrentFile(path string) bool {
 	cur := a.currentFile()
 	return cur != "" && normalizePath(path) == cur
+}
+
+// fileOutsideWorkspace reports whether the active document is saved inside a
+// configured workspace folder. Untitled documents and no-workspace states do
+// not count as outside; the status bar shows a persistent notice otherwise.
+func (a *App) fileOutsideWorkspace() bool {
+	root := normalizePath(a.workspaceRoot.Get())
+	cur := a.currentFile()
+	return root != "" && cur != "" && !withinRoot(root, cur)
 }
 
 // syncCurrentFile selects the bound file in the tree and expands its parent
@@ -332,6 +461,11 @@ func (a *App) loadWorkspace() {
 	if errMsg != "" {
 		a.treeExpanded.Clear()
 	}
+	if root != "" && errMsg == "" {
+		// The synthetic root row is open by default so the workspace
+		// contents are visible as soon as a folder is chosen or loaded.
+		a.treeExpanded.Add(root)
+	}
 	a.treeRoots = roots
 	a.workspaceError.Set(errMsg)
 	a.treeVersion.Set(a.treeVersion.Peek() + 1)
@@ -356,6 +490,7 @@ func (a *App) RefreshWorkspace() {
 	if root := a.workspaceRoot.Peek(); root != "" {
 		a.SetStatus("Refreshed " + filepath.Base(root))
 	}
+	a.workspaceEdited()
 }
 
 func (a *App) openFolderDialog() {
@@ -591,6 +726,7 @@ func (a *App) confirmPrompt() {
 		a.loadWorkspace()
 		a.treeChosen.Set(normalizePath(path))
 		a.SetStatus("Created " + filepath.Base(path))
+		a.workspaceEdited()
 		if a.workspaceHost != nil {
 			a.workspaceHost.OpenFile(normalizePath(path))
 		}
@@ -609,6 +745,7 @@ func (a *App) confirmPrompt() {
 		a.loadWorkspace()
 		a.treeChosen.Set(normalizePath(path))
 		a.SetStatus("Created folder " + name)
+		a.workspaceEdited()
 	case promptRename:
 		if err := a.renameEntry(a.promptTarget, name); err != nil {
 			a.promptFail("Rename", err)
@@ -640,6 +777,7 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
 	a.SetStatus("Renamed to " + filepath.Base(newPath))
+	a.workspaceEdited()
 	return nil
 }
 
@@ -663,5 +801,6 @@ func (a *App) deleteEntry(path, name string) error {
 	a.treeExpanded.Delete(p)
 	a.loadWorkspace()
 	a.SetStatus("Deleted " + name)
+	a.workspaceEdited()
 	return nil
 }

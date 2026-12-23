@@ -193,14 +193,8 @@ func TestPDFMenuItemsAndDispatch(t *testing.T) {
 		calls++
 		got = win
 	}})
-	var file *mygo.MenuItem
-	for _, it := range items {
-		if it.Role == mygo.RoleFileMenu {
-			file = it
-			break
-		}
-	}
-	if file == nil {
+	file, ok := fileMenuOf(t, items)
+	if !ok {
 		t.Fatal("File menu missing")
 	}
 	pdfItem := viewItem(t, file.Submenu, exportPDFMenuItemID)
@@ -233,11 +227,9 @@ func TestPDFMenuItemsAndDispatch(t *testing.T) {
 	}
 	// Nil action still has a safe click handler.
 	empty := appMenuTemplate(menuActions{})
-	var emptyFile *mygo.MenuItem
-	for _, it := range empty {
-		if it.Role == mygo.RoleFileMenu {
-			emptyFile = it
-		}
+	emptyFile, ok := fileMenuOf(t, empty)
+	if !ok {
+		t.Fatal("File menu missing from empty template")
 	}
 	var emptyPDF *mygo.MenuItem
 	for _, it := range emptyFile.Submenu {

@@ -30,13 +30,13 @@ import (
 )
 
 var (
-	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Vertical))
+	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Direction(s.Vertical))
 	// workspace is the outline and the editor side by side; the status row
 	// sits under the editor alone, so it always spans the editing column.
-	workspace = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Horizontal))
-	editorCol = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Direction(s.Vertical))
+	workspace = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Horizontal))
+	editorCol = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Direction(s.Vertical))
 	fill      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	statusRow = s.Of(s.Direction(s.Horizontal), s.Gap(16), s.Padding(4, 12),
+	statusRow = s.Of(s.Direction(s.Horizontal), s.Gap(16), s.Padding(4, 12), s.NoShrink(true),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	// small keeps every status text on one line: it elides rather than
 	// wrapping, and gives way to the fixed parts as the window narrows.
@@ -46,32 +46,36 @@ var (
 	// sidebarPane is the single 220 DIP surface beside the editor, its right
 	// edge separating the two. It holds the Outline/Files tab row and the
 	// chosen panel; the panel's own look supplies padding and scrolling.
-	sidebarPane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
+	sidebarPane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.MinHeight(0), s.NoShrink(true),
 		s.Direction(s.Vertical), s.Background(s.Palette.Surface),
 		ui.Animate(controlTransition),
 		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
-	// sidebarTabs is the MyGo Tabs row at the top of the sidebar: a bottom
-	// hairline separates the tab strip from the chosen panel.
-	sidebarTabs = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2),
-		s.Width(s.Fill), s.Padding(4, 6, 0, 6), s.NoShrink(true),
-		s.BorderWidth(0, 1, 1, 0), s.BorderColor(s.Palette.Border))
+	// sidebarTabs is the MyGo Tabs row along the bottom of the sidebar. Its
+	// tabs share the sidebar width equally; a top hairline separates the tab
+	// strip from the chosen panel.
+	sidebarTabs = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0),
+		s.Width(s.Fill), s.Padding(2, 6, 2, 6), s.NoShrink(true),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	// outlinePanel fills the area below the tab strip; ui.Sidebar supplies
 	// the surface, padding and scrolling look.
 	outlinePanel = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	noHeadings = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
-	// sidebarToggle is the status bar's single Sidebar switch. It is a real
-	// looking button (surface fill, border, pointer cursor, hover and pressed
-	// states) so it reads as clickable beside the plain status texts; checked
-	// uses the accent colour while the sidebar is showing.
-	sidebarToggle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.Padding(2, 8), s.Radius(5),
+	// sidebarToggle is the status bar's single Sidebar switch: a plain icon
+	// with no fill or border. Checked uses the accent colour while the
+	// sidebar is showing.
+	sidebarToggle = s.Of(s.Padding(2), s.Radius(4),
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Accent)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
-		s.Checked(s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.TextColor(s.Palette.Text)),
+		s.Pressed(s.TextColor(s.Palette.Accent)),
+		s.Checked(s.TextColor(s.Palette.Accent)),
 		ui.Animate(quickTransition))
+	// outsideNotice is the persistent status-bar badge shown while the
+	// active document lives outside the configured workspace.
+	outsideNotice = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(1, 6), s.Radius(9),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.TextColor(s.Palette.Danger), s.FontSize(11), s.FontWeight(s.Semibold), s.SingleLine(true), s.NoShrink(true))
 )
 
 const (
@@ -166,6 +170,11 @@ type App struct {
 	sidebarVisible     *ui.Signal[bool]
 	sidebarTab         *ui.Signal[int]
 	sidebarTabNotified int
+
+	// onWorkspaceEdit runs when this app creates, renames, deletes or
+	// refreshes a workspace entry, so sibling document tabs can reload their
+	// own tree snapshots.
+	onWorkspaceEdit func()
 
 	// File-tree sidebar state: the workspace folder and its recursive listing,
 	// the expanded directory keys, the selected row path, and the last load
@@ -335,6 +344,32 @@ func New(doc *document.Document) *App {
 	return a
 }
 
+// teardownView drops the retained view state when the branch showing this
+// app goes away (a document tab switch). The document, undo history and
+// signals stay; mounting again rebuilds the editor and projection.
+func (a *App) teardownView() {
+	if !a.mounted {
+		return
+	}
+	a.mounted = false
+	a.ctx = nil
+	a.editor = ui.Element{}
+	a.cell = nil
+	a.cellState = nil
+	a.cellRuns = nil
+	a.cellView = ui.Element{}
+	a.cellSeq++
+	a.cellWritten = ""
+	a.tableSel = nil
+	a.tablePress = nil
+	a.tableGesture = false
+	a.tableDrag = tableDragState{}
+	a.hoverCellSet = false
+	a.tableViews = make(map[int]ui.Element)
+	a.tableCells = make(map[tableCursor]ui.Element)
+	a.tableScroll = make(map[int]*ui.ScrollState)
+}
+
 // State returns the editor's state, for the view and for tests.
 func (a *App) State() *editor.State { return a.st }
 
@@ -355,6 +390,8 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 // the selections change.
 func (a *App) Mount() {
 	a.ctx = ui.Current()
+	a.mounted = true
+	ui.OnCleanup(a.teardownView)
 	if z := clampZoom(a.zoom); z != 1 {
 		a.ctx.SetZoom(z)
 	}
@@ -566,8 +603,7 @@ func (a *App) Mount() {
 	// loads the workspace once) and report the preference change.
 	// Programmatic showSidebarTab updates sidebarTabNotified itself, so this
 	// runs once for each tab change.
-	ui.Effect(func() {
-		tab := a.sidebarTab.Get()
+	ui.Watch(func() int { return a.sidebarTab.Get() }, func(tab, _ int) {
 		if tab == a.sidebarTabNotified {
 			return
 		}
@@ -670,8 +706,13 @@ func (a *App) Mount() {
 // panels are derived state and never edit the document source.
 func (a *App) sidebarView() {
 	ui.Column().Style(sidebarPane).Children(func() {
-		ui.Tabs(a.sidebarTab, "Outline", "Files").Label("Sidebar").Style(sidebarTabs)
 		ui.TabPanels(a.sidebarTab, a.outlineView, a.fileTreeView)
+		tabs := ui.Tabs(a.sidebarTab, "Outline", "Files")
+		tabs.Label("Sidebar")
+		tabs.Style(sidebarTabs)
+		for i := 0; i < sidebarTabCount; i++ {
+			tabs.Choice(i).Style(s.Of(s.Width(0), s.Grow(1), s.Justify(s.Center)))
+		}
 	})
 }
 
@@ -753,13 +794,18 @@ func (a *App) statusBar() {
 		ui.Box().Style(sidebarToggle).Role(ui.RoleButton).Label("Sidebar").
 			Checked(func() bool { return a.sidebarVisible.Get() }).
 			KeepFocus().OnClick(a.ToggleSidebar).Children(func() {
-			ui.Text("Sidebar")
+			ui.Icon(sidebarIcon).Style(s.Of(s.Width(16), s.Height(16)))
 		})
 		ui.Box().Style(grow)
 		ui.Text(func() string {
 			pos := a.st.CursorPos()
 			return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
 		}).Style(small)
+		ui.Show(func() bool { return a.fileOutsideWorkspace() }, func() {
+			ui.Box().Style(outsideNotice).Children(func() {
+				ui.Text("Not in workspace")
+			})
+		})
 		ui.Text(func() string {
 			if h := a.hint.Get(); h != "" {
 				return h

@@ -7,9 +7,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui/editor"
-
-	"github.com/gelinpolin/paper/internal/shell"
 )
 
 // dialogMediaHost implements shell.MediaHost with MyGo's native open dialog.
@@ -140,28 +137,34 @@ func runDropDispatch(batch dropBatch, open func(string) error, insert func([]str
 	}
 }
 
-// handleFileDrop routes dropped paths for one document window: Markdown files
-// open/focus through Documents, images insert through that window's shell App,
-// and unsupported, missing or folder paths report on the dropping window.
-// Dispatch runs inside win.Update, on the main thread with this window's
-// context, and never touches another window's editor.
-func handleFileDrop(win *mygo.Window, app *shell.App, docs *mygo.Documents[editor.Snapshot], paths []string) {
+// handleFileDrop routes dropped paths for the window: Markdown files open as
+// tabs in the workbench, images insert through the active tab's shell App,
+// and unsupported, missing or folder paths report on the active document.
+func handleFileDrop(win *mygo.Window, wb *appWorkbench, paths []string) {
 	batch := classifyDropPaths(paths, os.Stat)
 	if len(batch.documents) == 0 && len(batch.images) == 0 && len(batch.rejected) == 0 {
 		return
 	}
 	run := func() {
+		app := wb.ActiveApp()
+		var insert func([]string)
+		var setStatus func(string)
+		var getStatus func() string
+		if app != nil {
+			insert = app.InsertImageFiles
+			setStatus = app.SetStatus
+			getStatus = func() string { return app.Status() }
+		}
 		runDropDispatch(batch,
 			func(path string) error {
-				if docs == nil {
+				if wb == nil {
 					return errors.New("documents unavailable")
 				}
-				_, err := docs.Open(path)
-				return err
+				return wb.OpenFile(path)
 			},
-			app.InsertImageFiles,
-			app.SetStatus,
-			app.Status,
+			insert,
+			setStatus,
+			getStatus,
 		)
 	}
 	if win != nil {

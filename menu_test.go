@@ -1,12 +1,9 @@
 package main
 
 import (
-	"runtime"
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 func menuSubmenu(t *testing.T, items []*mygo.MenuItem, label string) []*mygo.MenuItem {
@@ -38,11 +35,14 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 		roles[it.Role]++
 	}
 	for _, want := range []mygo.MenuRole{
-		mygo.RoleAppMenu, mygo.RoleFileMenu, mygo.RoleEditMenu, mygo.RoleWindowMenu,
+		mygo.RoleAppMenu, mygo.RoleEditMenu, mygo.RoleWindowMenu,
 	} {
 		if roles[want] != 1 {
 			t.Errorf("top-level role %q count = %d, want 1", want, roles[want])
 		}
+	}
+	if _, ok := fileMenuOf(t, items); !ok {
+		t.Fatal("custom File menu missing")
 	}
 	view := menuSubmenu(t, items, "View")
 	cases := []struct {
@@ -111,6 +111,16 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 	}
 }
 
+func fileMenuOf(t *testing.T, items []*mygo.MenuItem) (*mygo.MenuItem, bool) {
+	t.Helper()
+	for _, it := range items {
+		if it.Label == "File" {
+			return it, true
+		}
+	}
+	return nil, false
+}
+
 func TestAppMenuTemplateExportItemAndClickDispatch(t *testing.T) {
 	var calls int
 	var gotWin *mygo.Window
@@ -118,15 +128,9 @@ func TestAppMenuTemplateExportItemAndClickDispatch(t *testing.T) {
 		calls++
 		gotWin = win
 	}})
-	var file *mygo.MenuItem
-	for _, it := range items {
-		if it.Role == mygo.RoleFileMenu {
-			file = it
-			break
-		}
-	}
-	if file == nil {
-		t.Fatal("RoleFileMenu missing from template")
+	file, ok := fileMenuOf(t, items)
+	if !ok {
+		t.Fatal("File menu missing from template")
 	}
 	export := viewItem(t, file.Submenu, exportMenuItemID)
 	if export.Label != exportMenuItemLabel {
@@ -152,28 +156,108 @@ func TestAppMenuTemplateExportItemAndClickDispatch(t *testing.T) {
 
 	// A nil action keeps a safe Click handler.
 	empty := appMenuTemplate(menuActions{})
-	var emptyFile *mygo.MenuItem
-	for _, it := range empty {
-		if it.Role == mygo.RoleFileMenu {
-			emptyFile = it
-			break
-		}
+	emptyFile, ok := fileMenuOf(t, empty)
+	if !ok {
+		t.Fatal("File menu missing from empty template")
 	}
 	clickItem := viewItem(t, emptyFile.Submenu, exportMenuItemID)
 	clickItem.Click(clickItem, window)
 }
 
-func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
-	// NewDocuments is what makes MyGo expand RoleFileMenu with the document
-	// roles; production calls it before installAppMenu for the same reason.
-	mygo.NewDocuments(mygo.DocumentsOptions[editor.Snapshot]{
-		Types:  []mygo.DocumentType{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}},
-		New:    func() editor.Snapshot { return editor.NewBuffer("").Snapshot() },
-		Read:   readSnapshot,
-		Write:  writeSnapshot,
-		Window: func(*mygo.Document[editor.Snapshot]) *mygo.Window { return nil },
+func TestFileMenuCustomItemsRecentAndDispatch(t *testing.T) {
+	calls := map[string]int{}
+	var gotWin *mygo.Window
+	var gotRecent string
+	mark := func(name string) func(*mygo.Window) {
+		return func(win *mygo.Window) {
+			calls[name]++
+			gotWin = win
+		}
+	}
+	items := appMenuTemplate(menuActions{
+		newDocument:  mark("new"),
+		openDocument: mark("open"),
+		openRecent: func(win *mygo.Window, path string) {
+			calls["recent"]++
+			gotWin = win
+			gotRecent = path
+		},
+		recentDocs:  func() []string { return []string{"/tmp/a.md", "/tmp/b.md"} },
+		clearRecent: mark("clearRecent"),
+		save:        mark("save"),
+		saveAs:      mark("saveAs"),
+		revert:      mark("revert"),
+		closeTab:    mark("closeTab"),
+		exportHTML:  mark("exportHTML"),
+		exportPDF:   mark("exportPDF"),
 	})
-	menu := mygo.NewMenu(appMenuTemplate(makeMenuActions()))
+	file, ok := fileMenuOf(t, items)
+	if !ok {
+		t.Fatal("File menu missing")
+	}
+	check := func(id, label, accel string) {
+		t.Helper()
+		it := viewItem(t, file.Submenu, id)
+		if label != "" && it.Label != label {
+			t.Errorf("%s label = %q, want %q", id, it.Label, label)
+		}
+		if it.Accelerator != accel {
+			t.Errorf("%s accelerator = %q, want %q", id, it.Accelerator, accel)
+		}
+		if it.Click == nil {
+			t.Errorf("%s has no Click handler", id)
+		}
+	}
+	check("file.new", "New", "CmdOrCtrl+N")
+	check("file.open", "Open…", "CmdOrCtrl+O")
+	check(saveMenuItemID, "Save", "CmdOrCtrl+S")
+	check("file.save-as", "Save As…", "CmdOrCtrl+Shift+S")
+	check("file.revert", "Revert", "")
+	check(exportMenuItemID, exportMenuItemLabel, "")
+	check(exportPDFMenuItemID, exportPDFMenuItemLabel, "")
+	check("file.close", "Close Tab", "CmdOrCtrl+W")
+
+	recent := viewItem(t, file.Submenu, "file.open-recent")
+	if recent.Label != "Open Recent" || len(recent.Submenu) != 4 {
+		t.Fatalf("Open Recent = %+v", recent)
+	}
+	if recent.Submenu[0].Label != "a.md" || recent.Submenu[1].Label != "b.md" {
+		t.Fatalf("Open Recent labels = %q, %q", recent.Submenu[0].Label, recent.Submenu[1].Label)
+	}
+	if recent.Submenu[2].Type != mygo.MenuItemSeparator || recent.Submenu[3].Label != "Clear Recent" {
+		t.Fatalf("Open Recent tail = %+v", recent.Submenu[2:])
+	}
+
+	window := &mygo.Window{}
+	for _, id := range []string{"file.new", "file.open", saveMenuItemID, "file.save-as", "file.revert", "file.close"} {
+		it := viewItem(t, file.Submenu, id)
+		it.Click(it, window)
+		if gotWin != window {
+			t.Errorf("%s click got window %v", id, gotWin)
+		}
+	}
+	if calls["new"] != 1 || calls["open"] != 1 || calls["save"] != 1 || calls["saveAs"] != 1 || calls["revert"] != 1 || calls["closeTab"] != 1 {
+		t.Fatalf("dispatches = %+v", calls)
+	}
+	recent.Submenu[0].Click(recent.Submenu[0], window)
+	if calls["recent"] != 1 || gotRecent != "/tmp/a.md" || gotWin != window {
+		t.Fatalf("recent click calls=%d path=%q win=%v", calls["recent"], gotRecent, gotWin)
+	}
+	recent.Submenu[3].Click(recent.Submenu[3], window)
+	if calls["clearRecent"] != 1 {
+		t.Fatalf("clear recent calls = %d", calls["clearRecent"])
+	}
+
+	// Every File item is Paper's own click handler or the native Quit role;
+	// no item keeps a MyGo document role that would depend on its controller.
+	for _, it := range file.Submenu {
+		if it.Role != "" && it.Role != mygo.RoleQuit {
+			t.Errorf("File item %q kept role %q", it.Label, it.Role)
+		}
+	}
+
+	// The Edit, Window and App role menus still expand from MyGo.
+	menu := mygo.NewMenu(items)
 	top := menu.Items()
 	findTop := func(role mygo.MenuRole) *mygo.MenuItem {
 		for _, it := range top {
@@ -184,106 +268,13 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 		t.Fatalf("top menu role %q missing after expansion", role)
 		return nil
 	}
-	file := findTop(mygo.RoleFileMenu)
-	if len(file.Submenu) == 0 {
-		t.Fatal("RoleFileMenu did not expand")
-	}
-	fileRoles := map[mygo.MenuRole]bool{}
-	for _, it := range file.Submenu {
-		fileRoles[it.Role] = true
-	}
-	required := []mygo.MenuRole{mygo.RoleNew, mygo.RoleOpen, mygo.RoleOpenRecent, mygo.RoleRevert, mygo.RoleClose}
-	if runtime.GOOS == "darwin" {
-		required = append(required, mygo.RoleDuplicate, mygo.RoleRename, mygo.RoleMoveTo)
-	} else {
-		required = append(required, mygo.RoleSaveAs, mygo.RoleQuit)
-	}
-	for _, role := range required {
-		if !fileRoles[role] {
-			t.Errorf("File menu missing role %q", role)
-		}
-	}
-	if fileRoles[mygo.RoleSave] {
-		t.Error("File menu kept RoleSave alongside the custom Save item; a click would save twice")
-	}
-	save := viewItem(t, file.Submenu, saveMenuItemID)
-	if save.Label == "" || save.Accelerator == "" || save.Click == nil {
-		t.Errorf("custom Save item incomplete: label=%q accel=%q hasClick=%v", save.Label, save.Accelerator, save.Click != nil)
-	}
-
-	var exportItem *mygo.MenuItem
-	for _, it := range file.Submenu {
-		if it.ID == exportMenuItemID {
-			exportItem = it
-		}
-	}
-	if exportItem == nil {
-		t.Error("expanded File menu missing Export to HTML item")
-	} else {
-		if exportItem.Label != exportMenuItemLabel {
-			t.Errorf("export label = %q, want %q", exportItem.Label, exportMenuItemLabel)
-		}
-		if exportItem.Accelerator != "" {
-			t.Errorf("export accelerator = %q, want none", exportItem.Accelerator)
-		}
-		if exportItem.Click == nil {
-			t.Error("export item has no Click handler")
-		}
-	}
-
-	// Every expanded RoleFileMenu role is kept in order except RoleSave, which
-	// is replaced by the custom synchronous Save item.
-	base := fileMenuBaseItems()
-	baseRoles := make([]mygo.MenuRole, 0, len(base))
-	for _, it := range base {
-		if it.Role != "" && it.Role != mygo.RoleSave {
-			baseRoles = append(baseRoles, it.Role)
-		}
-	}
-	template := appMenuTemplate(makeMenuActions())
-	var templateFile *mygo.MenuItem
-	for _, it := range template {
-		if it.Role == mygo.RoleFileMenu {
-			templateFile = it
-			break
-		}
-	}
-	if templateFile == nil {
-		t.Fatal("template missing RoleFileMenu")
-	}
-	gotRoles := make([]mygo.MenuRole, 0, len(baseRoles))
-	exportAt, revertAt := -1, -1
-	for i, it := range templateFile.Submenu {
-		if it.Role != "" {
-			gotRoles = append(gotRoles, it.Role)
-			if it.Role == mygo.RoleRevert {
-				revertAt = i
-			}
-		}
-		if it.ID == exportMenuItemID {
-			exportAt = i
-		}
-	}
-	if exportAt < 0 {
-		t.Fatal("template File menu missing Export item")
-	}
-	if !slices.Equal(gotRoles, baseRoles) {
-		t.Errorf("File role order changed: got %v, want %v", gotRoles, baseRoles)
-	}
-	if revertAt >= 0 && exportAt <= revertAt {
-		t.Errorf("Export item at %d, want after Revert at %d", exportAt, revertAt)
-	}
-
-	edit := findTop(mygo.RoleEditMenu)
-	if len(edit.Submenu) == 0 {
+	if edit := findTop(mygo.RoleEditMenu); len(edit.Submenu) == 0 {
 		t.Fatal("RoleEditMenu did not expand")
 	}
-	window := findTop(mygo.RoleWindowMenu)
-	if len(window.Submenu) == 0 {
+	if windowMenu := findTop(mygo.RoleWindowMenu); len(windowMenu.Submenu) == 0 {
 		t.Fatal("RoleWindowMenu did not expand")
 	}
-	app := findTop(mygo.RoleAppMenu)
-	if len(app.Submenu) == 0 {
+	if app := findTop(mygo.RoleAppMenu); len(app.Submenu) == 0 {
 		t.Fatal("RoleAppMenu did not expand")
 	}
 }
@@ -356,15 +347,9 @@ func TestFileMenuSaveDispatch(t *testing.T) {
 	var calls int
 	var got *mygo.Window
 	items := appMenuTemplate(menuActions{save: func(win *mygo.Window) { calls++; got = win }})
-	var file *mygo.MenuItem
-	for _, it := range items {
-		if it.Role == mygo.RoleFileMenu {
-			file = it
-			break
-		}
-	}
-	if file == nil {
-		t.Fatal("RoleFileMenu missing")
+	file, ok := fileMenuOf(t, items)
+	if !ok {
+		t.Fatal("File menu missing")
 	}
 	save := viewItem(t, file.Submenu, saveMenuItemID)
 	if save.Accelerator != "CmdOrCtrl+S" && save.Accelerator != "Cmd+S" && save.Accelerator != "Ctrl+S" {

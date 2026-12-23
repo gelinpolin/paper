@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"path/filepath"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -35,7 +37,15 @@ const (
 // menuActions are the menu actions resolved against the window whose menu
 // was chosen (or the focused window when the platform supplies none).
 type menuActions struct {
+	newDocument      func(*mygo.Window)
+	openDocument     func(*mygo.Window)
+	openRecent       func(*mygo.Window, string)
+	recentDocs       func() []string
+	clearRecent      func(*mygo.Window)
 	save             func(*mygo.Window)
+	saveAs           func(*mygo.Window)
+	revert           func(*mygo.Window)
+	closeTab         func(*mygo.Window)
 	toggleSidebar    func(*mygo.Window)
 	toggleFileTree   func(*mygo.Window)
 	toggleOutline    func(*mygo.Window)
@@ -76,10 +86,9 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 	}
 	return []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		// RoleFileMenu still expands to MyGo's platform document roles; the
-		// Export item is added after Revert so those roles and their order
-		// stay intact.
-		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
+		// Paper owns the File menu because the document tabs live in the
+		// workbench rather than MyGo's one-window-per-document controller.
+		{Label: "File", Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{ID: menuSidebarID, Label: "Toggle Sidebar", Click: click(actions.toggleSidebar)},
@@ -110,61 +119,63 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 	}
 }
 
-// fileMenuBaseItems returns MyGo's expanded RoleFileMenu for the current
-// platform and document state. Expanding through a temporary menu keeps
-// MyGo's own role order and availability; the items are re-parented when the
-// application menu is prepared. The menu must be built after NewDocuments so
-// the document roles are present.
-func fileMenuBaseItems() []*mygo.MenuItem {
-	expanded := mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleFileMenu}}).Items()
-	if len(expanded) == 0 {
-		return nil
-	}
-	return expanded[0].Submenu
-}
-
-// fileMenuItems adapts MyGo's expanded File menu: Save becomes a custom item
-// that runs the shell's Save synchronously (flushing an active table cell and
-// pushing the latest snapshot before MyGo writes), and exportItem is inserted
-// after MyGo's Revert role. Every other expanded role keeps its order. A
-// separator is added only when one does not already follow an insertion point.
+// fileMenuItems builds Paper's File menu for the tabbed workbench: New,
+// Open, Open Recent, Save, Save As, Revert, exports, Close Tab and Quit.
 func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.MenuItem {
-	base := fileMenuBaseItems()
-	saveClick := func(_ *mygo.MenuItem, win *mygo.Window) {
-		if actions.save != nil {
-			actions.save(win)
+	click := func(fn func(*mygo.Window)) func(*mygo.MenuItem, *mygo.Window) {
+		return func(_ *mygo.MenuItem, win *mygo.Window) {
+			if fn != nil {
+				fn(win)
+			}
 		}
 	}
-	for i, it := range base {
-		if it.Role != mygo.RoleSave {
-			continue
-		}
-		label, accel := it.Label, it.Accelerator
-		if label == "" {
-			label = "Save"
-		}
-		if accel == "" {
-			accel = "CmdOrCtrl+S"
-		}
-		// A custom item must not keep the RoleSave too: MyGo runs a role and
-		// then Click, which would save twice through two different paths.
-		base[i] = &mygo.MenuItem{ID: saveMenuItemID, Label: label, Accelerator: accel, Click: saveClick}
-		break
+	items := []*mygo.MenuItem{
+		{ID: "file.new", Label: "New", Accelerator: "CmdOrCtrl+N", Click: click(actions.newDocument)},
+		{ID: "file.open", Label: "Open…", Accelerator: "CmdOrCtrl+O", Click: click(actions.openDocument)},
 	}
-	at := len(base)
-	for i, it := range base {
-		if it.Role == mygo.RoleRevert {
-			at = i + 1
-			break
+	var recent func() []string
+	if actions.recentDocs != nil {
+		recent = actions.recentDocs
+	}
+	if recent != nil {
+		paths := recent()
+		sub := make([]*mygo.MenuItem, 0, len(paths)+2)
+		for _, p := range paths {
+			path := p
+			sub = append(sub, &mygo.MenuItem{
+				Label:   filepath.Base(path),
+				ToolTip: path,
+				Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+					if actions.openRecent != nil {
+						actions.openRecent(win, path)
+					}
+				},
+			})
 		}
+		if len(sub) > 0 {
+			sub = append(sub, mygo.Separator())
+		}
+		sub = append(sub, &mygo.MenuItem{
+			Label:    "Clear Recent",
+			Disabled: len(paths) == 0,
+			Click:    click(actions.clearRecent),
+		})
+		items = append(items, &mygo.MenuItem{ID: "file.open-recent", Label: "Open Recent", Submenu: sub})
 	}
-	items := make([]*mygo.MenuItem, 0, len(base)+2)
-	items = append(items, base[:at]...)
-	if len(items) > 0 && items[len(items)-1].Type != mygo.MenuItemSeparator {
-		items = append(items, mygo.Separator())
-	}
+	items = append(items,
+		mygo.Separator(),
+		&mygo.MenuItem{ID: saveMenuItemID, Label: "Save", Accelerator: "CmdOrCtrl+S", Click: click(actions.save)},
+		&mygo.MenuItem{ID: "file.save-as", Label: "Save As…", Accelerator: "CmdOrCtrl+Shift+S", Click: click(actions.saveAs)},
+		&mygo.MenuItem{ID: "file.revert", Label: "Revert", Click: click(actions.revert)},
+		mygo.Separator(),
+	)
 	items = append(items, exportItems...)
-	items = append(items, base[at:]...)
+	items = append(items,
+		mygo.Separator(),
+		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleQuit},
+	)
 	return items
 }
 
@@ -176,8 +187,33 @@ const saveMenuItemID = "file.save"
 
 func makeMenuActions() menuActions {
 	return menuActions{
+		newDocument: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.NewDocument() })
+		},
+		openDocument: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenDocument() })
+		},
+		openRecent: func(win *mygo.Window, path string) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenRecent(path) })
+		},
+		recentDocs: func() []string { return mygo.App.RecentDocuments() },
+		clearRecent: func(win *mygo.Window) {
+			if err := mygo.App.ClearRecentDocuments(); err != nil {
+				log.Printf("paper: recent documents: %v", err)
+			}
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.refreshMenu() })
+		},
 		save: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.Save() })
+		},
+		saveAs: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.saveAsActive() })
+		},
+		revert: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.revertActive() })
+		},
+		closeTab: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.CloseActiveTab() })
 		},
 		toggleSidebar: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ToggleSidebar() })
@@ -259,10 +295,12 @@ func appForWindow(win *mygo.Window) *shell.App {
 }
 
 // flushAllWindowApps commits pending table-cell text and snapshots for every
-// live window before MyGo's document quit handler decides what to save. It
-// runs in OnBeforeQuit on the main thread, before the listeners NewDocuments
-// registers.
+// open document tab before a quit/close prompt decides what to save.
 func flushAllWindowApps() {
+	if workbench != nil {
+		workbench.flushAll()
+		return
+	}
 	windowRegistry.mu.Lock()
 	apps := make([]*shell.App, 0, len(windowRegistry.byWin))
 	for _, app := range windowRegistry.byWin {
@@ -272,6 +310,18 @@ func flushAllWindowApps() {
 	for _, app := range apps {
 		app.FlushPending()
 	}
+}
+
+// withWindowWorkbench runs fn on the UI thread with the workbench of win (or
+// the focused window). The app has one window; nil windows are safe.
+func withWindowWorkbench(win *mygo.Window, fn func(*appWorkbench)) {
+	if win == nil {
+		win = mygo.FocusedWindow()
+	}
+	if win == nil || workbench == nil {
+		return
+	}
+	win.Update(func() { fn(workbench) })
 }
 
 // withWindowApp runs fn on the UI thread with the shell app of win, or of the
