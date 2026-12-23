@@ -212,3 +212,64 @@ func TestFontRelativeUnits(t *testing.T) {
 		t.Fatalf("b font size = %+v, want 16", b.Style.FontSize)
 	}
 }
+
+// HTML align presentation attributes map to text/box alignment on block
+// containers and to alignment hints on images; width/height attributes map to
+// px/percent sizes, while CSS rules and inline style override them. max-width
+// is parsed as a CSS length and resolves em/rem against the element font size.
+func TestAlignAndImagePresentationAttributes(t *testing.T) {
+	root := ParseFragment(`<div id="d" align="center"><p id="p" align="right">x</p><h1 id="h" align="center">H</h1><img id="i" src="a.png" width="120" height="50%" align="right" style="max-width: 25%; width: 150px"></div>`)
+	Compute(root, nil, DefaultFontSize)
+	d := findID(root, "d")
+	p := findID(root, "p")
+	h := findID(root, "h")
+	i := findID(root, "i")
+	if d.Style.TextAlign != TextAlignCenter || p.Style.TextAlign != TextAlignRight || h.Style.TextAlign != TextAlignCenter {
+		t.Fatalf("container aligns = div %v p %v h1 %v", d.Style.TextAlign, p.Style.TextAlign, h.Style.TextAlign)
+	}
+	if !i.Style.Width.IsSet() || i.Style.Width.Unit != UnitPx || i.Style.Width.Value != 150 {
+		t.Fatalf("img width = %+v, want inline style 150px over width attr", i.Style.Width)
+	}
+	if !i.Style.Height.IsSet() || i.Style.Height.Unit != UnitPercent || i.Style.Height.Value != 50 {
+		t.Fatalf("img height = %+v, want attr 50%%", i.Style.Height)
+	}
+	if !i.Style.HasMaxWidth() || i.Style.MaxWidth.Unit != UnitPercent || i.Style.MaxWidth.Value != 25 {
+		t.Fatalf("img max-width = %+v, want 25%%", i.Style.MaxWidth)
+	}
+	if i.Style.TextAlign != TextAlignRight {
+		t.Fatalf("img align = %v, want right from align attr", i.Style.TextAlign)
+	}
+
+	root2 := ParseFragment(`<div id="a" align="center" style="text-align: left"><img id="i" width="50" height="20"></div>`)
+	rules := ParseStylesheet(`img { width: 80px; height: 30%; max-width: 10em; }`)
+	Compute(root2, rules, DefaultFontSize)
+	a := findID(root2, "a")
+	img := findID(root2, "i")
+	if a.Style.TextAlign != TextAlignLeft {
+		t.Fatalf("inline text-align did not override align attr: %v", a.Style.TextAlign)
+	}
+	if img.Style.Width.Unit != UnitPx || img.Style.Width.Value != 80 {
+		t.Fatalf("stylesheet width did not override attr: %+v", img.Style.Width)
+	}
+	if img.Style.Height.Unit != UnitPercent || img.Style.Height.Value != 30 {
+		t.Fatalf("stylesheet height = %+v, want 30%%", img.Style.Height)
+	}
+	if !img.Style.HasMaxWidth() || img.Style.MaxWidth.Unit != UnitPx || img.Style.MaxWidth.Value != 160 {
+		t.Fatalf("max-width em resolution = %+v, want 160px", img.Style.MaxWidth)
+	}
+	// No align attribute leaves text-align unset (the shell's HTML default is
+	// left) so a standalone raw HTML image can default to center.
+	plain := ParseFragment(`<div id="plain">x</div>`)
+	Compute(plain, nil, DefaultFontSize)
+	if got := findID(plain, "plain").Style.TextAlign; got != 0 {
+		t.Fatalf("unstyled div text-align = %v, want unset", got)
+	}
+	// Percent width/height attributes parse as percentages.
+	pct := ParseFragment(`<img id="pct" width="50%" height="40%">`)
+	Compute(pct, nil, DefaultFontSize)
+	pi := findID(pct, "pct")
+	if pi.Style.Width.Unit != UnitPercent || pi.Style.Width.Value != 50 ||
+		pi.Style.Height.Unit != UnitPercent || pi.Style.Height.Value != 40 {
+		t.Fatalf("percent attributes = %+v / %+v", pi.Style.Width, pi.Style.Height)
+	}
+}

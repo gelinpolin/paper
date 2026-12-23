@@ -90,3 +90,14 @@ without weakening the source-first model or introducing a new document model/dep
   source preservation.
 - Full gates on `feat/deferred-items`: `gofmt -l .`, `go build ./...`, `go vet ./...`,
   `go mod tidy -diff`, `go test -count=1 ./...`, and focused `-race` all pass.
+
+## Amendment (#18, 2026-12-24)
+
+The standalone raw HTML `<img>` parser now also records `width`, `height`, `align` and
+`style`; `projection.Image` resolves them through `htmlcss` and the shell applies them
+(prerelease behavior ignored these attributes). Inline/mixed HTML images in Markdown stay
+source as before; images inside renderable raw HTML blocks are now native rendered (ADR 0032
+amendment #18). Evidence: `internal/markdown/html_test.go`
+(`TestHTMLImageBlockDisplayAttributes`), `internal/projection/html_test.go`
+(`TestHTMLImageBlockDisplayAttrsProject`), `internal/shell/html_image_test.go`
+(`TestHTMLImageBlockREADMEIcon`).

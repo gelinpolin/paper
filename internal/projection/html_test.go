@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gelinpolin/paper/internal/htmlcss"
 	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/projection"
 )
@@ -465,5 +466,80 @@ func TestSupSubProjectToScripts(t *testing.T) {
 	rich := project("x <sup><b>2</b></sup> y\n")
 	if len(rich.Scripts) != 0 {
 		t.Fatalf("nested markup produced a script: %+v", rich.Scripts)
+	}
+}
+
+// A standalone raw HTML <img> projects its resolved sizing and alignment
+// attributes (the README icon case), leaves Markdown images unset, and still
+// reveals only the hidden line range.
+func TestHTMLImageBlockDisplayAttrsProject(t *testing.T) {
+	const icon = "<img src=\"assets/icon.png\" width=\"128\" alt=\"Paper 图标\" align=\"right\">\n"
+	res := project(icon, caret(len(icon)))
+	if len(res.Images) != 1 {
+		t.Fatalf("images %+v", res.Images)
+	}
+	img := res.Images[0]
+	if img.Width.Unit != htmlcss.UnitPx || img.Width.Value != 128 ||
+		img.Height.IsSet() || img.MaxWidth.IsSet() || img.Align != htmlcss.TextAlignRight {
+		t.Fatalf("icon descriptor sizing = %+v %+v %+v %v", img.Width, img.Height, img.MaxWidth, img.Align)
+	}
+	if img.Alt != "Paper 图标" || img.Src != "assets/icon.png" {
+		t.Fatalf("icon descriptor fields = %+v", img)
+	}
+
+	const styled = "<img src=\"pic.png\" style=\"width: 50%; height: 24px; max-width: 300px\">\n"
+	res = project(styled, caret(len(styled)))
+	si := res.Images[0]
+	if si.Width.Unit != htmlcss.UnitPercent || si.Width.Value != 50 ||
+		si.Height.Unit != htmlcss.UnitPx || si.Height.Value != 24 ||
+		si.MaxWidth.Unit != htmlcss.UnitPx || si.MaxWidth.Value != 300 || si.Align != 0 {
+		t.Fatalf("styled descriptor sizing = %+v %+v %+v align %v", si.Width, si.Height, si.MaxWidth, si.Align)
+	}
+
+	md := project("![m](pic.png)\n", caret(999))
+	if len(md.Images) != 1 || md.Images[0].Width.IsSet() || md.Images[0].Height.IsSet() || md.Images[0].MaxWidth.IsSet() || md.Images[0].Align != 0 {
+		t.Fatalf("Markdown image got HTML sizing: %+v", md.Images)
+	}
+	if got := markdown.Parse(icon).Src(); got != icon {
+		t.Fatalf("source changed to %q", got)
+	}
+	// Every caret position on the raw HTML image line reveals it and emits no
+	// image descriptor; source bytes are untouched.
+	for at := 0; at < len(icon); at++ {
+		r := project(icon, caret(at))
+		if len(r.Images) != 0 || len(r.Replacements) != 0 {
+			t.Fatalf("caret %d did not reveal raw HTML image: %+v", at, r)
+		}
+	}
+}
+
+// The align presentation attribute on a block container is resolved by
+// htmlcss into the projection's HTML block root style.
+func TestHTMLBlockContainerAlignProjected(t *testing.T) {
+	const src = "<div align=\"center\"><img src=\"pic.png\" width=\"120\" alt=\"x\"></div>\n"
+	d := markdown.Parse(src)
+	res := projection.Build(d, []projection.Selection{caret(len(src))}, projection.RevealSpan)
+	if len(res.HTMLBlocks) != 1 {
+		t.Fatalf("html blocks %+v", res.HTMLBlocks)
+	}
+	div := res.HTMLBlocks[0].Root.Children[0]
+	if div.Tag != "div" || div.Style.TextAlign != htmlcss.TextAlignCenter {
+		t.Fatalf("container align = %v tag=%q", div.Style.TextAlign, div.Tag)
+	}
+	var img *htmlcss.Node
+	for _, c := range div.Children {
+		if !c.IsText() && c.Tag == "img" {
+			img = c
+		}
+	}
+	if img == nil || img.Style.Width.Unit != htmlcss.UnitPx || img.Style.Width.Value != 120 || img.Style.TextAlign != htmlcss.TextAlignCenter {
+		t.Fatalf("img style = %+v", img)
+	}
+	// Touching the block reveals source with no block replacement.
+	if got := projection.Build(d, []projection.Selection{caret(1)}, projection.RevealSpan); len(got.Replacements) != 0 {
+		t.Fatalf("revealed block replacements = %+v", got.Replacements)
+	}
+	if d.Src() != src {
+		t.Fatalf("source changed to %q", d.Src())
 	}
 }

@@ -175,3 +175,21 @@ A standalone raw HTML `<img src=... alt=... title=...>` block line is now parsed
 image node with decoded attributes and drawn through this image pipeline (percent paths,
 tooltip, source-size limits, reload, line reveal). Inline HTML images mixed with text,
 empty-src, trailing-text and multi-line tags remain source.
+
+## Amendment (#18, 2026-12-24): raw HTML image sizing and alignment
+
+- A standalone raw HTML `<img>` block now honors `width`/`height` attributes (numeric px or
+  percentages), inline `style` `width`/`height`/`max-width`, natural aspect-ratio
+  preservation and `align="left|center|right"` (also `style="text-align: ..."`). Markdown
+  images and raw HTML images with no sizing attributes keep the natural size capped at
+  640/column and centered; explicit sizes clamp to the editor column width and scale
+  proportionally. Missing/remote/loading fallbacks stay 96 DIP alt placeholders.
+- `markdown.Node` records the decoded raw attributes (`Width`, `Height`, `Align`, `Style`),
+  `projection.Image` carries `htmlcss`-resolved `Width`/`Height`/`MaxWidth`/`Align` plain
+  data, and the shell resolves sizes/alignment without touching source bytes. Reveal remains
+  line-granular: a caret touching the HTML image line shows source with no block.
+- Evidence: `internal/markdown` `TestHTMLImageBlockDisplayAttributes`,
+  `internal/htmlcss` `TestAlignAndImagePresentationAttributes`, `internal/projection`
+  `TestHTMLImageBlockDisplayAttrsProject`, `internal/shell`
+  `TestHTMLImageBlockREADMEIcon` / `TestHTMLImageBlockSizingAndAlignment` and
+  `internal/shell/html_image_internal_test.go`.

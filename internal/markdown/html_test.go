@@ -424,3 +424,51 @@ func TestInlineHTMLScriptPairs(t *testing.T) {
 		t.Fatal("script lost its line metadata")
 	}
 }
+
+// A standalone raw HTML <img> block records its display attributes
+// (width/height/align/style) decoded alongside src/alt/title; Markdown images
+// leave them empty. The README icon line is the exact regression fixture.
+func TestHTMLImageBlockDisplayAttributes(t *testing.T) {
+	const readme = "<img src=\"assets/icon.png\" width=\"128\" alt=\"Paper 图标\" align=\"right\">\n"
+	d := markdown.Parse(readme)
+	nodes := nodesOf(d, markdown.Image)
+	if len(nodes) != 1 {
+		t.Fatalf("images %+v, want 1", nodes)
+	}
+	n := nodes[0]
+	if !n.ImageBlock || n.Dest != "assets/icon.png" || n.Width != "128" || n.Height != "" ||
+		n.Align != "right" || n.Style != "" || n.Alt != "Paper 图标" {
+		t.Fatalf("README image node = %+v", n)
+	}
+	if d.Src() != readme {
+		t.Fatalf("source changed to %q", d.Src())
+	}
+
+	for _, tc := range []struct {
+		name, src, width, height, align, style string
+	}{
+		{"numeric and percent", "<img src=\"a.png\" width=\"50%\" height=\"24\" align=center>\n", "50%", "24", "center", ""},
+		{"style decoded", "<img src='a.png' style=\"width: 64px; max-width: 50%\" />\n", "", "", "", "width: 64px; max-width: 50%"},
+		{"case and spaces", "  <IMG SRC=\"a.png\" WIDTH=\"120 \" HEIGHT=\"60\" ALIGN=\"LEFT\" STYLE=\"max-width: 90px\">  \n", "120 ", "60", "LEFT", "max-width: 90px"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			nodes := nodesOf(d, markdown.Image)
+			if len(nodes) != 1 {
+				t.Fatalf("images %+v, want 1", nodes)
+			}
+			n := nodes[0]
+			if n.Width != tc.width || n.Height != tc.height || n.Align != tc.align || n.Style != tc.style {
+				t.Fatalf("node attrs = width %q height %q align %q style %q", n.Width, n.Height, n.Align, n.Style)
+			}
+			if d.Src() != tc.src {
+				t.Fatalf("source changed to %q", d.Src())
+			}
+		})
+	}
+	// A Markdown block image never carries HTML display attributes.
+	md := markdown.Parse("![alt](pic.png)\n")
+	if got := nodesOf(md, markdown.Image); len(got) != 1 || got[0].Width != "" || got[0].Height != "" || got[0].Align != "" || got[0].Style != "" {
+		t.Fatalf("Markdown image attrs = %+v", got)
+	}
+}

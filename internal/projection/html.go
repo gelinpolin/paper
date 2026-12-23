@@ -76,6 +76,30 @@ func htmlRenderable(root *htmlcss.Node) bool {
 	return walk(root)
 }
 
+// htmlImageStyle computes the CSS style of a standalone raw HTML <img> tag
+// from its attributes and inline style, without document stylesheet rules.
+func htmlImageStyle(raw string) (htmlcss.Style, bool) {
+	root := htmlcss.ParseFragment(raw)
+	htmlcss.Compute(root, nil, htmlcss.DefaultFontSize)
+	var style htmlcss.Style
+	found := false
+	var walk func(*htmlcss.Node)
+	walk = func(n *htmlcss.Node) {
+		if n == nil || found || n.IsText() {
+			return
+		}
+		if n.Tag == "img" {
+			style, found = n.Style, true
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return style, found
+}
+
 func htmlHasStyle(root *htmlcss.Node) bool {
 	if root == nil {
 		return false

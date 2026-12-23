@@ -109,3 +109,31 @@ Status: accepted on `feat/htmlcss-more`; no change to the source-first invariant
   `internal/projection/htmlcss_more_test.go`,
   `internal/shell/htmlcss_more_internal_test.go`,
   `internal/shell/htmlcss_more_test.go`.
+
+## Amendment (#18, 2026-12-24): HTML block images, align attributes and max-width
+
+Status: accepted on `feat/html-image-rendering`; source-first invariant unchanged.
+
+- **Presentation attributes and max-width.** `internal/htmlcss` parses CSS `max-width`
+  (with em/rem resolved during style computation) and maps HTML presentation attributes:
+  `align="left|center|right|justify"` on block containers and images becomes `text-align`
+  (the shell maps it to box alignment for non-flex blocks), and `width`/`height` on
+  `<img>` become px or percentage lengths. Presentational hints sit before stylesheet/inline
+  rules in the cascade. Unstyled blocks now leave `text-align` unset (visible default left)
+  so a standalone raw HTML image can still default to centered.
+- **Images inside rendered HTML blocks.** `<img>` nodes inside a renderable HTML block draw
+  through the shared async image loader (`htmlImages`, `htmlImageDims`, `emitHTMLImage`),
+  honoring `src`/`alt`/`title`, `width`/`height` attributes, inline/CSS
+  `width`/`height`/`max-width`, container/img alignment and aspect ratio, clamped to the
+  available column. Loading/missing/unsupported/remote images draw an alt-text fallback.
+  `htmlNodeHeight`, `htmlTextHeight` and `htmlInlineContentHeight` account for image
+  dimensions, so block height updates through the existing loader post-refresh + `Relayout`
+  path. Revealed HTML blocks show only source (no source + image stack).
+- **Limits.** `max-width` applies to image sizing only (non-image boxes ignore it); HTML
+  block images do not float/wrap text or open links; fallback height is 96 DIP when no
+  explicit height is known. Evidence: `internal/htmlcss` `TestAlignAndImagePresentationAttributes`,
+  `internal/projection` `TestHTMLBlockContainerAlignProjected`, `internal/shell`
+  `TestHTMLBlockImageRendersNative`, `TestHTMLBlockImageStyleAndContainerAlign`,
+  `TestHTMLBlockImageFallbacksCJK`, `TestHTMLBlockImageTitleTooltip`,
+  `TestHTMLBlockImageHeightUpdatesAfterLoad`, `TestImageDisplaySizeHTMLSizing`, and
+  `internal/export` `TestPDFHTMLAlignAttributeAndImageAttrs`.

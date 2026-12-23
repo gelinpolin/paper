@@ -165,6 +165,7 @@ type Style struct {
 	BackgroundColor Color
 	Width           Length
 	Height          Length
+	MaxWidth        Length
 	Margin          Edges
 	Padding         Edges
 	Border          Border
@@ -191,6 +192,7 @@ const (
 	propBackgroundColor
 	propWidth
 	propHeight
+	propMaxWidth
 	propMarginTop
 	propMarginRight
 	propMarginBottom
@@ -228,6 +230,7 @@ func (s Style) HasTextDecoration() bool  { return s.has(propTextDecoration) }
 func (s Style) HasTextAlign() bool       { return s.has(propTextAlign) }
 func (s Style) HasWidth() bool           { return s.has(propWidth) }
 func (s Style) HasHeight() bool          { return s.has(propHeight) }
+func (s Style) HasMaxWidth() bool        { return s.has(propMaxWidth) }
 func (s Style) HasBorder() bool {
 	return s.has(propBorderWidth) || s.has(propBorderStyle) || s.has(propBorderColor)
 }
@@ -312,6 +315,9 @@ func resolveLengths(s *Style, fontSize, root float32) {
 	}
 	if s.has(propHeight) {
 		resolve(&s.Height)
+	}
+	if s.has(propMaxWidth) {
+		resolve(&s.MaxWidth)
 	}
 	if s.has(propBorderRadius) {
 		resolve(&s.BorderRadius)

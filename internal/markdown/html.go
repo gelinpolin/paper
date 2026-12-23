@@ -130,14 +130,18 @@ func (d *Doc) htmlBlock(p *parser.Document, i int, b *parser.Block) {
 		lineEnd := d.LineTextEnd(first)
 		start := max(b.Start, 0)
 		if start < lineEnd && lineEnd <= len(d.src) {
-			if src, alt, title, ok := parseHTMLImageTag(d.src[start:lineEnd]); ok {
+			if tag, ok := parseHTMLImageTag(d.src[start:lineEnd]); ok {
 				d.nodes = append(d.nodes, Node{
 					Kind:       Image,
 					Start:      start,
 					End:        lineEnd,
-					Alt:        alt,
-					Dest:       src,
-					Title:      title,
+					Alt:        tag.alt,
+					Dest:       tag.src,
+					Title:      tag.title,
+					Width:      tag.width,
+					Height:     tag.height,
+					Align:      tag.align,
+					Style:      tag.style,
 					ImageBlock: true,
 					Text:       text,
 					Line:       first,

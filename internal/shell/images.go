@@ -540,14 +540,24 @@ func imageFitTo(width, height int, maxWidth float32) (float32, float32) {
 	return w, h
 }
 
-// imageColumnWidth is the widest a block picture may show in the current
-// window: imageMaxWidth, or the editor's width when the window is narrower.
+// imageColumnWidth is the widest a natural-size block picture may show in
+// the current window: imageMaxWidth, or the editor's width when the window is
+// narrower.
 func (a *App) imageColumnWidth() float32 {
 	maxWidth := float32(imageMaxWidth)
 	if width := a.editorContentWidth(); width > 0 && width < maxWidth {
 		maxWidth = width
 	}
 	return maxWidth
+}
+
+// imageMaxColumn is the editor column width that explicit HTML image sizes
+// clamp to, falling back to imageMaxWidth before the first layout.
+func (a *App) imageMaxColumn() float32 {
+	if width := a.editorContentWidth(); width > 0 {
+		return width
+	}
+	return imageMaxWidth
 }
 
 // imageBlock draws a block image's picture in place of its hidden source line,
@@ -563,32 +573,39 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 	}
 	if status == imageReady && bitmap != nil {
 		if w, h := bitmap.Size(); w > 0 && h > 0 {
-			dw, dh := imageFitTo(w, h, a.imageColumnWidth())
-			link := strings.TrimSpace(img.Link)
-			title := strings.TrimSpace(img.Title)
-			return editor.Block{
-				Line:        img.Line,
-				Height:      dh + 2*imagePadY,
-				Label:       alt,
-				Interactive: link != "",
-				Content: func(e ui.Element, _ editor.Block) {
-					e.Style(imageRow).Children(func() {
-						boxStyle := s.Of(s.Width(dw), s.Height(dh))
-						if link != "" {
-							boxStyle = s.Of(boxStyle, s.Cursor(s.CursorPointer))
-						}
-						box := ui.Box().Style(boxStyle)
-						if title != "" {
-							box = box.Tooltip(title)
-						}
-						if link != "" {
-							box = box.OnClick(func() { a.openURL(link) })
-						}
-						box.Children(func() {
-							ui.Image(bitmap).Style(s.Of(s.Width(dw), s.Height(dh)))
+			dw, dh := imageDisplaySize(float32(w), float32(h),
+				img.Width, img.Height, img.MaxWidth, a.imageMaxColumn(), imageMaxWidth)
+			if dw <= 0 || dh <= 0 {
+				dw, dh = imageFitTo(w, h, a.imageColumnWidth())
+			}
+			if dw > 0 && dh > 0 {
+				link := strings.TrimSpace(img.Link)
+				title := strings.TrimSpace(img.Title)
+				rowStyle := imageRowStyle(img.Align)
+				return editor.Block{
+					Line:        img.Line,
+					Height:      dh + 2*imagePadY,
+					Label:       alt,
+					Interactive: link != "",
+					Content: func(e ui.Element, _ editor.Block) {
+						e.Style(rowStyle).Children(func() {
+							boxStyle := s.Of(s.Width(dw), s.Height(dh))
+							if link != "" {
+								boxStyle = s.Of(boxStyle, s.Cursor(s.CursorPointer))
+							}
+							box := ui.Box().Style(boxStyle)
+							if title != "" {
+								box = box.Tooltip(title)
+							}
+							if link != "" {
+								box = box.OnClick(func() { a.openURL(link) })
+							}
+							box.Children(func() {
+								ui.Image(bitmap).Fit(ui.FillBox).Style(s.Of(s.Width(dw), s.Height(dh)))
+							})
 						})
-					})
-				},
+					},
+				}
 			}
 		}
 	}
@@ -614,10 +631,8 @@ func drawImagePlaceholder(e ui.Element, alt string) {
 }
 
 var (
-	// imageRow centers a picture in the text column, with a little air above
-	// and below it.
-	imageRow = s.Of(s.Width(s.Fill), s.Direction(s.Horizontal),
-		s.Padding(imagePadY, 0), s.Align(s.Center), s.Justify(s.Center))
+	// imagePlaceholderRow centers a placeholder in the text column, with a
+	// little air above and below it.
 	imagePlaceholderRow = s.Of(s.Width(s.Fill), s.Height(imagePlaceholderHeight),
 		s.Direction(s.Horizontal), s.Padding(imagePadY, 0),
 		s.Align(s.Center), s.Justify(s.Center))

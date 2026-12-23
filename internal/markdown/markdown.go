@@ -105,18 +105,26 @@ type Node struct {
 	// strips container prefixes and fence indentation. It is nil for other
 	// nodes and when a line could not be mapped back to the source exactly.
 	CodeLines []int
-	Open      bool    // a fence still open at the end of the source
-	Text      string  // an HTML tag or comment's literal, an entity's decoded text
-	Level     int     // a heading's, 1 to 6
-	Dest      string  // a link's destination, as written
-	Alt       string  // an image's alt text, decoded
-	Title     string  // an image's title, decoded
-	Checked   bool    // a task item's box is checked
-	Super     bool    // a Script's tag is <sup> (false for <sub>)
-	Display   bool    // an inline Math's $$ or \[ \] delimiters
-	Setext    bool    // a heading's underline is one of its Markers
-	Block     bool    // an HTMLComment covers whole lines of its own
-	Markers   []Range // the syntax to hide when the node is not being edited
+	Open      bool   // a fence still open at the end of the source
+	Text      string // an HTML tag or comment's literal, an entity's decoded text
+	Level     int    // a heading's, 1 to 6
+	Dest      string // a link's destination, as written
+	Alt       string // an image's alt text, decoded
+	Title     string // an image's title, decoded
+	// Width, Height, Align and Style are a standalone raw HTML <img> tag's
+	// display attributes, decoded but unresolved; Markdown images leave them
+	// empty. The projection/htmlcss layer turns them into lengths and
+	// alignment.
+	Width   string
+	Height  string
+	Align   string
+	Style   string
+	Checked bool    // a task item's box is checked
+	Super   bool    // a Script's tag is <sup> (false for <sub>)
+	Display bool    // an inline Math's $$ or \[ \] delimiters
+	Setext  bool    // a heading's underline is one of its Markers
+	Block   bool    // an HTMLComment covers whole lines of its own
+	Markers []Range // the syntax to hide when the node is not being edited
 	// LinkStart and LinkEnd span the one link wrapping an image that is the
 	// link's only content, and LinkDest its destination: [![alt](src)](url).
 	LinkStart int

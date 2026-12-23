@@ -1,6 +1,9 @@
 package htmlcss
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // Compute computes the styles of root and all descendants from the ordered
 // rules, including inline style attributes, inheritance and the small default
@@ -34,8 +37,6 @@ func compute(root *Node, rules []Rule, rootFontSize float32, blockDefaults bool)
 		rootStyle.mark(propFontStyle)
 		rootStyle.TextDecoration = DecorationNone
 		rootStyle.mark(propTextDecoration)
-		rootStyle.TextAlign = TextAlignLeft
-		rootStyle.mark(propTextAlign)
 	}
 	root.Style = rootStyle
 	for _, c := range root.Children {
@@ -68,7 +69,7 @@ func computeNode(n *Node, parent Style, rules []Rule, rootFontSize float32, bloc
 	var rawFontSize Length
 	haveFontSize := false
 
-	applyDefaults(&st, n.Tag, &rawFontSize, &haveFontSize)
+	applyDefaults(&st, n, &rawFontSize, &haveFontSize)
 
 	var cands []declCandidate
 	order := 0
@@ -166,6 +167,9 @@ func applyDecl(s *Style, d Decl, rawFontSize *Length, haveFontSize *bool) {
 	case propHeight:
 		s.Height = d.length
 		s.mark(propHeight)
+	case propMaxWidth:
+		s.MaxWidth = d.length
+		s.mark(propMaxWidth)
 	case propMarginTop:
 		s.Margin = d.lengths
 		for p := propMarginTop; p <= propMarginLeft; p++ {
@@ -234,7 +238,8 @@ func setDefaultDecoration(s *Style, d TextDecoration) {
 	s.mark(propTextDecoration)
 }
 
-func applyDefaults(s *Style, tag string, rawFontSize *Length, haveFontSize *bool) {
+func applyDefaults(s *Style, n *Node, rawFontSize *Length, haveFontSize *bool) {
+	tag := n.Tag
 	if d := defaultDisplay(tag); d != 0 {
 		s.Display = d
 		s.mark(propDisplay)
@@ -291,7 +296,51 @@ func applyDefaults(s *Style, tag string, rawFontSize *Length, haveFontSize *bool
 	case "mark":
 		s.BackgroundColor = Color{255, 245, 157, 255, true}
 		s.mark(propBackgroundColor)
+	case "center":
+		apply(Decl{prop: propTextAlign, textAlign: TextAlignCenter})
 	}
+	// HTML presentation attributes are author-level hints: they override the
+	// browser-like defaults above and are overridden by stylesheet rules and
+	// inline style declarations later in the cascade.
+	switch strings.ToLower(strings.TrimSpace(n.Attr("align"))) {
+	case "left":
+		apply(Decl{prop: propTextAlign, textAlign: TextAlignLeft})
+	case "center":
+		apply(Decl{prop: propTextAlign, textAlign: TextAlignCenter})
+	case "right":
+		apply(Decl{prop: propTextAlign, textAlign: TextAlignRight})
+	case "justify":
+		apply(Decl{prop: propTextAlign, textAlign: TextAlignJustify})
+	}
+	if tag == "img" {
+		if l, ok := parseHTMLAttrLength(n.Attr("width")); ok {
+			apply(Decl{prop: propWidth, length: l})
+		}
+		if l, ok := parseHTMLAttrLength(n.Attr("height")); ok {
+			apply(Decl{prop: propHeight, length: l})
+		}
+	}
+}
+
+// parseHTMLAttrLength reads an HTML width/height attribute: a bare number is
+// pixels, as HTML defines it, and a percentage stays relative to the
+// containing width. Other units are not part of the HTML attribute grammar.
+func parseHTMLAttrLength(v string) (Length, bool) {
+	t := strings.ToLower(strings.TrimSpace(v))
+	if t == "" {
+		return Length{}, false
+	}
+	if strings.HasSuffix(t, "%") {
+		return parseLength(t, false, true, false)
+	}
+	if strings.HasSuffix(t, "px") {
+		return parseLength(t, false, false, false)
+	}
+	f, ok := parseFloat(t)
+	if !ok || f < 0 {
+		return Length{}, false
+	}
+	return Px(f), true
 }
 
 // MatchRules returns the rules that match n, for tests and diagnostics.

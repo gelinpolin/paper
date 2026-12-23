@@ -174,6 +174,12 @@ func parseDeclaration(name, value string) (Decl, bool) {
 			return Decl{}, false
 		}
 		return Decl{prop: propHeight, length: l}, true
+	case "max-width":
+		l, ok := parseLength(lv, true, true, false)
+		if !ok {
+			return Decl{}, false
+		}
+		return Decl{prop: propMaxWidth, length: l}, true
 	case "margin":
 		es, ok := parseLengths(lv, true, true, true)
 		if !ok {

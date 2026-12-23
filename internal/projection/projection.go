@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/gelinpolin/paper/internal/htmlcss"
 	"github.com/gelinpolin/paper/internal/markdown"
 )
 
@@ -161,6 +162,15 @@ type Image struct {
 	Src        string
 	Title      string
 	Link       string
+	// Width, Height and MaxWidth are a standalone raw HTML image's computed
+	// sizing (from width/height attributes and inline style); Align is its
+	// horizontal alignment (align attribute or style text-align). They are
+	// unset for Markdown images, which keep the default natural-size centered
+	// block image behavior.
+	Width    htmlcss.Length
+	Height   htmlcss.Length
+	MaxWidth htmlcss.Length
+	Align    htmlcss.TextAlign
 }
 
 // Script is a paired inline <sup> or <sub> span drawn with a shifted,
@@ -294,10 +304,17 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			start := doc.LineStart(n.Line)
 			end := min(doc.LineEnd(n.Line)+1, len(doc.Src()))
 			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
-			res.Images = append(res.Images, Image{
+			img := Image{
 				Line: n.Line, Start: start, End: end,
 				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: n.LinkDest,
-			})
+			}
+			if raw := strings.TrimSpace(doc.Src()[n.Start:n.End]); strings.HasPrefix(raw, "<") {
+				if st, ok := htmlImageStyle(raw); ok {
+					img.Width, img.Height, img.MaxWidth, img.Align =
+						st.Width, st.Height, st.MaxWidth, st.TextAlign
+				}
+			}
+			res.Images = append(res.Images, img)
 			continue
 		}
 		if n.Kind == markdown.HardBreak {

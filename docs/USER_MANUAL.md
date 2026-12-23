@@ -371,7 +371,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 - **代码**：围栏行隐藏，内容行等宽字体 + `Palette.Surface` 背景；语法 token 颜色来自 MyGo 默认编辑器主题 token 颜色；Mermaid 围栏不画普通代码底色，而是图表块。
 - **表格**：整块替换为原生网格块（块高由实际内容测量；默认网格视口最高 280 DIP，超过后内部滚动，可用工具栏/右键菜单的 `Expand table` 完全展开全部行（`Collapse table` 收起）；行最小高 28 DIP、随多行内容自动增长），单元格支持行内 Markdown 多行渲染、列宽内软换行与就地编辑（第 7 节，ADR 0030）；多单元格选区支持指针框选与**键盘网格导航/扩展**、TSV 复制/剪切/粘贴、ragged/显式空语义、短行物化与自动扩行列，raw 收尾安全修复/紧凑无外管行与任务列表前缀支持、失效选区落回文档编辑器、清空/剪切/右键菜单路由到选区（ADR 0030/0031 及 2026-12-22 修正案）。
 - **HTML/CSS**：块级与行内 HTML 由 `internal/htmlcss` 计算后原生渲染（ADR 0032 及 2026-12-22 修正案）：支持标签/类/ID/复合/后代/子/相邻兄弟（`+`）/通用兄弟（`~`）/逗号选择器、属性选择器（`[attr]`、`= ~= |= ^= $= *=`，可选 `i`）、结构伪类（`:first-child`/`:last-child`/`:only-child`/`:nth-child(an+b)`、受限 `:not()`）、`!important` 优先级、首字体族与行内根边框/圆角；不执行脚本、不加载外部 CSS、无 WebView 或完整 CSS 引擎；源字节不变，光标进入块/span 时显示源码。详见 6.12 与 17.4。
-- **图片**：独占一行的图片整行替换为居中位图块（不超过 640 DIP 或编辑器列宽），不可交互的图片点击后回到源行编辑。
+- **图片**：独占一行的图片整行替换为位图块（Markdown/未指定尺寸的 raw HTML 默认居中，不超过 640 DIP 或编辑器列宽；raw HTML `<img>` 支持 `width`/`height`/`align`/`style`/`max-width` 并限制在列宽内），不可交互的图片点击后回到源行编辑；可渲染 HTML 块内的 `<img>` 由同一异步 loader 原生绘制并显示 alt 回退。
 - **数学**：显示公式块画在首行上方（`Block.Above`），居中、按列宽折行；行内公式在就绪后作为测量过的替换对象画在文本基线上；失败时去掉块/替换，露出可编辑源码。
 - **Mermaid**：整段围栏（开围栏到闭围栏，含结尾换行）隐藏，图表位于块上方；就绪图表在光标/选区进入块内时就地显示围栏源码并隐藏预览块（Typora 风格），离开后恢复预览；加载/错误卡片仍显示卡片与下方源码；控制按钮、缩放/平移和全屏对话框均为派生 UI 状态，不写源。
 
@@ -789,8 +789,9 @@ func main() {}
 ```
 
 - 只有**一行段落中唯一内容且位于容器前缀之后**的 Markdown 图片（或只包着该图片的链接）才成为块级图片。混在文字中的行内图片、标题中的图片、表格单元格中的图片保持源码。
-- 引用式图片与内联图片一样可成为块图片；单独一行的 raw HTML `<img ...>` 块也会被解析成块级图片。
-- 平时整行隐藏，显示居中图片（不放大，最大 640 DIP 或窗口变窄后的编辑器内容宽）；加载中/失败/缺失/远程/无文档路径显示含 alt 的占位卡片（高 96 DIP）。
+- 引用式图片与内联图片一样可成为块图片；单独一行的 raw HTML `<img ...>` 块也会被解析成块级图片，并记录 `width`/`height`/`align`/`style` 显示属性。
+- 平时整行隐藏，显示图片：Markdown 与未指定尺寸的 raw HTML `<img>` 默认居中、不放大，最大 640 DIP 或窗口变窄后的编辑器内容宽；raw HTML `<img>` 的 `width`/`height`（px 数值或百分比）、内联 `style` 的 `width`/`height`/`max-width` 与 `align="left|center|right"` 按自然宽高比生效并限制在编辑器列宽内，默认仍居中；加载中/失败/缺失/远程/无文档路径显示含 alt 的占位卡片（高 96 DIP）。
+- 位于可渲染 HTML 块（`<div>`、`<p>` 等）内部的 `<img>` 也由同一异步图片加载器绘制为原生图片，读取 `src`/`alt`/`title`、`width`/`height` 属性、内联/样式表 `width`/`height`/`max-width` 与 `align`；加载中/缺失/不支持/远程显示 alt 文本回退，块高随异步加载完成更新。光标进入该 HTML 块时只显示源码，不叠加图片。
 - 光标位于源行时显示 Markdown 源码（点击未链接的图片/占位可进入源码行）；带链接的图片点击会打开链接（见第 9 节）。
 - 图片格式：PNG、JPEG（按 EXIF 方向旋转）、GIF（首帧）；支持相对路径（相对文档目录）、绝对路径、百分号编码路径、`data:` base64（仅 base64）；不访问网络（`http(s)`、`//` 等显示占位）。
 - 细节见第 9 节。
@@ -813,15 +814,15 @@ func main() {}
 
 - **普通行内 HTML 标签**（`kbd`、`b`、`i`、`em`、`strong`、`mark`、`span`、`a`、`sup`、`sub` 等）：平时标签本身隐藏，只显示内部文字/文本；光标触及标签区间时显示原始标签与源码（可编辑）。普通标签属性不产生交互或链接（Markdown 链接仍走自己的路径）。
 - **带样式的行内 HTML**（ADR 0032）：成对元素带内联 `style` 属性或至少命中一条文档 `<style>` 规则时，光标不在 span 内时按计算样式绘制为原生测量行内对象（颜色、字号/字重/斜体、下划线/删除线、背景/内边距/外边距/圆角，以及根元素的实线/虚线边框与圆角）；触及该 span 时恢复为普通行内 HTML 源码进行编辑。`font-family` 取首个字体族并继承；未知字体族回退到 MyGo 主题字体。
-- **保留为源码的标签**（`htmlSourceTags`）：`img`、`br`、`hr`、`input`、`button`、`select`、`textarea`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`iframe`、`canvas`、`math`、`template` 等无法用当前预览正确绘制效果的标签，其开/闭标签及内部内容保持源码；遇到这些标签进入“source-only context”，直到匹配的关闭标签前都不隐藏；HTML void 标签不推入上下文。`<style>` 作为样式规则来源被解析，不在正文绘制。
+- **保留为源码的标签**（`htmlSourceTags`）：`img`、`br`、`hr`、`input`、`button`、`select`、`textarea`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`iframe`、`canvas`、`math`、`template` 等无法用当前预览正确绘制效果的标签，其开/闭标签及内部内容保持源码；遇到这些标签进入“source-only context”，直到匹配的关闭标签前都不隐藏；HTML void 标签不推入上下文。`<style>` 作为样式规则来源被解析，不在正文绘制。这里的 `img` 保持源码仅指 Markdown 行内 HTML 上下文；可渲染块级 HTML 块内部的 `<img>` 会原生绘制（见 6.11 与 ADR 0032 修正案）。
 - **块级 HTML 与 CSS**（ADR 0032 及 2026-12-22 修正案）：
   - 原始 HTML 块（如 `<div>`、`<p>`、`<details>`、`<pre>` 等）在光标/选区不触及该块时隐藏源行并按计算样式原生渲染；光标进入块内任意行时隐藏原生块并就地显示源码（与围栏/Mermaid 块一致）。只含 `<style>`/元数据的块不绘制正文：未触及时隐藏，触及时显示源码；声明/脚本块和 doctype 保持源码。`<details>` 渲染为原生块但不提供交互折叠。
   - **`<style>` 规则**按文档顺序收集，只影响渲染，不改写 Markdown；`<style>` 块本身不显示为正文。
   - **选择器**：标签、类、ID、复合、后代、子代、逗号列表；属性选择器 `[attr]`、`[attr=value]`（可带引号或不带）及 `~=`、`|=`、`^=`、`$=`、`*=`（可选 `i` 大小写不敏感标志）；相邻兄弟 `+` 与通用兄弟 `~`；结构伪类 `:first-child`、`:last-child`、`:only-child`、`:nth-child(an+b)`（`odd`/`even`/整数/基本 `an+b`）以及受限的 `:not(simple-selector)`。属性选择器与结构伪类按类优先级计数，`:not()` 计入其参数的特异性；不支持的伪类/伪元素、畸形选择器与 at-rule 被忽略且不会使其它规则失效。
   - **级联与优先级**：普通样式表规则（按特异性/顺序） < 普通内联声明 < 重要样式表规则（`!important`，按特异性/顺序） < 重要内联声明（`!important`）。常见文本属性继承；`em`/`rem` 按字号解析；百分比盒间距/圆角以编辑器内容宽为基准，百分比宽高交给 MyGo 原生百分比长度。
-  - **支持的属性**：`color`、`font-size`、`font-weight`、`font-style`、`text-decoration`、`text-align`、`background-color`、`width`、`height`、`margin`、`padding`、`border`、`border-radius`、`display`、`flex-direction`、`justify-content`、`align-items`、`gap`、`font-family`；颜色支持常见命名色、`#rgb/#rgba/#rrggbb/#rrggbbaa`、`rgb()/rgba()`、`hsl()/hsla()`。不支持/非法值（包括 `expression()`、`javascript:`、`url()`、`@import`）被忽略。
-  - **原生映射**：文本 run 映射颜色、字号/字重/斜体、下划线/删除线、行内背景/内边距/外边距/圆角与字体族；块盒映射背景、宽高、间距、边框、圆角、`display` 与 flex（方向/反转、主轴/交叉轴对齐、gap）；行内根元素的边框（实线/虚线）与圆角画在替换包装上，其水平边框宽度计入测量宽度。`<script>` 不执行，事件处理器不触发，不加载外部 CSS，不引入 WebView、HTML 渲染器或 JavaScript 运行时。
-  - **限制**：不支持 `:hover` 等状态伪类、伪元素、媒体查询、外部样式表、完整 CSS grid/flex 引擎、行内样式对象自动换行、行内 `width`/`height`/`flex` 或嵌套行内边框；属性选择器的 `s` 标志不支持；未知 `font-family` 回退主题字体；百分比盒间距/圆角依赖当前编辑器内容宽。
+  - **支持的属性**：`color`、`font-size`、`font-weight`、`font-style`、`text-decoration`、`text-align`、`background-color`、`width`、`height`、`max-width`、`margin`、`padding`、`border`、`border-radius`、`display`、`flex-direction`、`justify-content`、`align-items`、`gap`、`font-family`；颜色支持常见命名色、`#rgb/#rgba/#rrggbb/#rrggbbaa`、`rgb()/rgba()`、`hsl()/hsla()`。不支持/非法值（包括 `expression()`、`javascript:`、`url()`、`@import`）被忽略。HTML 呈现属性 `align="left|center|right|justify"` 映射为文本/盒对齐（未样式化块默认仍为左对齐），`<img>` 的 `width`/`height` 映射为 px 或百分比长度；样式表与内联 `style` 优先于呈现属性。
+  - **原生映射**：文本 run 映射颜色、字号/字重/斜体、下划线/删除线、行内背景/内边距/外边距/圆角与字体族；块盒映射背景、宽高、间距、边框、圆角、`display` 与 flex（方向/反转、主轴/交叉轴对齐、gap），非 flex 块的文本/呈现对齐同时映射到盒对齐；行内根元素的边框（实线/虚线）与圆角画在替换包装上，其水平边框宽度计入测量宽度。可渲染 HTML 块内的 `<img>` 通过共享异步图片加载器绘制为原生图片，支持 `src`/`alt`/`title`、`width`/`height` 属性、内联/样式表 `width`/`height`/`max-width` 与 `align`，按自然宽高比并限制在可用列宽内；加载中/缺失/不支持/远程显示 alt 文本回退，块高计入图片尺寸并随加载完成刷新。`<script>` 不执行，事件处理器不触发，不加载外部 CSS，不引入 WebView、HTML 渲染器或 JavaScript 运行时。
+  - **限制**：不支持 `:hover` 等状态伪类、伪元素、媒体查询、外部样式表、完整 CSS grid/flex 引擎、行内样式对象自动换行、行内 `width`/`height`/`flex` 或嵌套行内边框；属性选择器的 `s` 标志不支持；未知 `font-family` 回退主题字体；百分比盒间距/圆角依赖当前编辑器内容宽；`max-width` 只用于图片尺寸，其他盒子不参与布局；HTML 块内图片不支持浮动/文字环绕或点击打开链接。
 - **注释**：行内 `<!-- ... -->` 隐藏；独占行的块注释整块隐藏，光标在块内任意行时显示源码。列表/任务/引用前缀后的注释保留块级 marker 规则。注释复制时保持行结构（见第 13 节限制）。
 - **实体**：解析器解码的字符平时显示为字符（`&amp;`→`&`）；光标触及时显示 `&amp;` 源码。自动链接标签里的 `&amp;` 不解码（保持与 URL 一致）；转义的 `\&amp;`、或解码为换行的实体保持源码。
 - **`<mark>`**：标签元素被隐藏，内部文本获得黄色背景高亮 `rgba(255,214,0,0.35)`；与 Ctrl/Cmd 悬停链接高亮可叠加（`refreshTextBackgrounds`）。`<mark>` 本身不解析 `style`/`color` 属性。
@@ -1110,12 +1111,13 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - 标题里、表格单元格里的图片保持源码；
 - 引用、列表项、任务项（作为唯一内容）的图片可作为块级图片；
 - 引用式图片 `![alt][id]` 与内联图片一样可成为块级图片；
-- 单独一行、内容恰好一个 `<img ...>` 标签的 raw HTML 块也会被解析为块级图片（读取 `src`/`alt`/`title`，支持引号/无引号值与实体解码；无有效 `src`/有多余内容/跨行则保持源码）。
+- 单独一行、内容恰好一个 `<img ...>` 标签的 raw HTML 块也会被解析为块级图片（读取 `src`/`alt`/`title` 以及 `width`/`height`/`align`/`style` 显示属性，支持引号/无引号值与实体解码；无有效 `src`/有多余内容/跨行则保持源码）。
+- 位于可渲染块级 HTML 块（`<div>`、`<p>` 等）内部的 `<img>` 不是独立块，而是在该原生 HTML 块内部原生绘制（读取 `src`/`alt`/`title`、`width`/`height`、内联/样式表 `width`/`height`/`max-width` 与 `align`），共享同一异步图片加载器。
 
 ### 9.2 渲染与布局
 
-- 显示宽度：位图像素尺寸按 1 px = 1 DIP 使用，按比例缩小到不超过 `min(640, 编辑器内容宽度)` DIP，不放大；垂直方向随之缩放。
-- 居中在文本列，行块高 = 显示高 + 上下各 8 DIP 内边距；占位状态固定高 96 DIP。
+- 显示宽度：Markdown 图片与未指定尺寸的 raw HTML `<img>` 使用位图像素尺寸按 1 px = 1 DIP，按比例缩小到不超过 `min(640, 编辑器内容宽度)` DIP，不放大；垂直方向随之缩放。raw HTML `<img>` 的 `width`/`height` 属性（px 数值或百分比）、内联 `style` 的 `width`/`height`/`max-width`（百分比相对编辑器列宽）覆盖自然尺寸：只给一边时按自然宽高比推导另一边，显式尺寸限制在编辑器列宽内并保持比例缩放；`align="left|center|right"` 或 `text-align` 控制水平对齐，缺省居中。
+- 居中在文本列，行块高 = 显示高 + 上下各 8 DIP 内边距；占位状态固定高 96 DIP。可渲染 HTML 块内的 `<img>` 同样按属性/样式与自然宽高比计算显示尺寸，加载中/失败/缺失/远程/不支持的 data URL 显示 alt 文本回退（计入块高测量），异步加载完成后刷新块高度。
 - 块标签使用去掉首尾空白的 `alt`（空时 `Image`），无障碍可读到；有 `title` 时图片外框设置原生 tooltip。
 - 图块本身在**没有链接**时是非交互的：点击/指针事件穿透到编辑器，使光标进入该源行，源码显示出来供修改。
 - **带链接的图片**（外层链接目标非空）：块为交互式，指针形状变为手型，点击图片调用系统打开链接目标（http/https/mailto 等可打开地址；不写源、不移动选区、不揭示源码）。
@@ -1778,16 +1780,17 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 - **HTML/CSS 仅支持原生子集**（ADR 0032 及修正案）：块级 HTML 与带样式/命中规则的行内 HTML 原生渲染；支持标签/类/ID/复合/后代/子/相邻兄弟 `+`/通用兄弟 `~`/逗号选择器、属性选择器 `[attr]` 与 `= ~= |= ^= $= *=`（可选 `i`）、结构伪类 `:first-child/:last-child/:only-child/:nth-child(an+b)` 与受限 `:not()`、普通/内联/`!important` 级联、首 `font-family` 继承、行内根边框/圆角；不支持 `:hover` 等状态伪类、伪元素、媒体查询、外部样式表、完整 CSS grid/flex 引擎、行内样式对象换行、行内 `width/height/flex`、嵌套行内边框、属性选择器 `s` 标志；未知字体族回退主题字体，百分比盒间距/圆角按编辑器内容宽计算。
 - `<script>` 不执行，事件处理器不生效，`javascript:`/`expression()`/`url()`/`@import` 被忽略；不加载外部 CSS、不使用 WebView/HTML 渲染器/JS 运行时；`<style>` 只参与样式计算不绘制；`<details>` 渲染为块但不交互折叠。
-- 行内 `br/hr/img/input/audio/video/svg/picture/object/script/style` 等仍保持源码并可能让后续子树处于 source-only 上下文；可选结束标签可能让上下文延续比预期更久；唯一独立行 `<img>` 块被提升为图片（9.1）。
+- 行内 `br/hr/img/input/audio/video/svg/picture/object/script/style` 等仍保持源码并可能让后续子树处于 source-only 上下文；可选结束标签可能让上下文延续比预期更久；唯一独立行 `<img>` 块被提升为图片（9.1），可渲染块级 HTML 块内部的 `<img>` 原生绘制（按 `src`/`alt`/`title`、尺寸属性/样式/ `max-width` 与 `align`，加载中/缺失/远程显示 alt 回退，块高异步更新）。
+- HTML 呈现属性 `align` 映射为文本/盒对齐，`img` 的 `width`/`height` 属性与 CSS `max-width` 参与图片尺寸；`max-width` 只影响图片尺寸，其他盒子不应用；HTML 块内图片不支持浮动/文字环绕或点击打开链接。
 - `<mark>` 只用固定黄色背景 `rgba(255,214,0,0.35)`；`<sup>/<sub>` 仅简单纯文本配对生效，嵌套/实体/换行/不匹配按普通行内 HTML/源码处理，活动表格单元格显示普通基线文本；表格单元格内实体非活动状态保持源码。
 - 行内普通标签属性不生成交互元素（`<a>` 不变成可点击链接）；脚本/外部资源不加载；HTML 导出使用独立的安全转义策略（见 15.6 与 ADR 0038），与编辑器原生预览的 CSS 支持范围不同。
 
 ### 17.5 图片
 
-- 仅独占一行段落的图片或单图片链接成为块图；混排行内、标题内、表格单元格内的图片保持源码。
+- 仅独占一行段落的图片或单图片链接成为块图；混排行内、标题内、表格单元格内的图片保持源码；单个 raw HTML `<img>` 行块支持 `width`/`height`/`align`/`style`/内联 `max-width`，可渲染 HTML 块内的 `<img>` 也原生绘制并共享 loader/缓存/重查。
 - 渲染格式仅 PNG/JPEG/GIF（首帧）；不支持 WebP/BMP/TIFF/SVG；不联网，远程 URL 显示占位；`data:` 仅 base64。源尺寸上限 16384 px/边、64 Mi 像素；解码最长边 4096 px；超限/坏图显示占位。
 - 图片缓存是进程生命周期；文件变化依赖请求驱动的 stamp 检查（同尺寸同 mtime 需 2 秒冷却后的后续请求做 SHA-256 校验）；无文件系统 watcher，空闲窗口不轮询；`data:` 不重查。
-- 带链接图片点击打开链接而不是揭示源码；无链接图片点击才进入源码编辑；窗口很窄时按编辑器列宽适配（单元格编辑期间暂缓重排）；没有缩放/查看器。
+- 带链接图片点击打开链接而不是揭示源码；无链接图片点击才进入源码编辑；窗口很窄时按编辑器列宽适配（单元格编辑期间暂缓重排）；没有缩放/查看器。HTML 块内图片加载中/缺失/不支持/远程显示 alt 文本回退，不支持浮动/文字环绕或点击打开链接；HTML 块源码揭示时只显示源码，不叠加图片。
 - 插入/粘贴/拖放限制：只能 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素；剪贴板只读 PNG 表示、无 JPEG/GIF 回退、不从 HTML/URL 提取；拖放图片插入当前选区而非落点坐标；Untitled 必须先保存；撤销或失败不清理 `assets/` 中已复制文件；没有图片缩放/裁剪/字幕/alt 编辑 UI、资源管理或孤儿清理；没有拖到文件树；相对路径在 Save As/Rename/Move To 后跟随新文档路径（新插入时解析）。
 
 ### 17.6 数学

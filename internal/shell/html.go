@@ -25,16 +25,16 @@ func (a *App) htmlContentWidth() float32 {
 // htmlBlock turns a projected HTML block into an editor block. The source
 // lines stay hidden by the projection's replacement while the block is not
 // revealed; a revealed block shows its source too, as a Mermaid block does.
-func (a *App) htmlBlock(hb projection.HTMLBlock, width float32) editor.Block {
+func (a *App) htmlBlock(hb projection.HTMLBlock, width float32, imgs htmlImageSet) editor.Block {
 	root := hb.Root
 	return editor.Block{
 		Line:   hb.Line,
 		Above:  true,
-		Height: htmlBlockHeight(root, width),
+		Height: htmlBlockHeight(root, width, imgs),
 		Label:  "HTML",
 		Content: func(e ui.Element, _ editor.Block) {
 			e.Style(s.Of(s.Width(s.Fill), s.Direction(s.Vertical))).Children(func() {
-				a.emitHTMLChildren(root.Children, width, root.Style, false, false)
+				a.emitHTMLChildren(root.Children, width, root.Style, false, false, imgs)
 			})
 		},
 	}
@@ -214,6 +214,18 @@ func boxAttrs(st htmlcss.Style, block, inFlex bool, width float32) s.Attr {
 	}
 	if st.Height.IsSet() && !st.Height.IsAuto() {
 		attrs = append(attrs, cssLengthAttrs(st.Height, true, width)...)
+	}
+	// An HTML align presentation attribute (or CSS text-align) on a block
+	// container also aligns its boxes, not only its text runs.
+	if !inFlex && st.Display != htmlcss.DisplayFlex {
+		switch st.TextAlign {
+		case htmlcss.TextAlignCenter:
+			attrs = append(attrs, s.Align(s.Center))
+		case htmlcss.TextAlignRight:
+			attrs = append(attrs, s.Align(s.End))
+		case htmlcss.TextAlignLeft:
+			attrs = append(attrs, s.Align(s.Start))
+		}
 	}
 	attrs = append(attrs, cssPadding(st, width)...)
 	attrs = append(attrs, cssMargin(st, width)...)
@@ -414,7 +426,7 @@ func isBlockLevel(n *htmlcss.Node) bool {
 	return false
 }
 
-func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentStyle htmlcss.Style, flex, pre bool) {
+func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentStyle htmlcss.Style, flex, pre bool, imgs htmlImageSet) {
 	if flex {
 		for _, ch := range children {
 			if ch == nil {
@@ -437,14 +449,14 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 			if htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
 				continue
 			}
-			a.emitHTMLBox(ch, width, true)
+			a.emitHTMLBox(ch, width, true, imgs)
 		}
 		return
 	}
 	var inline []*htmlcss.Node
 	flush := func() {
 		if len(inline) > 0 {
-			a.emitInlineParagraph(inline, parentStyle, width, pre)
+			a.emitInlineRun(inline, parentStyle, width, pre, imgs)
 			inline = nil
 		}
 	}
@@ -461,7 +473,7 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 		}
 		if isBlockLevel(ch) {
 			flush()
-			a.emitHTMLBox(ch, width, false)
+			a.emitHTMLBox(ch, width, false, imgs)
 			continue
 		}
 		inline = append(inline, ch)
@@ -469,8 +481,12 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 	flush()
 }
 
-func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool) {
+func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool, imgs htmlImageSet) {
 	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
+		return
+	}
+	if n.Tag == "img" {
+		a.emitHTMLImage(n, width, imgs)
 		return
 	}
 	if n.Tag == "hr" {
@@ -490,7 +506,7 @@ func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool) {
 	}
 	pre := n.Tag == "pre"
 	build := func() {
-		a.emitHTMLChildren(n.Children, width, n.Style, n.Style.Display == htmlcss.DisplayFlex, pre)
+		a.emitHTMLChildren(n.Children, width, n.Style, n.Style.Display == htmlcss.DisplayFlex, pre, imgs)
 	}
 	if row {
 		ui.Row().Style(attrs).Children(build)
@@ -543,12 +559,24 @@ func htmlHasBlockChild(n *htmlcss.Node) bool {
 	return false
 }
 
-func htmlNodeHeight(n *htmlcss.Node, width float32) float32 {
+func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
 		return 0
 	}
 	if n.IsText() {
 		return 0
+	}
+	if n.Tag == "img" {
+		h := htmlImageHeight(n, width, imgs)
+		if n.Style.HasMargin() {
+			if px, ok := htmlcss.ResolvePx(n.Style.Margin[0], width); ok && px > 0 {
+				h += px
+			}
+			if px, ok := htmlcss.ResolvePx(n.Style.Margin[2], width); ok && px > 0 {
+				h += px
+			}
+		}
+		return h
 	}
 	if n.Tag == "hr" {
 		return 17
@@ -596,12 +624,12 @@ func htmlNodeHeight(n *htmlcss.Node, width float32) float32 {
 			if c == nil || c.IsText() {
 				continue
 			}
-			if h := htmlNodeHeight(c, width); h > content {
+			if h := htmlNodeHeight(c, width, imgs); h > content {
 				content = h
 			}
 		}
 		if content == 0 {
-			content = htmlTextHeight(n, width)
+			content = htmlTextHeight(n, width, imgs)
 		}
 	} else if htmlHasBlockChild(n) {
 		for _, c := range n.Children {
@@ -609,12 +637,12 @@ func htmlNodeHeight(n *htmlcss.Node, width float32) float32 {
 				continue
 			}
 			if isBlockLevel(c) || htmlHasBlockChild(c) {
-				content += htmlNodeHeight(c, width)
+				content += htmlNodeHeight(c, width, imgs)
 			}
 		}
-		content += htmlInlineContentHeight(n, width)
+		content += htmlInlineContentHeight(n, width, imgs)
 	} else {
-		content = htmlTextHeight(n, width)
+		content = htmlTextHeight(n, width, imgs)
 	}
 	if n.Style.Height.IsSet() && !n.Style.Height.IsAuto() {
 		if h, ok := htmlcss.ResolvePx(n.Style.Height, width); ok && h > 0 {
@@ -630,15 +658,20 @@ func htmlNodeHeight(n *htmlcss.Node, width float32) float32 {
 // htmlInlineContentHeight estimates only the inline text directly inside n,
 // skipping block children whose heights are already added separately. This
 // avoids double-counting a block's text through its parent.
-func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
+func htmlInlineContentHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 	if n == nil {
 		return 0
+	}
+	if width <= 0 {
+		width = 600
 	}
 	var textW float32
 	maxSize := n.Style.FontSize.Value
 	if maxSize <= 0 {
 		maxSize = htmlcss.DefaultFontSize
 	}
+	var maxImgH float32
+	hasText := false
 	var add func(*htmlcss.Node)
 	add = func(c *htmlcss.Node) {
 		if c == nil || htmlcss.IsSkippedTag(c.Tag) || c.Style.Display == htmlcss.DisplayNone {
@@ -648,6 +681,7 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
 			if strings.TrimSpace(c.Text) == "" {
 				return
 			}
+			hasText = true
 			textW += htmlTextWidth(c)
 			if c.Style.FontSize.Value > maxSize {
 				maxSize = c.Style.FontSize.Value
@@ -657,10 +691,17 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
 		if isBlockLevel(c) {
 			return
 		}
+		if c.Tag == "img" {
+			if h := htmlImageHeight(c, width, imgs); h > maxImgH {
+				maxImgH = h
+			}
+			return
+		}
 		if c.Style.FontSize.Value > maxSize {
 			maxSize = c.Style.FontSize.Value
 		}
 		if c.Tag == "br" {
+			hasText = true
 			textW += 1
 			return
 		}
@@ -671,7 +712,10 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
 	for _, c := range n.Children {
 		add(c)
 	}
-	if textW <= 0 {
+	if !hasText && maxImgH > 0 {
+		return maxImgH
+	}
+	if textW <= 0 && maxImgH <= 0 {
 		return 0
 	}
 	line := maxSize * 1.45
@@ -682,25 +726,63 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32) float32 {
 	if lines < 1 {
 		lines = 1
 	}
-	return float32(lines) * line
+	h := float32(lines) * line
+	if maxImgH > h {
+		h = maxImgH
+	}
+	return h
 }
 
-func htmlTextHeight(n *htmlcss.Node, width float32) float32 {
-	textW := htmlTextWidth(n)
+func htmlTextHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
+	if n == nil {
+		return 0
+	}
+	if width <= 0 {
+		width = 600
+	}
+	var textW float32
 	maxSize := float32(htmlcss.DefaultFontSize)
+	var maxImgH float32
+	hasText := false
 	var walk func(*htmlcss.Node)
 	walk = func(x *htmlcss.Node) {
-		if x == nil || x.IsText() {
+		if x == nil || htmlcss.IsSkippedTag(x.Tag) || x.Style.Display == htmlcss.DisplayNone {
+			return
+		}
+		if x.IsText() {
+			if strings.TrimSpace(x.Text) != "" {
+				hasText = true
+			}
+			textW += htmlTextWidth(x)
+			if x.Style.FontSize.Value > maxSize {
+				maxSize = x.Style.FontSize.Value
+			}
+			return
+		}
+		if x.Tag == "img" {
+			if h := htmlImageHeight(x, width, imgs); h > maxImgH {
+				maxImgH = h
+			}
 			return
 		}
 		if x.Style.FontSize.Value > maxSize {
 			maxSize = x.Style.FontSize.Value
 		}
+		if x.Tag == "br" {
+			hasText = true
+			textW += 1
+			return
+		}
 		for _, c := range x.Children {
 			walk(c)
 		}
 	}
-	walk(n)
+	for _, c := range n.Children {
+		walk(c)
+	}
+	if !hasText && maxImgH > 0 {
+		return maxImgH
+	}
 	line := maxSize * 1.45
 	if textW <= 0 {
 		return line
@@ -712,7 +794,11 @@ func htmlTextHeight(n *htmlcss.Node, width float32) float32 {
 	if lines < 1 {
 		lines = 1
 	}
-	return float32(lines) * line
+	h := float32(lines) * line
+	if maxImgH > h {
+		h = maxImgH
+	}
+	return h
 }
 
 func htmlInlineWidth(n *htmlcss.Node, family string, widthBase, baseSize float32) float32 {
@@ -838,17 +924,17 @@ func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement
 	}
 }
 
-func htmlBlockHeight(root *htmlcss.Node, width float32) float32 {
+func htmlBlockHeight(root *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 	if root == nil {
 		return 20
 	}
 	if width <= 0 {
 		width = 600
 	}
-	h := htmlNodeHeight(root, width)
+	h := htmlNodeHeight(root, width, imgs)
 	if h <= 0 {
 		for _, c := range root.Children {
-			h += htmlNodeHeight(c, width)
+			h += htmlNodeHeight(c, width, imgs)
 		}
 	}
 	if h < 20 {

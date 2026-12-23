@@ -1287,7 +1287,8 @@ func (a *App) Apply() {
 				// one representation, never rendered content plus source.
 				continue
 			}
-			blocks = append(blocks, a.htmlBlock(hb, htmlWidth))
+			imgs := a.htmlImages(hb.Root)
+			blocks = append(blocks, a.htmlBlock(hb, htmlWidth, imgs))
 		}
 	}
 	a.st.SetBlocks(blocks)

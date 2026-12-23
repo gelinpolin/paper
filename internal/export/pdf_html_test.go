@@ -598,3 +598,51 @@ func TestPDFEmojiAndRareGlyphCoverage(t *testing.T) {
 		t.Fatal("emoji PDF has no font resources")
 	}
 }
+
+// The align presentation attribute now maps through htmlcss for HTML blocks
+// in PDF export too: a right-aligned block lays its text out at the right
+// edge, and an HTML image width attribute still sizes the embedded picture.
+func TestPDFHTMLAlignAttributeAndImageAttrs(t *testing.T) {
+	p := testPDFEngine(t)
+	t.Cleanup(p.closeMath)
+	findRun := func(raw, want string) (*htmlLayout, *htmlTextRunDraw) {
+		t.Helper()
+		_, layout := testHTMLLayout(t, p, raw)
+		for i := range layout.lines {
+			for j := range layout.lines[i].runs {
+				if layout.lines[i].runs[j].text == want {
+					return layout, &layout.lines[i].runs[j]
+				}
+			}
+		}
+		return layout, nil
+	}
+	_, left := findRun(`<div align="left">right</div>`, "right")
+	_, right := findRun(`<div align="right">right</div>`, "right")
+	if left == nil || right == nil {
+		t.Fatalf("alignment runs missing: left=%+v right=%+v", left, right)
+	}
+	if right.x <= p.contentW/2 || right.x <= left.x+p.contentW/4 {
+		t.Fatalf("right align x=%.1f left x=%.1f contentW=%.1f", right.x, left.x, p.contentW)
+	}
+
+	dir := t.TempDir()
+	p.opts.BaseDir = dir
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), testPNG(t, 40, 30), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, layout := testHTMLLayout(t, p, `<div><img src="pic.png" width="32" alt="x"></div>`)
+	var atom *htmlAtomDraw
+	for i := range layout.lines {
+		if len(layout.lines[i].atoms) > 0 {
+			atom = layout.lines[i].atoms[0]
+			break
+		}
+	}
+	if atom == nil || !atom.hasImage {
+		t.Fatalf("HTML image atom missing: %+v", layout.lines)
+	}
+	if !nearf(atom.imgW, 32*htmlCssPxMM, 0.05) || !nearf(atom.imgH, 24*htmlCssPxMM, 0.05) {
+		t.Fatalf("HTML image size = %vx%v, want 32x24 px (width attr, natural ratio)", atom.imgW, atom.imgH)
+	}
+}
