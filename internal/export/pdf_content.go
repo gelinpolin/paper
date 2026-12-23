@@ -53,7 +53,7 @@ func (p *pdfEngine) renderBlocks(r *renderer, ctx pdfCtx) {
 			continue
 		}
 		if n, ok := r.htmlByLine[i]; ok {
-			i = p.renderRawBlock(r, n, ctx)
+			i = p.renderHTMLBlock(r, n, ctx)
 			continue
 		}
 		if n, ok := r.commentByLine[i]; ok {
@@ -89,7 +89,7 @@ func (r *renderer) singleImage(start, end int) (markdown.Node, bool) {
 
 func hasVisibleRuns(runs []pdfRun) bool {
 	for _, run := range runs {
-		if strings.TrimSpace(run.Text) != "" {
+		if run.Atom != nil || run.Math != nil || strings.TrimSpace(run.Text) != "" {
 			return true
 		}
 	}
@@ -230,25 +230,6 @@ func (p *pdfEngine) renderIndented(r *renderer, rng markdown.Range, ctx pdfCtx) 
 		last = first
 	}
 	return last + 1
-}
-
-func (p *pdfEngine) renderRawBlock(r *renderer, n markdown.Node, ctx pdfCtx) int {
-	raw := ""
-	if n.Start >= 0 && n.End >= n.Start && n.End <= len(r.src) {
-		raw = r.src[n.Start:n.End]
-	}
-	if raw == "" {
-		first := r.lineOfDoc(n.Start)
-		last := r.nodeLastLine(n)
-		var lines []string
-		for i := first; i <= last && i < len(r.lines); i++ {
-			lines = append(lines, r.lines[i].text)
-		}
-		raw = strings.Join(lines, "\n")
-	}
-	p.renderCodeText(strings.TrimSuffix(raw, "\n"), ctx)
-	p.gap(2.5)
-	return r.nodeLastLine(n) + 1
 }
 
 func pdfCodeToneColor(tone PDFCodeTone) pdfColor {

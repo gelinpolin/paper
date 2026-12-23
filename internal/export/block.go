@@ -31,6 +31,9 @@ type renderer struct {
 	pairs       map[int]underlinePair
 	slugs       map[string]bool
 
+	htmlPairs      map[int]*htmlInlinePair
+	htmlPairsBuilt bool
+
 	headingsByLine map[int]markdown.Node
 	outlineByLine  map[int]string
 	codeByLine     map[int]markdown.Node

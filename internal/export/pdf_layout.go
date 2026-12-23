@@ -5,6 +5,8 @@ import (
 	"unicode"
 
 	"github.com/go-pdf/fpdf"
+
+	"github.com/gelinpolin/paper/internal/htmlcss"
 )
 
 type pdfEngine struct {
@@ -24,6 +26,8 @@ type pdfEngine struct {
 	imageSeq      int
 	diagramCache  map[string]pdfDiagramResult
 	math          *pdfMathState
+	htmlRules     []htmlcss.Rule
+	htmlStyles    map[string]bool
 }
 
 type pdfDiagramResult struct {
@@ -157,8 +161,10 @@ func (p *pdfEngine) drawFontText(x, baseline float64, text string, style pdfText
 }
 
 type pdfLine struct {
-	runs  []pdfRun
-	width float64
+	runs       []pdfRun
+	width      float64
+	extraAbove float64
+	extraBelow float64
 }
 
 type pdfTokenKind uint8
@@ -169,6 +175,7 @@ const (
 	pdfTokSpace
 	pdfTokNewline
 	pdfTokMath
+	pdfTokAtom
 )
 
 type pdfToken struct {
@@ -177,6 +184,7 @@ type pdfToken struct {
 	style pdfTextStyle
 	link  string
 	math  *pdfMathRun
+	atom  *htmlAtomDraw
 }
 
 func isWideBreak(r rune) bool {
@@ -193,6 +201,11 @@ func (p *pdfEngine) tokenizeRuns(runs []pdfRun) []pdfToken {
 	for _, run := range runs {
 		if run.Math != nil {
 			tokens = append(tokens, pdfToken{kind: pdfTokMath, style: run.Style, link: run.Link, math: run.Math})
+			lastSpace = false
+			continue
+		}
+		if run.Atom != nil {
+			tokens = append(tokens, pdfToken{kind: pdfTokAtom, style: run.Style, link: run.Link, atom: run.Atom})
 			lastSpace = false
 			continue
 		}
@@ -240,12 +253,23 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 	var lines []pdfLine
 	var cur []pdfRun
 	curW := 0.0
+	curAbove, curBelow := 0.0, 0.0
+	baseAscent := ptToMM(basePt) * 1.03
+	baseDescent := ptToMM(basePt) * (pdfLineFactor - 1.03)
+	addExtra := func(ascent, descent float64) {
+		if d := ascent - baseAscent; d > curAbove {
+			curAbove = d
+		}
+		if d := descent - baseDescent; d > curBelow {
+			curBelow = d
+		}
+	}
 
 	addPiece := func(text string, style pdfTextStyle, link string) {
 		if text == "" {
 			return
 		}
-		if n := len(cur); n > 0 && cur[n-1].Math == nil && !cur[n-1].HasColor && cur[n-1].Style == style && cur[n-1].Link == link {
+		if n := len(cur); n > 0 && cur[n-1].Math == nil && cur[n-1].Atom == nil && !cur[n-1].HasColor && cur[n-1].Style == style && cur[n-1].Link == link {
 			cur[n-1].Text += text
 		} else {
 			cur = append(cur, pdfRun{Text: text, Style: style, Link: link})
@@ -255,7 +279,7 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 	trimTrailing := func() {
 		for len(cur) > 0 {
 			last := &cur[len(cur)-1]
-			if last.Math != nil {
+			if last.Math != nil || last.Atom != nil {
 				break
 			}
 			trimmed := strings.TrimRight(last.Text, " ")
@@ -278,13 +302,30 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 			return
 		}
 		trimTrailing()
-		lines = append(lines, pdfLine{runs: cur, width: curW})
+		lines = append(lines, pdfLine{runs: cur, width: curW, extraAbove: curAbove, extraBelow: curBelow})
 		cur = nil
 		curW = 0
+		curAbove, curBelow = 0, 0
 	}
 
 	for _, tok := range p.tokenizeRuns(runs) {
 		switch tok.kind {
+		case pdfTokAtom:
+			a := tok.atom
+			if a == nil || a.width <= 0 {
+				continue
+			}
+			if a.width > maxW+0.01 && a.refit != nil {
+				if na := a.refit(maxW); na != nil {
+					a = na
+				}
+			}
+			if curW+a.width > maxW && len(cur) > 0 {
+				flush(true)
+			}
+			cur = append(cur, pdfRun{Style: tok.style, Link: tok.link, Atom: a})
+			curW += a.width
+			addExtra(a.baseline, a.height-a.baseline)
 		case pdfTokMath:
 			if tok.math == nil || tok.math.widthMM <= 0 {
 				continue
@@ -298,6 +339,21 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 			}
 			cur = append(cur, pdfRun{Style: tok.style, Link: tok.link, Math: mr})
 			curW += mr.widthMM
+			if mr.res != nil {
+				sc := mr.scale
+				if sc <= 0 {
+					sc = 1
+				}
+				asc := 0.0
+				if mr.res.Bounds.Y < 0 {
+					asc = -float64(mr.res.Bounds.Y) * dipMM * sc
+				}
+				desc := float64(mr.res.Bounds.Y+mr.res.Bounds.Height) * dipMM * sc
+				if desc < 0 {
+					desc = 0
+				}
+				addExtra(asc, desc)
+			}
 		case pdfTokNewline:
 			flush(true)
 		case pdfTokSpace:
@@ -389,6 +445,12 @@ func (p *pdfEngine) drawRun(x, yTop, lineH float64, run pdfRun, basePt float64, 
 		baseline := yTop + ptToMM(basePt)*1.03
 		return p.drawMathRun(run.Math, x, baseline, baseColor)
 	}
+	if run.Atom != nil {
+		baseline := yTop + ptToMM(basePt)*1.03
+		top := baseline - run.Atom.baseline
+		p.drawHTMLAtom(run.Atom, x, top)
+		return run.Atom.width
+	}
 	text := run.Text
 	if text == "" {
 		return 0
@@ -450,12 +512,13 @@ func (p *pdfEngine) renderRuns(runs []pdfRun, ctx pdfCtx, basePt float64, align 
 	x := p.left(ctx)
 	maxW := p.avail(ctx)
 	for _, line := range lines {
-		if p.y+lineH > p.contentBottom {
+		lh := lineH + line.extraAbove + line.extraBelow
+		if p.y+lh > p.contentBottom {
 			p.newPage()
 		}
-		p.drawBars(ctx, p.y, lineH)
-		p.drawLine(line, x, p.y, maxW, basePt, align, color, forceBold)
-		p.y += lineH
+		p.drawBars(ctx, p.y, lh)
+		p.drawLine(line, x, p.y+line.extraAbove, maxW, basePt, align, color, forceBold)
+		p.y += lh
 	}
 	return len(lines)
 }

@@ -1,15 +1,60 @@
 package export
 
 import (
-	"math"
 	"strings"
 
 	"github.com/gelinpolin/paper/internal/markdown"
 )
 
 type pdfTableRow struct {
-	cells    [][]pdfLine
-	maxLines int
+	cells     [][]pdfLine
+	maxLines  int
+	lineAbove []float64 // tallest inline atom ascent beyond the base line, per line
+	lineBelow []float64 // tallest inline atom descent beyond the base line, per line
+}
+
+// lineHeightAt returns the visual height of visual line i including any
+// inline atom (image or styled HTML box) that extends above or below it.
+func (r pdfTableRow) lineHeightAt(i int, baseH float64) float64 {
+	h := baseH
+	if i < len(r.lineAbove) {
+		h += r.lineAbove[i]
+	}
+	if i < len(r.lineBelow) {
+		h += r.lineBelow[i]
+	}
+	return h
+}
+
+// chunkHeight returns the painted height of lines [start,end) plus vertical
+// cell padding.
+func (r pdfTableRow) chunkHeight(start, end int, baseH, padY float64) float64 {
+	h := 2 * padY
+	if start < 0 {
+		start = 0
+	}
+	if end > r.maxLines {
+		end = r.maxLines
+	}
+	for i := start; i < end; i++ {
+		h += r.lineHeightAt(i, baseH)
+	}
+	return h
+}
+
+// fitLines returns how many lines starting at start fit in avail height.
+func (r pdfTableRow) fitLines(start int, avail, baseH, padY float64) int {
+	h := 2 * padY
+	n := 0
+	for i := start; i < r.maxLines; i++ {
+		lh := r.lineHeightAt(i, baseH)
+		if h+lh > avail+0.01 {
+			break
+		}
+		h += lh
+		n++
+	}
+	return n
 }
 
 func (p *pdfEngine) tableColumnCount(t markdown.Table) int {
@@ -142,6 +187,21 @@ func (p *pdfEngine) layoutTableRow(cellRuns [][]pdfRun, widths []float64) pdfTab
 			row.maxLines = len(lines)
 		}
 	}
+	row.lineAbove = make([]float64, row.maxLines)
+	row.lineBelow = make([]float64, row.maxLines)
+	for _, lines := range row.cells {
+		for i, line := range lines {
+			if i >= row.maxLines {
+				break
+			}
+			if line.extraAbove > row.lineAbove[i] {
+				row.lineAbove[i] = line.extraAbove
+			}
+			if line.extraBelow > row.lineBelow[i] {
+				row.lineBelow[i] = line.extraBelow
+			}
+		}
+	}
 	_ = lineH
 	return row
 }
@@ -179,7 +239,13 @@ func (p *pdfEngine) renderTable(r *renderer, t markdown.Table, ctx pdfCtx) {
 			for _, seg := range splitRunsAtNewlines(runs) {
 				w := 0.0
 				for _, run := range seg {
-					w += p.measureText(run.Text, run.Style, pdfTablePt)
+					if run.Atom != nil {
+						w += run.Atom.width
+					} else if run.Math != nil {
+						w += run.Math.widthMM
+					} else {
+						w += p.measureText(run.Text, run.Style, pdfTablePt)
+					}
 				}
 				if w+2*pdfTablePadX > nat[c] {
 					nat[c] = w + 2*pdfTablePadX
@@ -211,13 +277,14 @@ func (p *pdfEngine) renderTable(r *renderer, t markdown.Table, ctx pdfCtx) {
 	// Keep the header with at least two data lines when a table starts near
 	// the bottom of a page.
 	if headerIndex >= 0 && p.y > p.marginTop+0.5 {
-		need := rows[0].maxLines
-		if len(rows) > 1 && rows[1].maxLines < 2 {
-			need = 1
-		} else if len(rows) > 1 {
-			need = 2
+		minH := rows[headerIndex].chunkHeight(0, rows[headerIndex].maxLines, lineH, pdfTablePadY)
+		if len(rows) > 1 {
+			need := rows[1].maxLines
+			if need > 2 {
+				need = 2
+			}
+			minH += rows[1].chunkHeight(0, need, lineH, pdfTablePadY)
 		}
-		minH := float64(rows[headerIndex].maxLines+need)*lineH + 4*pdfTablePadY
 		if p.y+minH > p.contentBottom {
 			p.newPage()
 		}
@@ -236,7 +303,7 @@ func (p *pdfEngine) renderTable(r *renderer, t markdown.Table, ctx pdfCtx) {
 
 func (p *pdfEngine) drawTableRowChunk(ctx pdfCtx, x float64, widths []float64, align []string, row pdfTableRow, start, end int, isHeader bool, tableW float64) {
 	lineH := pdfLineHeight(pdfTablePt)
-	h := float64(end-start)*lineH + 2*pdfTablePadY
+	h := row.chunkHeight(start, end, lineH, pdfTablePadY)
 	yTop := p.y
 	p.drawBars(ctx, yTop, h)
 	if isHeader {
@@ -252,24 +319,25 @@ func (p *pdfEngine) drawTableRowChunk(ctx pdfCtx, x float64, widths []float64, a
 		}
 		if c < len(row.cells) {
 			cellLines := row.cells[c]
+			curY := yTop + pdfTablePadY
 			for li := start; li < end; li++ {
-				if li >= len(cellLines) {
-					break
+				lh := row.lineHeightAt(li, lineH)
+				if li < len(cellLines) {
+					line := cellLines[li]
+					if len(line.runs) > 0 {
+						lineTop := curY + line.extraAbove
+						a := "L"
+						if c < len(align) {
+							a = align[c]
+						}
+						cellW := w - 2*pdfTablePadX
+						if cellW < 0 {
+							cellW = 0
+						}
+						p.drawLine(line, cx+pdfTablePadX, lineTop, cellW, pdfTablePt, a, pdfColorBody, false)
+					}
 				}
-				line := cellLines[li]
-				if len(line.runs) == 0 {
-					continue
-				}
-				lineTop := yTop + pdfTablePadY + float64(li-start)*lineH
-				a := "L"
-				if c < len(align) {
-					a = align[c]
-				}
-				cellW := w - 2*pdfTablePadX
-				if cellW < 0 {
-					cellW = 0
-				}
-				p.drawLine(line, cx+pdfTablePadX, lineTop, cellW, pdfTablePt, a, pdfColorBody, false)
+				curY += lh
 			}
 		}
 		cx += w
@@ -284,7 +352,11 @@ func (p *pdfEngine) drawTableRowChunk(ctx pdfCtx, x float64, widths []float64, a
 // page after the first shows the header again, so long tables stay readable.
 func (p *pdfEngine) drawTableRowPaged(ctx pdfCtx, x float64, widths []float64, align []string, row pdfTableRow, isHeader bool, header *pdfTableRow, tableW float64) {
 	lineH := pdfLineHeight(pdfTablePt)
-	headerFits := header != nil && float64(header.maxLines)*lineH+2*pdfTablePadY+lineH+2*pdfTablePadY <= p.contentBottom-p.marginTop
+	headerH := 0.0
+	if header != nil {
+		headerH = header.chunkHeight(0, header.maxLines, lineH, pdfTablePadY)
+	}
+	headerFits := header != nil && headerH+lineH+2*pdfTablePadY <= p.contentBottom-p.marginTop
 	drawHeader := func() {
 		if !headerFits || isHeader {
 			return
@@ -292,14 +364,16 @@ func (p *pdfEngine) drawTableRowPaged(ctx pdfCtx, x float64, widths []float64, a
 		hStart := 0
 		for hStart < header.maxLines {
 			availH := p.contentBottom - p.y
-			maxL := int(math.Floor((availH - 2*pdfTablePadY) / lineH))
-			if maxL < 1 {
-				p.newPage()
-				continue
+			take := header.fitLines(hStart, availH, lineH, pdfTablePadY)
+			if take > header.maxLines-hStart {
+				take = header.maxLines - hStart
 			}
-			take := header.maxLines - hStart
-			if take > maxL {
-				take = maxL
+			if take < 1 {
+				if p.y > p.marginTop+0.01 {
+					p.newPage()
+					continue
+				}
+				take = 1 // a header line taller than the page: draw once, do not loop
 			}
 			p.drawTableRowChunk(ctx, x, widths, align, *header, hStart, hStart+take, true, tableW)
 			hStart += take
@@ -309,33 +383,42 @@ func (p *pdfEngine) drawTableRowPaged(ctx pdfCtx, x float64, widths []float64, a
 		}
 	}
 	lineStart := 0
+	justPaged := false
 	for lineStart < row.maxLines {
-		if p.y+2*pdfTablePadY+lineH > p.contentBottom {
+		if p.y+2*pdfTablePadY+row.lineHeightAt(lineStart, lineH) > p.contentBottom {
 			p.newPage()
 			drawHeader()
+			justPaged = true
 		}
 		availH := p.contentBottom - p.y
-		maxL := int(math.Floor((availH - 2*pdfTablePadY) / lineH))
-		if maxL < 1 {
+		take := row.fitLines(lineStart, availH, lineH, pdfTablePadY)
+		if take > row.maxLines-lineStart {
+			take = row.maxLines - lineStart
+		}
+		if take < 1 {
+			if p.y > p.marginTop+0.01 {
+				p.newPage()
+				drawHeader()
+				justPaged = true
+				continue
+			}
+			take = 1
+		}
+		// Do not leave just one line of a split row under its header unless
+		// the page was just turned and the line is taller than the page.
+		if lineStart == 0 && take < row.maxLines && take < 2 && !justPaged && p.y > p.marginTop+0.1 {
 			p.newPage()
 			drawHeader()
-			continue
-		}
-		take := row.maxLines - lineStart
-		if take > maxL {
-			take = maxL
-		}
-		// Do not leave just one line of a split row under its header.
-		if lineStart == 0 && take < row.maxLines && take < 2 && p.y > p.marginTop+0.1 {
-			p.newPage()
-			drawHeader()
+			justPaged = true
 			continue
 		}
 		p.drawTableRowChunk(ctx, x, widths, align, row, lineStart, lineStart+take, isHeader, tableW)
 		lineStart += take
+		justPaged = false
 		if lineStart < row.maxLines {
 			p.newPage()
 			drawHeader()
+			justPaged = true
 		}
 	}
 }

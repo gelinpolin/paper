@@ -170,7 +170,7 @@ internal/htmlcss       纯样式层：HTML 片段与 CSS 子集解析、选择�
 internal/math          Untie 后端中立边界（Engine/Request/Result）；内嵌 STIX Two Math 字体；唯一导入 Untie 的包
 internal/mermaid       Pele + goja 后端中立边界；输出 SVG 字节与稳定错误码；唯一导入 goja 的包
 internal/assets        图片验证、导入与 Markdown 图片语法（文档目录内相对引用、assets/ 唯一命名）
-internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS；PDF 用 fpdf + 嵌入 Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono 等宽字体，数学经 `internal/math` 生成向量路径，完整表格分页、代码高亮回调、本地/`data:` 图片；只依赖标准库、markdown、math、fpdf、x/image sfnt
+internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS；PDF 用 fpdf + 嵌入字体回退栈（Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji、多语 Droid Sans 脚本字体、NanumGothic）及非 BMP 码点 BMP PUA 重映射；复用 `internal/htmlcss` 做块级/行内 HTML/CSS 排版，数学经 `internal/math` 生成向量路径，完整表格分页（含行内原子行高）、代码高亮回调、本地/`data:` 图片（块级与行内）；只依赖标准库、markdown、htmlcss、math、fpdf、x/image sfnt
 internal/settings      settings.json 值类型、规范化/夹取、读取与原子保存（缺省/损坏回退默认）
 internal/workspace     工作区目录列举（Markdown 过滤、深度上限）与受保护的创建/重命名/删除操作
 internal/shell         唯一导入 MyGo ui/style/editor.View 的包：挂载编辑器、执行投影、快捷键、表格/图片/图表/公式/大纲/文件树/图片插入/生命周期桥接/查找等交互
@@ -426,7 +426,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0036 | 工作区文件树、持久化偏好、View 菜单与缩放 |
 | 0037 | 图片选择、剪贴板粘贴与文件拖放 |
 | 0038 | HTML 导出菜单与原生保存对话框（File > Export to HTML…，无快捷键） |
-| 0039 | PDF 导出菜单、fpdf + 嵌入 Droid Sans 字体、表格全量分页与 Mermaid 整图（File > Export to PDF…，无快捷键） |
+| 0039 | PDF 导出菜单、fpdf + 嵌入字体回退栈（Droid Sans/DejaVu/Noto Symbols/Noto Emoji/NanumGothic 与脚本字体，非 BMP PUA 重映射）、复用 htmlcss 的 HTML/CSS 排版、表格全量分页与 Mermaid 整图（File > Export to PDF…，无快捷键） |
 
 ---
 ## 4. 编辑基础操作
@@ -1641,12 +1641,14 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 - **入口**：应用菜单 File 下的 `Export to PDF…` 菜单项，**没有快捷键**，紧邻 `Export to HTML…` 并位于 Revert 之后。点击后经原生 Save 对话框选择目标文件，默认文件名为 `<文档名>.pdf`（与当前文档同目录；去掉原扩展名加 `.pdf`），Untitled 文档默认 `Untitled.pdf`；取消不改源、不写文件、不改变状态。
 - **写入与状态**：保存对话框与源快照在 UI 线程执行；用户确认目标后，PDF 渲染与原子写入在后台 goroutine 完成，并通过 `Window.Update` 回到 UI 线程更新状态栏：成功 `Exported to <文件名>`，失败 `Export failed: <错误>`；大文档和多张 Mermaid 不会卡住窗口。写入沿用临时文件 + sync + rename（保留已有文件权限，无扩展名时补 `.pdf`）；导出只读取当前源快照（先刷出活动表格单元格），不修改缓冲区、选区、撤销历史或文件脏标记。
-- **文档格式**：纯 Go `fpdf` 生成 A4 纵向、16 mm 页边距的多页 PDF；元数据写入标题/作者 `Paper`/创建器/主题，页脚居中显示 `<标题> · <页码> / <总页数>`。内嵌 `DroidSans.ttf`（拉丁/符号常规）、`DroidSans-Bold.ttf`（拉丁粗体）、`DroidSansFallbackFull.ttf`（CJK）与 `LiberationMono-Regular.ttf`（等宽代码），按 rune 覆盖分段测量/绘制；中英文混排正常，拉丁粗体使用真实粗体字形，CJK 粗体用描边模拟，斜体以 12° 剪切变换实现；字体缺字形（emoji 等）替换为 `?`，零宽/变体选择字符被丢弃。
-- **内容映射**：标题（1–6 级字号，1–2 级下方分隔线）、段落、粗体、斜体、删除线、下划线、链接（下划线 + http/https/mailto/ftp PDF 链接注释，相对链接只保留文本）、行内代码（等宽 + 灰底）、行内 HTML 字面文本与 `<br>` 换行、实体、上下标、引用（缩进 + 左侧竖线）、无序/有序/任务列表（`•`、`1.`、`[ ]`/`[x]`）、分隔线、围栏代码块（等宽灰底代码面板、MyGo 分词器语法高亮、自动折行与跨页续排；未知语言纯等宽）、缩进代码块（等宽灰底、无高亮）、数学（通过 `internal/math`/Untie 排版为向量路径：块级居中并自动折行/分页，行内公式按基线嵌入文本行并含宽高溢出；排版失败回退代码块）、raw HTML（仍以可读代码块回退）、图片、Mermaid。
+- **文档格式**：纯 Go `fpdf` 生成 A4 纵向、16 mm 页边距的多页 PDF；元数据写入标题/作者 `Paper`/创建器/主题，页脚居中显示 `<标题> · <页码> / <总页数>`。内嵌字体回退栈：`DroidSans.ttf`/`DroidSans-Bold.ttf`（拉丁/符号常规与粗体）、`DroidSansFallbackFull.ttf`（CJK）、`LiberationMono-Regular.ttf`（等宽代码）、`DejaVuSans.ttf`（拉丁扩展/希腊/西里尔/数学/符号）、`NotoSansSymbols2-Regular.ttf` 与 `NotoSansSymbols-Regular.ttf`（补充箭头/符号）、`NotoEmoji.ttf`（单色矢量 emoji）、`DroidSansThai.ttf`/`Devanagari`/`Hebrew`/`Armenian`/`Georgian`/`Tamil`/`Ethiopic` 与 `NanumGothic-Regular.ttf`（韩文）。按 rune 覆盖分段测量/绘制，emoji 优先使用 Noto Emoji；拉丁粗体为真实粗体字形，CJK/其它非拉丁粗体用描边模式 2 模拟，斜体以 12° 剪切变换实现。fpdf 的 UTF-8 字体只支持 BMP，故 CJK/Fallback、DejaVu、Symbols 2、Symbols 与 Emoji 的嵌入副本经 cmap 重映射把非 BMP 码点映射到 BMP 私用区 `U+E000+`（`internal/export/pdf_font_remaps.go` 与字体副本同步生成），复制/抽取这些字符时得到 PUA 码点。没有内嵌字体覆盖的字符（如大部分 CJK 扩展 B 区、少数尚缺字形的脚本）才替换为 `?`；零宽/变体选择字符（ZWJ/ZWNJ/VS/BOM 等）被丢弃，控制字符按空格处理。不做 GSUB/GPOS 整形或双向重排：阿拉伯/印度等复杂文字不连写，从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示。
+- **内容映射**：标题（1–6 级字号，1–2 级下方分隔线）、段落、粗体、斜体、删除线、下划线、链接（下划线 + http/https/mailto/ftp PDF 链接注释，相对链接只保留文本）、行内代码（等宽 + 灰底）、实体、上下标、引用（缩进 + 左侧竖线）、无序/有序/任务列表（`•`、`1.`、`[ ]`/`[x]`）、分隔线、围栏代码块（等宽灰底代码面板、MyGo 分词器语法高亮、自动折行与跨页续排；未知语言纯等宽）、缩进代码块（等宽灰底、无高亮）、数学（通过 `internal/math`/Untie 排版为向量路径：块级居中并自动折行/分页，行内公式按基线嵌入文本行并含宽高溢出；排版失败回退代码块）、Mermaid。
+  - **HTML/CSS 排版**（复用 `internal/htmlcss`）：块级 HTML 按与编辑器相同的计算样式布局——块流与匿名行内段落、颜色/字号/字重/斜体/下划线/删除线/对齐、背景色与透明度、padding/margin（含 `auto` 水平居中）、宽高、solid/dashed 边框、圆角、`display:flex` 行列/reverse/`justify-content`/`align-items`/`gap`、等宽 `font-family`、`<pre>` 保留重复空格/换行（HTML 规则忽略 `<pre>`/`<listing>`/`<textarea>` 起始的单个换行）、`<br>`/`<hr>`/`<img>`、`display:none` 跳过；只含 `<style>`/元数据的块跳过，不可渲染的非样式块（如 `<script>`）回退可读代码面板。块内与文档其它位置（包括引用/列表内）的 `<style>` 规则统一参与级联；长 HTML 盒按页切片背景/边框并分页续排。
+  - **行内 HTML**：成对标签带内联 `style`、命中 CSS 规则或属于语义标签（`strong/b/em/i/cite/var/dfn/del/s/strike/mark/code/kbd/samp/tt/a[href]`）时，按计算样式绘制为行内原子盒（含内层 Markdown：粗体/斜体/代码/链接/图片/换行/嵌套标签会转换成对应 HTML 后再计算样式，不再输出字面 `**` 等标记）；普通无样式成对标签隐藏标签并正常渲染内部 Markdown；`<u>/<ins>` 下划线、`<br>` 换行与简单 `<sup>/<sub>` 沿用语义；无法配对或保持源码的标签保留字面文本。
+  - **图片**：单独成段与段落内的 Markdown 图片、HTML `<img>` 都支持本地相对路径 PNG/JPEG/GIF（≤64 MiB；GIF 取首帧转 PNG）与 base64 `data:image/png|jpeg|gif` 内嵌 URL（≤64 MiB），按 CSS/属性宽高或自然尺寸等比缩放并适配内容区/页面高度；行内图片作为原子盒参与折行、行高与表格行高。缺失、远程 URL、非普通文件、畸形 data URL 或解码失败时显示 `[image: alt]`（块级 Markdown 图与行内图均回退占位文本）。
 - **表格完整展开**：表格独立于编辑器的折叠/滚动限制排版。先测量所有单元格的自然列宽（含 `<br>` 与多行），再按可用宽度拟合列宽（最窄列宽 9 mm，超宽表按比例收缩）；每个单元格按词/CJK/长串折行，行高取最高单元格；表格跨页自动分页，每页重复表头行；单行过高时按行块跨页续排，不裁剪内容。保留列对齐（左/中/右）、表头灰底、网格边框、行内样式、公式与链接。
 - **Mermaid 完整显示**：Mermaid 围栏经现有 Pele 引擎（浅色主题、`MaxWidth: 1200`、SVG、8 秒超时）渲染，MyGo `ui.ParseSVG` 解析后以 8× 逻辑尺寸栅格化为白底 PNG（每边最多 3600 px），再嵌入 PDF 并按内容区宽度与页面可用高度等比缩放、居中；在 2.5× 显示上限下约为 307 DPI，适配 A4 宽度时超过 500 DPI。若当前页剩余高度不足则换页，保证整张图不被裁剪。同一导出内按源码缓存渲染结果；引擎缺失、渲染失败或不支持的 SVG 回退为可读代码块，不丢内容。
-- **图片**：单独成段的图片支持本地相对路径 PNG/JPEG/GIF（≤64 MiB；GIF 取首帧转 PNG）与 base64 `data:image/png|jpeg|gif` 内嵌 URL（≤64 MiB），按内容区宽高等比缩放、居中并参与分页；缺失、远程 URL、非普通文件、畸形 data URL 或解码失败显示 `[image: alt]`；行内图片同样显示 alt 占位。
-- **限制**：只生成 A4 纵向 PDF，无原生打印对话框/纸张尺寸/方向/批量导出；raw HTML 仍不按 HTML/CSS 渲染（以可读代码块回退）；不联网、不嵌入远程图片，`data:` 仅支持 base64 PNG/JPEG/GIF，未保存的 Untitled 文档没有基准目录，相对图片回退 alt；字体不含 emoji 及部分生僻 Unicode，缺字形显示 `?`；拉丁粗体为真实粗体、CJK 粗体为描边模拟、斜体为剪切变换、代码高亮依赖 MyGo 内置语言分词（未知语言无高亮）；Mermaid 为 8× 栅格图而非矢量（极大图会略软）；发送对话框仍在 UI 线程，但渲染与写盘在后台执行。
+- **限制**：只生成 A4 纵向 PDF，无原生打印对话框/纸张尺寸/方向/批量导出；HTML/CSS 只覆盖编辑器 `htmlcss` 子集：无外部样式表、媒体查询、`:hover`/状态伪类、伪元素、完整 CSS grid/绝对定位、`flex-wrap`，HTML 表格按块流而非表格布局，`<details>` 不交互，脚本不执行、不安全值忽略；超过一页高的单个行内样式盒不跨页拆分（块级 HTML 盒会切片分页）；不联网、不嵌入远程图片，`data:` 仅支持 base64 PNG/JPEG/GIF，未保存的 Untitled 文档没有基准目录，相对图片回退 alt；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写、从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示，emoji 为单色矢量而非彩色位图）；未内嵌字体覆盖的字符（如大部分 CJK 扩展 B 区）显示 `?`，重映射的非 BMP 字符复制/抽取时得到 PUA；拉丁粗体为真实粗体、其它粗体为描边模拟、斜体为剪切变换、代码高亮依赖 MyGo 内置语言分词（未知语言无高亮）；Mermaid 为 8× 栅格图而非矢量（极大图会略软）；发送对话框仍在 UI 线程，但渲染与写盘在后台执行。
 
 ---
 
@@ -1705,7 +1707,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 文件树删除无法恢复 | 删除使用 `os.RemoveAll` 并弹确认，不进回收站 | 操作前确认；没有撤销/回收站 |
 | 图片插入/粘贴/拖放无反应 | Untitled 文档、未选文件、剪贴板无 PNG、表格单元格/网格选区拥有粘贴，或文件超限/格式不支持 | Untitled 先 Save As；看状态栏 `Save the document before...`/`Insert image failed: ...`；表格内粘贴走单元格/TSV；仅 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素 |
 | 表格方向键没移动选区 | 没有有效网格选区、主编辑器选区已移动、或正在单元格编辑/源码模式 | 在单元格按 Esc 留下单格选区，或 Shift+单击/拖动；用 Shift+方向键扩展（7.8） |
-| 导出找不到/失败 | 保存对话框取消/路径不可写/渲染失败 | File > Export to HTML… / Export to PDF…（均无快捷键）弹原生保存对话框，默认 `<文档名>.html` / `<文档名>.pdf`（Untitled 为 `Untitled.html` / `Untitled.pdf`）；取消不写文件，失败显示 `Export failed: <错误>`。PDF 中公式应显示为排版后公式，排版失败或 raw HTML 才显示灰底代码块；缺字形（emoji 等）显示 `?`；缺失/远程图片显示 `[image: alt]`，`data:` 需 base64 PNG/JPEG/GIF；Mermaid 失败时回退源码；导出在后台进行，完成后状态栏才更新 |
+| 导出找不到/失败 | 保存对话框取消/路径不可写/渲染失败 | File > Export to HTML… / Export to PDF…（均无快捷键）弹原生保存对话框，默认 `<文档名>.html` / `<文档名>.pdf`（Untitled 为 `Untitled.html` / `Untitled.pdf`）；取消不写文件，失败显示 `Export failed: <错误>`。PDF 中公式应显示为排版后公式（排版失败或不可渲染 HTML 回退灰底代码块）；块级/行内 HTML 按背景、边框、圆角、flex、`<pre>`、链接与图片排版，带样式行内 HTML 内的 Markdown 显示格式化文本；emoji 以单色矢量显示（ZWJ/国旗/肤色序列按组件），多个脚本/稀有字符有字形，仅未覆盖字符（如大部分 CJK 扩展 B 区）显示 `?`；缺失/远程图片显示 `[image: alt]`，`data:` 需 base64 PNG/JPEG/GIF；Mermaid 失败时回退源码；导出在后台进行，完成后状态栏才更新 |
 | 图片只显示 alt 占位 | 文件不存在/相对路径错误/无文档路径/远程 URL/格式不支持（非 PNG/JPEG/GIF）或超尺寸 | 检查相对文档目录路径；不要用 http；转 PNG/JPEG/GIF；`data:` 必须 base64 |
 | 图片更新了却还显示旧图 | 请求驱动重查：同尺寸同 mtime 需 2s 冷却后的新请求 | 触发重绘（移动光标/缩放窗口/离开再回来）后等待；新会话最稳 |
 | 表格看起来变回 Markdown 源码 | 主编辑器选区与表格块非零重叠，或源码模式 | 点击单元格回网格；普通选区严格落入表格是源码回退路径 |
@@ -1738,7 +1740,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 没有专注模式、打字机模式；没有自定义主题/配色选择器；没有字号设置 UI（只有窗口内容缩放 0.5–3 与 `settings.json` 中兼容保留的 `fontSize`）；没有快捷键自定义；没有独立偏好设置窗口（只有 View 菜单、状态栏 Files/Outline、文件树按钮与 `settings.json`）。
 - 没有回收站：文件树删除经确认后使用 `os.RemoveAll` 永久删除，无撤销。文件树是递归快照（深度上限 32、无懒加载、无文件系统 watcher，需要手动 Refresh），不支持拖放到树、多选/批量操作或工作区级历史。
 - 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出、原生打印或应用内打印预览。
-- PDF 导出限制：raw HTML 仍以灰底代码块回退（不渲染 HTML/CSS）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL，远程 URL、未保存文档的相对路径及行内非独立段落图片显示 `[image: alt]`；字体缺 emoji/部分生僻 Unicode 字形时替换为 `?`；拉丁粗体为真实字形、CJK 粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
+- PDF 导出限制：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（`AutosaveOff` + `AskOnQuit`）、冲突/只读/删除提示与恢复副本均归 MyGo `Documents` 管理，提示文案/时机与恢复存储布局不在 Paper 控制内；`internal/recovery` 仅用于遗留恢复副本的启动迁移与包测试。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
 - 发布物是普通未签名 Go 构建（`mygo.json` 仅提供名称/标识/版本/图标等元数据）；没有安装器、签名/公证或 `.app` bundle。真实 macOS/Windows 菜单、对话框、剪贴板/拖放行为未在本次环境逐项手测。
@@ -1827,7 +1829,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 18.1 历史验证记录与本次文档更新说明
 
-- 本手册此次针对 **PDF 导出及其限制修复** 更新（新增 ADR 0039、`internal/export` PDF 渲染器与后续改进，并同步文档），在本会话（2026-12-23）实际运行了：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`、`go vet ./...`、`go test -count=1 ./...`（16 个包全部 ok）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok）、`go mod tidy -diff`（无差异）与 `git diff --check`（干净）；并用真实 Mermaid 样例导出 PDF，以 `pdfinfo`/`pdftotext -layout`/`pdfimages`/`pdftoppm` 验证 4 页 A4、45 行表格与 45 个第二行全部存在、4 页均重复表头、整图嵌入（2048×2360 图像、307 DPI）且目视无裁剪；另用综合样例目视检查真实粗体/斜体、等宽语法高亮代码、向量行内/块级数学与 `data:` 图片，并用 `-race` 验证并发后台导出无数据竞争；随后修复导出 `all-features.md` 时 `<u>/<ins>` Underline 节点递归导致的栈溢出（新增 `TestPDFUnderlineDoesNotRecurse` 与真实语料测试 `TestPDFAllFeaturesCorpus`），真实导出该语料得到 30 页 A4（2281349 字节、13 张 Mermaid 图，耗时 1.82 秒）。真实桌面菜单/保存对话框仍未手测。
+- 本手册此次针对 **PDF 导出（含 HTML/CSS 排版、emoji 与生僻字字体栈）** 更新（ADR 0039 及其 2026-12-23 修正、`internal/export` PDF 渲染器与后续改进，并同步文档），在本会话（2026-12-23）实际运行了：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`、`go vet ./...`、`go test -count=1 ./...`（16 个包全部 ok，root 0.741s、export 1.785s、shell 3.128s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok，root 7.538s、export 14.378s、shell 17.511s）、`go mod tidy -diff`（无差异）与 `git diff --check`（干净）；新增 `internal/export/pdf_html_test.go`（块级 HTML/CSS 布局、行内 HTML 与嵌套 Markdown、行内/HTML 图片与占位、长盒分页、表格原子行高、emoji/稀有字符与 PUA 重映射）及 `internal/htmlcss/html_pre_test.go`。PDF 样例验证：`pdftoppm` 目视检查 HTML/CSS 样例（类规则背景/边框/圆角、内联样式与继承、flex 两端对齐与 gap、虚线圆角盒、`<pre>` 保留空格且无首空行、`<hr>`、50% 宽自动居中、flex 列、mark/kbd/链接）；emoji/生僻字样例对照 NotoColorEmoji cmap 扫描 1361 个码点缺字形 0，`pdftotext` 无 `?`，`pdftoppm` 显示单色 emoji、𝕏/⤢/Ⱥ/龘/䶮 及多语言文字（不做 GSUB 整形/双向重排已在限制中说明）；更新后的 `all-features.md`（含第 12 节 emoji/生僻字样例）真实导出为 23 页 A4、500242 字节，`pdftotext`/`pdftoppm` 确认第 16 页样例与既有 Mermaid/表格/公式/图片章节；此前 Mermaid 样例的 4 页分页、45 行表格/重复表头、2048×2360 整图（307 DPI）及 `<u>/<ins>` 栈溢出修复回归（`TestPDFUnderlineDoesNotRecurse`、`TestPDFAllFeaturesCorpus`）仍保留。真实桌面菜单/保存对话框仍未手测。
 - 此前的 ADR 0030（表格多行/TSV 选区）与 ADR 0031（行列移动源码保真）会话在本地 `main` 上实际运行过：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`、`go vet ./...`、`go test -count=1 ./...`、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./internal/editing ./internal/shell`、`go mod tidy -diff`、`git diff --check`，并新增了表格多行/自适应高度/TSV 剪贴板与行列移动的回归测试（例如 `TestTableInactiveCellsRenderLineBreaksAndWrapCJK`、`TestTableActiveCellGrowthLiveUpdatesBlock`、`TestTableMultiCellSelectionCopyPasteTSV`、`TestTableTSVPasteFillAndExtend`、`TestMoveTableColumnPreservesSourceSpacing`、`TestMoveTableRowPreservesSpacingAndLineEndings` 等）；当时的命令输出记录为 11 个测试包。
 - 当前仓库自那以后新增了 `internal/assets`、`internal/export`、`internal/htmlcss`、`internal/settings`、`internal/workspace` 等包，以及 main/menu/media/preferences/workspace 和 shell 的 filetree/preferences/imageinsert/tablekeys/lifecycle/htmlcss_more 等测试；因此**不要再把“11 个包”当作当前总数**。当前验证请直接运行 18.2 的命令，不要依赖本文档抄录的历史数字。
 - 早期无头视觉证据（如 `docs/images/table-multiline.png`、`docs/images/k2-image.png` 等）保留在仓库；本批次新增/变更的真实窗口行为尚未由本会话截图或手工验收。
@@ -1865,7 +1867,7 @@ go build -o paper . && ./paper all-features.md
 | `internal/document` | 新建/打开/保存、行尾逐字节保留（LF/CRLF/CR/无末尾）、原子保存、外部修改/删除保护、`Reload`、快照版本缓存、`NewFromSnapshot`/`ResetSnapshot`/`SetPath` |
 | `internal/htmlcss` | HTML 片段与 CSS 子集解析、选择器/优先级/继承/单位/默认值/边框/flex、属性选择器与结构伪类、兄弟组合器、`!important` 级联、`font-family` 首族校验、行内根边框/测量；不安全值忽略 |
 | `internal/assets` | 图片字节校验/格式与尺寸限制、`ImportFile`/`ImportBytes` 复制与唯一命名、同目录相对引用、CJK/路径/Markdown 图片语法转义 |
-| `internal/export` | 块/行内 HTML 渲染、转义与 URL 安全策略、注释丢弃、`<u>/<ins>/<sup>/<sub>` 子集、表格/列表/任务、数学与 Mermaid 源码回退、标题/独立文档输出；`file_test.go` 的 `TargetPathExt`/`WriteFileBytes`；PDF（`pdf_test.go`）：字体覆盖与清洗、粗体/等宽/CJK 字体族选择、高亮代码 run 与折行、向量行内/块级数学与回退、`data:` 图片解码与回退、CJK/拉丁混排折行、列宽拟合与多行行高、70 行表格分页/表头重复、长篇文档、Mermaid 回退与本地图片、空/畸形输入 |
+| `internal/export` | 块/行内 HTML 渲染、转义与 URL 安全策略、注释丢弃、`<u>/<ins>/<sup>/<sub>` 子集、表格/列表/任务、数学与 Mermaid 源码回退、标题/独立文档输出；`file_test.go` 的 `TargetPathExt`/`WriteFileBytes`；PDF（`pdf_test.go`、`pdf_html_test.go`）：字体覆盖与清洗、非 BMP PUA 重映射/emoji/稀有字符字体族选择、高亮代码 run 与折行、向量行内/块级数学与回退、`data:` 图片解码与回退、CJK/拉丁混排折行、列宽拟合与多行行高、表格行内原子（图片/HTML 盒）行高、70 行表格分页/表头重复、块级 HTML/CSS 布局（背景/边框/圆角/flex/居中/pre/hr/隐藏/样式局部注册/长盒分页）、行内 HTML 与嵌套 Markdown、行内/HTML 图片与占位、atom/math-only 段落可见性、长篇文档、Mermaid 回退与本地图片、空/畸形输入；`internal/htmlcss/html_pre_test.go` 覆盖 pre/textarea/listing 首换行规则 |
 | `internal/settings` | 默认值/`Normalize` 夹取、坏 JSON 回退、缺失文件默认、原子保存/权限、并发保存与旧字段兼容 |
 | `internal/workspace` | `ListDir` Markdown/隐藏/符号链接/排序、`Tree` 深度上限、名称校验、创建/重命名/删除/只读或存在冲突保护 |
 | `internal/math` | 真实 Untie 集成、行内/显示、Unicode/CJK、非法公式诊断、MaxWidth 折行/对齐、Engine 边界、Key 区分请求 |
@@ -1907,7 +1909,7 @@ go build -o paper . && ./paper all-features.md
 11. HTML/CSS：块级与行内渲染、光标揭示源码、修改选择器/`!important`/`font-family`/内联根边框后的实时重绘、性能滚动、与主题切换/图片/表格混排。
 12. 独立 HTML 导出：File > Export to HTML… 原生保存对话框、默认文件名/位置、原子写入、离线打开核对样式/表格/列表/任务/图片相对路径/转义/URL 过滤/注释丢弃/`<u><ins><sup><sub>`/数学与 Mermaid 源码回退、失败提示。
 13. 明暗主题切换与极窄窗口：文本、引用、代码高亮、Mermaid、数学、表格、图片、HTML 预览；Linux/macOS/Windows 各自键盘修饰键与菜单差异。
-14. PDF 导出：File > Export to PDF… 原生保存对话框、默认 `<文档名>.pdf` / `Untitled.pdf` 与取消/失败提示；用系统 PDF 阅读器核对 A4 页眉页脚/页码、中文与英文、真实拉丁粗体与斜体、CJK 粗体、等宽语法高亮代码块分页、行内/块级向量数学、长表格跨页与每页重复表头/超高行续排、Mermaid 8× 整图清晰居中且不裁剪、本地与 `data:` 图片嵌入及缺失/远程占位、raw HTML 代码回退、链接可点击、字体缺字形占位；导出期间窗口仍可交互且完成后状态栏更新；检查源缓冲区、撤销历史与脏标记未被改动。
+14. PDF 导出：File > Export to PDF… 原生保存对话框、默认 `<文档名>.pdf` / `Untitled.pdf` 与取消/失败提示；用系统 PDF 阅读器核对 A4 页眉页脚/页码、中文与英文、真实拉丁粗体与斜体、CJK 粗体、等宽语法高亮代码块分页、行内/块级向量数学、长表格跨页与每页重复表头/超高行续排、Mermaid 8× 整图清晰居中且不裁剪、本地与 `data:` 图片嵌入及缺失/远程占位、HTML/CSS 块级与行内排版（背景/边框/圆角/flex/pre/图片/带样式 span 内 Markdown）、emoji 单色矢量与多语言/稀有字符（含缺字形 `?` 边界）、链接可点击；导出期间窗口仍可交互且完成后状态栏更新；检查源缓冲区、撤销历史与脏标记未被改动。
 
 ---
 

@@ -25,6 +25,42 @@ var pdfFontData []byte
 //go:embed fonts/LiberationMono-Regular.ttf
 var pdfMonoFontData []byte
 
+//go:embed fonts/DejaVuSans.ttf
+var pdfDejaVuFontData []byte
+
+//go:embed fonts/NotoSansSymbols2-Regular.ttf
+var pdfSymbols2FontData []byte
+
+//go:embed fonts/NotoSansSymbols-Regular.ttf
+var pdfSymbols1FontData []byte
+
+//go:embed fonts/NotoEmoji.ttf
+var pdfEmojiFontData []byte
+
+//go:embed fonts/DroidSansThai.ttf
+var pdfThaiFontData []byte
+
+//go:embed fonts/DroidSansDevanagari-Regular.ttf
+var pdfDevanagariFontData []byte
+
+//go:embed fonts/DroidSansHebrew-Regular.ttf
+var pdfHebrewFontData []byte
+
+//go:embed fonts/DroidSansArmenian.ttf
+var pdfArmenianFontData []byte
+
+//go:embed fonts/DroidSansGeorgian.ttf
+var pdfGeorgianFontData []byte
+
+//go:embed fonts/DroidSansTamil-Regular.ttf
+var pdfTamilFontData []byte
+
+//go:embed fonts/NanumGothic-Regular.ttf
+var pdfKoreanFontData []byte
+
+//go:embed fonts/DroidSansEthiopic-Regular.ttf
+var pdfEthiopicFontData []byte
+
 // PDFImage is one rendered diagram for PDF output. Data holds PNG, JPEG or
 // GIF bytes; Width and Height are its natural display size in DIPs (CSS
 // pixels). The PDF renderer scales it to fit the page while keeping the whole
@@ -76,27 +112,39 @@ type PDFOptions struct {
 }
 
 const (
-	pdfFontLatin     = "paper"
-	pdfFontLatinBold = "paperb"
-	pdfFontCJK       = "papercjk"
-	pdfFontMono      = "papermono"
-	pdfBodyPt        = 10.5
-	pdfTablePt       = 9.5
-	pdfCodePt        = 8.8
-	pdfFooterPt      = 8.0
-	pdfPageW         = 210.0
-	pdfPageH         = 297.0
-	pdfMarginL       = 16.0
-	pdfMarginR       = 16.0
-	pdfMarginTop     = 16.0
-	pdfMarginBottom  = 16.0
-	pdfLineFactor    = 1.5
-	pdfCodeLineFact  = 1.42
-	pdfTablePadX     = 1.6
-	pdfTablePadY     = 1.4
-	pdfCodePadX      = 2.2
-	pdfCodePadY      = 2.0
-	pdfMaxImageBytes = 64 << 20
+	pdfFontLatin      = "paper"
+	pdfFontLatinBold  = "paperb"
+	pdfFontCJK        = "papercjk"
+	pdfFontMono       = "papermono"
+	pdfFontDejaVu     = "paperdv"
+	pdfFontSymbols2   = "papersym2"
+	pdfFontSymbols1   = "papersym1"
+	pdfFontEmoji      = "paperemoji"
+	pdfFontThai       = "paperthai"
+	pdfFontDevanagari = "paperdeva"
+	pdfFontHebrew     = "paperhebr"
+	pdfFontArmenian   = "paperarmn"
+	pdfFontGeorgian   = "papergeor"
+	pdfFontTamil      = "papertaml"
+	pdfFontKorean     = "paperkr"
+	pdfFontEthiopic   = "paperethi"
+	pdfBodyPt         = 10.5
+	pdfTablePt        = 9.5
+	pdfCodePt         = 8.8
+	pdfFooterPt       = 8.0
+	pdfPageW          = 210.0
+	pdfPageH          = 297.0
+	pdfMarginL        = 16.0
+	pdfMarginR        = 16.0
+	pdfMarginTop      = 16.0
+	pdfMarginBottom   = 16.0
+	pdfLineFactor     = 1.5
+	pdfCodeLineFact   = 1.42
+	pdfTablePadX      = 1.6
+	pdfTablePadY      = 1.4
+	pdfCodePadX       = 2.2
+	pdfCodePadY       = 2.0
+	pdfMaxImageBytes  = 64 << 20
 )
 
 func ptToMM(pt float64) float64 { return pt * 25.4 / 72.0 }
@@ -123,7 +171,7 @@ var (
 // scripts or external resources.
 func PDF(src string, opts PDFOptions) ([]byte, error) {
 	src = normalizeSource(src)
-	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
+	cov, err := newPDFFonts()
 	if err != nil {
 		return nil, fmt.Errorf("export: PDF font: %w", err)
 	}
@@ -160,10 +208,8 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	f.SetAuthor("Paper", true)
 	f.SetCreator("Paper", true)
 	f.SetSubject(p.title, true)
-	f.AddUTF8FontFromBytes(pdfFontLatin, "", pdfLatinFontData)
-	f.AddUTF8FontFromBytes(pdfFontLatinBold, "", pdfLatinBoldFontData)
-	f.AddUTF8FontFromBytes(pdfFontCJK, "", pdfFontData)
-	f.AddUTF8FontFromBytes(pdfFontMono, "", pdfMonoFontData)
+	registerPDFFonts(f)
+	p.prepareHTML(root.doc)
 	if err := f.Error(); err != nil {
 		return nil, fmt.Errorf("export: PDF font: %w", err)
 	}
@@ -216,37 +262,101 @@ func (c *pdfFontCoverage) has(r rune) bool {
 	return ok
 }
 
-// pdfFonts pairs the Latin/symbol fonts (regular and bold) with the CJK
-// fallback, a monospace face for code and the bold composer. Each text run is
-// split by rune coverage at measurement and drawing time so English and
-// Chinese can share one line, code uses real monospace glyphs, and Latin bold
-// uses real bold outlines (CJK bold is still simulated with text rendering
-// mode 2 because the fallback face has no bold cut).
-type pdfFonts struct {
-	latin *pdfFontCoverage
-	bold  *pdfFontCoverage
-	cjk   *pdfFontCoverage
-	mono  *pdfFontCoverage
+// pdfFontEntry is one fallback font family with its coverage map.
+type pdfFontEntry struct {
+	family string
+	cov    *pdfFontCoverage
 }
 
-func newPDFFonts(latinData, boldData, cjkData, monoData []byte) (*pdfFonts, error) {
-	latin, err := newPDFFontCoverage(latinData)
+// pdfFonts pairs the Latin/symbol fonts (regular and bold) with the CJK
+// fallback, a monospace face for code, a bold composer, and a stack of
+// fallback fonts covering symbols, emoji and additional scripts. Each text
+// run is split by rune coverage at measurement and drawing time so English,
+// Chinese, emoji and rare characters can share one line; code uses real
+// monospace glyphs; Latin bold uses real bold outlines (other bold faces are
+// simulated with text rendering mode 2 when no bold cut exists).
+type pdfFonts struct {
+	latin  *pdfFontCoverage
+	bold   *pdfFontCoverage
+	cjk    *pdfFontCoverage
+	mono   *pdfFontCoverage
+	emoji  *pdfFontCoverage
+	remaps map[string]map[rune]rune
+	extra  []pdfFontEntry
+}
+
+func registerPDFFonts(f *fpdf.Fpdf) {
+	f.AddUTF8FontFromBytes(pdfFontLatin, "", pdfLatinFontData)
+	f.AddUTF8FontFromBytes(pdfFontLatinBold, "", pdfLatinBoldFontData)
+	f.AddUTF8FontFromBytes(pdfFontCJK, "", pdfFontData)
+	f.AddUTF8FontFromBytes(pdfFontMono, "", pdfMonoFontData)
+	f.AddUTF8FontFromBytes(pdfFontDejaVu, "", pdfDejaVuFontData)
+	f.AddUTF8FontFromBytes(pdfFontSymbols2, "", pdfSymbols2FontData)
+	f.AddUTF8FontFromBytes(pdfFontSymbols1, "", pdfSymbols1FontData)
+	f.AddUTF8FontFromBytes(pdfFontEmoji, "", pdfEmojiFontData)
+	f.AddUTF8FontFromBytes(pdfFontThai, "", pdfThaiFontData)
+	f.AddUTF8FontFromBytes(pdfFontDevanagari, "", pdfDevanagariFontData)
+	f.AddUTF8FontFromBytes(pdfFontHebrew, "", pdfHebrewFontData)
+	f.AddUTF8FontFromBytes(pdfFontArmenian, "", pdfArmenianFontData)
+	f.AddUTF8FontFromBytes(pdfFontGeorgian, "", pdfGeorgianFontData)
+	f.AddUTF8FontFromBytes(pdfFontTamil, "", pdfTamilFontData)
+	f.AddUTF8FontFromBytes(pdfFontKorean, "", pdfKoreanFontData)
+	f.AddUTF8FontFromBytes(pdfFontEthiopic, "", pdfEthiopicFontData)
+}
+
+func newPDFFonts() (*pdfFonts, error) {
+	cov := func(data []byte) (*pdfFontCoverage, error) { return newPDFFontCoverage(data) }
+	latin, err := cov(pdfLatinFontData)
 	if err != nil {
 		return nil, err
 	}
-	bold, err := newPDFFontCoverage(boldData)
+	bold, err := cov(pdfLatinBoldFontData)
 	if err != nil {
 		return nil, err
 	}
-	cjk, err := newPDFFontCoverage(cjkData)
+	cjk, err := cov(pdfFontData)
 	if err != nil {
 		return nil, err
 	}
-	mono, err := newPDFFontCoverage(monoData)
+	mono, err := cov(pdfMonoFontData)
 	if err != nil {
 		return nil, err
 	}
-	return &pdfFonts{latin: latin, bold: bold, cjk: cjk, mono: mono}, nil
+	emoji, err := cov(pdfEmojiFontData)
+	if err != nil {
+		return nil, err
+	}
+	extra := []pdfFontEntry{
+		{family: pdfFontDejaVu, cov: nil},
+		{family: pdfFontSymbols2, cov: nil},
+		{family: pdfFontSymbols1, cov: nil},
+		{family: pdfFontThai, cov: nil},
+		{family: pdfFontDevanagari, cov: nil},
+		{family: pdfFontHebrew, cov: nil},
+		{family: pdfFontArmenian, cov: nil},
+		{family: pdfFontGeorgian, cov: nil},
+		{family: pdfFontTamil, cov: nil},
+		{family: pdfFontKorean, cov: nil},
+		{family: pdfFontEthiopic, cov: nil},
+	}
+	data := [][]byte{pdfDejaVuFontData, pdfSymbols2FontData, pdfSymbols1FontData, pdfThaiFontData, pdfDevanagariFontData, pdfHebrewFontData, pdfArmenianFontData, pdfGeorgianFontData, pdfTamilFontData, pdfKoreanFontData, pdfEthiopicFontData}
+	for i := range extra {
+		c, err := cov(data[i])
+		if err != nil {
+			return nil, err
+		}
+		extra[i].cov = c
+	}
+	return &pdfFonts{
+		latin: latin, bold: bold, cjk: cjk, mono: mono, emoji: emoji, extra: extra,
+		remaps: map[string]map[rune]rune{
+			pdfFontCJK:      pdfRemapCJK,
+			pdfFontDejaVu:   pdfRemapDejaVu,
+			pdfFontSymbols2: pdfRemapSymbols2,
+			pdfFontSymbols1: pdfRemapSymbols1,
+			pdfFontEmoji:    pdfRemapEmoji,
+		},
+	}, nil
 }
 
 type pdfFontSegment struct {
@@ -254,36 +364,82 @@ type pdfFontSegment struct {
 	text   string
 }
 
+func (f *pdfFonts) fontHas(family string, cov *pdfFontCoverage, r rune) bool {
+	if r <= 0xFFFF {
+		return cov.has(r)
+	}
+	if m := f.remaps[family]; m != nil {
+		if mapped, ok := m[r]; ok {
+			return cov.has(mapped)
+		}
+	}
+	return false
+}
+
+func (f *pdfFonts) mapRune(family string, r rune) rune {
+	if r > 0xFFFF {
+		if m := f.remaps[family]; m != nil {
+			if mapped, ok := m[r]; ok {
+				return mapped
+			}
+		}
+	}
+	return r
+}
+
+func (f *pdfFonts) extraFamily(r rune) string {
+	// Prefer the dedicated emoji face for emoji code points so they all draw
+	// from one consistent monochrome set before trying text/symbol fallbacks.
+	if f.fontHas(pdfFontEmoji, f.emoji, r) {
+		return pdfFontEmoji
+	}
+	for _, e := range f.extra {
+		if f.fontHas(e.family, e.cov, r) {
+			return e.family
+		}
+	}
+	return ""
+}
+
 func (f *pdfFonts) familyFor(r rune, style pdfTextStyle) string {
-	if style&styleCode != 0 {
-		if f.mono.has(r) {
+	if style&(styleCode|styleMono) != 0 {
+		if f.fontHas(pdfFontMono, f.mono, r) {
 			return pdfFontMono
 		}
-		if f.cjk.has(r) {
+		if f.fontHas(pdfFontCJK, f.cjk, r) {
 			return pdfFontCJK
 		}
-		if f.latin.has(r) {
+		if f.fontHas(pdfFontLatin, f.latin, r) {
 			return pdfFontLatin
 		}
-		return pdfFontLatin
+		if fam := f.extraFamily(r); fam != "" {
+			return fam
+		}
+		return pdfFontMono
 	}
 	if style&styleBold != 0 {
-		if f.bold.has(r) {
+		if f.fontHas(pdfFontLatinBold, f.bold, r) {
 			return pdfFontLatinBold
 		}
-		if f.cjk.has(r) {
-			return pdfFontCJK
-		}
-		if f.latin.has(r) {
+		if f.fontHas(pdfFontLatin, f.latin, r) {
 			return pdfFontLatin
 		}
+		if f.fontHas(pdfFontCJK, f.cjk, r) {
+			return pdfFontCJK
+		}
+		if fam := f.extraFamily(r); fam != "" {
+			return fam
+		}
+		return pdfFontLatinBold
+	}
+	if f.fontHas(pdfFontLatin, f.latin, r) {
 		return pdfFontLatin
 	}
-	if f.latin.has(r) {
-		return pdfFontLatin
-	}
-	if f.cjk.has(r) {
+	if f.fontHas(pdfFontCJK, f.cjk, r) {
 		return pdfFontCJK
+	}
+	if fam := f.extraFamily(r); fam != "" {
+		return fam
 	}
 	return pdfFontLatin
 }
@@ -302,7 +458,7 @@ func (f *pdfFonts) segments(s string, style pdfTextStyle) []pdfFontSegment {
 			b.Reset()
 		}
 		fam = rf
-		b.WriteRune(r)
+		b.WriteRune(f.mapRune(rf, r))
 	}
 	if b.Len() > 0 {
 		out = append(out, pdfFontSegment{family: fam, text: b.String()})
@@ -313,6 +469,20 @@ func (f *pdfFonts) segments(s string, style pdfTextStyle) []pdfFontSegment {
 // sanitize replaces runes neither embedded font can draw with '?' and removes
 // invisible format characters (variation selectors, ZWJ). Newlines survive so
 // the layout can break lines; other control characters become spaces.
+func (c *pdfFonts) supports(r rune) bool {
+	if c.fontHas(pdfFontLatin, c.latin, r) || c.fontHas(pdfFontLatinBold, c.bold, r) ||
+		c.fontHas(pdfFontCJK, c.cjk, r) || c.fontHas(pdfFontMono, c.mono, r) ||
+		c.fontHas(pdfFontEmoji, c.emoji, r) {
+		return true
+	}
+	for _, e := range c.extra {
+		if c.fontHas(e.family, e.cov, r) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *pdfFonts) sanitize(s string) string {
 	if s == "" {
 		return s
@@ -347,7 +517,7 @@ func (c *pdfFonts) sanitize(s string) string {
 			b.WriteByte('?')
 		case unicode.Is(unicode.Cf, r):
 			// other invisible format characters
-		case c.latin.has(r) || c.bold.has(r) || c.cjk.has(r) || c.mono.has(r):
+		case c.supports(r):
 			b.WriteRune(r)
 		default:
 			b.WriteByte('?')

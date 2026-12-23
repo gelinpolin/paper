@@ -19,6 +19,7 @@ const (
 	styleSup
 	styleSub
 	styleMuted
+	styleMono
 )
 
 type pdfRun struct {
@@ -28,6 +29,7 @@ type pdfRun struct {
 	HasColor bool
 	Color    pdfColor
 	Math     *pdfMathRun
+	Atom     *htmlAtomDraw
 }
 
 func styleFontPt(base float64, style pdfTextStyle) float64 {
@@ -75,7 +77,7 @@ func (p *pdfEngine) appendRun(out *[]pdfRun, text string, style pdfTextStyle, li
 	}
 	if n := len(*out); n > 0 {
 		last := &(*out)[n-1]
-		if !last.HasColor && last.Math == nil && last.Style == style && last.Link == link && !strings.HasSuffix(last.Text, "\n") && !strings.HasPrefix(text, "\n") {
+		if !last.HasColor && last.Math == nil && last.Atom == nil && last.Style == style && last.Link == link && !strings.HasSuffix(last.Text, "\n") && !strings.HasPrefix(text, "\n") {
 			last.Text += text
 			return
 		}
@@ -110,7 +112,7 @@ func (p *pdfEngine) collectInline(r *renderer, start, end int, style pdfTextStyl
 		if n.Start < pos {
 			continue
 		}
-		next := p.inlineNodeRun(r, n, style, link, basePt, out)
+		next := p.inlineNodeRun(r, n, style, link, basePt, end, out)
 		if next > pos {
 			pos = next
 		} else {
@@ -130,7 +132,7 @@ func (p *pdfEngine) appendRaw(out *[]pdfRun, raw string, style pdfTextStyle, lin
 	p.appendRun(out, text, style, link)
 }
 
-func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextStyle, link string, basePt float64, out *[]pdfRun) int {
+func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextStyle, link string, basePt float64, end int, out *[]pdfRun) int {
 	switch n.Kind {
 	case markdown.Strong, markdown.Emphasis, markdown.Strikethrough:
 		add := styleBold
@@ -187,6 +189,9 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		}
 		return n.End
 	case markdown.Image:
+		if p.inlineMarkdownImageRun(n, style, link, basePt, out) {
+			return n.End
+		}
 		alt := strings.TrimSpace(n.Alt)
 		if alt == "" {
 			alt = "image"
@@ -217,20 +222,7 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 	case markdown.HTMLComment:
 		return n.End
 	case markdown.InlineHTML:
-		raw := r.src[n.Start:n.End]
-		if name, closing, ok := rawTagInfo(raw); ok {
-			if name == "br" && !closing {
-				p.appendRun(out, "\n", style, link)
-				return n.End
-			}
-			if name == "u" || name == "ins" {
-				if p.isPairedUnderlineTag(r, n, closing) {
-					return n.End
-				}
-			}
-		}
-		p.appendRaw(out, raw, style, link)
-		return n.End
+		return p.inlineHTMLRun(r, n, style, link, basePt, end, out)
 	}
 	p.appendRaw(out, r.src[n.Start:n.End], style, link)
 	return n.End
@@ -261,7 +253,7 @@ func splitRunsAtNewlines(runs []pdfRun) [][]pdfRun {
 	var out [][]pdfRun
 	cur := []pdfRun{}
 	for _, run := range runs {
-		if run.Math != nil {
+		if run.Math != nil || run.Atom != nil {
 			cur = append(cur, run)
 			continue
 		}
@@ -270,12 +262,12 @@ func splitRunsAtNewlines(runs []pdfRun) [][]pdfRun {
 			i := strings.IndexByte(text, '\n')
 			if i < 0 {
 				if text != "" {
-					cur = append(cur, pdfRun{Text: text, Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color})
+					cur = append(cur, pdfRun{Text: text, Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color, Math: run.Math, Atom: run.Atom})
 				}
 				break
 			}
 			if i > 0 {
-				cur = append(cur, pdfRun{Text: text[:i], Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color})
+				cur = append(cur, pdfRun{Text: text[:i], Style: run.Style, Link: run.Link, HasColor: run.HasColor, Color: run.Color, Math: run.Math, Atom: run.Atom})
 			}
 			out = append(out, cur)
 			cur = nil

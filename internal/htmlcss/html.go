@@ -69,11 +69,21 @@ func (n *Node) TextContent() string {
 func ParseFragment(src string) *Node {
 	root := &Node{Tag: "#root"}
 	stack := []*Node{root}
+	// HTML ignores one newline immediately after <pre>, <listing> and
+	// <textarea> start tags so authors can begin the content on the next line.
+	var stripLFNode *Node
 	appendText := func(text string) {
 		if text == "" {
 			return
 		}
 		top := stack[len(stack)-1]
+		if top == stripLFNode {
+			stripLFNode = nil
+			text = stripHTMLPreNewline(text)
+			if text == "" {
+				return
+			}
+		}
 		if n := len(top.Children); n > 0 && top.Children[n-1].IsText() {
 			top.Children[n-1].Text += text
 			return
@@ -108,6 +118,7 @@ func ParseFragment(src string) *Node {
 			i += end + 1
 			continue
 		}
+		stripLFNode = nil
 		if i+1 < len(src) && src[i+1] == '/' {
 			j := i + 2
 			k := j
@@ -163,11 +174,20 @@ func ParseFragment(src string) *Node {
 			idx := findClosingTag(src, i, name)
 			if idx < 0 {
 				if i < len(src) {
-					node.Children = append(node.Children, &Node{Text: src[i:], Parent: node})
+					content := src[i:]
+					if name == "textarea" {
+						content = stripHTMLPreNewline(content)
+					}
+					if content != "" {
+						node.Children = append(node.Children, &Node{Text: content, Parent: node})
+					}
 				}
 				break
 			}
 			content := src[i:idx]
+			if name == "textarea" {
+				content = stripHTMLPreNewline(content)
+			}
 			if content != "" {
 				node.Children = append(node.Children, &Node{Text: content, Parent: node})
 			}
@@ -181,9 +201,24 @@ func ParseFragment(src string) *Node {
 		}
 		if !selfClosing && !voidTag(name) {
 			stack = append(stack, node)
+			if name == "pre" || name == "listing" {
+				stripLFNode = node
+			}
 		}
 	}
 	return root
+}
+
+// stripHTMLPreNewline removes one leading LF or CRLF as HTML does for the
+// first newline inside pre, listing and textarea elements.
+func stripHTMLPreNewline(s string) string {
+	if strings.HasPrefix(s, "\r\n") {
+		return s[2:]
+	}
+	if strings.HasPrefix(s, "\n") {
+		return s[1:]
+	}
+	return s
 }
 
 func parseAttrs(src string, i int) (attrs map[string]string, selfClosing bool, next int, ok bool) {

@@ -237,13 +237,17 @@ matrix has not been run.
 - [x] Standalone HTML export (`internal/export`), native `File > Export to HTML…` menu with
       atomic writer (ADR 0038; commits `8c913b8`, `422d964`, `c4866e5`, `8d09125`) and Mermaid
       EOF-without-newline verification (ADR 0018 2026-12-22 amendment).
-- [x] PDF export (`internal/export` + fpdf v0.9.0 + embedded Droid Sans regular/bold/Fallback
-      and Liberation Mono), native `File > Export to PDF…` menu beside HTML, same atomic
-      writer/status flow with background rendering/writing and UI-thread status; full table
-      expansion with repeated headers and split tall rows; whole Mermaid rasterization via
-      Pele + MyGo SVG at 8× (~307 DPI); vector math via `internal/math`; tokenizer-based
-      monospace code highlighting; local + base64 `data:` image embedding (ADR 0039; tested
-      headlessly and with rendered samples).
+- [x] PDF export (`internal/export` + fpdf v0.9.0 + embedded font fallback stack: Droid Sans
+      regular/bold/Fallback/scripts, Liberation Mono, DejaVu, Noto Sans Symbols/Symbols 2,
+      monochrome Noto Emoji, NanumGothic; BMP PUA remapping for non-BMP), native
+      `File > Export to PDF…` menu beside HTML, same atomic writer/status flow with background
+      rendering/writing and UI-thread status; block/inline HTML/CSS layout reusing
+      `internal/htmlcss`, styled inline HTML with nested Markdown, local/`data:` images for
+      blocks and inline Markdown/HTML `<img>`, full table expansion with repeated headers,
+      split tall rows and atom-aware row heights; whole Mermaid rasterization via Pele + MyGo
+      SVG at 8× (~307 DPI); vector math via `internal/math`; tokenizer-based monospace code
+      highlighting (ADR 0039 and 2026-12-23 amendment; tested headlessly and with rendered
+      samples; GSUB shaping/CJK Ext B remain documented limits).
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
@@ -263,8 +267,9 @@ matrix has not been run.
 - [ ] **HTML/PDF export native manual verification**: the `File > Export to HTML…`/`Export to PDF…`
       menus and ADR 0038/0039 are merged and covered by headless tests; verify native save dialogs,
       default filenames, outputs (including PDF table pagination, whole Mermaid diagrams,
-      vector math, highlighted code, data-URL images and non-blocking status) and error paths on
-      real windows together with the matrix above.
+      vector math, highlighted code, HTML/CSS blocks and styled inline HTML, emoji/rare glyphs,
+      inline/block images and non-blocking status) and error paths on real windows together
+      with the matrix above.
 - [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
       Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
 

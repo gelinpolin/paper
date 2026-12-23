@@ -48,11 +48,25 @@ above with their versions from Paper's `go.mod`.
 |---|---|---|---|
 | STIX Two Math font (`STIXTwoMath-Regular.otf`) | `internal/math/fonts/STIXTwoMath-Regular.otf` | SIL Open Font License 1.1 | Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts), with Reserved Font Name "TM Math". STIX Fonts™ is a trademark of The Institute of Electrical and Electronics Engineers, Inc. The license text is in `internal/math/fonts/STIX-OFL-1.1.txt`. |
 | Pele Mermaid renderer bundle | `internal/mermaid/pele.min.iife.js` | MIT (Pele), MIT (Mermaid), ISC (Lucide reset icon) | Pele Copyright (c) 2026 kepano; Mermaid Copyright (c) 2014 - 2022 Knut Sveidqvist; the bundle includes the Lucide v1.14.0 "rotate-ccw" icon under the ISC License. Full texts are in `internal/mermaid/LICENSE-pele` (which includes the Lucide ISC notice) and `internal/mermaid/LICENSE-mermaid`. |
-| Droid Sans (`DroidSans.ttf`, `DroidSans-Bold.ttf`) and Droid Sans Fallback (`DroidSansFallbackFull.ttf`) | `internal/export/fonts/` | Apache-2.0 | Copyright (c) 2005-2008, The Android Open Source Project. Embedded for PDF export: Droid Sans regular/bold for Latin and symbols, Droid Sans Fallback for CJK. The license/NOTICE text is in `internal/export/fonts/NOTICE-DroidSans.txt`. |
-| Liberation Mono (`LiberationMono-Regular.ttf`) | `internal/export/fonts/` | SIL Open Font License 1.1 | Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation. Embedded for PDF code blocks; the full license text is in `internal/export/fonts/LICENSE-LiberationMono.txt`. |
+| Droid Sans family (`DroidSans.ttf`, `DroidSans-Bold.ttf`, `DroidSansFallbackFull.ttf`, `DroidSansThai.ttf`, `DroidSansDevanagari-Regular.ttf`, `DroidSansHebrew-Regular.ttf`, `DroidSansArmenian.ttf`, `DroidSansGeorgian.ttf`, `DroidSansTamil-Regular.ttf`, `DroidSansEthiopic-Regular.ttf`) | `internal/export/fonts/` | Apache-2.0 | Copyright (c) 2005-2008, The Android Open Source Project. Embedded for PDF export: Droid Sans regular/bold for Latin and symbols, Droid Sans Fallback for CJK, and Thai/Devanagari/Hebrew/Armenian/Georgian/Tamil/Ethiopic script fallbacks. The license/NOTICE text is in `internal/export/fonts/NOTICE-DroidSans.txt`. |
+| Liberation Mono (`LiberationMono-Regular.ttf`) | `internal/export/fonts/` | SIL Open Font License 1.1 | Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation. Embedded for PDF code blocks and monospace fallback; the full license text is in `internal/export/fonts/LICENSE-LiberationMono.txt`. |
+| DejaVu Sans (`DejaVuSans.ttf`) | `internal/export/fonts/` | Bitstream Vera Fonts License (permissive) with public-domain DejaVu changes; Arev-derived glyphs under the Bitstream Vera license | Fonts are (c) Bitstream; DejaVu changes are in the public domain; glyphs imported from Arev fonts are (c) Tavmjong Bah. Embedded for PDF Latin Extended, Greek/Cyrillic, math and symbol fallback; the full license text is in `internal/export/fonts/LICENSE-DejaVuSans.txt`. |
+| Noto Sans Symbols 2 (`NotoSansSymbols2-Regular.ttf`) | `internal/export/fonts/` | SIL Open Font License 1.1 | Copyright 2013 Google LLC. Embedded for PDF symbol/math/arrow/emoji-adjacent fallback; license text in `internal/export/fonts/OFL-NotoSansSymbols2.txt`. |
+| Noto Sans Symbols (`NotoSansSymbols-Regular.ttf`, derived from NotoSansSymbols[wght].ttf) | `internal/export/fonts/` | SIL Open Font License 1.1 | Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols). Embedded for PDF supplemental arrows/symbols fallback; license text in `internal/export/fonts/OFL-NotoSansSymbols.txt`. |
+| Noto Emoji (`NotoEmoji.ttf`, derived from NotoEmoji[wght].ttf) | `internal/export/fonts/` | SIL Open Font License 1.1 | Copyright 2013 Google LLC. Embedded as a monochrome vector emoji fallback for PDF export (no color/bitmap glyphs); license text in `internal/export/fonts/OFL-NotoEmoji.txt`. |
+| NanumGothic (`NanumGothic-Regular.ttf`) | `internal/export/fonts/` | SIL Open Font License 1.1 | Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen. Embedded for PDF Korean (Hangul) fallback; license text in `internal/export/fonts/OFL-NanumGothic.txt`. |
 | Paper icon | `assets/icon.png`, `assets/icon.svg` | MIT (same as Paper) | Created for this project. |
 
 No WebView or browser runtime is required at runtime. Mermaid code runs in
 the embedded goja interpreter (listed above) without network or DOM access;
 no separate JavaScript runtime is installed or launched. PDF export uses the
-pure-Go fpdf module and the embedded Droid Sans fonts listed above.
+pure-Go fpdf module and the embedded fonts listed above.
+
+**Modified font copies for PDF UTF-8 fonts:** fpdf v0.9.0's UTF-8 font maps only
+support Basic Multilingual Plane code points. The embedded copies
+\`DroidSansFallbackFull.ttf\`, \`DejaVuSans.ttf\`, \`NotoSansSymbols2-Regular.ttf\`,
+\`NotoSansSymbols-Regular.ttf\` and \`NotoEmoji.ttf\` are derivative copies whose
+\`cmap\` tables were rewritten to map non-BMP code points to BMP Private Use
+Area slots (U+E000+), without changing glyph outlines or other tables. The
+corresponding remap tables are generated in \`internal/export/pdf_font_remaps.go\`.
+These modified copies remain under each font's original license.

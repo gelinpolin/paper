@@ -144,25 +144,59 @@ func (p *pdfEngine) renderImageBlock(n markdown.Node, ctx pdfCtx) {
 	}
 }
 
-// drawImageBytes registers an image and draws it centered within the current
-// content width, scaled to fit page bounds. naturalW/naturalH are expressed
-// in 96-DPI pixels (Mermaid DIPs use the same conversion).
-func (p *pdfEngine) drawImageBytes(data []byte, naturalW, naturalH float64, ctx pdfCtx, maxScale float64) error {
-	if len(data) == 0 {
-		return errors.New("empty image")
+// loadHTMLImage loads HTML <img src> bytes from a data: URL or a local path
+// relative to the document folder, returning the raster bytes and natural
+// pixel dimensions.
+func (p *pdfEngine) loadHTMLImage(src string) ([]byte, int, int) {
+	src = strings.TrimSpace(src)
+	if src == "" {
+		return nil, 0, 0
 	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	var data []byte
+	if b, isData, err := decodeDataImageURL(src); isData {
+		if err != nil {
+			return nil, 0, 0
+		}
+		data = b
+	} else {
+		path, err := p.resolveLocalImage(src)
+		if err != nil {
+			return nil, 0, 0
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > pdfMaxImageBytes {
+			return nil, 0, 0
+		}
+		data, err = os.ReadFile(path)
+		if err != nil {
+			return nil, 0, 0
+		}
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, 0, 0
+	}
+	return data, cfg.Width, cfg.Height
+}
+
+// registerImageData registers PNG/JPEG/GIF bytes (GIF converted to its first
+// frame as PNG) with fpdf and returns the registered image name.
+func (p *pdfEngine) registerImageData(data []byte) (string, error) {
+	if len(data) == 0 {
+		return "", errors.New("empty image")
+	}
+	_, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if format == "gif" {
 		img, _, derr := image.Decode(bytes.NewReader(data))
 		if derr != nil {
-			return derr
+			return "", derr
 		}
 		var out bytes.Buffer
 		if eerr := png.Encode(&out, img); eerr != nil {
-			return eerr
+			return "", eerr
 		}
 		data = out.Bytes()
 		format = "png"
@@ -174,19 +208,37 @@ func (p *pdfEngine) drawImageBytes(data []byte, naturalW, naturalH float64, ctx 
 	case "jpeg":
 		typ = "JPG"
 	default:
-		return fmt.Errorf("unsupported image format %q", format)
+		return "", fmt.Errorf("unsupported image format %q", format)
+	}
+	p.imageSeq++
+	name := fmt.Sprintf("pdfimg%d", p.imageSeq)
+	info := p.f.RegisterImageOptionsReader(name, fpdf.ImageOptions{ImageType: typ}, bytes.NewReader(data))
+	if info == nil || p.f.Error() != nil {
+		return "", errors.New("image could not be embedded")
+	}
+	return name, nil
+}
+
+// drawImageBytes registers an image and draws it centered within the current
+// content width, scaled to fit page bounds. naturalW/naturalH are expressed
+// in 96-DPI pixels (Mermaid DIPs use the same conversion).
+func (p *pdfEngine) drawImageBytes(data []byte, naturalW, naturalH float64, ctx pdfCtx, maxScale float64) error {
+	if len(data) == 0 {
+		return errors.New("empty image")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	name, err := p.registerImageData(data)
+	if err != nil {
+		return err
 	}
 	if naturalW <= 0 {
 		naturalW = float64(cfg.Width)
 	}
 	if naturalH <= 0 {
 		naturalH = float64(cfg.Height)
-	}
-	p.imageSeq++
-	name := fmt.Sprintf("pdfimg%d", p.imageSeq)
-	info := p.f.RegisterImageOptionsReader(name, fpdf.ImageOptions{ImageType: typ}, bytes.NewReader(data))
-	if info == nil || p.f.Error() != nil {
-		return errors.New("image could not be embedded")
 	}
 	natWmm := naturalW * 25.4 / 96.0
 	natHmm := naturalH * 25.4 / 96.0
@@ -223,6 +275,19 @@ func (p *pdfEngine) drawImageBytes(data []byte, naturalW, naturalH float64, ctx 
 	p.f.ImageOptions(name, x, yTop, w, h, false, fpdf.ImageOptions{}, 0, "")
 	p.y = yTop + h
 	return nil
+}
+
+// drawHTMLImageRect draws already-loaded image bytes stretched into the given
+// millimetre rectangle (the HTML layout preserves aspect ratio itself).
+func (p *pdfEngine) drawHTMLImageRect(data []byte, x, y, w, h float64) {
+	if len(data) == 0 || w <= 0 || h <= 0 {
+		return
+	}
+	name, err := p.registerImageData(data)
+	if err != nil {
+		return
+	}
+	p.f.ImageOptions(name, x, y, w, h, false, fpdf.ImageOptions{}, 0, "")
 }
 
 func (p *pdfEngine) renderMermaid(code string, ctx pdfCtx) {

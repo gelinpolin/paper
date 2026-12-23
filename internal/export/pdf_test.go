@@ -32,15 +32,12 @@ func testPNG(t *testing.T, w, h int) []byte {
 
 func testPDFEngine(t *testing.T) *pdfEngine {
 	t.Helper()
-	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
+	cov, err := newPDFFonts()
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := fpdf.New("P", "mm", "A4", "")
-	f.AddUTF8FontFromBytes(pdfFontLatin, "", pdfLatinFontData)
-	f.AddUTF8FontFromBytes(pdfFontLatinBold, "", pdfLatinBoldFontData)
-	f.AddUTF8FontFromBytes(pdfFontCJK, "", pdfFontData)
-	f.AddUTF8FontFromBytes(pdfFontMono, "", pdfMonoFontData)
+	registerPDFFonts(f)
 	if err := f.Error(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,15 +62,16 @@ func testPDFEngine(t *testing.T) *pdfEngine {
 }
 
 func TestPDFCoverageSanitizesUnsupportedRunes(t *testing.T) {
-	cov, err := newPDFFonts(pdfLatinFontData, pdfLatinBoldFontData, pdfFontData, pdfMonoFontData)
+	cov, err := newPDFFonts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := cov.sanitize("中文 English Ⱥ\n😀\u200d\ufe0f")
-	if strings.ContainsRune(got, '😀') || strings.ContainsRune(got, '\u200d') {
-		t.Fatalf("sanitize left unsupported character: %q", got)
+	got := cov.sanitize("中文 English Ⱥ\n😀\u200d\ufe0f\U0010FFFF")
+	if strings.ContainsRune(got, '\u200d') || strings.ContainsRune(got, '\ufe0f') || strings.ContainsRune(got, '\U0010FFFF') {
+		t.Fatalf("sanitize left unsupported/format character: %q", got)
 	}
-	if !strings.Contains(got, "中文 English") || !strings.Contains(got, "\n") || !strings.Contains(got, "?") {
+	// DejaVu/Symbols2 cover Ⱥ and other rare symbols; Noto Emoji covers emoji.
+	if !strings.Contains(got, "中文 English Ⱥ") || !strings.Contains(got, "😀") || !strings.Contains(got, "\n") || !strings.Contains(got, "?") {
 		t.Fatalf("sanitize = %q", got)
 	}
 }
