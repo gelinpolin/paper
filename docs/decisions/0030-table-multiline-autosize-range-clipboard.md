@@ -390,3 +390,10 @@ their existing raw-source editing.
   intrinsic sizing beyond `htmlcss` inline resolution, SVG/WebP and remote fetches remain
   unsupported; cell images have no separate resize/alt editor UI (HTML width/height/style are
   honored). Existing inline math, TSV tab and merged-cell limits remain.
+
+- **Alt source clipping (#21).** Plain and styled projected pieces whose local source range
+  intersects an image range are clipped or dropped, so entities, emphasis, code spans and
+  escaped pipes in image alt text no longer leak fragments of the image's raw Markdown into
+  the cell's visible or accessible text. Images still emit once at their exact source
+  position and source bytes stay unchanged. Evidence:
+  `TestTableImageAltSyntaxDoesNotLeakSource`.

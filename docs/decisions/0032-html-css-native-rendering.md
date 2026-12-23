@@ -146,3 +146,22 @@ as a non-block Markdown `Image` node and rendered through the inline image path 
 the line's MyGo row height, alt chip while loading/falling back, and reveal of the exact tag
 source when touched. Empty-`src`, multi-line and source-only-container `<img>` tags still stay
 source; styled inline HTML spans and block HTML images are unchanged.
+
+## Amendment (#21, 2026-12-24): constrained HTML image widths and accessibility
+
+Status: accepted on `fix/image-render-review`; source-first invariant unchanged.
+
+- **Container content widths.** Percentage-sized `<img>` elements inside an HTML block now
+  resolve against their container's effective content width: an explicit CSS width (which
+  MyGo treats as border-box) or auto width (containing width minus horizontal margins) less
+  padding and border. Flex-row children also share the row and shrink proportionally when
+  their bases overflow. `htmlNodeContentWidth` and `htmlFlexRowWidths` feed the same width
+  into `emitHTMLChildren`, `emitHTMLBox`, `htmlNodeHeight` and `htmlImageDims`, so images
+  painted inside fixed-width, padded and flex containers fit the container and the measured
+  block height matches the painted size.
+- **Accessibility.** Loaded HTML-block images carry the same non-empty alt (falling back to
+  `Image`) accessible label as placeholders while keeping title tooltips. The HTML block
+  wrapper is exposed as a named group so assistive technology can reach rendered children
+  instead of treating the whole block as an unnamed-content leaf.
+- **Evidence.** `internal/shell` `TestHTMLBlockImageFitsConstrainedContainers` and
+  `TestAccessibilityLoadedHTMLBlockImageAlt`.

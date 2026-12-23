@@ -646,3 +646,36 @@ func TestPDFHTMLAlignAttributeAndImageAttrs(t *testing.T) {
 		t.Fatalf("HTML image size = %vx%v, want 32x24 px (width attr, natural ratio)", atom.imgW, atom.imgH)
 	}
 }
+
+// CSS max-width on an HTML image clamps the PDF atom's width and scales its
+// height by the natural aspect ratio, matching the editor's image sizing.
+func TestPDFHTMLImageMaxWidth(t *testing.T) {
+	p := testPDFEngine(t)
+	t.Cleanup(p.closeMath)
+	dir := t.TempDir()
+	p.opts.BaseDir = dir
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), testPNG(t, 80, 40), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	findAtom := func(raw string) *htmlAtomDraw {
+		t.Helper()
+		_, layout := testHTMLLayout(t, p, raw)
+		for i := range layout.lines {
+			for _, a := range layout.lines[i].atoms {
+				if a != nil && a.hasImage {
+					return a
+				}
+			}
+		}
+		t.Fatalf("HTML image atom missing for %q: %+v", raw, layout.lines)
+		return nil
+	}
+	wide := findAtom(`<div><img src="pic.png" style="width: 240px" alt="x"></div>`)
+	if !nearf(wide.imgW, 240*htmlCssPxMM, 0.05) || !nearf(wide.imgH, 120*htmlCssPxMM, 0.05) {
+		t.Fatalf("unclamped HTML image = %vx%v, want 240x120 px", wide.imgW, wide.imgH)
+	}
+	clamped := findAtom(`<div><img src="pic.png" style="width: 240px; max-width: 120px" alt="x"></div>`)
+	if !nearf(clamped.imgW, 120*htmlCssPxMM, 0.05) || !nearf(clamped.imgH, 60*htmlCssPxMM, 0.05) {
+		t.Fatalf("max-width HTML image = %vx%v, want 120x60 px", clamped.imgW, clamped.imgH)
+	}
+}

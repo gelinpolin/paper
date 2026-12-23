@@ -248,6 +248,96 @@ func TestHTMLBlockImageStyleAndContainerAlign(t *testing.T) {
 	}
 }
 
+// Percentage-sized images inside fixed-width, padded and flex-row HTML
+// containers resolve against the container's content width: painted images
+// stay inside their container and the block height matches the painted size.
+func TestHTMLBlockImageFitsConstrainedContainers(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 80, 40, color.RGBA{220, 40, 40, 255})
+	writePNG(t, dir, "blue.png", 80, 40, color.RGBA{30, 40, 220, 255})
+	// A standalone 100% image spans the editor column and gives its bounds.
+	_, ref := imageApp(t, filepath.Join(dir, "ref.md"), `<img src="pic.png" width="100%" alt="ref">
+`)
+	column, _ := redBox(t, ref)
+	columnW := float32(column.Dx())
+	if columnW <= 200 {
+		t.Fatalf("editor column width %v is too narrow", columnW)
+	}
+
+	t.Run("fixed width container", func(t *testing.T) {
+		const src = `<div style="width: 300px"><img src="pic.png" width="100%" alt="fixed"></div>
+`
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		block := imageBlockOf(t, a.State(), 0)
+		box, _ := redBox(t, tr)
+		if box.Dx() < 298 || box.Dx() > 302 || box.Dy() < 148 || box.Dy() > 152 {
+			t.Fatalf("fixed-width image painted %dx%d, want 300x150", box.Dx(), box.Dy())
+		}
+		if math.Abs(float64(block.Height)-float64(box.Dy())) > 2 {
+			t.Fatalf("fixed-width block height %v, painted height %d", block.Height, box.Dy())
+		}
+		if box.Min.X < column.Min.X-2 || box.Max.X > column.Min.X+302 {
+			t.Fatalf("fixed-width image %v overflows its 300px container at x=%d", box, column.Min.X)
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("fixed-width rendering changed source: %q", got)
+		}
+	})
+
+	t.Run("padded container", func(t *testing.T) {
+		const src = `<div style="padding: 0 100px"><img src="pic.png" width="100%" alt="padded"></div>
+`
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		block := imageBlockOf(t, a.State(), 0)
+		box, _ := redBox(t, tr)
+		wantW := int(columnW) - 200
+		wantH := wantW / 2
+		if box.Dx() < wantW-4 || box.Dx() > wantW+4 || box.Dy() < wantH-4 || box.Dy() > wantH+4 {
+			t.Fatalf("padded image painted %dx%d, want %dx%d", box.Dx(), box.Dy(), wantW, wantH)
+		}
+		if box.Min.X < column.Min.X+100-3 || box.Max.X > column.Max.X-100+3 {
+			t.Fatalf("padded image %v overflows its container [%d,%d]", box, column.Min.X+100, column.Max.X-100)
+		}
+		if math.Abs(float64(block.Height)-float64(box.Dy())) > 2 {
+			t.Fatalf("padded block height %v, painted height %d", block.Height, box.Dy())
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("padded rendering changed source: %q", got)
+		}
+	})
+
+	t.Run("flex row shares width", func(t *testing.T) {
+		const src = `<div style="display: flex"><img src="pic.png" width="100%" alt="a"><img src="blue.png" width="100%" alt="b"></div>
+`
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		block := imageBlockOf(t, a.State(), 0)
+		frame := tr.Image()
+		red, ok := pictureBox(frame, redMatch)
+		if !ok {
+			t.Fatal("first flex image was not painted")
+		}
+		blue, ok := pictureBox(frame, blueMatch)
+		if !ok {
+			t.Fatal("second flex image was not painted")
+		}
+		if red.Overlaps(blue) {
+			t.Fatalf("flex images overlap: %v and %v", red, blue)
+		}
+		if red.Dx() < int(columnW/2)-4 || red.Dx() > int(columnW/2)+4 || blue.Dx() < int(columnW/2)-4 || blue.Dx() > int(columnW/2)+4 {
+			t.Fatalf("flex images painted %d and %d wide, want half of %v", red.Dx(), blue.Dx(), columnW)
+		}
+		if red.Min.X < column.Min.X-2 || blue.Max.X > column.Max.X+2 {
+			t.Fatalf("flex images [%v %v] overflow column %v", red, blue, column)
+		}
+		if math.Abs(float64(block.Height)-float64(red.Dy())) > 2 || math.Abs(float64(block.Height)-float64(blue.Dy())) > 2 {
+			t.Fatalf("flex block height %v, painted heights %d and %d", block.Height, red.Dy(), blue.Dy())
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("flex rendering changed source: %q", got)
+		}
+	})
+}
+
 // Missing, remote and unsupported <img> destinations inside HTML blocks draw
 // an alt-text fallback, including CJK alt text, with no panic or source edit.
 func TestHTMLBlockImageFallbacksCJK(t *testing.T) {

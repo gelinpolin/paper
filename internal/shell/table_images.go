@@ -403,69 +403,94 @@ func appendCellLinePieces(dst []cellPiece, text string, lineStart, lineEnd int, 
 	return dst
 }
 
-// mergeCellImages cuts image source ranges out of the plain text pieces and
-// places one image piece at each, in source order.
+// mergeCellImages cuts image source ranges out of every piece (plain source
+// runs and styled replacement runs alike) and places one image piece at each
+// range's exact source position, in source order.
 func mergeCellImages(pieces []cellPiece, images []cellImageRef) []cellPiece {
 	out := make([]cellPiece, 0, len(pieces)+len(images))
-	next := 0
-	emit := func() {
-		if next >= len(images) {
+	emitted := make([]bool, len(images))
+	emit := func(i int) {
+		if i < 0 || i >= len(images) || emitted[i] {
 			return
 		}
-		ref := images[next]
-		out = append(out, cellPiece{Start: ref.Start, End: ref.End, Image: &images[next]})
-		next++
+		emitted[i] = true
+		ref := images[i]
+		out = append(out, cellPiece{Start: ref.Start, End: ref.End, Image: &images[i]})
 	}
-	for _, p := range pieces {
-		if !p.plain {
-			if p.Text == "\n" && p.Start == 0 && p.End == 0 {
-				out = append(out, p)
+	emitBefore := func(pos int, inclusive bool) {
+		for i := 0; i < len(images); i++ {
+			if emitted[i] {
 				continue
 			}
-			for next < len(images) && images[next].Start < p.Start {
-				emit()
+			if images[i].Start < pos || (inclusive && images[i].Start == pos) {
+				emit(i)
+				continue
 			}
-			covered := false
-			if next < len(images) {
-				img := images[next]
-				if img.Start <= p.Start && p.End <= img.End {
-					covered = true
-				}
+			break
+		}
+	}
+	overlapsImage := func(p cellPiece) bool {
+		for _, img := range images {
+			if p.Start < img.End && img.Start < p.End {
+				return true
 			}
-			if !covered {
-				out = append(out, p)
-			}
+		}
+		return false
+	}
+	lastEnd := 0
+	for _, p := range pieces {
+		if !p.plain && p.Image == nil && p.Text == "\n" && p.Start == 0 && p.End == 0 {
+			emitBefore(lastEnd, true)
+			out = append(out, p)
 			continue
 		}
-		pos := p.Start
-		for next < len(images) && images[next].Start <= pos {
-			img := images[next]
-			if img.End <= pos {
-				emit()
+		if !p.plain {
+			emitBefore(p.Start, true)
+			if overlapsImage(p) {
+				// A styled replacement whose source range belongs to an image
+				// is part of that image's source: drop it instead of drawing
+				// a fragment of the alt text.
+				emitBefore(p.End, false)
+				lastEnd = max(lastEnd, p.End)
 				continue
 			}
-			emit()
-			pos = min(img.End, p.End)
-			if pos >= p.End {
+			out = append(out, p)
+			lastEnd = max(lastEnd, p.End)
+			continue
+		}
+		emitBefore(p.Start, true)
+		pos := p.Start
+		for i := 0; i < len(images); i++ {
+			img := images[i]
+			if img.End <= pos {
+				continue
+			}
+			if img.Start >= p.End {
 				break
 			}
-		}
-		for next < len(images) && images[next].Start < p.End {
-			img := images[next]
 			if img.Start > pos {
 				end := min(img.Start, p.End)
 				out = append(out, cellPiece{Start: pos, End: end, Text: p.Text[pos-p.Start : end-p.Start], Style: p.Style, plain: true})
 				pos = end
+				if pos >= p.End {
+					break
+				}
 			}
-			emit()
-			pos = min(max(pos, img.End), p.End)
+			emit(i)
+			if img.End > pos {
+				pos = img.End
+			}
+			if pos >= p.End {
+				break
+			}
 		}
 		if pos < p.End {
 			out = append(out, cellPiece{Start: pos, End: p.End, Text: p.Text[pos-p.Start : p.End-p.Start], Style: p.Style, plain: true})
 		}
+		lastEnd = max(lastEnd, p.End)
 	}
-	for next < len(images) {
-		emit()
+	for i := range images {
+		emit(i)
 	}
 	return out
 }

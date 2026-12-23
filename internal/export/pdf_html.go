@@ -1197,7 +1197,7 @@ func (s *htmlLayoutState) layoutHTMLImageElement(n *htmlcss.Node, m htmlBoxMetri
 	if contentW < 0 {
 		contentW = 0
 	}
-	imgW, imgH := s.fitHTMLImageSize(n, m, nw, nh, contentW)
+	imgW, imgH := s.fitHTMLImageSize(n, m, nw, nh, contentW, parentW)
 	borderH := imgH + 2*m.borderW + padTB
 	if m.hasHeight && m.height > borderH {
 		borderH = m.height
@@ -1242,7 +1242,7 @@ func (s *htmlLayoutState) layoutHTMLImageElement(n *htmlcss.Node, m htmlBoxMetri
 	return borderH
 }
 
-func (s *htmlLayoutState) fitHTMLImageSize(n *htmlcss.Node, m htmlBoxMetrics, nw, nh int, contentW float64) (float64, float64) {
+func (s *htmlLayoutState) fitHTMLImageSize(n *htmlcss.Node, m htmlBoxMetrics, nw, nh int, contentW, maxWidthBase float64) (float64, float64) {
 	if nw <= 0 || nh <= 0 {
 		return 0, 0
 	}
@@ -1264,6 +1264,15 @@ func (s *htmlLayoutState) fitHTMLImageSize(n *htmlcss.Node, m htmlBoxMetrics, nw
 	if m.hasHeight {
 		hmm = m.height - 2*m.borderW - m.padding[0] - m.padding[2]
 		wmm = hmm * ratio
+	}
+	baseW := maxWidthBase
+	if baseW <= 0 {
+		baseW = contentW
+	}
+	if maxW, ok := htmlLengthMM(n.Style.MaxWidth, baseW); ok && maxW > 0 && wmm > maxW {
+		scale := maxW / wmm
+		wmm = maxW
+		hmm *= scale
 	}
 	if contentW > 0 && wmm > contentW {
 		scale := contentW / wmm
@@ -1659,7 +1668,7 @@ func (s *htmlLayoutState) buildHTMLImageAtom(n *htmlcss.Node, ctx htmlStyleCtx, 
 			availImgW = 0
 		}
 	}
-	imgW, imgH := s.fitHTMLImageSize(n, m, nw, nh, availImgW)
+	imgW, imgH := s.fitHTMLImageSize(n, m, nw, nh, availImgW, maxW)
 	borderW := 2*m.borderW + padLR + imgW
 	borderH := 2*m.borderW + padTB + imgH
 	sub := &htmlLayout{width: borderW, height: borderH}

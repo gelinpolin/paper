@@ -176,19 +176,19 @@ func (a *App) emitHTMLImage(n *htmlcss.Node, width float32, imgs htmlImageSet) {
 	}
 	entry := imgs[n]
 	w, h, ready := htmlImageDims(n, entry, width)
+	alt := strings.TrimSpace(n.Attr("alt"))
+	if alt == "" {
+		alt = "Image"
+	}
 	if ready && entry.bitmap != nil {
 		box := ui.Box().Style(s.Of(s.Width(w), s.Height(h)))
 		if title := strings.TrimSpace(n.Attr("title")); title != "" {
 			box = box.Tooltip(title)
 		}
 		box.Children(func() {
-			ui.Image(entry.bitmap).Fit(ui.FillBox).Style(s.Of(s.Width(w), s.Height(h)))
+			ui.Image(entry.bitmap).Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(w), s.Height(h)))
 		})
 		return
-	}
-	alt := strings.TrimSpace(n.Attr("alt"))
-	if alt == "" {
-		alt = "Image"
 	}
 	attrs := []s.Attr{
 		s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center),

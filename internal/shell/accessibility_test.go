@@ -1,6 +1,7 @@
 package shell_test
 
 import (
+	"image/color"
 	"path/filepath"
 	"testing"
 
@@ -101,6 +102,25 @@ func TestAccessibilityTasksAndImages(t *testing.T) {
 	}
 	if unnamed.Bounds.W == 0 || unnamed.Bounds.H == 0 {
 		t.Fatalf("the unnamed image block has no bounds: %+v", unnamed.Bounds)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("reading the tree changed the source to %q", got)
+	}
+}
+
+// A loaded HTML-block image keeps its alt text as the accessible name, using
+// the same "Image" fallback as a placeholder when alt is empty.
+func TestAccessibilityLoadedHTMLBlockImageAlt(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 40, 20, color.RGBA{210, 30, 30, 255})
+	const src = "<div><img src=\"pic.png\" width=\"40\" alt=\"替代图\"></div>\n"
+	a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+	info, ok := tr.AccessByRole(ui.RoleImage, "替代图")
+	if !ok {
+		t.Fatal("loaded HTML block image has no accessible name from its alt text")
+	}
+	if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
+		t.Fatalf("loaded HTML block image has no bounds: %+v", info.Bounds)
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("reading the tree changed the source to %q", got)

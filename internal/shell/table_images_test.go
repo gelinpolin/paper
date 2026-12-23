@@ -294,6 +294,35 @@ func TestTableImageMixedTextMultipleAndCJK(t *testing.T) {
 	}
 }
 
+// Image alt text containing entities, emphasis, a code span or an escaped
+// pipe renders once as the image's accessible name; no fragment of the raw
+// Markdown source leaks into the inactive cell's visible text.
+func TestTableImageAltSyntaxDoesNotLeakSource(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 40, 20, color.RGBA{210, 30, 30, 255})
+	const src = "| alt | note |\n| --- | --- |\n" +
+		"| ![a &amp; b](pic.png) | entity |\n" +
+		"| ![`code` alt](pic.png) | code |\n" +
+		"| ![a *x*](pic.png) | emphasis |\n" +
+		"| ![a\\|b](pic.png) | pipe |\n\nend\n"
+	a, tr := tableImageApp(t, dir, src)
+	for _, alt := range []string{"a & b", "code alt", "a x", "a|b"} {
+		cell := cellBounds(t, tr, ui.RoleCell, alt)
+		if cell.H < 20+10 {
+			t.Fatalf("cell %q height %v, want the 20 DIP image plus padding", alt, cell.H)
+		}
+	}
+	texts := strings.Join(tr.Texts(), "|")
+	for _, leak := range []string{"&amp;", "](pic.png)", "`code`", "*x*", "a|b|b", "code altcode alt", "\\|"} {
+		if strings.Contains(texts, leak) {
+			t.Fatalf("image alt source %q leaked into cell text: %v", leak, tr.Texts())
+		}
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("image alt rendering changed source: %q", got)
+	}
+}
+
 // An image wrapped in a Markdown link renders as a picture whose link is not
 // leaked as source text.
 func TestTableImageWrappedInLink(t *testing.T) {

@@ -302,3 +302,10 @@ document model.
   internal/external annotations (23-page all-features export with 34 bookmarks
   and 23 link annotations). Real-window menu/dialog/viewer-outline checks
   remain manual.
+
+## Amendment (#21, 2026-12-24): HTML image CSS max-width
+
+- `fitHTMLImageSize` now clamps HTML image atoms and boxes by the parsed `max-width` resolved
+  against the containing width, scaling height by the natural aspect ratio the same way the
+  editor does (for example `style="width: 240px; max-width: 120px"` exports at 120 px wide).
+  Evidence: `internal/export` `TestPDFHTMLImageMaxWidth`.
