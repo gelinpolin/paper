@@ -322,7 +322,7 @@ func (p *pdfEngine) wrapRuns(runs []pdfRun, maxW, basePt float64) []pdfLine {
 			if a == nil || a.width <= 0 {
 				continue
 			}
-			if a.width > maxW+0.01 && a.refit != nil {
+			if a.refit != nil && (a.fitWidth || a.width > maxW+0.01) {
 				if na := a.refit(maxW); na != nil {
 					a = na
 				}

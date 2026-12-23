@@ -53,6 +53,17 @@ func TestInlineImageDisplaySizeAndRowHeight(t *testing.T) {
 	}
 }
 
+// A short wide natural image is clamped to the editor column instead of only
+// to the row height, so it never overflows the line.
+func TestInlineImageDisplaySizeClampsToColumn(t *testing.T) {
+	w, h := inlineImageDisplaySize(1200, 20, htmlcss.Length{}, htmlcss.Length{}, htmlcss.Length{}, 858, 24)
+	wantW := float32(858)
+	wantH := wantW * 20 / 1200
+	if math.Abs(float64(w-wantW)) > 1e-3 || math.Abs(float64(h-wantH)) > 1e-3 {
+		t.Fatalf("wide clamped size = %vx%v, want %vx%v", w, h, wantW, wantH)
+	}
+}
+
 func inlineReplacementFor(st *editor.State, src, bytes string) editor.Replacement {
 	start := strings.Index(src, bytes)
 	end := start + len(bytes)

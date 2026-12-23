@@ -502,6 +502,52 @@ func TestPDFHTMLBoundsPaginationAndFallbacks(t *testing.T) {
 	}
 }
 
+// Percentage width and max-width on an inline raw HTML image resolve against
+// the laid-out paragraph width, matching block HTML image sizing.
+func TestPDFInlineRawHTMLImagePercentSizing(t *testing.T) {
+	p := testPDFEngine(t)
+	t.Cleanup(p.closeMath)
+	if !nearf(p.contentW, 178, 0.5) {
+		t.Fatalf("test page content width = %vmm, want 178mm", p.contentW)
+	}
+	dir := t.TempDir()
+	p.opts.BaseDir = dir
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), testPNG(t, 400, 200), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	findAtom := func(src string) *htmlAtomDraw {
+		t.Helper()
+		r := newRenderer(src, make(map[string]bool))
+		var runs []pdfRun
+		p.collectInline(r, 0, len(src), 0, "", pdfBodyPt, &runs)
+		lines := p.wrapRuns(runs, p.contentW, pdfBodyPt)
+		for _, line := range lines {
+			for _, run := range line.runs {
+				if run.Atom != nil && run.Atom.hasImage {
+					return run.Atom
+				}
+			}
+		}
+		t.Fatalf("inline image atom missing for %q", src)
+		return nil
+	}
+	wantW := p.contentW / 2
+	wantH := wantW / 2
+	for _, raw := range []string{
+		"x <img src=\"pic.png\" style=\"width: 50%\" alt=\"a\"> y",
+		"x <img src=\"pic.png\" style=\"max-width: 50%\" alt=\"a\"> y",
+	} {
+		atom := findAtom(raw)
+		if !nearf(atom.imgW, wantW, 0.05) || !nearf(atom.imgH, wantH, 0.05) {
+			t.Fatalf("%q image size = %vx%v, want %vx%v", raw, atom.imgW, atom.imgH, wantW, wantH)
+		}
+	}
+	natural := findAtom("x <img src=\"pic.png\" alt=\"a\"> y")
+	if !nearf(natural.imgW, 400*htmlCssPxMM, 0.05) || !nearf(natural.imgH, 200*htmlCssPxMM, 0.05) {
+		t.Fatalf("unstyled inline image = %vx%v, want natural 400x200px", natural.imgW, natural.imgH)
+	}
+}
+
 func TestPDFTableAtomRowHeight(t *testing.T) {
 	p := testPDFEngine(t)
 	t.Cleanup(p.closeMath)

@@ -206,12 +206,18 @@ func cssAlignItems(a htmlcss.AlignItems) []s.Attr {
 }
 
 // boxAttrs maps a computed CSS box and flex style to native attributes.
-func boxAttrs(st htmlcss.Style, block, inFlex bool, width float32) s.Attr {
+// When hasAllocated is true, allocated is the border-box width assigned by
+// the parent flex row and overrides the child's own CSS width/percentage.
+func boxAttrs(st htmlcss.Style, block, inFlex bool, width, allocated float32, hasAllocated bool) s.Attr {
 	var attrs []s.Attr
 	if st.BackgroundColor.Set {
 		attrs = append(attrs, s.Background(cssColor(st.BackgroundColor)))
 	}
-	if st.Width.IsSet() && !st.Width.IsAuto() {
+	if hasAllocated {
+		if allocated > 0 {
+			attrs = append(attrs, s.Width(s.Px(allocated)))
+		}
+	} else if st.Width.IsSet() && !st.Width.IsAuto() {
 		attrs = append(attrs, cssLengthAttrs(st.Width, false, width)...)
 	} else if block && !inFlex {
 		attrs = append(attrs, s.Width(s.Fill))
@@ -432,7 +438,7 @@ func isBlockLevel(n *htmlcss.Node) bool {
 
 func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentStyle htmlcss.Style, flex, pre bool, imgs htmlImageSet) {
 	if flex {
-		widths := htmlFlexRowWidths(children, width, imgs)
+		widths := htmlFlexRowWidths(children, width, parentStyle, imgs)
 		for i, ch := range children {
 			if ch == nil {
 				continue
@@ -454,7 +460,7 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 			if htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
 				continue
 			}
-			a.emitHTMLBox(ch, widths[i], true, imgs)
+			a.emitHTMLBox(ch, width, true, widths[i], true, imgs)
 		}
 		return
 	}
@@ -478,7 +484,7 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 		}
 		if isBlockLevel(ch) {
 			flush()
-			a.emitHTMLBox(ch, width, false, imgs)
+			a.emitHTMLBox(ch, width, false, 0, false, imgs)
 			continue
 		}
 		inline = append(inline, ch)
@@ -486,12 +492,16 @@ func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentSt
 	flush()
 }
 
-func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool, imgs htmlImageSet) {
+func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool, allocated float32, hasAllocated bool, imgs htmlImageSet) {
 	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
 		return
 	}
 	if n.Tag == "img" {
-		a.emitHTMLImage(n, width, imgs)
+		imgWidth := width
+		if hasAllocated {
+			imgWidth = allocated
+		}
+		a.emitHTMLImage(n, imgWidth, imgs)
 		return
 	}
 	if n.Tag == "hr" {
@@ -503,14 +513,14 @@ func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool, imgs html
 		return
 	}
 	block := n.Style.Display == htmlcss.DisplayBlock || n.Style.Display == htmlcss.DisplayFlex || n.Style.Display == 0
-	attrs := boxAttrs(n.Style, block, inFlex, width)
+	attrs := boxAttrs(n.Style, block, inFlex, width, allocated, hasAllocated)
 	row := false
 	if n.Style.Display == htmlcss.DisplayFlex {
 		row = n.Style.FlexDirection == 0 || n.Style.FlexDirection == htmlcss.FlexRow ||
 			n.Style.FlexDirection == htmlcss.FlexRowReverse
 	}
 	pre := n.Tag == "pre"
-	contentWidth := htmlNodeContentWidth(n, width)
+	contentWidth := htmlNodeContentWidth(n, width, allocated, hasAllocated)
 	build := func() {
 		a.emitHTMLChildren(n.Children, contentWidth, n.Style, n.Style.Display == htmlcss.DisplayFlex, pre, imgs)
 	}
@@ -591,10 +601,12 @@ func htmlBorderPx(st htmlcss.Style, width float32) float32 {
 // htmlNodeContentWidth is the content-box width available to n's children
 // when n sits in a containing block width wide. MyGo widths are border-box
 // widths, so explicit CSS widths include padding and border; auto block
-// widths fill the containing block minus horizontal margins. In both cases
-// padding, border and margins are removed so percentage-sized children
-// resolve against the space they actually have.
-func htmlNodeContentWidth(n *htmlcss.Node, width float32) float32 {
+// widths fill the containing block minus horizontal margins. A flex child's
+// allocated share is already its border-box width and overrides any original
+// CSS width so percentages inside it resolve against the share. In every
+// case padding and border are removed so children resolve against the space
+// they actually have.
+func htmlNodeContentWidth(n *htmlcss.Node, width, allocated float32, hasAllocated bool) float32 {
 	base := width
 	if base <= 0 {
 		base = 600
@@ -608,7 +620,9 @@ func htmlNodeContentWidth(n *htmlcss.Node, width float32) float32 {
 	padR := htmlEdgePx(n.Style.Padding[1], base)
 	border := htmlBorderPx(n.Style, base)
 	boxW := base - marginL - marginR
-	if n.Style.HasWidth() && n.Style.Width.IsSet() && !n.Style.Width.IsAuto() {
+	if hasAllocated {
+		boxW = allocated
+	} else if n.Style.HasWidth() && n.Style.Width.IsSet() && !n.Style.Width.IsAuto() {
 		if w, ok := htmlcss.ResolvePx(n.Style.Width, base); ok && w > 0 {
 			boxW = w
 		}
@@ -620,64 +634,125 @@ func htmlNodeContentWidth(n *htmlcss.Node, width float32) float32 {
 	return content
 }
 
+// htmlFlexChildVisible reports whether a flex child produces a painted item.
+// Whitespace text between elements is skipped by the emitter and must not
+// consume a gap slot either.
+func htmlFlexChildVisible(ch *htmlcss.Node) bool {
+	if ch == nil {
+		return false
+	}
+	if ch.IsText() {
+		return strings.TrimSpace(ch.Text) != ""
+	}
+	return !htmlcss.IsSkippedTag(ch.Tag) && ch.Style.Display != htmlcss.DisplayNone
+}
+
 // htmlFlexRowWidths distributes a flex row's content width across its
-// children. Percentage widths resolve against the container and shrink
-// proportionally when their bases overflow it; a child's share becomes the
-// containing width passed to its layout and image sizing, so painted boxes
-// and measured heights agree and never exceed the row.
-func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, imgs htmlImageSet) []float32 {
+// children. Gap spacing is subtracted first; explicit widths and natural
+// image widths form fixed bases, auto children split the remaining space
+// equally, and overflowing fixed bases shrink proportionally. A child's
+// returned width is its border-box share (margins and gaps are accounted for
+// separately), so painted boxes and measured heights agree and never exceed
+// the row.
+func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, container htmlcss.Style, imgs htmlImageSet) []float32 {
 	if contentWidth <= 0 {
 		contentWidth = 600
 	}
 	widths := make([]float32, len(children))
-	bases := make([]float32, len(children))
-	var sum float32
+	visible := 0
+	for _, ch := range children {
+		if htmlFlexChildVisible(ch) {
+			visible++
+		}
+	}
+	var gap float32
+	if container.HasGap() {
+		if px, ok := htmlcss.ResolvePx(container.Gap, contentWidth); ok && px > 0 {
+			gap = px
+		}
+	}
+	available := contentWidth
+	if visible > 1 {
+		available -= gap * float32(visible-1)
+	}
+	if available < 0 {
+		available = 0
+	}
+
+	type flexItem struct {
+		base float32
+		auto bool
+	}
+	items := make([]flexItem, len(children))
+	var textSum, marginSum, fixedSum float32
+	autoCount := 0
 	for i, ch := range children {
-		widths[i] = contentWidth
-		if ch == nil || htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
+		if !htmlFlexChildVisible(ch) {
 			continue
 		}
 		if ch.IsText() {
-			bases[i] = htmlTextWidth(ch)
-			sum += bases[i]
+			w := htmlTextWidth(ch)
+			items[i].base = w
+			widths[i] = w
+			textSum += w
 			continue
 		}
-		var base float32
+		marginSum += htmlEdgePx(ch.Style.Margin[3], contentWidth) + htmlEdgePx(ch.Style.Margin[1], contentWidth)
 		if ch.Style.HasWidth() && ch.Style.Width.IsSet() && !ch.Style.Width.IsAuto() {
 			if w, ok := htmlcss.ResolvePx(ch.Style.Width, contentWidth); ok && w > 0 {
-				base = w
+				items[i].base = w
+				fixedSum += w
+				continue
 			}
-		} else if ch.Tag == "img" {
+		}
+		if ch.Tag == "img" {
 			if e, ok := imgs[ch]; ok && e.status == imageReady && e.bitmap != nil {
 				if bw, _ := e.bitmap.Size(); bw > 0 {
-					base = float32(bw)
+					items[i].base = float32(bw)
+					fixedSum += float32(bw)
+					continue
 				}
 			}
 		}
-		base += htmlEdgePx(ch.Style.Margin[3], contentWidth) + htmlEdgePx(ch.Style.Margin[1], contentWidth)
-		bases[i] = base
-		sum += base
+		items[i].auto = true
+		autoCount++
 	}
-	if sum <= contentWidth || sum <= 0 {
-		return widths
+	budget := available - textSum - marginSum
+	if budget < 0 {
+		budget = 0
 	}
-	scale := contentWidth / sum
+	var scale float32 = 1
+	var autoWidth float32
+	if autoCount > 0 {
+		if fixedSum < budget {
+			autoWidth = (budget - fixedSum) / float32(autoCount)
+		} else if fixedSum > 0 {
+			scale = budget / fixedSum
+		}
+	} else if fixedSum > budget && fixedSum > 0 {
+		scale = budget / fixedSum
+	}
 	for i, ch := range children {
 		if ch == nil || ch.IsText() || htmlcss.IsSkippedTag(ch.Tag) || ch.Style.Display == htmlcss.DisplayNone {
 			continue
 		}
-		percent := ch.Style.HasWidth() && ch.Style.Width.IsSet() && !ch.Style.Width.IsAuto() &&
-			ch.Style.Width.Unit == htmlcss.UnitPercent
-		if bases[i] > 0 && !percent {
-			widths[i] = bases[i] * scale
+		if items[i].auto {
+			widths[i] = autoWidth
 		} else {
-			widths[i] = contentWidth * scale
+			widths[i] = items[i].base * scale
+		}
+		if widths[i] < 0 {
+			widths[i] = 0
 		}
 	}
 	return widths
 }
 
 func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
+	return htmlNodeHeightAllocated(n, width, 0, false, imgs)
+}
+
+func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAllocated bool, imgs htmlImageSet) float32 {
 	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
 		return 0
 	}
@@ -685,7 +760,11 @@ func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 		return 0
 	}
 	if n.Tag == "img" {
-		h := htmlImageHeight(n, width, imgs)
+		imgWidth := width
+		if hasAllocated {
+			imgWidth = allocated
+		}
+		h := htmlImageHeight(n, imgWidth, imgs)
 		if n.Style.HasMargin() {
 			if px, ok := htmlcss.ResolvePx(n.Style.Margin[0], width); ok && px > 0 {
 				h += px
@@ -713,18 +792,18 @@ func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 	if bw := htmlBorderPx(n.Style, baseWidth); bw > 0 {
 		extra += 2 * bw
 	}
-	contentWidth := htmlNodeContentWidth(n, baseWidth)
+	contentWidth := htmlNodeContentWidth(n, baseWidth, allocated, hasAllocated)
 	if contentWidth < 1 {
 		contentWidth = 1
 	}
 	var content float32
 	if n.Style.Display == htmlcss.DisplayFlex && (n.Style.FlexDirection == 0 || n.Style.FlexDirection == htmlcss.FlexRow || n.Style.FlexDirection == htmlcss.FlexRowReverse) {
-		widths := htmlFlexRowWidths(n.Children, contentWidth, imgs)
+		widths := htmlFlexRowWidths(n.Children, contentWidth, n.Style, imgs)
 		for i, c := range n.Children {
 			if c == nil || c.IsText() {
 				continue
 			}
-			if h := htmlNodeHeight(c, widths[i], imgs); h > content {
+			if h := htmlNodeHeightAllocated(c, contentWidth, widths[i], true, imgs); h > content {
 				content = h
 			}
 		}
@@ -737,7 +816,7 @@ func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 				continue
 			}
 			if isBlockLevel(c) || htmlHasBlockChild(c) {
-				content += htmlNodeHeight(c, contentWidth, imgs)
+				content += htmlNodeHeightAllocated(c, contentWidth, 0, false, imgs)
 			}
 		}
 		content += htmlInlineContentHeight(n, contentWidth, imgs)

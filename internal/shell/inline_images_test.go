@@ -225,6 +225,54 @@ func TestLinkedInlineImageClickAndPlainFallthrough(t *testing.T) {
 	}
 }
 
+// Wide natural inline images (Markdown and raw HTML) clamp to the editor
+// column width rather than only the row height, staying inside the column.
+func TestInlineWideImageClampsToColumn(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "wide-red.png", 1200, 20, color.RGBA{220, 40, 40, 255})
+	writePNG(t, dir, "wide-blue.png", 1200, 20, color.RGBA{30, 40, 220, 255})
+	_, ref := imageApp(t, filepath.Join(dir, "ref.md"), `<img src="wide-red.png" width="100%" alt="ref">`+"\n")
+	column, _ := redBox(t, ref)
+	columnW := float32(column.Dx())
+	if columnW <= 200 {
+		t.Fatalf("editor column width %v is too narrow", columnW)
+	}
+	for _, tc := range []struct {
+		name  string
+		src   string
+		bytes string
+		alt   string
+		match func(color.RGBA) bool
+	}{
+		{"markdown", "before ![wide](wide-red.png) after\n\nend\n", "![wide](wide-red.png)", "wide", redMatch},
+		{"raw html", "before <img src=\"wide-blue.png\" alt=\"raw\"> after\n\nend\n", `<img src="wide-blue.png" alt="raw">`, "raw", blueMatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := imageApp(t, filepath.Join(dir, "note.md"), tc.src)
+			rep := inlineReplacement(t, a.State(), tc.src, tc.bytes)
+			if rep.Content == nil || rep.Label != tc.alt {
+				t.Fatalf("%s replacement = %+v", tc.name, rep)
+			}
+			if rep.Width > columnW+1 || rep.Width < columnW-2 {
+				t.Fatalf("%s inline width %v, want clamped to column %v (not 1200)", tc.name, rep.Width, columnW)
+			}
+			box, ok := pictureBox(tr.Image(), tc.match)
+			if !ok {
+				t.Fatalf("%s wide inline picture was not painted", tc.name)
+			}
+			if !within(float64(box.Dx()), float64(rep.Width), 2) {
+				t.Fatalf("%s painted width %d, replacement width %v", tc.name, box.Dx(), rep.Width)
+			}
+			if box.Min.X < column.Min.X-2 || box.Max.X > column.Min.X+int(columnW)+2 {
+				t.Fatalf("%s wide inline picture %v overflows column [%d,%d]", tc.name, box, column.Min.X, column.Min.X+int(columnW))
+			}
+			if got := a.Document().Buffer().String(); got != tc.src {
+				t.Fatalf("%s rendering changed source to %q", tc.name, got)
+			}
+		})
+	}
+}
+
 // An inline image's title becomes a native tooltip and its CJK alt text is
 // the accessible name; the source bytes stay unchanged.
 func TestInlineImageTitleTooltipAndCJKAlt(t *testing.T) {

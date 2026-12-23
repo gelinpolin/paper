@@ -338,6 +338,158 @@ func TestHTMLBlockImageFitsConstrainedContainers(t *testing.T) {
 	})
 }
 
+// Flex-row children receive their allocated share as their emitted box
+// width: nested fixed-width children shrink from 200px to 150px in a 300px
+// row, auto children divide the row, and text children narrow so their boxes
+// and text stay inside the container.
+func TestHTMLFlexChildAllocatedWidths(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 80, 40, color.RGBA{220, 40, 40, 255})
+	writePNG(t, dir, "blue.png", 80, 40, color.RGBA{30, 40, 220, 255})
+	_, ref := imageApp(t, filepath.Join(dir, "ref.md"), `<img src="pic.png" width="100%" alt="ref">`+"\n")
+	column, _ := redBox(t, ref)
+	if column.Dx() <= 200 {
+		t.Fatalf("editor column width %d is too narrow", column.Dx())
+	}
+
+	checkPair := func(t *testing.T, src string, wantW, wantH int) {
+		t.Helper()
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		block := imageBlockOf(t, a.State(), 0)
+		frame := tr.Image()
+		red, ok := pictureBox(frame, redMatch)
+		if !ok {
+			t.Fatal("red flex image was not painted")
+		}
+		blue, ok := pictureBox(frame, blueMatch)
+		if !ok {
+			t.Fatal("blue flex image was not painted")
+		}
+		if red.Overlaps(blue) {
+			t.Fatalf("flex images overlap: %v and %v", red, blue)
+		}
+		if red.Dx() < wantW-4 || red.Dx() > wantW+4 || red.Dy() < wantH-4 || red.Dy() > wantH+4 {
+			t.Fatalf("red flex image painted %dx%d, want %dx%d", red.Dx(), red.Dy(), wantW, wantH)
+		}
+		if blue.Dx() < wantW-4 || blue.Dx() > wantW+4 || blue.Dy() < wantH-4 || blue.Dy() > wantH+4 {
+			t.Fatalf("blue flex image painted %dx%d, want %dx%d", blue.Dx(), blue.Dy(), wantW, wantH)
+		}
+		if red.Min.X < column.Min.X-3 || blue.Max.X > column.Min.X+303 {
+			t.Fatalf("flex children [%v %v] overflow the 300px row at column x=%d", red, blue, column.Min.X)
+		}
+		if blue.Min.X < red.Max.X-2 || blue.Min.X > red.Max.X+3 {
+			t.Fatalf("flex children are not adjacent: red=%v blue=%v", red, blue)
+		}
+		if math.Abs(float64(block.Height)-float64(red.Dy())) > 2 {
+			t.Fatalf("flex block height %v, painted height %d", block.Height, red.Dy())
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("flex rendering changed source: %q", got)
+		}
+	}
+
+	t.Run("nested fixed width children", func(t *testing.T) {
+		const src = `<div style="display: flex; width: 300px"><div style="width: 200px"><img src="pic.png" width="100%" alt="a"></div><div style="width: 200px"><img src="blue.png" width="100%" alt="b"></div></div>` + "\n"
+		checkPair(t, src, 150, 75)
+	})
+
+	t.Run("auto width children", func(t *testing.T) {
+		const src = `<div style="display: flex; width: 300px"><div><img src="pic.png" width="100%" alt="a"></div><div><img src="blue.png" width="100%" alt="b"></div></div>` + "\n"
+		checkPair(t, src, 150, 75)
+	})
+
+	t.Run("three fixed width text children", func(t *testing.T) {
+		const src = `<div style="display: flex; width: 300px"><div style="width: 200px; background-color: #dc2828">one</div><div style="width: 200px; background-color: #1e28dc">two</div><div style="width: 200px; background-color: #28c83c">three</div></div>` + "\n"
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		frame := tr.Image()
+		exact := func(r, g, b uint8) func(color.RGBA) bool {
+			return func(c color.RGBA) bool { return c.R == r && c.G == g && c.B == b && c.A == 255 }
+		}
+		red, ok := pictureBox(frame, exact(220, 40, 40))
+		if !ok {
+			t.Fatal("first text child box was not painted")
+		}
+		blue, ok := pictureBox(frame, exact(30, 40, 220))
+		if !ok {
+			t.Fatal("second text child box was not painted")
+		}
+		green, ok := pictureBox(frame, exact(40, 200, 60))
+		if !ok {
+			t.Fatal("third text child box was not painted")
+		}
+		for name, box := range map[string]image.Rectangle{"first": red, "second": blue, "third": green} {
+			if box.Dx() < 96 || box.Dx() > 104 {
+				t.Fatalf("%s text child painted %d wide, want 100", name, box.Dx())
+			}
+		}
+		if red.Min.X < column.Min.X-3 || green.Max.X > column.Min.X+304 {
+			t.Fatalf("text children [%v %v %v] overflow the 300px row at column x=%d", red, blue, green, column.Min.X)
+		}
+		if blue.Min.X < red.Max.X-2 || green.Min.X < blue.Max.X-2 {
+			t.Fatalf("text children overlap: red=%v blue=%v green=%v", red, blue, green)
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("text flex rendering changed source: %q", got)
+		}
+	})
+}
+
+// Flex-row gap is subtracted from the available width before child shares are
+// computed, for both fixed-width and full-column rows.
+func TestHTMLFlexRowGapDistribution(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir, "pic.png", 80, 40, color.RGBA{220, 40, 40, 255})
+	writePNG(t, dir, "blue.png", 80, 40, color.RGBA{30, 40, 220, 255})
+	_, ref := imageApp(t, filepath.Join(dir, "ref.md"), `<img src="pic.png" width="100%" alt="ref">`+"\n")
+	column, _ := redBox(t, ref)
+	columnW := float32(column.Dx())
+	if columnW <= 200 {
+		t.Fatalf("editor column width %v is too narrow", columnW)
+	}
+
+	checkGap := func(t *testing.T, src string, wantW int, wantRow int) {
+		t.Helper()
+		a, tr := imageApp(t, filepath.Join(dir, "note.md"), src)
+		block := imageBlockOf(t, a.State(), 0)
+		frame := tr.Image()
+		red, ok := pictureBox(frame, redMatch)
+		if !ok {
+			t.Fatal("red flex image was not painted")
+		}
+		blue, ok := pictureBox(frame, blueMatch)
+		if !ok {
+			t.Fatal("blue flex image was not painted")
+		}
+		if red.Dx() < wantW-4 || red.Dx() > wantW+4 || blue.Dx() < wantW-4 || blue.Dx() > wantW+4 {
+			t.Fatalf("gap flex images painted %d and %d wide, want %d", red.Dx(), blue.Dx(), wantW)
+		}
+		gap := blue.Min.X - red.Max.X
+		if gap < 18 || gap > 22 {
+			t.Fatalf("flex gap painted %dpx, want 20", gap)
+		}
+		if red.Min.X < column.Min.X-3 || blue.Max.X > column.Min.X+wantRow+3 {
+			t.Fatalf("gap flex row [%v %v] overflows %dpx at column x=%d", red, blue, wantRow, column.Min.X)
+		}
+		if math.Abs(float64(block.Height)-float64(red.Dy())) > 2 || math.Abs(float64(block.Height)-float64(blue.Dy())) > 2 {
+			t.Fatalf("gap flex block height %v, painted heights %d and %d", block.Height, red.Dy(), blue.Dy())
+		}
+		if got := a.Document().Buffer().String(); got != src {
+			t.Fatalf("gap rendering changed source: %q", got)
+		}
+	}
+
+	t.Run("300px row", func(t *testing.T) {
+		const src = `<div style="display: flex; width: 300px; gap: 20px"><img src="pic.png" width="100%" alt="a"><img src="blue.png" width="100%" alt="b"></div>` + "\n"
+		checkGap(t, src, 140, 300)
+	})
+
+	t.Run("full column row", func(t *testing.T) {
+		const src = `<div style="display: flex; gap: 20px"><img src="pic.png" width="100%" alt="a"><img src="blue.png" width="100%" alt="b"></div>` + "\n"
+		wantW := int((columnW - 20) / 2)
+		checkGap(t, src, wantW, int(columnW))
+	})
+}
+
 // Missing, remote and unsupported <img> destinations inside HTML blocks draw
 // an alt-text fallback, including CJK alt text, with no panic or source edit.
 func TestHTMLBlockImageFallbacksCJK(t *testing.T) {

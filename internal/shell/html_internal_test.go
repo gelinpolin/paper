@@ -78,3 +78,56 @@ func TestHTMLPrePreservesWhitespaceAndNewlines(t *testing.T) {
 		t.Fatalf("normal spans = %+v, want collapsed text", normal)
 	}
 }
+
+func TestHTMLFlexRowSharesAndAllocatedContentWidth(t *testing.T) {
+	near := func(a, b float32) bool {
+		d := a - b
+		if d < 0 {
+			d = -d
+		}
+		return d < 0.01
+	}
+	parse := func(raw string) *htmlcss.Node {
+		t.Helper()
+		root := htmlcss.ParseFragment(raw)
+		htmlcss.Compute(root, nil, htmlcss.DefaultFontSize)
+		el := firstElement(root)
+		if el == nil {
+			t.Fatalf("no element in %q", raw)
+		}
+		return el
+	}
+	check := func(name string, got []float32, want ...float32) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s widths = %v, want %v", name, got, want)
+		}
+		for i := range want {
+			if !near(got[i], want[i]) {
+				t.Fatalf("%s widths = %v, want %v", name, got, want)
+			}
+		}
+	}
+
+	container := parse(`<div style="display:flex;width:300px;gap:20px"><div style="width:200px">a</div><div style="width:200px">b</div></div>`)
+	widths := htmlFlexRowWidths(container.Children, 300, container.Style, nil)
+	check("gap 200px children", widths, 140, 140)
+
+	child := container.Children[0]
+	if got := htmlNodeContentWidth(child, 300, 0, false); !near(got, 200) {
+		t.Fatalf("unallocated content width = %v, want original CSS width 200", got)
+	}
+	if got := htmlNodeContentWidth(child, 300, widths[0], true); !near(got, widths[0]) {
+		t.Fatalf("allocated content width = %v, want share %v", got, widths[0])
+	}
+	resolved := s.Resolve(boxAttrs(child.Style, true, true, 300, widths[0], true))
+	if w, ok := resolved.Width().Resolve(300); !ok || !near(w, widths[0]) {
+		t.Fatalf("emitted box width = %v (ok=%v), want allocated %v", w, ok, widths[0])
+	}
+
+	auto := parse(`<div style="display:flex;gap:20px"><div>x</div><div>y</div></div>`)
+	check("gap auto children", htmlFlexRowWidths(auto.Children, 300, auto.Style, nil), 140, 140)
+
+	three := parse(`<div style="display:flex;width:300px"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`)
+	check("three 200px text children", htmlFlexRowWidths(three.Children, 300, three.Style, nil), 100, 100, 100)
+}

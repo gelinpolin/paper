@@ -165,3 +165,24 @@ Status: accepted on `fix/image-render-review`; source-first invariant unchanged.
   instead of treating the whole block as an unnamed-content leaf.
 - **Evidence.** `internal/shell` `TestHTMLBlockImageFitsConstrainedContainers` and
   `TestAccessibilityLoadedHTMLBlockImageAlt`.
+
+## Amendment (#22, 2026-12-24): flex shares/gap, wide inline images and PDF inline HTML sizing
+
+Status: accepted on `fix/image-layout-review`; source-first invariant unchanged.
+
+- **Flex child shares and gap.** Flex-row width distribution subtracts `gap*(visible-1)`
+  before computing child shares, splits leftover space among auto-width children, and
+  returns border-box shares. `boxAttrs` emits each flex child's allocated share width
+  (overriding its original CSS width/percentage), `htmlNodeContentWidth` treats an
+  allocated share as the child's border-box width, and `htmlNodeHeightAllocated` propagates
+  the same shares through height measurement so nested images/text stay inside the row.
+- **Wide inline images.** `inlineImageDisplaySize` clamps its scale to the available editor
+  column (`base/naturalW`) in addition to the line row height and explicit bounds, so a
+  short-wide Markdown or raw HTML inline image never overflows or clips at the frame edge.
+- **PDF inline raw HTML `<img>` percentages.** Inline raw HTML image atoms with percentage
+  `width` or `max-width` re-resolve against the real laid-out paragraph width during line
+  wrapping/refit, matching block HTML image sizing.
+- **Evidence.** `internal/shell` `TestHTMLFlexRowSharesAndAllocatedContentWidth`,
+  `TestHTMLFlexChildAllocatedWidths`, `TestHTMLFlexRowGapDistribution`,
+  `TestInlineImageDisplaySizeClampsToColumn`, `TestInlineWideImageClampsToColumn`; and
+  `internal/export` `TestPDFInlineRawHTMLImagePercentSizing`.

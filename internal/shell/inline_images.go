@@ -39,10 +39,10 @@ func inlineRowHeight(headingLevel int) float32 {
 	return float32(stdmath.Round(float64(size * editorLineHeight)))
 }
 
-// inlineImageDisplaySize fits a natural picture inside rowH, preserving its
-// aspect ratio and keeping the natural size when it already fits. Explicit
-// width, height and max-width from a raw HTML <img> are maximums, never
-// enlargement; percentages resolve against base (the editor column).
+// inlineImageDisplaySize fits a natural picture inside rowH and base (the
+// editor column), preserving its aspect ratio and keeping the natural size
+// when it already fits. Explicit width, height and max-width from a raw HTML
+// <img> are maximums, never enlargement; percentages resolve against base.
 func inlineImageDisplaySize(naturalW, naturalH float32, width, height, maxWidth htmlcss.Length, base, rowH float32) (float32, float32) {
 	if naturalW <= 0 || naturalH <= 0 || rowH <= 0 {
 		return 0, 0
@@ -60,6 +60,7 @@ func inlineImageDisplaySize(naturalW, naturalH float32, width, height, maxWidth 
 	if v, ok := htmlcss.ResolvePx(height, base); ok && v > 0 {
 		scale = min(scale, v/naturalH)
 	}
+	scale = min(scale, base/naturalW)
 	scale = min(scale, rowH/naturalH)
 	if scale <= 0 {
 		return 0, 0

@@ -109,6 +109,7 @@ type htmlAtomDraw struct {
 	imgX, imgY, imgW, imgH float64 // image rect relative to outer box
 	link                   string
 	refit                  func(maxW float64) *htmlAtomDraw
+	fitWidth               bool // re-resolve percentage width/max-width against the laid-out line
 }
 
 type htmlLineDraw struct {
@@ -1294,6 +1295,10 @@ func (s *htmlLayoutState) fitHTMLImageSize(n *htmlcss.Node, m htmlBoxMetrics, nw
 	return wmm, hmm
 }
 
+func htmlPercentLength(l htmlcss.Length) bool {
+	return l.IsSet() && !l.IsAuto() && l.Unit == htmlcss.UnitPercent
+}
+
 func parseHTMLAttrPx(v string) (float64, bool) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -1689,7 +1694,8 @@ func (s *htmlLayoutState) buildHTMLImageAtom(n *htmlcss.Node, ctx htmlStyleCtx, 
 		imgX: m.margin[1] + m.borderW + m.padding[3],
 		imgY: m.margin[0] + m.borderW + m.padding[0],
 		imgW: imgW, imgH: imgH,
-		link: ctx.link,
+		link:     ctx.link,
+		fitWidth: htmlPercentLength(n.Style.Width) || htmlPercentLength(n.Style.MaxWidth),
 	}
 	src := n
 	cctx := ctx
@@ -1755,7 +1761,7 @@ func (s *htmlLayoutState) layoutInlineParagraph(nodes []*htmlcss.Node, x, y, max
 			if a == nil {
 				continue
 			}
-			if a.width > maxW+0.01 && a.refit != nil {
+			if a.refit != nil && (a.fitWidth || a.width > maxW+0.01) {
 				if na := a.refit(maxW); na != nil {
 					a = na
 				}
