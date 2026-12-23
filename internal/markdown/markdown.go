@@ -138,14 +138,15 @@ type Node struct {
 // Doc is Markdown parsed into nodes, with the line index a projection needs to
 // reveal what the caret is on.
 type Doc struct {
-	src      string
-	lines    []int // byte offset of each line's first byte
-	nodes    []Node
-	items    []Item
-	tables   []Table
-	blocks   []Range // every leaf block of the parse, for definition detection
-	quotes   []quoteBlock
-	indented []Range // indented code blocks, which have no Node
+	src       string
+	lines     []int // byte offset of each line's first byte
+	nodes     []Node
+	htmlLinks []htmlAnchorLink // paired raw <a href> spans for link navigation
+	items     []Item
+	tables    []Table
+	blocks    []Range // every leaf block of the parse, for definition detection
+	quotes    []quoteBlock
+	indented  []Range // indented code blocks, which have no Node
 }
 
 // Parse reads src. It never fails: an incomplete construct is simply not a
@@ -195,6 +196,7 @@ func Parse(src string) *Doc {
 	}
 	d.definitions()
 	d.quoteMarkers()
+	d.collectHTMLAnchorLinks()
 	return d
 }
 
@@ -498,20 +500,28 @@ func (d *Doc) LinkAt(offset int) (string, bool) {
 // LinkRangeAt returns the span of the innermost link holding the byte offset,
 // its bytes as the source writes them, and its destination.
 func (d *Doc) LinkRangeAt(offset int) (Range, string, bool) {
-	best := -1
-	for i, n := range d.nodes {
+	bestStart, bestEnd, bestDest := 0, 0, ""
+	bestWidth := -1
+	for _, n := range d.nodes {
 		if n.Kind != Link || offset < n.Start || offset >= n.End {
 			continue
 		}
-		if best < 0 || n.End-n.Start < d.nodes[best].End-d.nodes[best].Start {
-			best = i
+		if w := n.End - n.Start; bestWidth < 0 || w < bestWidth {
+			bestStart, bestEnd, bestDest, bestWidth = n.Start, n.End, n.Dest, w
 		}
 	}
-	if best < 0 {
+	for _, l := range d.htmlLinks {
+		if offset < l.start || offset >= l.end {
+			continue
+		}
+		if w := l.end - l.start; bestWidth < 0 || w < bestWidth {
+			bestStart, bestEnd, bestDest, bestWidth = l.start, l.end, l.dest, w
+		}
+	}
+	if bestWidth < 0 {
 		return Range{}, "", false
 	}
-	n := d.nodes[best]
-	return Range{Start: n.Start, End: n.End}, n.Dest, true
+	return Range{Start: bestStart, End: bestEnd}, bestDest, true
 }
 
 // code records a code span's backticks, which the parser reports without

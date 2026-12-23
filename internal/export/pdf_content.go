@@ -170,6 +170,10 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 		level = 6
 	}
 	pt := headingPt(level)
+	headingLabel := ""
+	if r.outlineByLine != nil {
+		headingLabel = r.outlineByLine[n.Line]
+	}
 	var runs []pdfRun
 	p.collectInline(r, start, end, styleBold, "", pt, &runs)
 	if hasVisibleRuns(runs) {
@@ -177,6 +181,7 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.gap(2.4)
 		}
 		p.ensureSpace(pdfLineHeight(pt)*1.8 + 2)
+		p.addHeadingAnchor(headingLabel, level, p.y)
 		p.renderRuns(runs, ctx, pt, "L", pdfColorBody, true)
 		if level <= 2 {
 			p.ensureSpace(1.5)
@@ -187,6 +192,8 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.y += 1.1
 		}
 		p.gap(2.2)
+	} else {
+		p.addHeadingAnchor(headingLabel, level, p.y)
 	}
 	last := r.nodeLastLine(n)
 	if !n.Setext {

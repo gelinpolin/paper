@@ -183,6 +183,17 @@ document model.
    count as visible. HTML parsing also applies the HTML rule that ignores one
    leading newline immediately inside `<pre>`/`<listing>`/`<textarea>`.
 
+10. **PDF outline and internal jumps (2026-12-23 amendment, ADR 0040).**
+   Every rendered Markdown heading calls fpdf `Bookmark` at its page/top with
+   normalized nesting (empty labels use `(empty heading)`) so PDF viewers show
+   the document outline; raw HTML headings are not Markdown outline entries.
+   `#fragment` links (Markdown, HTML text/atom, table cells) resolve against
+   the shared `markdown.AnchorIndex` rules and create deferred internal link
+   annotations whose `SetLink(y,page)` targets are filled after all headings
+   are laid out; missing anchors create no annotation, and external URLs keep
+   URI annotations. Bookmarks and internal jumps use the same recorded
+   destinations.
+
 ## Consequences
 
 - Markdown source remains the sole authority; PDF export only reads it and
@@ -234,12 +245,18 @@ document model.
   display cap and >500 DPI when fitted to A4 width) rather than embedded as
   vector PDF; very large diagrams may be softer.
 - PDF is fixed A4 portrait; there are no page-size/orientation/print-dialog
-  options and no batch export.
+  options and no batch export. PDF bookmarks cover Markdown headings only
+  (HTML `<h1>`–`<h6>` inside HTML blocks are not bookmarked), and there is
+  no printed TOC page; missing `#fragment` targets create no annotation.
 - Native save dialogs and the real menu click path are covered by headless
   tests/fakes; per-platform real-window manual verification remains pending.
 
 ## Tests
 
+- `internal/export/pdf_nav_test.go`: PDF bookmark outline, heading
+  destinations, internal `#fragment` jumps across pages (Markdown, inline
+  HTML, HTML block, table cells), duplicate/encoded CJK anchors, missing
+  anchor omission and external URI preservation.
 - `internal/export/pdf_html_test.go`: HTML block CSS layout (class rules,
   background/padding/border/radius, border box geometry, flex row
   space-between/gap/fixed width/colour, width 50% + auto margin centring,
@@ -259,7 +276,8 @@ document model.
   with a 70-row table, lists/quotes, code/math/HTML and Mermaid; Mermaid
   fallback plus local image; empty/malformed input; `TestPDFUnderlineDoesNotRecurse`;
   and `TestPDFAllFeaturesCorpus` exporting the real corpus (23 A4 pages,
-  500242 bytes, embedded local images; includes the section 12 emoji/rare-glyph fixture).
+  509841 bytes after the navigation amendment, embedded local images; includes the
+  section 10 raw HTML anchor and section 12 emoji/rare-glyph fixtures).
 - `internal/htmlcss/html_pre_test.go`: leading newline stripping for
   `<pre>`/`<textarea>`/`<listing>` (LF, CRLF, keeping a second newline,
   nested elements preserved).
@@ -273,11 +291,14 @@ document model.
 - `menu_test.go`/`export_menu_test.go`: existing HTML menu tests still pass;
   menu order check ensures the PDF item follows HTML.
 - Commands executed on 2026-12-23 after the HTML/CSS + emoji/rare-glyph
-  amendment: `gofmt -l .`, `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`,
-  `go vet ./...`, `go test -count=1 ./...` (all packages ok),
+  and navigation amendments: `gofmt -l .`, `env -u DISPLAY -u WAYLAND_DISPLAY
+  go build ./...`, `go vet ./...`, `go test -count=1 ./...` (all packages ok),
   `go test -race -count=1 ./...` (all packages ok), `go mod tidy -diff`,
-  `git diff --check` (all clean/ok). Visual checks: `pdftoppm` page renders
+  `git diff --check` (all clean/ok). Visual/PDF checks: `pdftoppm` page renders
   for the HTML/CSS probe (backgrounds, borders, radius, flex, pre, hr,
   centred boxes, images) and the emoji/rare-glyph probe (all sample emoji and
   scripts rendered, no `?`); `pdfinfo`/`pdftotext` validated page counts and
-  content. Real-window menu/dialog checks remain manual.
+  content; navigation tests validate bookmark outline/destinations and
+  internal/external annotations (23-page all-features export with 34 bookmarks
+  and 23 link annotations). Real-window menu/dialog/viewer-outline checks
+  remain manual.

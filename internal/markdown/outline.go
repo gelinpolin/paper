@@ -153,6 +153,24 @@ func collapseSpace(s string) string {
 // duplicates suffixed -1, -2, ...) and percent-encoded forms. The leading
 // "#" is optional.
 func (d *Doc) AnchorLine(fragment string) (int, bool) {
+	entries := d.Outline()
+	labels := make([]string, len(entries))
+	for i, e := range entries {
+		labels[i] = e.Text
+	}
+	idx, ok := AnchorIndex(fragment, labels)
+	if !ok {
+		return 0, false
+	}
+	return entries[idx].Line, true
+}
+
+// AnchorIndex resolves a same-document fragment against heading labels in
+// document order using the same GitHub-style slug, duplicate suffix and
+// case-insensitive label rules as AnchorLine. It is shared by editor link
+// navigation and PDF bookmark/internal-link destinations so both agree on
+// which heading a fragment names.
+func AnchorIndex(fragment string, labels []string) (int, bool) {
 	fragment = strings.TrimPrefix(fragment, "#")
 	if fragment == "" {
 		return 0, false
@@ -165,11 +183,10 @@ func (d *Doc) AnchorLine(fragment string) (int, bool) {
 	if want == "" {
 		return 0, false
 	}
-	entries := d.Outline()
 	used := make(map[string]bool)
-	labels := make(map[string]bool)
-	for _, e := range entries {
-		label := strings.TrimSpace(e.Text)
+	seenLabels := make(map[string]bool)
+	for i, raw := range labels {
+		label := strings.TrimSpace(raw)
 		base := anchorSlug(label)
 		slug := base
 		if slug != "" {
@@ -179,12 +196,12 @@ func (d *Doc) AnchorLine(fragment string) (int, bool) {
 			used[slug] = true
 		}
 		if strings.EqualFold(want, slug) && slug != "" {
-			return e.Line, true
+			return i, true
 		}
-		if !labels[strings.ToLower(label)] {
-			labels[strings.ToLower(label)] = true
+		if !seenLabels[strings.ToLower(label)] {
+			seenLabels[strings.ToLower(label)] = true
 			if label != "" && strings.EqualFold(want, label) {
-				return e.Line, true
+				return i, true
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	stdhtml "html"
 	"sort"
 	"strings"
 
@@ -347,4 +348,118 @@ func (d *Doc) nodeInside(first, start, end int) bool {
 		}
 	}
 	return false
+}
+
+// htmlAnchorLink is one paired raw <a href="...">...</a> span. It is kept
+// separately from Markdown Link nodes so export/projection consumers that
+// iterate Nodes never see a synthetic link, while hover, click and F12
+// navigation resolve it through LinkAt/LinkRangeAt.
+type htmlAnchorLink struct {
+	start, end int
+	dest       string
+}
+
+// collectHTMLAnchorLinks pairs hidden inline <a> tags within each Markdown
+// block. Tags inside source-only elements (which have no Markers) and anchors
+// without a non-empty href are ignored.
+func (d *Doc) collectHTMLAnchorLinks() {
+	type openAnchor struct {
+		node Node
+		dest string
+	}
+	stacks := make(map[[2]int][]openAnchor)
+	for _, n := range d.nodes {
+		if n.Kind != InlineHTML || len(n.Markers) == 0 {
+			continue
+		}
+		name, closing, selfClosing, ok := htmlTagParts(n.Text)
+		if !ok || name != "a" || selfClosing {
+			continue
+		}
+		key := [2]int{n.BlockStart, n.BlockEnd}
+		if !closing {
+			href, has := htmlAttr(n.Text, "href")
+			href = strings.TrimSpace(href)
+			if !has || href == "" {
+				// Keep the unlinked anchor on the stack so its closing tag
+				// pairs here instead of turning an outer anchor into a link.
+				href = ""
+			}
+			stacks[key] = append(stacks[key], openAnchor{node: n, dest: href})
+			continue
+		}
+		st := stacks[key]
+		if len(st) == 0 {
+			continue
+		}
+		open := st[len(st)-1]
+		stacks[key] = st[:len(st)-1]
+		if open.dest == "" || open.node.End > n.Start {
+			continue
+		}
+		d.htmlLinks = append(d.htmlLinks, htmlAnchorLink{
+			start: open.node.Start,
+			end:   n.End,
+			dest:  open.dest,
+		})
+	}
+}
+
+// htmlAttr reads one attribute value from a raw open tag, decoding HTML
+// character references in the value like the HTML parser does.
+func htmlAttr(tag, want string) (string, bool) {
+	if len(tag) < 3 || tag[0] != '<' || tag[1] == '/' || tag[1] == '!' || tag[1] == '?' {
+		return "", false
+	}
+	i := 1
+	for i < len(tag) && !isHTMLSpace(tag[i]) && tag[i] != '>' && tag[i] != '/' {
+		i++
+	}
+	for i < len(tag) {
+		for i < len(tag) && isHTMLSpace(tag[i]) {
+			i++
+		}
+		if i >= len(tag) || tag[i] == '>' || tag[i] == '/' {
+			break
+		}
+		start := i
+		for i < len(tag) && !isHTMLSpace(tag[i]) && tag[i] != '=' && tag[i] != '>' && tag[i] != '/' {
+			i++
+		}
+		name := strings.ToLower(tag[start:i])
+		for i < len(tag) && isHTMLSpace(tag[i]) {
+			i++
+		}
+		value := ""
+		if i < len(tag) && tag[i] == '=' {
+			i++
+			for i < len(tag) && isHTMLSpace(tag[i]) {
+				i++
+			}
+			if i < len(tag) {
+				if tag[i] == '"' || tag[i] == 39 {
+					quote := tag[i]
+					i++
+					vs := i
+					for i < len(tag) && tag[i] != quote {
+						i++
+					}
+					value = tag[vs:i]
+					if i < len(tag) {
+						i++
+					}
+				} else {
+					vs := i
+					for i < len(tag) && !isHTMLSpace(tag[i]) && tag[i] != '>' {
+						i++
+					}
+					value = tag[vs:i]
+				}
+			}
+		}
+		if name == want {
+			return stdhtml.UnescapeString(value), true
+		}
+	}
+	return "", false
 }

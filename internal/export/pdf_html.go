@@ -453,8 +453,8 @@ func (p *pdfEngine) drawHTMLTextRun(run htmlTextRunDraw, dx, dy float64) {
 		sy := baseline - ptToMM(run.sizePt)*0.28
 		p.f.Line(x, sy, x+w, sy)
 	}
-	if run.link != "" && linkablePDFURL(run.link) {
-		p.f.LinkString(x, baseline-ptToMM(run.sizePt)*0.95, w, ptToMM(run.sizePt)*1.15, run.link)
+	if run.link != "" {
+		p.addLinkRect(run.link, x, baseline-ptToMM(run.sizePt)*0.95, w, ptToMM(run.sizePt)*1.15)
 	}
 	p.htmlResetAlpha(changed)
 }
@@ -470,12 +470,12 @@ func (p *pdfEngine) drawHTMLAtom(a *htmlAtomDraw, dx, dy float64) {
 	if a.hasImage && len(a.image) > 0 && a.imgW > 0 && a.imgH > 0 {
 		p.drawHTMLImageRect(a.image, ax+a.imgX, ay+a.imgY, a.imgW, a.imgH)
 	}
-	if a.link != "" && linkablePDFURL(a.link) {
+	if a.link != "" {
 		lx, ly, lw, lh := ax+a.ox, ay+a.oy, a.width-a.ox, a.height-a.oy
 		if a.layout != nil {
 			lw, lh = a.layout.width, a.layout.height
 		}
-		p.f.LinkString(lx, ly, lw, lh, a.link)
+		p.addLinkRect(a.link, lx, ly, lw, lh)
 	}
 }
 

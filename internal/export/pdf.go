@@ -176,9 +176,10 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 		return nil, fmt.Errorf("export: PDF font: %w", err)
 	}
 	root := newRenderer(src, make(map[string]bool))
+	outline := root.doc.Outline()
 	title := strings.TrimSpace(opts.Title)
 	if title == "" {
-		if outline := root.doc.Outline(); len(outline) > 0 {
+		if len(outline) > 0 {
 			title = strings.TrimSpace(outline[0].Text)
 		}
 	}
@@ -197,6 +198,10 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 		marginTop:    pdfMarginTop,
 		marginBottom: pdfMarginBottom,
 		diagramCache: make(map[string]pdfDiagramResult),
+		anchorLabels: make([]string, len(outline)),
+	}
+	for i, o := range outline {
+		p.anchorLabels[i] = o.Text
 	}
 	p.contentW = p.pageW - p.marginL - p.marginR
 	p.contentBottom = p.pageH - p.marginBottom
@@ -227,6 +232,7 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	f.AddPage()
 	p.y = p.marginTop
 	p.renderBlocks(root, pdfCtx{})
+	p.finishInternalLinks()
 	if err := f.Error(); err != nil {
 		return nil, fmt.Errorf("export: PDF: %w", err)
 	}

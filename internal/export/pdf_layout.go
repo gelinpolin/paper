@@ -28,6 +28,13 @@ type pdfEngine struct {
 	math          *pdfMathState
 	htmlRules     []htmlcss.Rule
 	htmlStyles    map[string]bool
+	// PDF navigation: heading destinations become bookmarks and internal link
+	// targets; anchorLabels is the document outline used to resolve #fragments.
+	anchorLabels     []string
+	headingTargets   []pdfHeadingTarget
+	internalLinks    []pdfInternalLink
+	bookmarksStarted bool
+	bookmarkLevel    int
 }
 
 type pdfDiagramResult struct {
@@ -495,9 +502,7 @@ func (p *pdfEngine) drawRun(x, yTop, lineH float64, run pdfRun, basePt float64, 
 		sy := baseline - ptToMM(size)*0.28
 		p.f.Line(x, sy, x+w, sy)
 	}
-	if run.Link != "" && linkablePDFURL(run.Link) {
-		p.f.LinkString(x, yTop, w, lineH, run.Link)
-	}
+	p.addLinkRect(run.Link, x, yTop, w, lineH)
 	return w
 }
 

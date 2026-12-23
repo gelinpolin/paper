@@ -248,6 +248,12 @@ matrix has not been run.
       SVG at 8× (~307 DPI); vector math via `internal/math`; tokenizer-based monospace code
       highlighting (ADR 0039 and 2026-12-23 amendment; tested headlessly and with rendered
       samples; GSUB shaping/CJK Ext B remain documented limits).
+- [x] Outline and navigation across editor and PDF (ADR 0040): shared `markdown.AnchorIndex`
+      (editor `AnchorLine` + PDF), editor raw HTML `<a href>` hover/Ctrl+click/F12 range pairing
+      without synthetic nodes, PDF bookmark outline for Markdown headings with normalized levels,
+      deferred internal `#fragment` link annotations matching bookmark destinations for Markdown,
+      HTML and table links, missing-anchor omission and external URI preservation; tested headlessly
+      and with a 34-bookmark all-features export.
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
@@ -268,6 +274,7 @@ matrix has not been run.
       menus and ADR 0038/0039 are merged and covered by headless tests; verify native save dialogs,
       default filenames, outputs (including PDF table pagination, whole Mermaid diagrams,
       vector math, highlighted code, HTML/CSS blocks and styled inline HTML, emoji/rare glyphs,
+      PDF viewer bookmark outline and internal jumps, editor raw HTML anchor jumps,
       inline/block images and non-blocking status) and error paths on real windows together
       with the matrix above.
 - [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
