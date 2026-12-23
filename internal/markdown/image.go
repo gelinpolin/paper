@@ -3,9 +3,9 @@ package markdown
 import "github.com/egoist/mygo/ui/markdown/parser"
 
 // image records an image inline: its exact source range, the alt text its
-// description holds, its destination and its title. K2a keeps an image mixed
-// with other text as source; only an image alone in its paragraph becomes a
-// block the preview can draw.
+// description holds, its destination and its title. An image alone in its
+// paragraph becomes a block (blockImage); any other image is an inline image
+// the projection and shell draw as a measured inline object.
 func (d *Doc) image(in parser.Inline, ins []parser.Inline, k, end int) Node {
 	return Node{
 		Kind:  Image,

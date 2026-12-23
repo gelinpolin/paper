@@ -809,6 +809,13 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 	for _, mi := range res.MathInline {
 		mathText[markdown.Range{Start: mi.Start, End: mi.End}] = true
 	}
+	// A cell has its own image rendering (inactive cells) and raw-source
+	// editing (active cells): drop the inline image replacement so the syntax
+	// stays visible and available to the cell pieces.
+	imageText := make(map[markdown.Range]bool, len(res.ImageInlines))
+	for _, ii := range res.ImageInlines {
+		imageText[markdown.Range{Start: ii.Start, End: ii.End}] = true
+	}
 	scriptText := make(map[markdown.Range]bool, len(res.Scripts))
 	var localScripts []projection.Script
 	for _, sc := range res.Scripts {
@@ -830,6 +837,11 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		if mathText[markdown.Range{Start: r.Start, End: r.End}] {
 			// A table cell has no formula typesetting of its own; its source
 			// stays readable and editable as written.
+			continue
+		}
+		if imageText[markdown.Range{Start: r.Start, End: r.End}] {
+			// Active cells edit image syntax as raw source, and inactive
+			// cells cut the image range out of these same pieces.
 			continue
 		}
 		if scriptText[markdown.Range{Start: r.Start, End: r.End}] {

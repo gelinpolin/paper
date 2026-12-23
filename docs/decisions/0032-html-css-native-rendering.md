@@ -137,3 +137,12 @@ Status: accepted on `feat/html-image-rendering`; source-first invariant unchange
   `TestHTMLBlockImageFallbacksCJK`, `TestHTMLBlockImageTitleTooltip`,
   `TestHTMLBlockImageHeightUpdatesAfterLoad`, `TestImageDisplaySizeHTMLSizing`, and
   `internal/export` `TestPDFHTMLAlignAttributeAndImageAttrs`.
+
+## Amendment (#20, 2026-12-24): inline HTML <img> tags
+
+A complete single-line inline `<img ...>` tag outside a source-only container is now parsed
+as a non-block Markdown `Image` node and rendered through the inline image path (ADR 0013
+#20 amendment): `src`/`alt`/`title`, `width`/`height`/`max-width` as maximum bounds capped to
+the line's MyGo row height, alt chip while loading/falling back, and reveal of the exact tag
+source when touched. Empty-`src`, multi-line and source-only-container `<img>` tags still stay
+source; styled inline HTML spans and block HTML images are unchanged.

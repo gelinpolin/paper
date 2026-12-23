@@ -1122,10 +1122,14 @@ func (a *App) Apply() {
 	for i, mi := range res.MathInline {
 		mathInlineRanges[markdown.Range{Start: mi.Start, End: mi.End}] = mathViews[i]
 	}
-	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline)+len(res.HTMLInlines))
+	inlineImageRanges := make(map[markdown.Range]bool, len(res.ImageInlines))
+	for _, ii := range res.ImageInlines {
+		inlineImageRanges[markdown.Range{Start: ii.Start, End: ii.End}] = true
+	}
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline)+len(res.HTMLInlines)+len(res.ImageInlines))
 	for _, r := range res.Replacements {
 		key := markdown.Range{Start: r.Start, End: r.End}
-		if scriptRanges[key] || failedMathBlocks[key] || htmlInlineRanges[key] {
+		if scriptRanges[key] || failedMathBlocks[key] || htmlInlineRanges[key] || inlineImageRanges[key] {
 			continue
 		}
 		if _, ok := mathInlineRanges[key]; ok {
@@ -1158,6 +1162,13 @@ func (a *App) Apply() {
 	}
 	for _, hi := range res.HTMLInlines {
 		rs = append(rs, a.htmlInlineReplacement(hi))
+	}
+	headingLevels := make(map[int]int, len(res.Headings))
+	for _, h := range res.Headings {
+		headingLevels[h.Line] = h.Level
+	}
+	for _, ii := range res.ImageInlines {
+		rs = append(rs, a.imageInlineReplacement(ii, inlineRowHeight(headingLevels[ii.Line])))
 	}
 	for i, mi := range res.MathInline {
 		if mathViews[i].status != mathReady {

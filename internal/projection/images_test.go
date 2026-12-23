@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gelinpolin/paper/internal/htmlcss"
 	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/projection"
 )
@@ -96,19 +97,168 @@ func TestLinkedBlockImage(t *testing.T) {
 	}
 }
 
-// An image mixed with text, or in a heading or another inline construct, is
-// not a block: it stays source, and the projection hides nothing for it.
-func TestInlineImageStaysSource(t *testing.T) {
-	for _, src := range []string{
-		"see ![a](b) here\n",
-		"a\n![b](c)\n",
-		"# ![a](b)\n",
-		"[x ![a](b)](u)\n",
+// An image mixed with text, in a heading, list item, quote, emphasis or a
+// link is a non-block inline image: the projection emits one inline descriptor
+// with its exact range, decoded fields and enclosing link, hides only that
+// range, and never changes the source.
+func TestInlineImageDescriptors(t *testing.T) {
+	rawHTML := `<img src="r.png" alt="R &amp; T" title="Tip" width="80" height="30" style="max-width: 60px">`
+	for _, tc := range []struct {
+		name  string
+		src   string
+		want  string // exact source bytes of the image
+		alt   string
+		srcTo string
+		title string
+		link  string
+		html  bool
+	}{
+		{"mixed text", "see ![图 alt](pic.png \"ti\") here\n", `![图 alt](pic.png "ti")`, "图 alt", "pic.png", "ti", "", false},
+		{"emoji mixed", "a 🚀 ![😀 alt](pic.png) 🎉 b\n", "![😀 alt](pic.png)", "😀 alt", "pic.png", "", "", false},
+		{"heading", "# Title ![x](h.png)\n", "![x](h.png)", "x", "h.png", "", "", false},
+		{"list", "- item ![x](l.png) tail\n", "![x](l.png)", "x", "l.png", "", "", false},
+		{"quote", "> quote ![q](q.png) tail\n", "![q](q.png)", "q", "q.png", "", "", false},
+		{"emphasis", "**![e](e.png)**\n", "![e](e.png)", "e", "e.png", "", "", false},
+		{"linked badge", "see [![badge](b.png)](https://e.test) here\n", "![badge](b.png)", "badge", "b.png", "", "https://e.test", false},
+		{"link with text", "[x ![b](b.png)](https://e.test)\n", "![b](b.png)", "b", "b.png", "", "https://e.test", false},
+		{"html prose", "Text " + rawHTML + " tail\n", rawHTML, "R & T", "r.png", "Tip", "", true},
+		{"html heading", "# Text " + rawHTML + "\n", rawHTML, "R & T", "r.png", "Tip", "", true},
+		{"html list", "- item " + rawHTML + "\n", rawHTML, "R & T", "r.png", "Tip", "", true},
+		{"html quote", "> quote " + rawHTML + "\n", rawHTML, "R & T", "r.png", "Tip", "", true},
+		{"html linked", "[" + rawHTML + "](https://e.test)\n", rawHTML, "R & T", "r.png", "Tip", "https://e.test", true},
 	} {
-		res := imagesOf(src, projection.Selection{Anchor: len(src), Head: len(src)})
-		if len(res.Images) != 0 {
-			t.Fatalf("%q: %d descriptors", src, len(res.Images))
+		t.Run(tc.name, func(t *testing.T) {
+			res := imagesOf(tc.src, projection.Selection{Anchor: len(tc.src), Head: len(tc.src)})
+			if len(res.Images) != 0 {
+				t.Fatalf("inline image became a block: %+v", res.Images)
+			}
+			if len(res.ImageInlines) != 1 {
+				t.Fatalf("%d inline images, want 1: %+v", len(res.ImageInlines), res.ImageInlines)
+			}
+			img := res.ImageInlines[0]
+			start := strings.Index(tc.src, tc.want)
+			if start < 0 || img.Start != start || img.End != start+len(tc.want) {
+				t.Fatalf("inline image %+v, want range %d:%d", img, start, start+len(tc.want))
+			}
+			if got := tc.src[img.Start:img.End]; got != tc.want {
+				t.Fatalf("image bytes %q, want %q", got, tc.want)
+			}
+			if img.Alt != tc.alt || img.Src != tc.srcTo || img.Title != tc.title || img.Link != tc.link {
+				t.Fatalf("descriptor %+v", img)
+			}
+			if tc.html {
+				if img.Width.Unit != htmlcss.UnitPx || img.Width.Value != 80 ||
+					img.Height.Unit != htmlcss.UnitPx || img.Height.Value != 30 ||
+					img.MaxWidth.Unit != htmlcss.UnitPx || img.MaxWidth.Value != 60 {
+					t.Fatalf("HTML inline image sizing = %+v %+v %+v", img.Width, img.Height, img.MaxWidth)
+				}
+			} else if img.Width.IsSet() || img.Height.IsSet() || img.MaxWidth.IsSet() {
+				t.Fatalf("Markdown inline image got HTML sizing: %+v", img)
+			}
+			found := false
+			for _, r := range res.Replacements {
+				if r.Start == img.Start && r.End == img.End {
+					found = true
+					if r.Text != "" || r.Invisible {
+						t.Fatalf("inline image replacement shows text: %+v", r)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("inline image range not hidden: %+v", res.Replacements)
+			}
+			assertApart(t, res)
+			if markdown.Parse(tc.src).Src() != tc.src {
+				t.Fatalf("projection changed the source to %q", tc.src)
+			}
+		})
+	}
+}
+
+// A caret or selection touching the inline image's exact range reveals the
+// source; one byte before the range or after it hides the image again. Both
+// Markdown and raw HTML inline images reveal by those byte boundaries.
+func TestInlineImageReveal(t *testing.T) {
+	for _, tc := range []struct{ name, src, bytes string }{
+		{"markdown", "before ![图](pic.png \"t\") after\n", `![图](pic.png "t")`},
+		{"linked", "x [![badge](b.png)](https://e.test) y\n", "![badge](b.png)"},
+		{"html", "before <img src=\"p.png\" alt=\"A\"> after\n", `<img src="p.png" alt="A">`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := strings.Index(tc.src, tc.bytes)
+			end := start + len(tc.bytes)
+			for at := 0; at <= len(tc.src); at++ {
+				res := projection.Build(markdown.Parse(tc.src),
+					[]projection.Selection{{Anchor: at, Head: at}}, projection.RevealSpan)
+				revealed := at >= start && at <= end
+				if revealed && (len(res.ImageInlines) != 0 || hasRange(res.Replacements, start, end)) {
+					t.Fatalf("caret %d did not reveal the inline image: %+v %q", at, res.ImageInlines, ranges(res.Replacements))
+				}
+				if !revealed && (len(res.ImageInlines) != 1 || !hasRange(res.Replacements, start, end)) {
+					t.Fatalf("caret %d did not render the inline image: %+v %q", at, res.ImageInlines, ranges(res.Replacements))
+				}
+			}
+			// A selection crossing the range reveals it too.
+			res := projection.Build(markdown.Parse(tc.src),
+				[]projection.Selection{{Anchor: start + 1, Head: end + 2}}, projection.RevealSpan)
+			if len(res.ImageInlines) != 0 || hasRange(res.Replacements, start, end) {
+				t.Fatalf("selection over the inline image still rendered it: %+v %q", res.ImageInlines, ranges(res.Replacements))
+			}
+			if markdown.Parse(tc.src).Src() != tc.src {
+				t.Fatal("source changed")
+			}
+		})
+	}
+}
+
+func hasRange(rs []projection.Replacement, start, end int) bool {
+	for _, r := range rs {
+		if r.Start == start && r.End == end {
+			return true
 		}
+	}
+	return false
+}
+
+// Images inside table cells are left to the table's own cell rendering and
+// active-cell source editor: the main projection emits no inline descriptor
+// for Markdown or raw HTML images there.
+func TestInlineImagesInTableCellsStayWithTheTable(t *testing.T) {
+	for _, TC := range []struct{ name, src string }{
+		{"markdown", "| h |\n| - |\n| a ![x](y.png) |\n"},
+		{"linked", "| h |\n| - |\n| a [![x](y.png)](https://e.test) |\n"},
+		{"html", "| h |\n| - |\n| a <img src=\"y.png\" width=\"40\"> |\n"},
+	} {
+		t.Run(TC.name, func(t *testing.T) {
+			res := imagesOf(TC.src, projection.Selection{Anchor: len(TC.src), Head: len(TC.src)})
+			if len(res.ImageInlines) != 0 {
+				t.Fatalf("cell image projected inline: %+v", res.ImageInlines)
+			}
+			if len(res.Images) != 0 {
+				t.Fatalf("cell image became a block: %+v", res.Images)
+			}
+		})
+	}
+}
+
+// A raw HTML <img> inside a Markdown image description belongs to the outer
+// image, and a styled inline HTML span that contains image syntax keeps its
+// own descriptor instead of two overlapping ones.
+func TestInlineImageNestedAndStyledHTML(t *testing.T) {
+	const nested = "see ![<img src=\"inner.png\">](outer.png) here\n"
+	res := imagesOf(nested, projection.Selection{Anchor: len(nested), Head: len(nested)})
+	if len(res.ImageInlines) != 1 || res.ImageInlines[0].Src != "outer.png" {
+		t.Fatalf("nested inline images = %+v, want only the outer image", res.ImageInlines)
+	}
+	assertApart(t, res)
+	const styled = "a <span style=\"color: red\">![x](y.png)</span> b\n"
+	res = imagesOf(styled, projection.Selection{Anchor: len(styled), Head: len(styled)})
+	if len(res.HTMLInlines) != 1 || len(res.ImageInlines) != 0 {
+		t.Fatalf("styled span with image syntax = html %+v images %+v, want one HTML inline", res.HTMLInlines, res.ImageInlines)
+	}
+	assertApart(t, res)
+	if markdown.Parse(styled).Src() != styled {
+		t.Fatal("source changed")
 	}
 }
 

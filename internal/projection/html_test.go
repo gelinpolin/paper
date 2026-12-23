@@ -49,11 +49,11 @@ func TestInlineHTMLHidesAndReveals(t *testing.T) {
 	}
 }
 
-// A tag whose visible effect the preview cannot draw is never hidden: an
-// inline image would otherwise leave nothing at all.
+// A tag whose visible effect the preview cannot draw is never hidden: a line
+// break or control would otherwise leave nothing at all. An inline <img> is
+// now an inline image descriptor (see images_test.go), not a source tag.
 func TestInlineHTMLSourceTagsStayVisible(t *testing.T) {
 	for _, src := range []string{
-		`a <img src="x.png" alt="X"> b` + "\n",
 		"a<br>b\n",
 		"a<hr>b\n",
 		`a<input type="text">b` + "\n",
@@ -90,6 +90,9 @@ func TestSourceOnlyHTMLStaysSource(t *testing.T) {
 				res := project(src, caret(at))
 				if len(res.Replacements) != 0 {
 					t.Fatalf("caret %d hid part of a source-only element: %q", at, ranges(res.Replacements))
+				}
+				if len(res.ImageInlines) != 0 {
+					t.Fatalf("caret %d emitted an inline image inside a source-only element: %+v", at, res.ImageInlines)
 				}
 			}
 		})

@@ -82,6 +82,11 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 	case markdown.Link:
 		return n.End, r.renderLink(n)
 	case markdown.Image:
+		if r.rawHTMLImage(n) {
+			// Export keeps its policy for raw HTML: inline raw tags are
+			// escaped as readable text, never passed through.
+			return n.End, escapeText(r.src[n.Start:n.End])
+		}
 		return n.End, r.renderImage(n)
 	case markdown.Entity:
 		return n.End, escapeText(n.Text)
@@ -215,6 +220,16 @@ func (r *renderer) renderLink(n markdown.Node) string {
 	b.WriteString(label)
 	b.WriteString("</a>")
 	return b.String()
+}
+
+// rawHTMLImage reports whether an Image node came from a raw HTML <img> tag
+// rather than Markdown image syntax. Export treats such a tag as raw HTML
+// (escaped in HTML output, parsed by htmlcss in PDF inline HTML fragments).
+func (r *renderer) rawHTMLImage(n markdown.Node) bool {
+	if n.Kind != markdown.Image || n.Start < 0 || n.End > len(r.src) || n.End <= n.Start {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(r.src[n.Start:n.End]), "<")
 }
 
 // renderImage renders an image with its relative source preserved. The src

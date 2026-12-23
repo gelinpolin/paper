@@ -49,8 +49,10 @@ const (
 	Task
 	// ThematicBreak is a line of three or more "*", "-" or "_".
 	ThematicBreak
-	// Image is ![alt](destination "title"). K2a records it as source: only
-	// an image alone in its paragraph is drawn as a block.
+	// Image is ![alt](destination "title"), or a complete inline raw HTML
+	// <img ...> tag outside a source-only container. The projection draws a
+	// block image in place of its line and an inline image as a measured
+	// inline object; the source bytes stay authoritative either way.
 	Image
 	// InlineHTML is a raw HTML tag inside a paragraph, heading or table cell.
 	// Its Text is the tag literal; its Markers hide the tag while it is not
@@ -111,10 +113,10 @@ type Node struct {
 	Dest      string // a link's destination, as written
 	Alt       string // an image's alt text, decoded
 	Title     string // an image's title, decoded
-	// Width, Height, Align and Style are a standalone raw HTML <img> tag's
-	// display attributes, decoded but unresolved; Markdown images leave them
-	// empty. The projection/htmlcss layer turns them into lengths and
-	// alignment.
+	// Width, Height, Align and Style are a raw HTML <img> tag's display
+	// attributes (block image or inline tag), decoded but unresolved;
+	// Markdown images leave them empty. The projection/htmlcss layer turns
+	// lengths and alignment into resolved descriptors.
 	Width   string
 	Height  string
 	Align   string

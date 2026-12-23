@@ -173,6 +173,27 @@ type Image struct {
 	Align    htmlcss.TextAlign
 }
 
+// ImageInline is an image in an inline context: mixed with text, inside a
+// heading, list item, quote, emphasis or link (or a raw HTML <img> tag in the
+// same positions). Start..End covers the exact source form and is hidden only
+// while the shell draws the measured inline object; a selection touching the
+// range reveals the source as written. Alt, Src and Title are decoded; Link is
+// the destination of the enclosing link when the image is inside one. Width,
+// Height and MaxWidth are a raw HTML image's resolved width/height/max-width
+// bounds (unset for Markdown images), which the shell treats as maximums and
+// caps to the line's row height.
+type ImageInline struct {
+	Start, End int
+	Line       int
+	Alt        string
+	Src        string
+	Title      string
+	Link       string
+	Width      htmlcss.Length
+	Height     htmlcss.Length
+	MaxWidth   htmlcss.Length
+}
+
 // Script is a paired inline <sup> or <sub> span drawn with a shifted,
 // smaller native text object in place of the exact source. Start..End covers
 // both tags and the inner text; the shell owns the font size, baseline shift
@@ -242,6 +263,7 @@ type Result struct {
 	Tables       []markdown.Table
 	Rules        []Rule
 	Images       []Image
+	ImageInlines []ImageInline
 	Diagrams     []Diagram
 	Scripts      []Script
 	MathBlocks   []MathBlock
@@ -263,7 +285,22 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		tables[t.Start] = t
 		tableRanges = append(tableRanges, markdown.Range{Start: t.Start, End: t.End})
 	}
+	// imageEnds is the stack of enclosing Image node ranges while walking
+	// nodes in source order. A node inside another image (for instance a raw
+	// HTML tag in a Markdown image's description) is part of that image's
+	// source and never becomes a descriptor of its own.
+	var imageEnds []int
 	for _, n := range doc.Nodes() {
+		for len(imageEnds) > 0 && n.Start >= imageEnds[len(imageEnds)-1] {
+			imageEnds = imageEnds[:len(imageEnds)-1]
+		}
+		insideImage := len(imageEnds) > 0 && n.End <= imageEnds[len(imageEnds)-1]
+		if n.Kind == markdown.Image {
+			if insideImage {
+				continue
+			}
+			imageEnds = append(imageEnds, n.End)
+		}
 		if n.Kind == markdown.Heading && !headings[n.Line] {
 			headings[n.Line] = true
 			res.Headings = append(res.Headings, Heading{Line: n.Line, Level: n.Level})
@@ -315,6 +352,34 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				}
 			}
 			res.Images = append(res.Images, img)
+			continue
+		}
+		if n.Kind == markdown.Image {
+			// An inline image has no block of its own: the shell replaces
+			// its exact source bytes with a measured one-row inline object
+			// while no selection touches the range. Table cells keep their
+			// own inline rendering and active-cell source editing.
+			if overlapsAny(tableRanges, n.Start, n.End) {
+				continue
+			}
+			if revealed(doc, n, sels, mode) {
+				continue
+			}
+			link := ""
+			if dest, ok := doc.LinkAt(n.Start); ok {
+				link = dest
+			}
+			inline := ImageInline{
+				Start: n.Start, End: n.End, Line: n.Line,
+				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: link,
+			}
+			if raw := strings.TrimSpace(doc.Src()[n.Start:n.End]); strings.HasPrefix(raw, "<") {
+				if st, ok := htmlImageStyle(raw); ok {
+					inline.Width, inline.Height, inline.MaxWidth = st.Width, st.Height, st.MaxWidth
+				}
+			}
+			res.ImageInlines = append(res.ImageInlines, inline)
+			res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.End})
 			continue
 		}
 		if n.Kind == markdown.HardBreak {
@@ -441,6 +506,7 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	}
 	res.Runs = resolveRuns(res.Runs)
 	res.HTMLInlines = prepareHTMLInlines(doc, htmlRules, tableRanges, sels, mode, res.Runs)
+	res.filterImageHTMLOverlaps()
 	for _, hi := range res.HTMLInlines {
 		res.Replacements = append(res.Replacements, Replacement{Start: hi.Start, End: hi.End})
 	}
@@ -466,6 +532,60 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	res.filterDescriptors()
 	res.suppressRevealedDiagramMarks()
 	return res
+}
+
+// filterImageHTMLOverlaps keeps an inline image and a styled inline HTML
+// descriptor from claiming the same bytes. A styled inline HTML span that
+// contains Markdown image syntax owns that source (the span's renderer draws
+// its text), and a raw HTML tag inside a Markdown image's description belongs
+// to the outer image. Dropping the inner descriptor (and its replacement) keeps
+// replacements apart and the source unchanged.
+func (res *Result) filterImageHTMLOverlaps() {
+	if len(res.ImageInlines) == 0 || len(res.HTMLInlines) == 0 {
+		return
+	}
+	keptHTML := res.HTMLInlines[:0]
+	for _, hi := range res.HTMLInlines {
+		insideImage := false
+		for _, ii := range res.ImageInlines {
+			if ii.Start <= hi.Start && hi.End <= ii.End {
+				insideImage = true
+				break
+			}
+		}
+		if !insideImage {
+			keptHTML = append(keptHTML, hi)
+		}
+	}
+	res.HTMLInlines = keptHTML
+	dropped := make(map[markdown.Range]bool)
+	keptImage := res.ImageInlines[:0]
+	for _, ii := range res.ImageInlines {
+		insideHTML := false
+		for _, hi := range res.HTMLInlines {
+			if hi.Start <= ii.Start && ii.End <= hi.End {
+				insideHTML = true
+				break
+			}
+		}
+		if insideHTML {
+			dropped[markdown.Range{Start: ii.Start, End: ii.End}] = true
+			continue
+		}
+		keptImage = append(keptImage, ii)
+	}
+	res.ImageInlines = keptImage
+	if len(dropped) == 0 {
+		return
+	}
+	kept := res.Replacements[:0]
+	for _, r := range res.Replacements {
+		if dropped[markdown.Range{Start: r.Start, End: r.End}] {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	res.Replacements = kept
 }
 
 // suppressRevealedDiagramMarks drops the parent constructs a revealed Mermaid

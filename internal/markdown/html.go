@@ -85,6 +85,27 @@ var htmlVoidTags = map[string]bool{
 // object keeps its whole embedded subtree.
 func (d *Doc) inlineHTML(in parser.Inline, sourceOnly *[]string) Node {
 	n := Node{Kind: InlineHTML, Start: in.Start, End: in.End, Text: in.Text}
+	// A complete single <img ...> tag outside any source-only container is
+	// recorded as a non-block image node: the projection and shell draw it
+	// through the same inline image path as a Markdown image, with its exact
+	// tag bytes as the source range. Empty-src, malformed and multi-line tags
+	// are not parsed here and stay source as before.
+	if len(*sourceOnly) == 0 && !strings.ContainsAny(in.Text, "\r\n") {
+		if tag, ok := parseHTMLImageTag(in.Text); ok {
+			return Node{
+				Kind:   Image,
+				Start:  in.Start,
+				End:    in.End,
+				Alt:    tag.alt,
+				Dest:   tag.src,
+				Title:  tag.title,
+				Width:  tag.width,
+				Height: tag.height,
+				Align:  tag.align,
+				Style:  tag.style,
+			}
+		}
+	}
 	if len(*sourceOnly) > 0 || isHTMLEmbedded(in.Text) {
 		d.updateSourceOnly(in.Text, sourceOnly)
 		return n

@@ -189,6 +189,10 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		}
 		return n.End
 	case markdown.Image:
+		if r.rawHTMLImage(n) {
+			p.inlineHTMLImageRun(r, n, style, link, basePt, out)
+			return n.End
+		}
 		if p.inlineMarkdownImageRun(n, style, link, basePt, out) {
 			return n.End
 		}

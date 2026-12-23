@@ -50,14 +50,15 @@ func TestInlineHTMLNodes(t *testing.T) {
 	}
 }
 
-// A tag that renders something other than text stays source: hiding an image
-// or a line break would leave nothing where the source has content.
+// A tag that renders something other than text stays source: hiding a line
+// break, rule, control or script would leave nothing where the source has
+// content. An inline <img> is the exception, now a non-block Image node.
 func TestHTMLTagsThatStaySource(t *testing.T) {
-	const src = `a <img src="x.png" alt="X"> b<br>c<hr>d<input type="text">e` +
+	const src = `a <br>b<hr>c<input type="text">d` +
 		`<script>alert(1)</script>` + "\n"
 	d := markdown.Parse(src)
 	nodes := nodesOf(d, markdown.InlineHTML)
-	if len(nodes) != 6 {
+	if len(nodes) != 5 {
 		t.Fatalf("%d inline tags: %+v", len(nodes), nodes)
 	}
 	for _, n := range nodes {
@@ -382,10 +383,10 @@ func TestHTMLImageBlocks(t *testing.T) {
 		})
 	}
 	for _, src := range []string{
-		"a <img src=\"x.png\"> b\n",
+		"a <img src=\"\" alt=\"x\"> b\n",
 		"<img src=\"\" alt=\"x\">\n",
 		"<img src=\"x.png\"\n  alt=\"x\">\n",
-		"<img src=\"x.png\"> tail\n",
+		"<img src=\"x.png\" alt=\"x\" / >\n",
 	} {
 		d := markdown.Parse(src)
 		if nodes := nodesOf(d, markdown.Image); len(nodes) != 0 {
@@ -394,6 +395,121 @@ func TestHTMLImageBlocks(t *testing.T) {
 		if d.Src() != src {
 			t.Errorf("%q changed source", src)
 		}
+	}
+	// Inline tags mixed with text and trailing text are non-block images now.
+	for _, tc := range []struct {
+		src, block string
+	}{
+		{"a <img src=\"x.png\"> b\n", "<img src=\"x.png\">"},
+		{"<img src=\"x.png\"> tail\n", "<img src=\"x.png\">"},
+	} {
+		d := markdown.Parse(tc.src)
+		nodes := nodesOf(d, markdown.Image)
+		if len(nodes) != 1 {
+			t.Fatalf("%q: %d image nodes, want 1", tc.src, len(nodes))
+		}
+		n := nodes[0]
+		if n.ImageBlock {
+			t.Fatalf("%q: inline HTML image marked as a block", tc.src)
+		}
+		if got := tc.src[n.Start:n.End]; got != tc.block {
+			t.Fatalf("%q: image range %q, want %q", tc.src, got, tc.block)
+		}
+		if len(n.Markers) != 0 || n.Dest != "x.png" {
+			t.Fatalf("%q: image node %+v", tc.src, n)
+		}
+		if d.Src() != tc.src {
+			t.Fatalf("%q changed source", tc.src)
+		}
+	}
+}
+
+// A complete single-line raw HTML <img> outside a source-only container is an
+// Image node in every inline context, with its decoded attributes and exact
+// tag range; markup inside picture/svg/object stays source.
+func TestInlineHTMLImageNode(t *testing.T) {
+	const tag = `<img src="pics/a%20b.png" alt="A &amp; B" title='T' width="100" height="40" align="right" style="max-width: 80px">`
+	const src = "before " + tag + " after\n"
+	d := markdown.Parse(src)
+	nodes := imagesOf(d)
+	if len(nodes) != 1 {
+		t.Fatalf("%d image nodes: %+v", len(nodes), nodes)
+	}
+	n := nodes[0]
+	start := strings.Index(src, "<img")
+	if n.ImageBlock || n.Start != start || n.End != start+len(tag) || src[n.Start:n.End] != tag {
+		t.Fatalf("inline HTML image node %+v", n)
+	}
+	if n.Dest != "pics/a%20b.png" || n.Alt != "A & B" || n.Title != "T" ||
+		n.Width != "100" || n.Height != "40" || n.Align != "right" || n.Style != "max-width: 80px" {
+		t.Fatalf("inline HTML image attrs %+v", n)
+	}
+	if len(n.Markers) != 0 || d.Src() != src {
+		t.Fatalf("inline HTML image hid markers or changed source: %+v", n)
+	}
+	for _, tc := range []struct {
+		name, src, alt string
+	}{
+		{"heading", "# a " + tag + " b\n", "A & B"},
+		{"list", "- item " + tag + " end\n", "A & B"},
+		{"quote", "> quote " + tag + " end\n", "A & B"},
+		{"emphasis", "**" + tag + "**\n", "A & B"},
+		{"linked", "[" + tag + "](https://e.test)\n", "A & B"},
+		{"table cell", "| h |\n| - |\n| a " + tag + " |\n", "A & B"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			imgs := imagesOf(d)
+			if len(imgs) != 1 {
+				t.Fatalf("%d image nodes, want 1: %+v", len(imgs), imgs)
+			}
+			if imgs[0].ImageBlock || imgs[0].Alt != tc.alt {
+				t.Fatalf("node %+v", imgs[0])
+			}
+			if got := tc.src[imgs[0].Start:imgs[0].End]; got != tag {
+				t.Fatalf("range %q, want the tag", got)
+			}
+			if d.Src() != tc.src {
+				t.Fatalf("source changed to %q", d.Src())
+			}
+		})
+	}
+	// Inside a source-only container the img stays inline HTML source.
+	for _, tc := range []struct{ name, src string }{
+		{"picture", `a <picture><source srcset="x"><img src="y"></picture> b` + "\n"},
+		{"svg", `a <svg><image href="x"/><img src="y"></svg> b` + "\n"},
+		{"object", `a <object><img src="y"></object> b` + "\n"},
+	} {
+		t.Run("source-only "+tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			if imgs := imagesOf(d); len(imgs) != 0 {
+				t.Fatalf("source-only %s image recorded: %+v", tc.name, imgs)
+			}
+			if d.Src() != tc.src {
+				t.Fatalf("source changed to %q", d.Src())
+			}
+		})
+	}
+}
+
+// A complete <img> tag inside a Markdown image's description is recorded as
+// an Image node too, with a range strictly inside the outer image; the
+// projection yields the nested one to the outer image (tested in projection).
+func TestInlineHTMLImageInsideMarkdownImageAlt(t *testing.T) {
+	const src = `![<img src="inner.png">](outer.png)` + "\n"
+	imgs := imagesOf(markdown.Parse(src))
+	if len(imgs) != 2 {
+		t.Fatalf("images = %+v, want outer and nested inner", imgs)
+	}
+	if !imgs[0].ImageBlock {
+		t.Fatalf("outer image is not a block: %+v", imgs[0])
+	}
+	if imgs[1].ImageBlock || imgs[1].Dest != "inner.png" ||
+		imgs[1].Start <= imgs[0].Start || imgs[1].End >= imgs[0].End {
+		t.Fatalf("nested image node = %+v inside %+v", imgs[1], imgs[0])
+	}
+	if markdown.Parse(src).Src() != src {
+		t.Fatal("source changed")
 	}
 }
 

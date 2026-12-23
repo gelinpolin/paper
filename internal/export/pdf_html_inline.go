@@ -285,7 +285,11 @@ func (p *pdfEngine) inlineHTMLFragment(r *renderer, start, end int) string {
 			}
 			b.WriteString("</a>")
 		case markdown.Image:
-			b.WriteString(r.renderImage(n))
+			if r.rawHTMLImage(n) {
+				b.WriteString(r.src[n.Start:n.End])
+			} else {
+				b.WriteString(r.renderImage(n))
+			}
 		case markdown.Entity:
 			b.WriteString(escapeText(n.Text))
 		case markdown.HardBreak:

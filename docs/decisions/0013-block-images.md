@@ -201,3 +201,48 @@ Markdown images (including reference-style and link-wrapped forms) and standalon
 `<img ...>` tags as native inline objects through the same async loader, while active cells
 keep raw-source editing. Details, sizing rules, limits and tests are recorded in the ADR 0030
 amendment "Images in Inactive Table Cells". Block image behavior in this ADR is unchanged.
+
+## Amendment (#20, 2026-12-24): inline Markdown and raw HTML images
+
+- **Parser.** A complete single-line raw HTML `<img ...>` tag outside a source-only container
+  (with a non-empty `src`) is now recorded as a non-block `Image` node with its exact tag range
+  and decoded `width`/`height`/`align`/`style` attributes. Empty `src`, multi-line tags and
+  `<img>` inside `<svg>`/`<picture>`/`<object>`/other source-only containers stay source
+  (`markdown/html_test.go` `TestInlineHTMLImageNode`, updated `TestHTMLImageBlocks`,
+  `TestHTMLTagsThatStaySource`). Markdown images in any non-block inline position (mixed text,
+  headings, list/quote text, emphasis, link-wrapped badges) are no longer left as source.
+- **Projection.** `projection.Result.ImageInlines []ImageInline` carries each non-block image's
+  exact source range, line, decoded alt/src/title, the innermost enclosing link destination
+  (`Doc.LinkAt`), and resolved raw HTML `width`/`height`/`max-width` bounds. A caret/selection
+  touching the image range (inclusive edges, span reveal) emits no descriptor or replacement;
+  otherwise the exact range gets an empty replacement that the shell replaces. Table cells are
+  skipped (inactive cells keep `cellPiecesWithImages`/`cellImageRefs`; active cells keep raw
+  source). Nested images (for example raw HTML in a Markdown image description) yield to the
+  outer image; styled inline HTML spans containing image syntax keep their own descriptor and
+  drop the image descriptor. No source byte changes.
+- **Shell.** Inline images use the existing async `imageLoader` and one MyGo
+  `editor.Replacement` per image, measured as one editor row high. The bitmap is fitted to the
+  line's row height (body 24 DIP = 16x1.5; headings use their MyGo heading row height)
+  preserving aspect ratio, keeping natural size when smaller; raw HTML `width`/`height`/
+  `max-width` are maximum bounds capped to the row height. The bitmap is centered vertically in
+  the row. Loading/missing/broken/remote/unsupported destinations draw a readable alt chip
+  (measured width, deterministic placeholder) instead of raw source; when the decode lands the
+  loader's post-refresh `Apply`+`Relayout` updates the replacement width and paints the bitmap.
+  `Label` is alt (or `Image`), title becomes a native tooltip. A linked inline image is
+  `Interactive` and opens the link on click; a plain inline image lets presses fall through to
+  the text/caret. No UI-thread file I/O; never writes source bytes.
+- **Known limitation (MyGo `v1.0.0-beta.14`).** `editor.Replacement` is always one text row
+  high and exposes no height/wrap API, so an inline image cannot exceed its line's row height
+  and tall images are scaled down; very wide short images can exceed the row width. Larger
+  standalone pictures use the block image path. Reveal, copy/source behavior, CJK/emoji byte
+  offsets and table cell behavior are unchanged.
+- **Evidence.** `internal/markdown` (`TestInlineHTMLImageNode`, updated `TestHTMLImageBlocks`,
+  `TestHTMLTagsThatStaySource`), `internal/projection` (`TestInlineImageDescriptors`,
+  `TestInlineImageReveal`, `TestInlineImagesInTableCellsStayWithTheTable`,
+  `TestInlineImageNestedAndStyledHTML`, updated `TestInlineHTMLSourceTagsStayVisible`),
+  `internal/shell` (`TestInlineImagesInAllInlineContexts`,
+  `TestInlineImageInHeadingRowHeight`, `TestLinkedInlineImageClickAndPlainFallthrough`,
+  `TestInlineImageTitleTooltipAndCJKAlt`, `TestInlineImageMissingRemoteAndBrokenPlaceholders`,
+  `TestInlineRawHTMLImageBoundsAndReveal`, `TestInlineImageSourceFidelityScrollAndReveal`,
+  `TestInlineImageNoDocumentPath`, `TestInlineImageDisplaySizeAndRowHeight`,
+  `TestInlineImageLoadsAsynchronouslyAndUpdatesLayout`, `TestCellProjectionKeepsImageSource`).
