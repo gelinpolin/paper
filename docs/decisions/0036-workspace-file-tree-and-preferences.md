@@ -151,3 +151,18 @@ The sidebar visibility was session-only and reset on every launch.
   preference store persistence, shell Application preference application
   without real MyGo windows, menu template roles/accelerators and MyGo role
   expansion, plus focused race tests for `main` and `internal/shell`.
+
+## Amendment (2026-12-23, ADR 0041): tabbed sidebar, Sidebar switch and Workspace menu
+
+- The two mutually exclusive sidebar panes and status switches are superseded by one 220 DIP
+  sidebar with MyGo `ui.Tabs`/`ui.TabPanels` (`Outline` and `Files` tabs) and a single status
+  `Sidebar` switch. The Files operation rows/buttons (Open Folder, New File, New Folder,
+  Rename, Delete, Refresh) were removed from the sidebar and now live in the top-level
+  `Workspace` menu; View exposes `Toggle Sidebar`, `Toggle Outline` and `Toggle Files`.
+  The workspace host, prompts, native delete confirmation, path containment guards, status
+  messages, tree filtering/highlight and file-operation semantics are unchanged, and menu
+  actions reveal the Files tab where applicable.
+- Persistent preferences now store `sidebarVisible` and `sidebarTab` (`outline`/`files`) in
+  `settings.json`; legacy `outlineVisible`/`fileTreeVisible` flags are read and migrated
+  (files priority when both true, hidden outline otherwise) and cleared on save. See ADR 0041
+  for the full decision, verification and consequences.

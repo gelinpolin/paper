@@ -63,7 +63,7 @@ func TestWorkspaceRootAndOutsideOperationsRefused(t *testing.T) {
 	host := &internalWorkspaceHost{confirm: true}
 	app := New(document.New(filepath.Join(root, "sub", "note.md"), "n"))
 	app.SetWorkspaceHost(host)
-	app.SetPreferences(Preferences{Workspace: root, FileTreeVisible: true, Zoom: 1})
+	app.SetPreferences(Preferences{Workspace: root, SidebarVisible: true, SidebarTab: SidebarTabFiles, Zoom: 1})
 
 	if err := app.deleteEntry(root, "ws"); err == nil || !strings.Contains(err.Error(), "workspace folder itself") {
 		t.Fatalf("delete root err = %v", err)

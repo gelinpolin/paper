@@ -43,19 +43,28 @@ var (
 	small = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	grow  = s.Grow(1)
 
-	// outlinePane is a 220 DIP surface beside the editor, its edge on the
-	// right separating the two. The sidebar's own look supplies the surface
-	// background, padding and scrolling; this adds the size and the border.
-	outlinePane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+	// sidebarPane is the single 220 DIP surface beside the editor, its right
+	// edge separating the two. It holds the Outline/Files tab row and the
+	// chosen panel; the panel's own look supplies padding and scrolling.
+	sidebarPane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
+		s.Direction(s.Vertical), s.Background(s.Palette.Surface),
 		ui.Animate(controlTransition),
 		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
+	// sidebarTabs is the MyGo Tabs row at the top of the sidebar: a bottom
+	// hairline separates the tab strip from the chosen panel.
+	sidebarTabs = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2),
+		s.Width(s.Fill), s.Padding(4, 6, 0, 6), s.NoShrink(true),
+		s.BorderWidth(0, 1, 1, 0), s.BorderColor(s.Palette.Border))
+	// outlinePanel fills the area below the tab strip; ui.Sidebar supplies
+	// the surface, padding and scrolling look.
+	outlinePanel = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	noHeadings = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(6, 8))
-	// outlineToggle is the status bar's sidebar switch. It is a real looking
-	// button (surface fill, border, pointer cursor, hover and pressed states)
-	// so it reads as clickable beside the plain status texts; checked uses the
-	// accent colour while its sidebar is showing.
-	outlineToggle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.Padding(2, 8), s.Radius(5),
+	// sidebarToggle is the status bar's single Sidebar switch. It is a real
+	// looking button (surface fill, border, pointer cursor, hover and pressed
+	// states) so it reads as clickable beside the plain status texts; checked
+	// uses the accent colour while the sidebar is showing.
+	sidebarToggle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.Padding(2, 8), s.Radius(5),
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.TextColor(s.Palette.Text),
@@ -137,14 +146,12 @@ type App struct {
 	hint      *ui.Signal[string]
 	hoverLink *ui.Signal[markdown.Range]
 
-	// outline is the headings Apply derived from the last parse, and
-	// outlineVisible whether the outline sidebar shows. outlineChosen is the
-	// sidebar's selected item, which a click sets and the scroll effect
-	// follows. The panes are mutually exclusive: at most one of outlineVisible
-	// and fileTreeVisible shows at a time.
-	outline        *ui.Signal[[]markdown.OutlineEntry]
-	outlineVisible *ui.Signal[bool]
-	outlineChosen  *ui.Signal[string]
+	// outline is the headings Apply derived from the last parse.
+	// outlineChosen is the outline panel's selected item, which a click sets
+	// and the scroll effect follows; it is cleared whenever the outline
+	// panel hides or the Files tab is chosen.
+	outline       *ui.Signal[[]markdown.OutlineEntry]
+	outlineChosen *ui.Signal[string]
 	// outlinePressed is the ID of the row a pointer pressed, empty for none.
 	// The scroll effect gives the keyboard back to the editor only for that
 	// row; a keyboard or assistive choice leaves the sidebar focused, so its
@@ -152,22 +159,28 @@ type App struct {
 	// a choice clears itself on the next frame.
 	outlinePressed string
 
+	// sidebarVisible and sidebarTab are the one sidebar slot: a single
+	// visible surface whose tab is Outline or Files. sidebarTabNotified
+	// records the tab whose activation side effects already ran, so a
+	// ui.Tabs click (which writes sidebarTab itself) applies them once.
+	sidebarVisible     *ui.Signal[bool]
+	sidebarTab         *ui.Signal[int]
+	sidebarTabNotified int
+
 	// File-tree sidebar state: the workspace folder and its recursive listing,
 	// the expanded directory keys, the selected row path, and the last load
 	// error. treeRoots is read through treeVersion so the tree rebuilds when a
-	// workspace refresh replaces it. fileTreeVisible shares the single visible
-	// sidebar with outlineVisible. The tree never edits a document buffer.
-	fileTreeVisible *ui.Signal[bool]
-	workspaceRoot   *ui.Signal[string]
-	workspaceError  *ui.Signal[string]
-	treeVersion     *ui.Signal[uint64]
-	treeRoots       []work.Entry
-	treeExpanded    *ui.Set[string]
-	treeChosen      *ui.Signal[string]
-	workspaceHost   WorkspaceHost
-	onPrefs         func(Preferences)
-	zoom            float32
-	applyingPrefs   bool
+	// workspace refresh replaces it. The tree never edits a document buffer.
+	workspaceRoot  *ui.Signal[string]
+	workspaceError *ui.Signal[string]
+	treeVersion    *ui.Signal[uint64]
+	treeRoots      []work.Entry
+	treeExpanded   *ui.Set[string]
+	treeChosen     *ui.Signal[string]
+	workspaceHost  WorkspaceHost
+	onPrefs        func(Preferences)
+	zoom           float32
+	applyingPrefs  bool
 
 	// The in-window name prompt for New File, New Folder and Rename.
 	promptOpen    *ui.Signal[bool]
@@ -297,21 +310,21 @@ func New(doc *document.Document) *App {
 		tableLayoutEpoch:   ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
-		outlineVisible:  ui.NewSignal(false),
-		outlineChosen:   ui.NewSignal(""),
-		fileTreeVisible: ui.NewSignal(false),
-		workspaceRoot:   ui.NewSignal(""),
-		workspaceError:  ui.NewSignal(""),
-		treeVersion:     ui.NewSignal[uint64](0),
-		treeExpanded:    ui.NewSet[string](),
-		treeChosen:      ui.NewSignal(""),
-		workspaceHost:   nil,
-		zoom:            1,
-		promptOpen:      ui.NewSignal(false),
-		promptTitle:     ui.NewSignal(""),
-		promptValue:     ui.NewSignal(""),
-		promptError:     ui.NewSignal(""),
-		promptConfirm:   ui.NewSignal(""),
+		sidebarVisible: ui.NewSignal(false),
+		sidebarTab:     ui.NewSignal(sidebarTabOutlineIndex),
+		outlineChosen:  ui.NewSignal(""),
+		workspaceRoot:  ui.NewSignal(""),
+		workspaceError: ui.NewSignal(""),
+		treeVersion:    ui.NewSignal[uint64](0),
+		treeExpanded:   ui.NewSet[string](),
+		treeChosen:     ui.NewSignal(""),
+		workspaceHost:  nil,
+		zoom:           1,
+		promptOpen:     ui.NewSignal(false),
+		promptTitle:    ui.NewSignal(""),
+		promptValue:    ui.NewSignal(""),
+		promptError:    ui.NewSignal(""),
+		promptConfirm:  ui.NewSignal(""),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -524,11 +537,10 @@ func (a *App) Mount() {
 
 	ui.Column().Style(page).Children(func() {
 		ui.Row().Style(workspace).Children(func() {
-			// The file tree and the outline share one sidebar slot; whichever
-			// switch is on shows its pane, and the editor keeps the remaining
-			// width with the status bar under it.
-			ui.Show(a.fileTreeVisible, a.fileTreeView)
-			ui.Show(a.outlineVisible, a.outlineView)
+			// One sidebar slot holds the Outline/Files tabs; showing it
+			// lets the editor keep the remaining width with the status bar
+			// under the editor column.
+			ui.Show(a.sidebarVisible, a.sidebarView)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
 				a.editor.ContextMenu(a.editorContextMenu)
@@ -547,6 +559,19 @@ func (a *App) Mount() {
 	})
 	ui.DialogBase(a.promptOpen, func(backdrop, panel ui.Element) {
 		a.promptView(backdrop, panel)
+	})
+
+	// A ui.Tabs click writes sidebarTab directly; apply that tab's side
+	// effects (leaving the outline clears its chosen row, opening Files
+	// loads the workspace once) and report the preference change.
+	// Programmatic showSidebarTab updates sidebarTabNotified itself, so this
+	// runs once for each tab change.
+	ui.Effect(func() {
+		tab := a.sidebarTab.Get()
+		if tab == a.sidebarTabNotified {
+			return
+		}
+		a.sidebarTabActivated(tab)
 	})
 
 	// The sidebar's click chooses an item; this follows the choice, scrolling
@@ -639,9 +664,21 @@ func (a *App) Mount() {
 	})
 }
 
-// outlineView builds the sidebar: one row per heading, its level shown by the
-// row's left padding, or a plain note when the document has no headings. It is
-// derived state: a click scrolls and highlights, and never edits.
+// sidebarView builds the one sidebar slot: a tab strip naming Outline and
+// Files, and the chosen panel below it. MyGo's Tabs supplies the accessible
+// tab list, checked state and keyboard Left/Right/Home/End moves; both
+// panels are derived state and never edit the document source.
+func (a *App) sidebarView() {
+	ui.Column().Style(sidebarPane).Children(func() {
+		ui.Tabs(a.sidebarTab, "Outline", "Files").Label("Sidebar").Style(sidebarTabs)
+		ui.TabPanels(a.sidebarTab, a.outlineView, a.fileTreeView)
+	})
+}
+
+// outlineView builds the sidebar's Outline panel: one row per heading, its
+// level shown by the row's left padding, or a plain note when the document has
+// no headings. It is derived state: a click scrolls and highlights, and never
+// edits.
 func (a *App) outlineView() {
 	ui.Sidebar(a.outlineChosen, func() {
 		ui.For(a.outline, func(h markdown.OutlineEntry) int { return h.Line },
@@ -681,7 +718,7 @@ func (a *App) outlineView() {
 		ui.Show(func() bool { return len(a.outline.Get()) == 0 }, func() {
 			ui.Text("No headings").Style(noHeadings)
 		})
-	}).Label("Outline").Style(outlinePane)
+	}).Label("Outline").Style(outlinePanel)
 }
 
 // emptyHeadingLabel is the row a heading with no text still gets, so an empty
@@ -705,18 +742,18 @@ func outlineIndent(level int) float32 {
 	return 8 + float32(level-1)*outlineIndentStep
 }
 
-// statusBar builds the row under the editor: the outline switch first (so
-// the sidebar control is discoverable on the left), the caret, the link or
-// command hint, the Files switch, and the filename at the far right.
+// statusBar builds the row under the editor: the single Sidebar switch
+// first (so the sidebar control is discoverable on the left), the caret, the
+// link or command hint, and the filename at the far right.
 func (a *App) statusBar() {
 	ui.Row().Style(statusRow).Children(func() {
-		// The sidebar switches are button-like chips so they stand out from
-		// the plain status texts. KeepFocus leaves the keyboard where it was,
-		// so pressing one never stops typing.
-		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Outline").
-			Checked(func() bool { return a.outlineVisible.Get() }).
-			KeepFocus().OnClick(a.ToggleOutline).Children(func() {
-			ui.Text("Outline")
+		// The Sidebar switch is a button-like chip so it stands out from the
+		// plain status texts. KeepFocus leaves the keyboard where it was, so
+		// pressing it never stops typing.
+		ui.Box().Style(sidebarToggle).Role(ui.RoleButton).Label("Sidebar").
+			Checked(func() bool { return a.sidebarVisible.Get() }).
+			KeepFocus().OnClick(a.ToggleSidebar).Children(func() {
+			ui.Text("Sidebar")
 		})
 		ui.Box().Style(grow)
 		ui.Text(func() string {
@@ -734,11 +771,6 @@ func (a *App) statusBar() {
 			}
 			return a.status.Get()
 		}).Style(small)
-		ui.Box().Style(outlineToggle).Role(ui.RoleButton).Label("Files").
-			Checked(func() bool { return a.fileTreeVisible.Get() }).
-			KeepFocus().OnClick(a.ToggleFileTree).Children(func() {
-			ui.Text("Files")
-		})
 		ui.Text(func() string {
 			if a.host != nil {
 				st := a.hostState.Get()
@@ -765,28 +797,101 @@ func (a *App) statusBar() {
 	})
 }
 
-// OutlineVisible reports whether the outline sidebar is shown.
-func (a *App) OutlineVisible() bool { return a.outlineVisible.Peek() }
+// SidebarVisible reports whether the tabbed sidebar is shown.
+func (a *App) SidebarVisible() bool { return a.sidebarVisible.Peek() }
 
-// ToggleOutline shows or hides the outline sidebar. The state belongs to the
-// app session; it survives every frame and edit until the window closes.
-// Hiding drops the chosen row, so opening the outline again and clicking the
-// same heading is a fresh choice that scrolls there.
+// SidebarTab names the sidebar's active tab: SidebarTabOutline or
+// SidebarTabFiles.
+func (a *App) SidebarTab() string { return sidebarTabName(a.sidebarTab.Peek()) }
+
+// OutlineVisible reports whether the outline is the shown sidebar panel.
+func (a *App) OutlineVisible() bool {
+	return a.SidebarVisible() && a.sidebarTab.Peek() == sidebarTabOutlineIndex
+}
+
+// ToggleSidebar shows or hides the sidebar on its current tab. Hiding drops
+// the outline's chosen row and returns the keyboard to the editor when the
+// sidebar held it, so opening it again and clicking the same heading is a
+// fresh choice that scrolls there.
+func (a *App) ToggleSidebar() {
+	if a.SidebarVisible() {
+		a.hideSidebar()
+		return
+	}
+	a.sidebarVisible.Set(true)
+	if a.sidebarTab.Peek() == sidebarTabFilesIndex {
+		a.ensureWorkspaceLoaded()
+	}
+	a.sidebarTabNotified = a.sidebarTab.Peek()
+	a.notifyPreferences()
+}
+
+// ToggleOutline shows the outline tab, or hides the sidebar when the outline
+// already is the shown panel.
 func (a *App) ToggleOutline() {
-	visible := !a.outlineVisible.Peek()
-	a.outlineVisible.Set(visible)
-	if visible {
-		a.fileTreeVisible.Set(false)
-	} else {
-		a.outlineChosen.Set("")
-		a.outlinePressed = ""
-		// The switch can be pressed while the sidebar has the keyboard
-		// from browsing: hiding it must not strand typing in a gone pane.
-		if a.mounted {
-			a.editor.Focus()
-		}
+	if a.OutlineVisible() {
+		a.hideSidebar()
+		return
+	}
+	a.showSidebarTab(sidebarTabOutlineIndex)
+}
+
+// showSidebarTab makes the sidebar visible on tab and reports the change.
+func (a *App) showSidebarTab(tab int) {
+	if tab != sidebarTabFilesIndex {
+		tab = sidebarTabOutlineIndex
+	}
+	a.sidebarVisible.Set(true)
+	if a.sidebarTab.Peek() != tab {
+		a.sidebarTab.Set(tab)
+		a.sidebarTabActivated(tab)
+		return
+	}
+	a.sidebarTabNotified = tab
+	if tab == sidebarTabFilesIndex {
+		a.ensureWorkspaceLoaded()
 	}
 	a.notifyPreferences()
+}
+
+// sidebarTabActivated applies a newly chosen tab's side effects. Leaving the
+// outline drops its chosen row so returning to it starts fresh; opening Files
+// loads a configured but unread workspace once.
+func (a *App) sidebarTabActivated(tab int) {
+	if tab != sidebarTabFilesIndex {
+		tab = sidebarTabOutlineIndex
+	}
+	a.sidebarTabNotified = tab
+	if tab == sidebarTabFilesIndex {
+		a.outlineChosen.Set("")
+		a.outlinePressed = ""
+		a.ensureWorkspaceLoaded()
+	}
+	a.notifyPreferences()
+}
+
+func (a *App) hideSidebar() {
+	a.sidebarVisible.Set(false)
+	if a.sidebarTab.Peek() == sidebarTabOutlineIndex {
+		a.outlineChosen.Set("")
+		a.outlinePressed = ""
+	}
+	// The switch can be pressed while the sidebar has the keyboard from
+	// browsing: hiding it must not strand typing in a gone pane.
+	if a.mounted {
+		a.editor.Focus()
+	}
+	a.notifyPreferences()
+}
+
+// ensureWorkspaceLoaded reads a configured workspace into the tree once when
+// the Files tab is opened before the tree was loaded.
+func (a *App) ensureWorkspaceLoaded() {
+	if root := normalizePath(a.workspaceRoot.Peek()); root != "" &&
+		len(a.treeRoots) == 0 && a.workspaceError.Peek() == "" {
+		a.loadWorkspace()
+		a.syncCurrentFile(a.currentFile())
+	}
 }
 
 // WaitImages waits until every block image asked for so far has been read and

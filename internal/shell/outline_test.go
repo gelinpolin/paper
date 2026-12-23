@@ -261,7 +261,7 @@ func TestOutlineToggle(t *testing.T) {
 	if a.OutlineVisible() || tr.HasText("One") {
 		t.Fatalf("the outline shows before it was asked to: visible=%v %q", a.OutlineVisible(), tr.Texts())
 	}
-	button, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+	button, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 	if !ok {
 		t.Fatal("the status bar has no outline switch")
 	}
@@ -275,7 +275,7 @@ func TestOutlineToggle(t *testing.T) {
 	if !a.OutlineVisible() || !tr.HasText("One") {
 		t.Fatalf("Cmd+Shift+O did not show the outline: visible=%v %q", a.OutlineVisible(), tr.Texts())
 	}
-	if b, _ := tr.AccessByRole(ui.RoleButton, "Outline"); !b.Checked {
+	if b, _ := tr.AccessByRole(ui.RoleButton, "Sidebar"); !b.Checked {
 		t.Fatal("the switch is not pressed while the outline shows")
 	}
 
@@ -296,7 +296,7 @@ func TestOutlineToggle(t *testing.T) {
 	}
 
 	// The status bar's control toggles it too, without taking the keyboard.
-	button, _ = tr.AccessByRole(ui.RoleButton, "Outline")
+	button, _ = tr.AccessByRole(ui.RoleButton, "Sidebar")
 	tr.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tr.Frame()
 	if !a.OutlineVisible() {
@@ -305,7 +305,7 @@ func TestOutlineToggle(t *testing.T) {
 	if !a.State().Focused() {
 		t.Fatal("the status switch took the keyboard from the editor")
 	}
-	button, _ = tr.AccessByRole(ui.RoleButton, "Outline")
+	button, _ = tr.AccessByRole(ui.RoleButton, "Sidebar")
 	tr.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tr.Frame()
 	settleMotion(tr)
@@ -587,7 +587,7 @@ func TestOutlineLayout(t *testing.T) {
 	if !ok {
 		t.Fatal("no filename in the status row")
 	}
-	toggle, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+	toggle, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 	if !ok {
 		t.Fatal("no outline switch")
 	}
@@ -639,7 +639,7 @@ func TestOutlineStatusRowSurvivesNarrowWindow(t *testing.T) {
 		if !ok {
 			t.Fatalf("%v: no caret position in the status row", size)
 		}
-		toggle, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+		toggle, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 		if !ok || toggle.Bounds.W == 0 {
 			t.Fatalf("%v: the outline switch is gone", size)
 		}

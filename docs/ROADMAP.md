@@ -256,6 +256,14 @@ matrix has not been run.
       and with a 34-bookmark all-features export. Follow-up status-bar discoverability: Outline
       switch at far left, filename at far right after Files, Files/Outline styled as distinct
       clickable chips (ADR 0015 2026-12-23 amendment).
+- [x] Tabbed sidebar + unified Sidebar switch + Workspace menu (ADR 0041, 2026-12-23): one
+      220 DIP sidebar with MyGo `ui.Tabs`/`ui.TabPanels` (`Outline`/`Files`), one status
+      `Sidebar` switch (remembers tab while hidden), Files actions moved to the top-level
+      `Workspace` menu (Open Folder…/New File…/New Folder…/Rename…/Delete…/Refresh) with no
+      sidebar action buttons, View adds Toggle Sidebar and renames Toggle File Tree to Toggle
+      Files, `settings.json` persists `sidebarVisible`/`sidebarTab` and migrates legacy
+      `outlineVisible`/`fileTreeVisible`; headless tests and 900×700 renders inspected, real
+      desktop menus/tabs remain in the manual matrix.
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy

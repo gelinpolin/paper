@@ -7,7 +7,8 @@ Default policy: one coding agent writes to one Git working tree at a time.
   file lifecycle, workspace file tree/preferences, image management, table keyboard selection,
   HTML/PDF export, HTML/CSS extensions, packaging, review hardening, docs)
 - Issue: none (owner requests: implement all production-readiness gaps; add PDF export with
-  expanded tables and complete Mermaid diagrams; test and push)
+  expanded tables and complete Mermaid diagrams; outline/anchor navigation; move Files sidebar
+  actions to menus, unify the Sidebar switch and use sidebar tabs; test and push)
 - Branch: main
 - Worktree path: /home/nikki/Documents/go/paper
 - Scope: production batch merged on main and pushed 2026-12-22; PDF export (ADR 0039) and its
@@ -17,7 +18,9 @@ Default policy: one coding agent writes to one Git working tree at a time.
   fallback stack with BMP PUA remapping (ADR 0039 2026-12-23 amendment) completed/tested with
   visual checks 2026-12-23; PDF bookmark outline/internal link jumps and editor raw HTML
   `<a href>` navigation (ADR 0040) completed/tested 2026-12-23; status bar Outline/filename swap and
-  styled Files/Outline switch chips completed/tested 2026-12-23 (ADR 0015 amendment); parallel workstreams used separate
+  styled Files/Outline switch chips completed/tested 2026-12-23 (ADR 0015 amendment); tabbed
+  Outline/Files sidebar, single Sidebar status switch and Workspace menu file operations
+  completed/tested 2026-12-23 (ADR 0041); parallel workstreams used separate
   git worktrees under /home/nikki/Documents/go/paper-wt (file-lifecycle, htmlcss-more,
   export-eof, packaging, table-keyboard, filetree-settings, image-management, export-menu,
   docs-manual, docs-project) and are merged.

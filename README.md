@@ -26,7 +26,7 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 - **源码唯一事实来源**：所有格式和结构命令都转换为源缓冲区编辑；撤销/重做作用于源码；保存保持原始行尾、空格和语法拼写。
 - **完整编辑能力**：标题 1–6 与段落命令、引用、有序/无序列表、任务列表、围栏代码块、表格、图片、链接与锚点跳转（含原始 HTML `<a href>`）、行内代码、`<u>/<ins>` 下划线、删除线、清除格式、块内拆分、emoji 短代码、查找替换、跳转行、大纲侧栏、Source Code Mode。
 - **原生文件工作流**：通过 MyGo Documents 提供每文档独立窗口、File 菜单（New / Open / Open Recent / Save / Save As 或 Rename/Move To / Revert / Close / Quit，macOS 使用系统文档菜单布局并含 Duplicate / Rename / Move To）、原生打开/保存对话框、最近文件、仅显式保存（无后台自动保存）、关闭/退出时对未保存修改弹保存/放弃/取消提示、未保存/只读/外部修改/文件被删除时的提示与恢复副本。一个文档一个窗口，不做标签页或分屏。
-- **文件树与持久化设置**：状态栏最左侧为带底色/边框/悬停/选中态的 `Outline` 按钮，最右侧、文件名之前为同样样式的 `Files` 按钮（文件名在右端，`Files`/`Outline` 互斥控制同一侧栏）；选择工作区文件夹后可浏览目录、打开 Markdown、新建文件/文件夹、重命名、删除（带原生确认）和刷新；工作区路径、侧栏选择和窗口缩放持久化到用户数据目录的 `settings.json`。文件树是手动刷新快照，不是实时目录监视器，删除不使用系统回收站。
+- **标签式侧栏与持久化设置**：状态栏最左侧只有一个带底色/边框/悬停/选中态的 `Sidebar` 按钮（文件名在最右端），控制同一 220 DIP 侧栏；侧栏顶部用 MyGo `ui.Tabs` 区分 `Outline` 与 `Files` 标签。Files 操作全部位于顶层 `Workspace` 菜单（`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`），侧栏内不再有操作按钮；选择工作区后可浏览目录、打开 Markdown、新建文件/文件夹、重命名、删除（带原生确认）和刷新；工作区路径、侧栏可见性/当前标签和窗口缩放持久化到用户数据目录的 `settings.json`。文件树是手动刷新快照，不是实时目录监视器，删除不使用系统回收站。
 - **图片插入、粘贴与拖放**：原生图片选择器（PNG/JPEG/GIF）、系统剪贴板 PNG 粘贴和文件拖放都会生成普通 Markdown 图片语法；位于文档目录内的图片原地引用，其他图片复制到文档旁的 `assets/` 并自动去重命名；单次操作一个撤销步骤，活动表格单元格同样可用。未保存文档需先保存后才能插图；撤销不会删除已复制到 `assets/` 的文件。
 - **HTML/CSS 原生渲染**：受支持的 raw HTML 块和行内标签使用原生控件绘制基本 CSS（颜色、字号、字重/样式、文本装饰、背景、宽高、margin/padding、边框、圆角、display/flex 子集、gap，以及属性/结构选择器、兄弟选择器、`!important` 和首个 `font-family`）；`<style>` 规则只影响显示，光标进入时揭示源码，不执行脚本、不加载外部资源。
 - **表格交互**：单元格直接编辑、工具栏/右键菜单、行列增删、拖拽重排、列宽调整、多行 `<br>` 与 CJK 软换行、多单元格矩形选区与 TSV 复制/剪切/粘贴、展开/收起，以及键盘网格范围选择（方向键移动、`Shift`+方向键扩展、`Tab`/`Home`/`End`、`Enter` 编辑、`Esc` 清除、`Ctrl/Cmd+A` 选中整表）。
@@ -35,7 +35,7 @@ Paper 是一个用 Go 和 [MyGo](https://github.com/egoist/mygo) Native UI 编�
 - **独立 HTML 导出**：菜单提供 `File > Export to HTML…`，经原生保存对话框输出带内嵌 CSS 的独立 HTML 文档；脚本和危险 URL 不会写入输出，raw HTML 以转义文本呈现，源文件不被修改。
 - **PDF 导出**：`File > Export to PDF…` 经原生保存对话框输出 A4 多页 PDF（保存后后台渲染，不阻塞窗口）；内嵌 Droid Sans 常规/粗体/CJK/多语脚本、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji（单色矢量）与 Liberation Mono 字体回退栈，非 BMP 字符经 PUA 重映射，支持中英文、emoji、稀有符号与多语言、真倾斜斜体与拉丁粗体、等宽语法高亮代码；块级与行内 HTML/CSS 复用 `internal/htmlcss` 原生排版（背景、边框、圆角、flex、pre、链接、图片、行内样式/语义标签与内嵌 Markdown），数学公式以向量排版（块级与行内），表格完整展开并跨页重复表头，Mermaid 以 8× 高分辨率整图缩放居中，本地及 `data:` 图片完整嵌入（含行内 Markdown 图片与 HTML `<img>`）；每个 Markdown 标题生成 PDF 书签/大纲并支持 `#标题` 内部链接跳转（含 Markdown、HTML `<a href>`、表格单元格与重复/CJK 锚点）。
 - **原生 UI**：复用 MyGo `ui/editor` 的缓冲区、选区、撤销/重做、IME 和布局；没有 WebView、HTML 或 JavaScript 作为主编辑器。
-- **编辑与视图快捷键**：保留 Typora 对齐的格式快捷键，并新增 View 菜单的文件树、大纲、缩放和全屏命令；macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。
+- **编辑与视图快捷键**：保留 Typora 对齐的格式快捷键，并新增 View 菜单的侧栏/大纲/文件树、缩放、全屏命令与 Workspace 菜单的文件操作；macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。
 
 ## 环境要求
 
@@ -92,11 +92,13 @@ paper [--help] [--version] [file.md ...]
 
 ## 菜单与视图
 
-默认的 File 与 Edit 菜单由 MyGo Documents 提供文档角色；Paper 另外安装 View 和 macOS Window 菜单：
+默认的 File 与 Edit 菜单由 MyGo Documents 提供文档角色；Paper 另外安装 View、Workspace 和 macOS Window 菜单：
 
 - **File**：New、Open、Open Recent、Save、Save As（Linux/Windows；macOS 为 Duplicate / Rename / Move To）、Revert、Close、Quit；Revert 之后还有 Paper 的 `Export to HTML…` 与 `Export to PDF…`（均无快捷键）。
 - **Edit**：系统/MyGo 默认编辑菜单。
-- **View**：Toggle File Tree（`CmdOrCtrl+Shift+E`）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
+- **View**：Toggle Sidebar（无快捷键，保留当前侧栏标签）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Toggle Files（`CmdOrCtrl+Shift+E`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
+- **Workspace**：Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）；这些是原 Files 侧栏操作，菜单动作按当前窗口在 UI 线程执行。
+- 侧栏使用 `Outline`/`Files` 标签并记住当前标签；状态栏单一 `Sidebar` 按钮控制显示/隐藏。
 - 缩放按固定档位在 0.5–3 倍间切换并持久化，所有打开的文档窗口共享；不实现主题切换或完整偏好设置面板。
 
 ## 快捷键摘要
@@ -118,8 +120,9 @@ macOS 使用 `Cmd`，Linux/Windows 使用 `Ctrl`。File 菜单的文档快捷键
 | 代码围栏 / 数学块 | `Cmd+Alt+C` / `Cmd+Alt+B` | `Ctrl+Shift+K` / `Ctrl+Shift+M` |
 | 查找 / 替换 | `Cmd+F` / `Cmd+H` | `Ctrl+F` / `Ctrl+H` |
 | Source Code Mode | `Cmd+/` | `Ctrl+/` |
-| 文件树侧栏 | `Cmd+Shift+E` | `Ctrl+Shift+E` |
-| 大纲侧栏 | `Cmd+Ctrl+1` 或 `Cmd+Shift+L` | `Ctrl+Shift+1` 或 `Ctrl+Shift+L` |
+| 侧栏开关（当前标签） | 状态栏 `Sidebar` 按钮 / View > Toggle Sidebar | 同 |
+| Files 侧栏标签 | `Cmd+Shift+E` | `Ctrl+Shift+E` |
+| Outline 侧栏标签 | `Cmd+Ctrl+1` 或 `Cmd+Shift+L` | `Ctrl+Shift+1` 或 `Ctrl+Shift+L` |
 | 放大 / 缩小 / 实际大小 | `Cmd+Shift+=` / `Cmd+Shift+-` / `Cmd+Shift+0` | `Ctrl+Shift+=` / `Ctrl+Shift+-` / `Ctrl+Shift+0` |
 | 复制渲染文本 / 复制源码 | `Cmd+C` / `Cmd+Shift+C` | `Ctrl+C` / `Ctrl+Shift+C` |
 | 粘贴纯文本 | `Cmd+Shift+V` | `Ctrl+Shift+V` |
@@ -164,7 +167,7 @@ GitHub Actions：
 
 完整清单见 [用户手册第 17 节](docs/USER_MANUAL.md#17-已知限制清单)。以下是影响日常使用的主要边界：
 
-- 没有标签页、分屏、跨文档切换器、焦点模式/打字机模式、原生打印或完整偏好设置面板；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性和缩放。
+- 没有文档标签页、分屏、跨文档切换器、焦点模式/打字机模式、原生打印或完整偏好设置面板（侧栏的 Outline/Files 标签是侧栏面板）；一次只编辑一个窗口中的当前文档，设置仅持久化工作区、侧栏可见性/当前标签和缩放。
 - 文件树是手动刷新快照，不监视工作区目录；删除直接移除文件/目录，不进入系统回收站，也不能撤销文件系统操作；删除工作区根目录和越界路径会被拒绝。
 - 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、关闭/退出保存提示、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
 - HTML/CSS 只支持文档中列出的原生子集：没有通用浏览器/CSS 引擎，不支持媒体查询、外部样式表、伪元素/状态伪类（如 `:hover`）、完整 grid/flex 或嵌套行内盒模型；不支持的值被忽略，`<script>` 不执行，raw HTML 块在导出 HTML 中按转义文本输出。
@@ -189,7 +192,7 @@ Paper 以 [MIT License](LICENSE) 发布，Copyright (c) 2026 mew。
 
 **Source-first by design:** the Markdown buffer is the single source of truth. The syntax tree, projections, decorations, layout caches and rendered widgets are derived and disposable; rendering never silently rewrites source; every formatting command edits the source buffer; save preserves line endings and spelling.
 
-**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, explicit-save-only editing (no background autosave), Save/Discard/Cancel prompts on close or quit, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; mutually exclusive workspace file tree and outline sidebar with open folder, new/rename/delete with native confirmation and persisted workspace/sidebar/zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; A4 PDF export via `File > Export to PDF…` with an embedded font fallback stack (Droid Sans family and scripts, DejaVu Sans, Noto Sans Symbols/Symbols 2, monochrome vector Noto Emoji, Liberation Mono) and BMP PUA remapping for non-BMP glyphs, reusable `internal/htmlcss` block/inline HTML/CSS layout (boxes, borders, radius, flex, pre, links, styled spans with nested Markdown, inline images and HTML `<img>`), vector-typeset math, monospace syntax-highlighted code, full expanded tables paged with repeated headers (atom-aware row heights), whole Mermaid diagrams rasterized at 8× to fit the page, local PNG/JPEG/GIF and `data:` image embedding, PDF bookmark outlines for Markdown headings and clickable `#heading` internal jumps (Markdown, raw HTML anchors and table cells, shared anchor-slug rules), raw HTML `<a href>` navigation in the editor, and non-blocking background rendering; Typora-aligned shortcuts.
+**Highlights:** Live Preview with caret-range reveal; headings, inline styles, links, quotes, lists, tasks, tables, fenced code with syntax highlighting, images, native HTML/CSS subset, math via Untie + embedded STIX Two Math, and Mermaid via Pele + embedded goja; interactive table editing with TSV clipboard, drag reorder, column resize, expand/collapse and keyboard grid range selection; find/replace, outline and Source Code Mode; native MyGo Documents lifecycle with File/Edit/View menus, one window per document, explicit-save-only editing (no background autosave), Save/Discard/Cancel prompts on close or quit, Save As/Revert/Close/Quit, conflict/deleted/read-only prompts and recovery copies, Open Recent and macOS Duplicate/Rename/Move To; a tabbed workspace sidebar (Outline and Files panels) controlled by one Sidebar status switch, with workspace file operations moved to the Workspace menu (open folder, new file/folder, rename, delete with native confirmation, refresh) and persisted workspace/sidebar visibility, active tab and zoom settings; native image picker, PNG clipboard paste and file drop importing relative Markdown images into `assets/`; standalone HTML export via `File > Export to HTML…` with embedded CSS and no script output; A4 PDF export via `File > Export to PDF…` with an embedded font fallback stack (Droid Sans family and scripts, DejaVu Sans, Noto Sans Symbols/Symbols 2, monochrome vector Noto Emoji, Liberation Mono) and BMP PUA remapping for non-BMP glyphs, reusable `internal/htmlcss` block/inline HTML/CSS layout (boxes, borders, radius, flex, pre, links, styled spans with nested Markdown, inline images and HTML `<img>`), vector-typeset math, monospace syntax-highlighted code, full expanded tables paged with repeated headers (atom-aware row heights), whole Mermaid diagrams rasterized at 8× to fit the page, local PNG/JPEG/GIF and `data:` image embedding, PDF bookmark outlines for Markdown headings and clickable `#heading` internal jumps (Markdown, raw HTML anchors and table cells, shared anchor-slug rules), raw HTML `<a href>` navigation in the editor, and non-blocking background rendering; Typora-aligned shortcuts.
 
 **Requirements:** Go 1.27.3+ to build (no cgo, no Bun/Node, no WebView toolchain); runtime needs GTK 4 on Linux (Vulkan when available), macOS 13+, or Windows 10/11.
 

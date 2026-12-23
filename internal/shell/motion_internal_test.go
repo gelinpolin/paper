@@ -64,9 +64,9 @@ func motionApp(t *testing.T, src string) (*App, *ui.Tester) {
 func TestMotionHoverTransition(t *testing.T) {
 	const src = "# One\n\nbody\n"
 	a, tr := motionApp(t, src)
-	btn, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+	btn, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 	if !ok {
-		t.Fatal("no Outline switch")
+		t.Fatal("no Sidebar switch")
 	}
 	sample := ui.Point{X: btn.Bounds.X + 4, Y: btn.Bounds.Y + btn.Bounds.H/2}
 	before := tr.Image().RGBAAt(int(sample.X), int(sample.Y))

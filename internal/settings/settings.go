@@ -22,6 +22,13 @@ const DefaultFontSize float32 = 16
 // choose one. One shows the view at its native size.
 const DefaultZoom float32 = 1
 
+// Sidebar tab names persisted in settings.json. The sidebar has two tabs; an
+// empty or unknown name falls back to SidebarTabOutline when normalized.
+const (
+	SidebarTabOutline = "outline"
+	SidebarTabFiles   = "files"
+)
+
 const (
 	minFontSize float32 = 10
 	maxFontSize float32 = 32
@@ -34,9 +41,14 @@ const (
 type Values struct {
 	// FontSize is the document body size in DIPs, or 0 for DefaultFontSize.
 	FontSize float32 `json:"fontSize,omitempty"`
-	// OutlineVisible remembers whether the outline sidebar is open.
-	OutlineVisible bool `json:"outlineVisible,omitempty"`
-	// FileTreeVisible remembers whether the workspace file-tree sidebar is open.
+	// SidebarVisible remembers whether the tabbed sidebar is open.
+	SidebarVisible bool `json:"sidebarVisible,omitempty"`
+	// SidebarTab remembers the open sidebar tab ("outline" or "files").
+	SidebarTab string `json:"sidebarTab,omitempty"`
+	// OutlineVisible and FileTreeVisible are the pre-tab visibility flags. They
+	// are read by Normalize to migrate old files into SidebarVisible/SidebarTab
+	// and are cleared, so new saves write only the tabbed fields.
+	OutlineVisible  bool `json:"outlineVisible,omitempty"`
 	FileTreeVisible bool `json:"fileTreeVisible,omitempty"`
 	// Workspace is the folder shown in the file tree, or "" for none.
 	Workspace string `json:"workspace,omitempty"`
@@ -46,7 +58,7 @@ type Values struct {
 
 // Default returns the built-in preferences.
 func Default() Values {
-	return Values{FontSize: DefaultFontSize, Zoom: DefaultZoom}
+	return Values{FontSize: DefaultFontSize, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
 }
 
 // Normalize clamps and fills a loaded value so callers never see zero or
@@ -71,6 +83,26 @@ func Normalize(v Values) Values {
 	if v.Zoom > maxZoom {
 		v.Zoom = maxZoom
 	}
+	switch v.SidebarTab {
+	case SidebarTabFiles:
+	case SidebarTabOutline:
+	default:
+		// Files written before the tabbed sidebar stored one boolean per pane;
+		// a file that named both showed the file tree. A new file with an
+		// unknown tab name falls back to the outline.
+		if v.SidebarTab == "" && (v.OutlineVisible || v.FileTreeVisible) {
+			if v.FileTreeVisible {
+				v.SidebarTab = SidebarTabFiles
+			} else {
+				v.SidebarTab = SidebarTabOutline
+			}
+			v.SidebarVisible = true
+		} else {
+			v.SidebarTab = SidebarTabOutline
+		}
+	}
+	v.OutlineVisible = false
+	v.FileTreeVisible = false
 	return v
 }
 

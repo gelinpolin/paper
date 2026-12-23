@@ -259,3 +259,18 @@ a sidebar or make a heading label clickable.
   `TestStatusBarOutlineFirstFilenameLastAndButtonStyled` pins the left Outline / right filename
   ordering and checks that the switch paint differs from the status row and changes in the
   checked state.
+
+## Amendment (2026-12-23, ADR 0041): tabbed sidebar and single Sidebar switch
+
+- The separate `Outline` and `Files` status switches are replaced by one `Sidebar` button at the
+  far left (same button-chip styling and `KeepFocus`/checked state), and the single 220 DIP
+  sidebar now uses MyGo `ui.Tabs` (`Outline`/`Files`) with `ui.TabPanels`. The status button
+  toggles the sidebar on its remembered tab; the View menu offers `Toggle Sidebar`,
+  `Toggle Outline` (`CmdOrCtrl+Shift+L`) and `Toggle Files` (`CmdOrCtrl+Shift+E`), while the
+  outline shortcut chords remain tab-targeted toggles.
+- Outline derivation, labels, click/keyboard scrolling, chosen-row clearing and the 220 DIP
+  layout are unchanged; leaving or hiding the Outline panel clears the chosen row, and the
+  outline tree remains named `Outline` with its heading levels. Visibility and the chosen tab
+  persist as `sidebarVisible`/`sidebarTab` in `settings.json`, migrating the earlier
+  `outlineVisible`/`fileTreeVisible` flags (file tree priority when both were true). All Files
+  actions moved to the top-level Workspace menu; see ADR 0041.

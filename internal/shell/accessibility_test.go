@@ -53,12 +53,18 @@ func TestAccessibilityOutlineTree(t *testing.T) {
 		t.Fatal("an unclicked row is selected")
 	}
 
-	button, ok := tr.AccessByRole(ui.RoleButton, "Outline")
+	button, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
 	if !ok {
 		t.Fatal("the status Outline switch has no accessible name")
 	}
 	if !button.Checked {
-		t.Fatal("the Outline switch does not read as pressed while the pane shows")
+		t.Fatal("the Sidebar switch does not read as pressed while the pane shows")
+	}
+	if tab, ok := tr.AccessByRole(ui.RoleTab, "Outline"); !ok || !tab.Selected {
+		t.Fatalf("Outline tab selected=%v found=%v, want chosen", tab.Selected, ok)
+	}
+	if tab, ok := tr.AccessByRole(ui.RoleTab, "Files"); !ok || tab.Selected {
+		t.Fatalf("Files tab selected=%v found=%v, want unchosen", tab.Selected, ok)
 	}
 }
 

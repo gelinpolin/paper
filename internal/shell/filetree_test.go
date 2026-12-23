@@ -3,6 +3,7 @@ package shell_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -55,7 +56,7 @@ func fileTreeApp(t *testing.T, ws string, host *fakeWorkspaceHost, docPath strin
 		host = &fakeWorkspaceHost{}
 	}
 	app.SetWorkspaceHost(host)
-	app.SetPreferences(shell.Preferences{Workspace: ws, FileTreeVisible: true, Zoom: 1})
+	app.SetPreferences(shell.Preferences{Workspace: ws, SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})
 	tr := ui.NewTester(app.Mount, 900, 700)
 	t.Cleanup(tr.Close)
 	tr.Frame()
@@ -66,7 +67,17 @@ func fileTreeApp(t *testing.T, ws string, host *fakeWorkspaceHost, docPath strin
 	return app, tr
 }
 
-func TestFileTreeShowsWorkspaceFiltersAndControls(t *testing.T) {
+func clickSidebarTab(t *testing.T, tr *ui.Tester, label string) {
+	t.Helper()
+	tab, ok := tr.AccessByRole(ui.RoleTab, label)
+	if !ok {
+		t.Fatalf("sidebar tab %q missing: %q", label, tr.Texts())
+	}
+	tr.ClickAt(tab.Bounds.Center())
+	tr.Frame()
+}
+
+func TestFileTreeShowsWorkspaceFiltersAndTabsWithoutButtons(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "my-notes")
 	writeWorkspaceFile(t, filepath.Join(base, "docs", "guide.md"), "guide")
 	writeWorkspaceFile(t, filepath.Join(base, "b.md"), "b")
@@ -80,6 +91,19 @@ func TestFileTreeShowsWorkspaceFiltersAndControls(t *testing.T) {
 	if !tr.HasText("my-notes") {
 		t.Fatalf("workspace basename is missing: %q", tr.Texts())
 	}
+	tabList, ok := tr.AccessByRole(ui.RoleTabList, "Sidebar")
+	if !ok || tabList.Bounds.W == 0 {
+		t.Fatalf("sidebar tab list missing: %+v found=%v", tabList, ok)
+	}
+	filesTab, ok := tr.AccessByRole(ui.RoleTab, "Files")
+	if !ok || !filesTab.Selected {
+		t.Fatalf("Files tab checked=%v found=%v", filesTab.Checked, ok)
+	}
+	outlineTab, ok := tr.AccessByRole(ui.RoleTab, "Outline")
+	if !ok || outlineTab.Selected {
+		t.Fatalf("Outline tab selected=%v found=%v, want unchecked beside Files", outlineTab.Selected, ok)
+	}
+
 	tree, ok := tr.AccessByRole(ui.RoleTree, "Files")
 	if !ok {
 		t.Fatal("the file tree has no accessible Files tree")
@@ -97,56 +121,120 @@ func TestFileTreeShowsWorkspaceFiltersAndControls(t *testing.T) {
 			t.Fatalf("tree filtered file %q is shown: %q", gone, tr.Texts())
 		}
 	}
+
+	// The Files operations moved to the application menu; the sidebar no
+	// longer carries action buttons, and the status bar has one Sidebar
+	// switch instead of separate Files/Outline chips.
 	for _, label := range []string{"Open Folder", "New File", "New Folder", "Rename", "Delete", "Refresh"} {
-		if _, ok := tr.AccessByRole(ui.RoleButton, label); !ok {
-			t.Fatalf("file tree lacks %q button", label)
+		if _, ok := tr.AccessByRole(ui.RoleButton, label); ok {
+			t.Fatalf("sidebar still has %q button", label)
 		}
 	}
-	files, ok := tr.AccessByRole(ui.RoleButton, "Files")
-	if !ok || !files.Checked {
-		t.Fatalf("status Files switch checked=%v found=%v", files.Checked, ok)
+	for _, label := range []string{"Files", "Outline"} {
+		if _, ok := tr.AccessByRole(ui.RoleButton, label); ok {
+			t.Fatalf("status bar still has a separate %q switch", label)
+		}
+	}
+	sidebar, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
+	if !ok || !sidebar.Checked {
+		t.Fatalf("status Sidebar switch checked=%v found=%v", sidebar.Checked, ok)
 	}
 	if got := app.Document().Buffer().String(); got != "# Active\n\nbody\n" {
 		t.Fatalf("file tree changed the document source to %q", got)
 	}
 }
 
-func TestFileTreeStatusSwitchesAreExclusive(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "ws")
-	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
-	app, tr := fileTreeApp(t, base, nil, "")
+func TestSidebarTabsSwitchAndStatusToggle(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "工作区")
+	writeWorkspaceFile(t, filepath.Join(base, "笔记.md"), "note")
 
-	if !app.FileTreeVisible() || app.OutlineVisible() {
-		t.Fatalf("initial visibility files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
+	app, tr := fileTreeApp(t, base, nil, "")
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles || !app.FileTreeVisible() || app.OutlineVisible() {
+		t.Fatalf("initial sidebar visible=%v tab=%q files=%v outline=%v",
+			app.SidebarVisible(), app.SidebarTab(), app.FileTreeVisible(), app.OutlineVisible())
+	}
+	if !tr.HasText("笔记.md") {
+		t.Fatalf("CJK file missing from the Files tab: %q", tr.Texts())
+	}
+
+	// The Outline tab replaces the Files panel in the same sidebar slot.
+	clickSidebarTab(t, tr, "Outline")
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabOutline || !app.OutlineVisible() || app.FileTreeVisible() {
+		t.Fatalf("after Outline tab visible=%v tab=%q files=%v outline=%v",
+			app.SidebarVisible(), app.SidebarTab(), app.FileTreeVisible(), app.OutlineVisible())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Outline"); !ok {
+		t.Fatal("outline tree missing after choosing the Outline tab")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); ok {
+		t.Fatal("file tree still shows beside the outline tab")
+	}
+	if tab, ok := tr.AccessByRole(ui.RoleTab, "Outline"); !ok || !tab.Selected {
+		t.Fatalf("Outline tab selected=%v found=%v", tab.Selected, ok)
+	}
+
+	// Choosing Files brings the tree back; the outline panel leaves.
+	clickSidebarTab(t, tr, "Files")
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles || app.OutlineVisible() || !app.FileTreeVisible() {
+		t.Fatalf("after Files tab visible=%v tab=%q files=%v outline=%v",
+			app.SidebarVisible(), app.SidebarTab(), app.FileTreeVisible(), app.OutlineVisible())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); !ok {
+		t.Fatal("file tree missing after choosing the Files tab")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Outline"); ok {
+		t.Fatal("outline still shows beside the Files tab")
+	}
+	if tab, ok := tr.AccessByRole(ui.RoleTab, "Files"); !ok || !tab.Selected {
+		t.Fatalf("Files tab selected=%v found=%v", tab.Selected, ok)
+	}
+
+	// The single status Sidebar switch hides the sidebar and reopens it on
+	// the tab that was showing.
+	sidebar, ok := tr.AccessByRole(ui.RoleButton, "Sidebar")
+	if !ok || !sidebar.Checked {
+		t.Fatalf("status Sidebar switch checked=%v found=%v", sidebar.Checked, ok)
+	}
+	tr.ClickAt(sidebar.Bounds.Center())
+	tr.Frame()
+	if app.SidebarVisible() || app.OutlineVisible() || app.FileTreeVisible() {
+		t.Fatalf("Sidebar switch did not hide the sidebar: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); ok {
+		t.Fatal("file tree remained after hiding the sidebar")
+	}
+	sidebar, ok = tr.AccessByRole(ui.RoleButton, "Sidebar")
+	if !ok || sidebar.Checked {
+		t.Fatalf("hidden status Sidebar switch checked=%v found=%v", sidebar.Checked, ok)
+	}
+	tr.ClickAt(sidebar.Bounds.Center())
+	tr.Frame()
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles || !app.FileTreeVisible() {
+		t.Fatalf("Sidebar switch did not reopen the remembered Files tab: visible=%v tab=%q",
+			app.SidebarVisible(), app.SidebarTab())
+	}
+
+	// ToggleOutline from Files switches tabs without hiding; a second
+	// ToggleOutline on the active Outline tab hides the sidebar.
+	app.ToggleOutline()
+	tr.Frame()
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabOutline {
+		t.Fatalf("ToggleOutline from Files: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
 	}
 	app.ToggleOutline()
 	tr.Frame()
-	if app.FileTreeVisible() || !app.OutlineVisible() {
-		t.Fatalf("after ToggleOutline files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
-	}
-	if _, ok := tr.AccessByRole(ui.RoleTree, "Outline"); !ok {
-		t.Fatal("outline tree missing after ToggleOutline")
-	}
-	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); ok {
-		t.Fatal("file tree still shows beside the outline")
+	if app.SidebarVisible() {
+		t.Fatal("second ToggleOutline did not hide the sidebar")
 	}
 	app.ToggleFileTree()
 	tr.Frame()
-	if !app.FileTreeVisible() || app.OutlineVisible() {
-		t.Fatalf("after ToggleFileTree files=%v outline=%v", app.FileTreeVisible(), app.OutlineVisible())
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles {
+		t.Fatalf("ToggleFileTree from hidden: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
 	}
-	if _, ok := tr.AccessByRole(ui.RoleTree, "Files"); !ok {
-		t.Fatal("file tree missing after ToggleFileTree")
-	}
-	// Status bar switch toggles the pane back off.
-	filesBtn, ok := tr.AccessByRole(ui.RoleButton, "Files")
-	if !ok {
-		t.Fatal("status Files button missing")
-	}
-	tr.ClickAt(filesBtn.Bounds.Center())
+	app.ToggleFileTree()
 	tr.Frame()
-	if app.FileTreeVisible() {
-		t.Fatal("status Files switch did not hide the tree")
+	if app.SidebarVisible() {
+		t.Fatal("second ToggleFileTree did not hide the sidebar")
 	}
 }
 
@@ -217,7 +305,7 @@ func TestFileTreeHighlightsBoundDocumentFromHostState(t *testing.T) {
 	fh := &fakeHost{state: shell.FileState{Name: "note.md", Path: unclean}}
 	app.Bind(fh)
 	app.SetWorkspaceHost(&fakeWorkspaceHost{})
-	app.SetPreferences(shell.Preferences{Workspace: base, FileTreeVisible: true, Zoom: 1})
+	app.SetPreferences(shell.Preferences{Workspace: base, SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})
 	tr := ui.NewTester(app.Mount, 900, 700)
 	t.Cleanup(tr.Close)
 	tr.Frame()
@@ -255,12 +343,18 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "ws")
 	writeWorkspaceFile(t, filepath.Join(base, "active.md"), "active")
 	host := &fakeWorkspaceHost{}
-	_, tr := fileTreeApp(t, base, host, "")
+	app, tr := fileTreeApp(t, base, host, "")
 
-	if err := tr.Click("New File"); err != nil {
-		t.Fatal(err)
+	// Menu-style actions reveal the Files tab even from Outline.
+	clickSidebarTab(t, tr, "Outline")
+	if app.SidebarTab() != shell.SidebarTabOutline {
+		t.Fatalf("tab = %q, want outline before New File", app.SidebarTab())
 	}
+	app.NewFile()
 	tr.Frame()
+	if app.SidebarTab() != shell.SidebarTabFiles || !app.FileTreeVisible() {
+		t.Fatalf("New File did not reveal the Files tab: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
+	}
 	if _, ok := tr.AccessByRole(ui.RoleTextField, "Name"); !ok {
 		t.Fatalf("name prompt field missing: %q", tr.Texts())
 	}
@@ -293,9 +387,7 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	}
 
 	// New Folder creates a folder, and Escape cancels another prompt.
-	if err := tr.Click("New Folder"); err != nil {
-		t.Fatal(err)
-	}
+	app.NewFolder()
 	tr.Frame()
 	if err := tr.Focus("Name"); err != nil {
 		t.Fatal(err)
@@ -310,9 +402,7 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 		t.Fatalf("tree missing created folder: %q", tr.Texts())
 	}
 
-	if err := tr.Click("New Folder"); err != nil {
-		t.Fatal(err)
-	}
+	app.NewFolder()
 	tr.Frame()
 	if err := tr.Focus("Name"); err != nil {
 		t.Fatal(err)
@@ -329,15 +419,13 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "ws")
 	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
 	host := &fakeWorkspaceHost{}
-	_, tr := fileTreeApp(t, base, host, "")
+	app, tr := fileTreeApp(t, base, host, "")
 
 	if err := tr.Click("note.md"); err != nil {
 		t.Fatal(err)
 	}
 	tr.Frame()
-	if err := tr.Click("Rename"); err != nil {
-		t.Fatal(err)
-	}
+	app.RenameSelected()
 	tr.Frame()
 	if err := tr.Focus("Name"); err != nil {
 		t.Fatal(err)
@@ -364,9 +452,7 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
-	if err := tr.Click("Delete"); err != nil {
-		t.Fatal(err)
-	}
+	app.DeleteSelected()
 	tr.Frame()
 	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
 		t.Fatalf("declined delete removed the file: %v", err)
@@ -376,9 +462,7 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	}
 
 	host.confirm = true
-	if err := tr.Click("Delete"); err != nil {
-		t.Fatal(err)
-	}
+	app.DeleteSelected()
 	tr.Frame()
 	if _, err := os.Stat(filepath.Join(base, "renamed.md")); !os.IsNotExist(err) {
 		t.Fatal("confirmed delete kept the file")
@@ -387,12 +471,19 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 		t.Fatalf("tree kept deleted row: %q", tr.Texts())
 	}
 
-	// Refresh notices an external file.
+	// Refresh notices an external file and reveals the Files tab if the
+	// sidebar was hidden.
 	writeWorkspaceFile(t, filepath.Join(base, "external.md"), "x")
-	if err := tr.Click("Refresh"); err != nil {
-		t.Fatal(err)
-	}
+	app.ToggleSidebar()
 	tr.Frame()
+	if app.SidebarVisible() {
+		t.Fatal("sidebar did not hide before Refresh")
+	}
+	app.RefreshWorkspace()
+	tr.Frame()
+	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles {
+		t.Fatalf("Refresh did not reveal Files: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
+	}
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "external.md"); !ok {
 		t.Fatalf("refresh did not pick up external.md: %q", tr.Texts())
 	}
@@ -403,7 +494,7 @@ func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
 	doc := document.New("", "")
 	app := shell.New(doc)
 	app.SetWorkspaceHost(host)
-	app.SetPreferences(shell.Preferences{FileTreeVisible: true, Zoom: 1})
+	app.SetPreferences(shell.Preferences{SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})
 	tr := ui.NewTester(app.Mount, 900, 700)
 	t.Cleanup(tr.Close)
 	tr.Frame()
@@ -412,29 +503,28 @@ func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
 	if !tr.HasText("Open a folder to browse files") {
 		t.Fatalf("empty state hint missing: %q", tr.Texts())
 	}
-	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); !ok {
-		t.Fatal("empty state lacks Open Folder button")
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); ok {
+		t.Fatal("empty state still has an Open Folder button")
 	}
 
 	missing := filepath.Join(t.TempDir(), "gone")
-	app.SetPreferences(shell.Preferences{Workspace: missing, FileTreeVisible: true, Zoom: 1})
+	app.SetPreferences(shell.Preferences{Workspace: missing, SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})
 	tr.Frame()
 	if !tr.HasText("Folder not found") {
 		t.Fatalf("missing workspace error missing: %q", tr.Texts())
 	}
-	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); !ok {
-		t.Fatal("missing workspace state lacks Open Folder button")
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Open Folder"); ok {
+		t.Fatal("missing workspace state still has an Open Folder button")
 	}
 
-	// Choosing a folder through the host loads it and reports preferences.
+	// Choosing a folder through the Workspace menu action loads it and
+	// reports preferences.
 	base := filepath.Join(t.TempDir(), "picked")
 	writeWorkspaceFile(t, filepath.Join(base, "picked.md"), "p")
 	host.chooseDir = base
 	var got []shell.Preferences
 	app.OnPreferencesChanged(func(p shell.Preferences) { got = append(got, p) })
-	if err := tr.Click("Open Folder"); err != nil {
-		t.Fatal(err)
-	}
+	app.OpenFolder()
 	tr.Frame()
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "picked.md"); !ok {
 		t.Fatalf("chosen workspace not listed: %q", tr.Texts())
@@ -442,8 +532,26 @@ func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
 	if len(got) == 0 || got[len(got)-1].Workspace != base {
 		t.Fatalf("preferences callback = %+v, want workspace %q", got, base)
 	}
+	if last := got[len(got)-1]; !last.SidebarVisible || last.SidebarTab != shell.SidebarTabFiles {
+		t.Fatalf("open folder preferences = %+v, want Files sidebar shown", last)
+	}
 	if app.Document().Buffer().String() != "" {
 		t.Fatalf("folder open edited the source: %q", app.Document().Buffer().String())
+	}
+
+	// Cancel keeps the workspace and sidebar as they were.
+	if app.SidebarVisible() != true || app.SidebarTab() != shell.SidebarTabFiles {
+		t.Fatal("sidebar changed before cancel test")
+	}
+	host.chooseDir = ""
+	if err := tr.Click("picked.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	app.OpenFolder()
+	tr.Frame()
+	if app.Preferences().Workspace != base || app.SidebarTab() != shell.SidebarTabFiles {
+		t.Fatalf("canceled Open Folder changed state: %+v", app.Preferences())
 	}
 }
 
@@ -496,24 +604,33 @@ func TestZoomPreferencesAndShortcuts(t *testing.T) {
 	}
 }
 
-func TestPreferencesApplyWithoutCallbackAndOutlineChordStillWorks(t *testing.T) {
+func TestPreferencesApplyWithoutCallbackAndSidebarToggleStillWorks(t *testing.T) {
 	app := shell.New(document.New("p.md", "# H\n"))
 	var changes int
 	app.OnPreferencesChanged(func(shell.Preferences) { changes++ })
-	app.SetPreferences(shell.Preferences{OutlineVisible: true, FileTreeVisible: false, Zoom: 1.25})
+	app.SetPreferences(shell.Preferences{SidebarVisible: true, SidebarTab: shell.SidebarTabOutline, Zoom: 1.25})
 	if changes != 0 {
 		t.Fatalf("applying preferences called callback %d times", changes)
 	}
 	if !app.OutlineVisible() || app.FileTreeVisible() || app.Zoom() != 1.25 {
 		t.Fatalf("applied prefs = %+v", app.Preferences())
 	}
-	// Setting both flags keeps a single sidebar, preferring the file tree.
-	app.SetPreferences(shell.Preferences{OutlineVisible: true, FileTreeVisible: true})
-	if !app.FileTreeVisible() || app.OutlineVisible() {
-		t.Fatalf("both-visible prefs resolved to %+v", app.Preferences())
+	// Applying the Files tab while visible switches the panel in place.
+	app.SetPreferences(shell.Preferences{SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1.25})
+	if !app.FileTreeVisible() || app.OutlineVisible() || changes != 0 {
+		t.Fatalf("files prefs = %+v changes=%d", app.Preferences(), changes)
 	}
+	// Hidden remembers the chosen tab.
+	app.SetPreferences(shell.Preferences{SidebarVisible: false, SidebarTab: shell.SidebarTabFiles})
+	if app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles {
+		t.Fatalf("hidden tab prefs = %+v", app.Preferences())
+	}
+	app.SetPreferences(shell.Preferences{SidebarVisible: true, SidebarTab: shell.SidebarTabFiles})
 	app.ToggleFileTree()
-	if changes != 1 {
-		t.Fatalf("toggle file tree callback count = %d, want 1", changes)
+	if app.SidebarVisible() || changes != 1 {
+		t.Fatalf("toggle files visible=%v callback count=%d, want hidden and 1", app.SidebarVisible(), changes)
+	}
+	if !strings.Contains(app.Preferences().SidebarTab, shell.SidebarTabFiles) {
+		t.Fatalf("hidden sidebar forgot its tab: %+v", app.Preferences())
 	}
 }

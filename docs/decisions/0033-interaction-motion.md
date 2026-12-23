@@ -343,3 +343,12 @@ Acceptance criteria:
 - Real desktop reduced-motion detection on Linux/Windows/macOS and the visual restraint of
   the chosen timings need manual confirmation; screenshots/recordings from Linux are manual
   evidence, not automated proof.
+
+## Amendment (2026-12-23, ADR 0041): tabbed sidebar and unified Sidebar switch
+
+- The status switch styles and 220 DIP sidebar column are now `sidebarToggle` and the tabbed
+  `sidebarPane` (MyGo `ui.Tabs`/`ui.TabPanels` with Outline/Files panels). The same hover and
+  checked transitions, paint-only Enter/Exit on the sidebar, and outline click/keyboard scroll
+  behavior apply; the outline panel keeps its own right border and scroll look. The motion
+  tests (`TestMotionHoverTransition`) now target the `Sidebar` switch. No motion tokens or
+  behavior changed.

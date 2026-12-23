@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	in := Values{FontSize: 20.5, OutlineVisible: true, FileTreeVisible: true, Workspace: "/tmp/notes", Zoom: 1.25}
+	in := Values{FontSize: 20.5, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
 	if err := Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -100,8 +101,65 @@ func TestLoadOldFileWithoutZoomUsesDefault(t *testing.T) {
 	if v.Zoom != DefaultZoom {
 		t.Fatalf("Zoom = %v, want %v", v.Zoom, DefaultZoom)
 	}
-	if v.FontSize != 18 || !v.OutlineVisible {
-		t.Fatalf("old fields lost: %+v", v)
+	if v.FontSize != 18 || !v.SidebarVisible || v.SidebarTab != SidebarTabOutline {
+		t.Fatalf("old sidebar flag not migrated: %+v", v)
+	}
+	if v.OutlineVisible || v.FileTreeVisible {
+		t.Fatalf("legacy flags kept after migration: %+v", v)
+	}
+}
+
+func TestLegacySidebarFlagsMigrateAndClear(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		visible bool
+		tab     string
+	}{
+		{"outline only", `{"outlineVisible":true}`, true, SidebarTabOutline},
+		{"file tree only", `{"fileTreeVisible":true}`, true, SidebarTabFiles},
+		{"both prefer files", `{"outlineVisible":true,"fileTreeVisible":true}`, true, SidebarTabFiles},
+		{"neither hidden outline", `{}`, false, SidebarTabOutline},
+		{"hidden remembers tab", `{"sidebarVisible":false,"sidebarTab":"files"}`, false, SidebarTabFiles},
+		{"unknown tab falls back", `{"sidebarTab":"other"}`, false, SidebarTabOutline},
+	}
+	for _, tc := range cases {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		v, err := Load(path)
+		if err != nil {
+			t.Fatalf("%s: Load: %v", tc.name, err)
+		}
+		if v.SidebarVisible != tc.visible || v.SidebarTab != tc.tab {
+			t.Errorf("%s: sidebar visible=%v tab=%q, want %v %q", tc.name, v.SidebarVisible, v.SidebarTab, tc.visible, tc.tab)
+		}
+		if v.OutlineVisible || v.FileTreeVisible {
+			t.Errorf("%s: legacy flags survived normalize: %+v", tc.name, v)
+		}
+	}
+}
+
+func TestSaveWritesTabbedSidebarFieldsOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := Save(path, Values{OutlineVisible: true, FileTreeVisible: true}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{`"sidebarVisible": true`, `"sidebarTab": "files"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("saved settings lack %s: %s", want, text)
+		}
+	}
+	for _, gone := range []string{`"outlineVisible"`, `"fileTreeVisible"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("saved settings kept legacy key %s: %s", gone, text)
+		}
 	}
 }
 

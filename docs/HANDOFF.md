@@ -2,19 +2,23 @@
 
 ## Session
 
-- Date/time: 2026-12-23 (Asia/Shanghai; latest follow-up adds PDF outline/internal jumps and editor raw HTML anchor navigation after PDF HTML/CSS + emoji work)
-- Agent role: root implementation session (owner requested production-readiness gaps, PDF export/tables/Mermaid, PDF HTML/CSS + emoji/rare glyphs, then outline and navigation in editor and PDF; test and push)
+- Date/time: 2026-12-23 (Asia/Shanghai; latest follow-up adds tabbed Outline/Files sidebar, single Sidebar status switch and Workspace menu after PDF outline/anchor navigation)
+- Agent role: root implementation session (owner requested production-readiness gaps, PDF export/tables/Mermaid, PDF HTML/CSS + emoji/rare glyphs, outline and navigation in editor and PDF, then sidebar tabs/menu consolidation; test and push)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (production batch merged and pushed; PDF export committed/pushed on main 2026-12-23)
-- Related ADRs: 0018/0030/0032 amendments, 0033, 0034, 0035, 0036, 0037, 0038, 0039 (with
-  2026-12-23 HTML/CSS + emoji/rare-glyph amendment), 0040 (outline and navigation)
+- Branch: main (all batches committed/pushed on main 2026-12-23)
+- Related ADRs: 0015/0018/0030/0032/0033/0036 amendments, 0034, 0035, 0036, 0037, 0038, 0039
+  (with 2026-12-23 HTML/CSS + emoji/rare-glyph amendment), 0040 (outline and navigation), 0041
+  (tabbed sidebar, unified Sidebar switch and Workspace menu)
 
 ## Task
 
-Owner asked to implement every production-readiness gap from the audit (file lifecycle/management,
-workspace/file tree, settings/zoom/fullscreen, images/assets, HTML/CSS extensions, table keyboard
-selection, HTML export, packaging/release docs, hardening) using parallel workers, verify with
-tests, and push directly.
+Owner's latest request: move the Files sidebar operations (Open Folder, New File/New Folder,
+Rename, Delete, Refresh) into the menu bar, merge the status bar's Files and Outline buttons into
+one Sidebar button, and distinguish Outline/Files (and future panels) with tabs inside the single
+sidebar. Prior requests asked to implement every production-readiness gap from the audit (file
+lifecycle/management, workspace/file tree, settings/zoom/fullscreen, images/assets, HTML/CSS
+extensions, table keyboard selection, HTML export/PDF, PDF outline/navigation and editor anchor
+links, packaging/release docs, hardening); verify with tests and push directly.
 
 ## Outcome (all merged on main)
 
@@ -53,7 +57,8 @@ tests, and push directly.
   embedded bundle), updated user manual, feature checklist, testing matrix, roadmap and state.
 - **PDF export + limit-removal follow-up (ADR 0039, 2026-12-23; superseded for HTML/emoji by the amendment below):** owner asked “导出支持一下pdf，注意表格的展开、mermaid完整显示”, then “解决一下限制”. Added `internal/export/pdf*.go` using `github.com/go-pdf/fpdf v0.9.0` + embedded Apache-2.0 Droid Sans regular/bold and Droid Sans Fallback (CJK) + SIL OFL Liberation Mono, with `golang.org/x/image/font/sfnt` coverage sanitization (unsupported glyphs → `?`, ZWJ/variation selectors dropped); real Latin bold, CJK simulated bold, 12° shear italics; A4 pagination/metadata/footer; inline/block Markdown mapping (links with annotations, underlines/strike, quote bars, nested lists/tasks); tables fully expanded (column fitting, wrapping incl. `<br>`/CJK, repeated headers, tall rows split across pages, no clipping); vector display+inline math via `internal/math` (Untie display list and quadratic→cubic curve conversion); monospace code panels with MyGo tokenizer syntax highlighting (`PDFOptions.Code` callback, unknown languages plain); Mermaid callback lazily creates Pele engine (light theme, MaxWidth 1200, SVG, 8 s), parses via MyGo `ui.ParseSVG`, rasterizes 8× (≤3600 px/side, 307 DPI at 2.5× display), caches by source, fits whole diagram centered with page breaks, falls back to code; local relative PNG/JPEG/GIF plus base64 `data:image/png|jpeg|gif` (<64 MiB) embedded fit-to-page with `[image: alt]` fallback, inline images still alt; raw HTML remains code fallback. `File > Export to PDF…` placed next to HTML export with `.pdf` dialog default; dialog/snapshot on UI thread, rendering/writing on a background goroutine, completion status posted via `Window.Update` (non-blocking). Added `export.TargetPathExt`/`WriteFileBytes`, tests in `internal/export/pdf_test.go`, `internal/export/file_test.go`, `pdf_export_test.go`, ADR 0039, notices and docs. Verified: 4-page A4 sample (181902 bytes), 2048×2360 embedded Mermaid at 307 DPI, 45/45 rows, 45/45 second lines, 4 repeated headers, 0 leaked Mermaid source; feature probe confirmed real bold/italic, highlighted mono code, vector math and data image; 3-goroutine concurrent export passed `-race`.
 - **PDF HTML/CSS + emoji/rare-glyph amendment (2026-12-23 late):** owner asked for full PDF HTML/CSS layout, emoji and rare glyphs with no remaining loose ends. Reused `internal/htmlcss` in `internal/export/pdf_html.go` for block HTML/CSS (backgrounds/alpha, padding/margins/auto-centring, width/height, solid/dashed borders/radius, flex row/column/reverse/justify-content/align-items/gap, pre whitespace with HTML leading-newline rule ignored once, br/hr/img, display:none, style-only skip vs unreachable code fallback, page-sliced boxes, style rules also collected from nested quote/list blocks, `htmlcss.ParseFragment` pre/listing/textarea newline fix) and `pdf_html_inline.go` for paired inline HTML (CSS/style/semantic atoms with inner Markdown translated to HTML, plain tags hidden, source-only tags kept, `<u>/<ins>`/`<br>` preserved). Added inline Markdown/HTML `<img>` atoms with aspect fitting and local/`data:` loading, atom-aware Markdown line height and table row ascent/descent; fixed `hasVisibleRuns` for atom/math-only paragraphs. Expanded the embedded font stack with DejaVu Sans, Noto Sans Symbols 2, Noto Sans Symbols, monochrome vector Noto Emoji, Droid Sans Thai/Devanagari/Hebrew/Armenian/Georgian/Tamil/Ethiopic and NanumGothic, using generated BMP PUA cmap remaps (`internal/export/pdf_font_remaps.go`) for font copies with non-BMP glyphs so fpdf never panics; sanitize only falls back to `?` for code points no embedded font covers (e.g. most CJK Ext B). Added section 12 emoji/multilingual/rare fixture to `all-features.md`; added `internal/export/pdf_html_test.go` and `internal/htmlcss/html_pre_test.go`; updated ADR 0039, README, user manual, testing matrix, third-party notices, state/roadmap/lock. Documented remaining limits: no GSUB/GPOS shaping or bidi reordering (Arabic/Indic unshaped, RTL unreordered, emoji ZWJ/flag/skin-tone as components, monochrome vector emoji), PUA text extraction for remapped non-BMP glyphs, HTML table block-flow/no full grid/flex-wrap, oversized inline styled atoms not split across pages.
-- **Status bar Outline/filename swap + clickable switch chips (2026-12-23):** Outline switch moved from far right to far left (old filename slot), filename moved to far right after Files; `outlineToggle` restyled with surface fill, 1 DIP border, radius 5, semibold 12 DIP, pointer cursor, hover/pressed states and accent checked fill/text; statusBar layout order changed accordingly (`internal/shell/shell.go`, ADR 0015 amendment); tests/docs updated.
+- **Tabbed sidebar + unified Sidebar switch + Workspace menu (2026-12-23, ADR 0041):** owner asked to move Files sidebar actions (Open Folder, New File/New Folder, Rename, Delete, Refresh) into the menu bar, merge the Files/Outline status buttons into one Sidebar button, and use tabs for Outline/Files. Implemented one 220 DIP sidebar with MyGo `ui.Tabs`/`ui.TabPanels` (`RoleTabList`/`RoleTab`/`RoleTabPanel`, tab strip + underline, click/keyboard switching, panel border keeps 220 DIP accessible width), `sidebarVisible`/`sidebarTab` signals with remembered hidden tab and outline-choice clearing on tab switch, single left `Sidebar` status chip (filename far right, chip style preserved), top-level `Workspace` menu with the removed operations dispatching to exported shell actions `OpenFolder/NewFile/NewFolder/RenameSelected/DeleteSelected/RefreshWorkspace` (auto-reveal Files as appropriate; no sidebar buttons remain), View menu `Toggle Sidebar`/`Toggle Outline`/`Toggle Files` with existing chords, and `settings.json` `sidebarVisible`/`sidebarTab` replacing legacy `outlineVisible`/`fileTreeVisible` (read-migrated with files priority and cleared on save). Tests: `internal/shell/sidebar_test.go`, updated `filetree_test.go`, `statusbar_test.go`, `outline_test.go`, `accessibility_test.go`, `motion_internal_test.go`, root `menu_test.go`/`preferences_test.go`, settings migration tests; docs/README/all-features/manual/testing/state/roadmap/work lock and ADR 0015/0033/0036 amendments synced; headless 900×700 renders inspected for both tabs.
+- **Status bar Outline/filename swap + clickable switch chips (2026-12-23; superseded by ADR 0041):** Outline switch moved from far right to far left (old filename slot), filename moved to far right after Files; `outlineToggle` restyled with surface fill, 1 DIP border, radius 5, semibold 12 DIP, pointer cursor, hover/pressed states and accent checked fill/text; statusBar layout order changed accordingly (`internal/shell/shell.go`, ADR 0015 amendment); tests/docs updated.
 - **Outline and navigation (2026-12-23, ADR 0040):** user asked to support outline and jump in both editor and PDF. Extracted shared `markdown.AnchorIndex` from `AnchorLine` for GitHub slug/percent/CJK/duplicate/label resolution; PDF export now emits fpdf bookmark outlines for every rendered Markdown heading (normalized nesting, empty `(empty heading)`, quote/list headings; `/PageMode /UseOutlines`) at the heading page/top, and turns `#fragment` links from Markdown, inline/block HTML `<a href>` and table cells into deferred internal link annotations resolved to the same page/Y as the bookmark (`finishInternalLinks`), omitting missing anchors while keeping external URI annotations. Editor now pairs hidden raw HTML `<a href>` tags (`Doc.htmlLinks`, no synthetic Link nodes) so hover/Ctrl+click/F12 jumps `#fragment` and opens decoded http/https/mailto links; existing sidebar outline/Markdown anchors retained. Added `internal/export/pdf_nav_test.go`, `internal/markdown/html_anchor_test.go`, `internal/shell/html_anchor_test.go`, raw HTML anchor fixture in `all-features.md`, ADR 0040 and docs/notices/manual/testing updates.
 - **Prompt-before-save correction (late follow-up):** owner observed an edit saved immediately
   on exit without a prompt because `AutosaveInPlace` + 2 s/blur autosave made MyGo's close/quit
@@ -74,7 +79,18 @@ branches are merged. They can be pruned later.
 
 ## Verification (actually executed after final code/docs merges)
 
-From `/home/nikki/Documents/go/paper` on main (2026-12-23 latest, HTML/CSS + emoji/rare-glyph PDF amendment):
+From `/home/nikki/Documents/go/paper` on main (2026-12-23 latest, tabbed Outline/Files sidebar + single Sidebar switch + Workspace menu, ADR 0041):
+
+- `gofmt -l .` -> no output, exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` -> exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` -> all 16 packages ok (root 0.621s, export 1.705s, shell 3.085s), exit 0
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` -> all 16 packages ok (root 7.190s, export 14.686s, shell 16.820s), exit 0
+- `go mod tidy -diff` -> no diff, exit 0; `git diff --check` -> clean, exit 0
+- New tests pass: `TestFileTreeShowsWorkspaceFiltersAndTabsWithoutButtons`, `TestSidebarTabsSwitchAndStatusToggle`, `TestSidebarTabClickReportsPreferencesAndClearsOutlineChoice`, `TestSidebarHiddenRemembersTabAndPreferences`, `TestWorkspaceActionsWithoutWorkspaceReportStatus`, `TestStatusBarSidebarFirstFilenameLastAndButtonStyled`, `TestAppMenuWorkspaceAndSidebarDispatch`; updated filetree prompt/rename/delete/refresh/empty-state, outline, accessibility, motion, settings migration and menu tests.
+- Headless 900×700 renders inspected for Files and Outline tabs: tab strip with accent underline, 220 DIP pane with continuous right border, CJK workspace/title/tree, indented Outline rows, single Sidebar chip at lower left and filename/path at far right; no sidebar action buttons. Real-window tab/menu/pointer verification remains manual.
+
+From `/home/nikki/Documents/go/paper` on main (2026-12-23, HTML/CSS + emoji/rare-glyph PDF amendment):
 
 - `gofmt -l .` -> no output, exit 0
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` -> exit 0
@@ -115,7 +131,8 @@ Previous run on main (2026-12-23, PDF export + limit-removal follow-up):
 ## Not verified / remaining manual work
 
 - **Real-window native matrix NOT YET RUN** for this batch on Linux/macOS/Windows: native
-  File/Edit/View menus, accelerators and document roles, close/quit Save/Discard/Cancel prompts
+  File/Edit/View/Workspace menus, tabbed Outline/Files sidebar clicks/keyboard and single
+  Sidebar switch, Workspace menu file actions, accelerators and document roles, close/quit Save/Discard/Cancel prompts
   and no-background-autosave checks, conflict/deleted/read-only/recovery prompts and legacy
   recovery restore flow, OS open-with/file
   associations, native Open/Save/folder/image/confirm dialogs, OS clipboard PNG paste, drag/drop,
@@ -155,5 +172,5 @@ Previous run on main (2026-12-23, PDF export + limit-removal follow-up):
 
 ## Exact next action
 
-- **Manual matrix** for production batch + PDF export: Linux first, then macOS/Windows — native File/Edit/View menus, save dialogs (HTML/PDF defaults and errors), close/quit save prompts, recovery/conflict, file tree ops/delete confirm, image picker/clipboard/drop, zoom/fullscreen, HTML/CSS rendering, table keyboard selection, raw HTML anchor Ctrl+click jumps, and PDF output (A4 footers, full table page breaks/repeated headers, wrapped `<br>` rows, whole 8× Mermaid diagrams, PDF viewer bookmark outline and internal `#fragment` jumps, vector math, highlighted mono code, block/inline HTML/CSS layout and styled spans with nested Markdown, emoji/rare/multilingual glyphs with documented shaping/bidi limits, data-URL/local and inline images, missing/remote image placeholders, real Latin bold/italic and non-Latin simulated bold, links, background completion while the window stays responsive).
+- **Manual matrix** for production batch + PDF export: Linux first, then macOS/Windows — native File/Edit/View/Workspace menus, tabbed Outline/Files sidebar + single Sidebar switch and Workspace file operations, save dialogs (HTML/PDF defaults and errors), close/quit save prompts, recovery/conflict, file tree ops/delete confirm, image picker/clipboard/drop, zoom/fullscreen, HTML/CSS rendering, table keyboard selection, raw HTML anchor Ctrl+click jumps, and PDF output (A4 footers, full table page breaks/repeated headers, wrapped `<br>` rows, whole 8× Mermaid diagrams, PDF viewer bookmark outline and internal `#fragment` jumps, vector math, highlighted mono code, block/inline HTML/CSS layout and styled spans with nested Markdown, emoji/rare/multilingual glyphs with documented shaping/bidi limits, data-URL/local and inline images, missing/remote image placeholders, real Latin bold/italic and non-Latin simulated bold, links, background completion while the window stays responsive).
 - **Release** when wanted: tag `v*` for the release workflow; optionally package via MyGo CLI (`fileAssociations`) and add signing/notarization/installers in a separate task.

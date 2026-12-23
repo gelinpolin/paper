@@ -17,26 +17,18 @@ import (
 const maxTreeDepth = 32
 
 var (
-	// filePane is the file tree's 220 DIP sidebar slot, the same width and
-	// border as the outline pane.
-	filePane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.NoShrink(true),
-		s.Direction(s.Vertical), s.Gap(2), s.Padding(6),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
-		ui.Animate(controlTransition),
-		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
-	treeHeader  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(2, 4))
-	treeTitle   = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-	treeButtons = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(0, 4))
-	treeButton  = s.Of(s.FontSize(11), s.Padding(3, 6), s.Radius(4),
-		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)), ui.Animate(quickTransition))
-	treeButtonText = s.Of(s.FontSize(11), s.SingleLine(true))
-	treeEmpty      = s.Of(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(8), s.Padding(16, 8))
-	treeHint       = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true), s.TextAlign(s.Center))
-	treeRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(4, 6), s.Radius(4))
-	treeName       = s.Of(s.FontSize(13), s.SingleLine(true))
+	// filePanel fills the area below the sidebar's tab strip: the workspace
+	// title, the welcome/error notes and the file tree. The sidebar pane
+	// supplies the width, surface, border and enter/exit motion.
+	filePanel = s.Of(s.Direction(s.Vertical), s.Gap(2), s.Padding(6),
+		s.Grow(1), s.Width(s.Fill), s.MinHeight(0),
+		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+	treeHeader = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(2, 4))
+	treeTitle  = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+	treeEmpty  = s.Of(s.Direction(s.Vertical), s.Align(s.Center), s.Gap(8), s.Padding(16, 8))
+	treeHint   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true), s.TextAlign(s.Center))
+	treeRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(4, 6), s.Radius(4))
+	treeName   = s.Of(s.FontSize(13), s.SingleLine(true))
 
 	promptPanel = s.Of(s.Width(360), s.Direction(s.Vertical), s.Gap(10), s.Padding(16),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8))
@@ -59,57 +51,38 @@ type WorkspaceHost interface {
 // SetWorkspaceHost installs the file tree's host integration.
 func (a *App) SetWorkspaceHost(h WorkspaceHost) { a.workspaceHost = h }
 
-// FileTreeVisible reports whether the file tree sidebar is shown.
-func (a *App) FileTreeVisible() bool { return a.fileTreeVisible.Peek() }
-
-// ToggleFileTree shows or hides the file tree sidebar. The file tree and the
-// outline share one sidebar slot, so showing the tree hides the outline.
-func (a *App) ToggleFileTree() {
-	visible := !a.fileTreeVisible.Peek()
-	a.fileTreeVisible.Set(visible)
-	if visible {
-		a.outlineVisible.Set(false)
-		a.outlineChosen.Set("")
-		a.outlinePressed = ""
-		if root := normalizePath(a.workspaceRoot.Peek()); root != "" &&
-			len(a.treeRoots) == 0 && a.workspaceError.Peek() == "" {
-			a.loadWorkspace()
-			a.syncCurrentFile(a.currentFile())
-		}
-	} else if a.mounted {
-		a.editor.Focus()
-	}
-	a.notifyPreferences()
+// FileTreeVisible reports whether the Files tab is the shown sidebar panel.
+func (a *App) FileTreeVisible() bool {
+	return a.SidebarVisible() && a.sidebarTab.Peek() == sidebarTabFilesIndex
 }
 
-// fileTreeView builds the workspace sidebar: the folder's base name, the
-// file-operation controls, and the collapsible tree of folders and Markdown
-// files. It is navigation only and never edits the document source.
+// ToggleFileTree shows the Files tab, or hides the sidebar when Files already
+// is the shown panel.
+func (a *App) ToggleFileTree() {
+	if a.FileTreeVisible() {
+		a.hideSidebar()
+		return
+	}
+	a.showSidebarTab(sidebarTabFilesIndex)
+}
+
+// fileTreeView builds the Files tab panel: the folder's base name, the
+// welcome/error notes and the collapsible tree of folders and Markdown files.
+// All file operations live in the Workspace menu; the panel is navigation
+// only and never edits the document source.
 func (a *App) fileTreeView() {
-	ui.Column().Style(filePane).Children(func() {
+	ui.Column().Style(filePanel).Children(func() {
 		ui.Row().Style(treeHeader).Children(func() {
 			ui.Text(func() string { return a.workspaceTitle() }).Style(treeTitle)
-			a.treeButton("Open Folder", "Open…", a.openFolderDialog)
-		})
-		ui.Row().Style(treeButtons).Children(func() {
-			a.treeButton("New File", "New File", a.promptNewFile)
-			a.treeButton("New Folder", "New Folder", a.promptNewFolder)
-		})
-		ui.Row().Style(treeButtons).Children(func() {
-			a.treeButton("Rename", "Rename", a.promptRename)
-			a.treeButton("Delete", "Delete", a.promptDelete)
-			a.treeButton("Refresh", "Refresh", a.RefreshWorkspace)
 		})
 		ui.Show(func() bool { return a.workspaceRoot.Get() == "" && a.workspaceError.Get() == "" }, func() {
 			ui.Column().Style(treeEmpty).Children(func() {
 				ui.Text("Open a folder to browse files").Style(treeHint)
-				a.treeButton("Open Folder", "Open Folder…", a.openFolderDialog)
 			})
 		})
 		ui.Show(func() bool { return a.workspaceError.Get() != "" }, func() {
 			ui.Column().Style(treeEmpty).Children(func() {
 				ui.Text(func() string { return a.workspaceError.Get() }).Style(treeHint)
-				a.treeButton("Open Folder", "Open Folder…", a.openFolderDialog)
 			})
 		})
 		ui.Show(func() bool {
@@ -154,12 +127,6 @@ func (a *App) workspaceTitle() string {
 		return base
 	}
 	return root
-}
-
-func (a *App) treeButton(label, text string, fn func()) {
-	ui.ButtonBase().Style(treeButton).Label(label).Tooltip(label).OnClick(fn).Children(func() {
-		ui.Text(text).Style(treeButtonText)
-	})
 }
 
 // fileTreeRow renders one entry. A single pointer click toggles a folder or
@@ -370,9 +337,17 @@ func (a *App) loadWorkspace() {
 	a.treeVersion.Set(a.treeVersion.Peek() + 1)
 }
 
-// RefreshWorkspace reloads the workspace tree from disk and reports any error
-// in the status bar.
+// OpenFolder shows the workspace host's folder picker and, when a folder is
+// chosen, loads it and reveals the Files tab. Canceling leaves state and the
+// sidebar as they were.
+func (a *App) OpenFolder() { a.openFolderDialog() }
+
+// RefreshWorkspace reloads the workspace tree from disk, reveals the Files
+// tab when a workspace is configured, and reports any error in the status bar.
 func (a *App) RefreshWorkspace() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
 	a.loadWorkspace()
 	if errMsg := a.workspaceError.Peek(); errMsg != "" {
 		a.SetStatus(errMsg)
@@ -397,6 +372,7 @@ func (a *App) openFolderDialog() {
 		return
 	}
 	a.openWorkspace(dir)
+	a.showSidebarTab(sidebarTabFilesIndex)
 }
 
 func (a *App) openWorkspace(dir string) {
@@ -512,6 +488,41 @@ func (a *App) promptFail(op string, err error) {
 	}
 	a.promptError.Set(err.Error())
 	a.SetStatus(op + " failed: " + err.Error())
+}
+
+// NewFile opens the in-window New File prompt for the selected tree entry's
+// directory (or the workspace root) and reveals the Files tab.
+func (a *App) NewFile() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
+	a.promptNewFile()
+}
+
+// NewFolder opens the New Folder prompt and reveals the Files tab.
+func (a *App) NewFolder() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
+	a.promptNewFolder()
+}
+
+// RenameSelected opens the rename prompt for the selected tree entry and
+// reveals the Files tab.
+func (a *App) RenameSelected() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
+	a.promptRename()
+}
+
+// DeleteSelected confirms and deletes the selected tree entry after revealing
+// the Files tab.
+func (a *App) DeleteSelected() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
+	a.promptDelete()
 }
 
 func (a *App) promptNewFile() {

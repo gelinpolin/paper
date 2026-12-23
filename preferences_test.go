@@ -23,12 +23,14 @@ func TestPreferencesStoreLoadsOldFileAndPersistsShellPrefs(t *testing.T) {
 		t.Fatalf("loadPreferences: %v", err)
 	}
 	got := store.Snapshot()
-	if got.FontSize != 18 || got.Zoom != settings.DefaultZoom || got.Workspace != "/old" || !got.OutlineVisible || got.FileTreeVisible {
+	if got.FontSize != 18 || got.Zoom != settings.DefaultZoom || got.Workspace != "/old" ||
+		!got.SidebarVisible || got.SidebarTab != settings.SidebarTabOutline ||
+		got.OutlineVisible || got.FileTreeVisible {
 		t.Fatalf("loaded old settings = %+v", got)
 	}
 
 	if err := store.ApplyShellPreferences(shell.Preferences{
-		Workspace: "/notes", FileTreeVisible: true, OutlineVisible: false, Zoom: 1.75,
+		Workspace: "/notes", SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1.75,
 	}); err != nil {
 		t.Fatalf("ApplyShellPreferences: %v", err)
 	}
@@ -36,7 +38,9 @@ func TestPreferencesStoreLoadsOldFileAndPersistsShellPrefs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if saved.FontSize != 18 || saved.Workspace != "/notes" || !saved.FileTreeVisible || saved.OutlineVisible || saved.Zoom != 1.75 {
+	if saved.FontSize != 18 || saved.Workspace != "/notes" || !saved.SidebarVisible ||
+		saved.SidebarTab != settings.SidebarTabFiles || saved.OutlineVisible || saved.FileTreeVisible ||
+		saved.Zoom != 1.75 {
 		t.Fatalf("saved settings = %+v", saved)
 	}
 
@@ -81,11 +85,11 @@ func TestPreferencesApplyToShellAppHeadless(t *testing.T) {
 	if err := os.WriteFile(note, []byte("# Note\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	values := settings.Values{Workspace: ws, FileTreeVisible: true, Zoom: 1.5}
+	values := settings.Values{Workspace: ws, SidebarVisible: true, SidebarTab: settings.SidebarTabFiles, Zoom: 1.5}
 	prefs := shellPreferencesFromSettings(values)
 	app := shell.New(document.New(note, "# Note\n"))
 	app.SetPreferences(prefs)
-	if !app.FileTreeVisible() || app.Zoom() != 1.5 {
+	if !app.SidebarVisible() || !app.FileTreeVisible() || app.SidebarTab() != shell.SidebarTabFiles || app.Zoom() != 1.5 {
 		t.Fatalf("shell prefs = %+v zoom=%v", app.Preferences(), app.Zoom())
 	}
 	if app.Preferences().Workspace != filepath.Clean(ws) {

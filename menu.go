@@ -12,24 +12,44 @@ import (
 // with Cmd/Ctrl+0 (paragraph), Cmd/Ctrl+= / Cmd/Ctrl+- (heading level) or the
 // existing Cmd/Ctrl+Shift+L outline chord.
 const (
-	accelToggleFileTree = "CmdOrCtrl+Shift+E"
-	accelToggleOutline  = "CmdOrCtrl+Shift+L"
-	accelZoomIn         = "CmdOrCtrl+Shift+="
-	accelZoomOut        = "CmdOrCtrl+Shift+-"
-	accelActualSize     = "CmdOrCtrl+Shift+0"
+	accelToggleFiles   = "CmdOrCtrl+Shift+E"
+	accelToggleOutline = "CmdOrCtrl+Shift+L"
+	accelZoomIn        = "CmdOrCtrl+Shift+="
+	accelZoomOut       = "CmdOrCtrl+Shift+-"
+	accelActualSize    = "CmdOrCtrl+Shift+0"
+)
+
+// Menu item IDs for the sidebar and workspace controls.
+const (
+	menuSidebarID       = "view.sidebar"
+	menuToggleOutlineID = "view.outline"
+	menuToggleFilesID   = "view.files"
+	menuOpenFolderID    = "workspace.open-folder"
+	menuNewFileID       = "workspace.new-file"
+	menuNewFolderID     = "workspace.new-folder"
+	menuRenameID        = "workspace.rename"
+	menuDeleteID        = "workspace.delete"
+	menuRefreshID       = "workspace.refresh"
 )
 
 // menuActions are the menu actions resolved against the window whose menu
 // was chosen (or the focused window when the platform supplies none).
 type menuActions struct {
-	save           func(*mygo.Window)
-	toggleFileTree func(*mygo.Window)
-	toggleOutline  func(*mygo.Window)
-	zoomIn         func(*mygo.Window)
-	zoomOut        func(*mygo.Window)
-	resetZoom      func(*mygo.Window)
-	exportHTML     func(*mygo.Window)
-	exportPDF      func(*mygo.Window)
+	save             func(*mygo.Window)
+	toggleSidebar    func(*mygo.Window)
+	toggleFileTree   func(*mygo.Window)
+	toggleOutline    func(*mygo.Window)
+	openFolder       func(*mygo.Window)
+	newFile          func(*mygo.Window)
+	newFolder        func(*mygo.Window)
+	renameEntry      func(*mygo.Window)
+	deleteEntry      func(*mygo.Window)
+	refreshWorkspace func(*mygo.Window)
+	zoomIn           func(*mygo.Window)
+	zoomOut          func(*mygo.Window)
+	resetZoom        func(*mygo.Window)
+	exportHTML       func(*mygo.Window)
+	exportPDF        func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. RoleFileMenu keeps every
@@ -62,14 +82,29 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		{Role: mygo.RoleFileMenu, Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
-			{ID: "view.files", Label: "Toggle File Tree", Accelerator: accelToggleFileTree, Click: click(actions.toggleFileTree)},
-			{ID: "view.outline", Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
+			{ID: menuSidebarID, Label: "Toggle Sidebar", Click: click(actions.toggleSidebar)},
+			{ID: menuToggleOutlineID, Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
+			{ID: menuToggleFilesID, Label: "Toggle Files", Accelerator: accelToggleFiles, Click: click(actions.toggleFileTree)},
 			mygo.Separator(),
 			{ID: "view.zoom-in", Label: "Zoom In", Accelerator: accelZoomIn, Click: click(actions.zoomIn)},
 			{ID: "view.zoom-out", Label: "Zoom Out", Accelerator: accelZoomOut, Click: click(actions.zoomOut)},
 			{ID: "view.actual-size", Label: "Actual Size", Accelerator: accelActualSize, Click: click(actions.resetZoom)},
 			mygo.Separator(),
 			{ID: "view.fullscreen", Label: "Toggle Full Screen", Role: mygo.RoleToggleFullScreen},
+		}},
+		// The Files sidebar's former buttons live here: workspace folder and
+		// file operations act on the Files tab without adding controls to the
+		// sidebar itself.
+		{Label: "Workspace", Submenu: []*mygo.MenuItem{
+			{ID: menuOpenFolderID, Label: "Open Folder…", Click: click(actions.openFolder)},
+			mygo.Separator(),
+			{ID: menuNewFileID, Label: "New File…", Click: click(actions.newFile)},
+			{ID: menuNewFolderID, Label: "New Folder…", Click: click(actions.newFolder)},
+			mygo.Separator(),
+			{ID: menuRenameID, Label: "Rename…", Click: click(actions.renameEntry)},
+			{ID: menuDeleteID, Label: "Delete…", Click: click(actions.deleteEntry)},
+			mygo.Separator(),
+			{ID: menuRefreshID, Label: "Refresh", Click: click(actions.refreshWorkspace)},
 		}},
 		{Role: mygo.RoleWindowMenu},
 	}
@@ -144,11 +179,32 @@ func makeMenuActions() menuActions {
 		save: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.Save() })
 		},
+		toggleSidebar: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ToggleSidebar() })
+		},
 		toggleFileTree: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ToggleFileTree() })
 		},
 		toggleOutline: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ToggleOutline() })
+		},
+		openFolder: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.OpenFolder() })
+		},
+		newFile: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.NewFile() })
+		},
+		newFolder: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.NewFolder() })
+		},
+		renameEntry: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.RenameSelected() })
+		},
+		deleteEntry: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.DeleteSelected() })
+		},
+		refreshWorkspace: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.RefreshWorkspace() })
 		},
 		zoomIn: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ZoomIn() })

@@ -5,6 +5,18 @@ import (
 	"strings"
 )
 
+// Sidebar tab identifiers shared with the settings store, menu and tests.
+const (
+	SidebarTabOutline = "outline"
+	SidebarTabFiles   = "files"
+)
+
+// sidebar tab indices match the selected signal of ui.Tabs.
+const (
+	sidebarTabOutlineIndex = iota
+	sidebarTabFilesIndex
+)
+
 // Preferences are the view preferences shared across document windows and
 // persisted by the desktop host. The shell applies them and reports user
 // changes through OnPreferencesChanged; it does not read or write settings
@@ -12,10 +24,10 @@ import (
 type Preferences struct {
 	// Workspace is the folder shown in the File Tree sidebar, or "" for none.
 	Workspace string
-	// OutlineVisible and FileTreeVisible choose the one visible sidebar. When
-	// both arrive true, SetPreferences shows the file tree.
-	OutlineVisible  bool
-	FileTreeVisible bool
+	// SidebarVisible reports whether the tabbed sidebar is open, on SidebarTab.
+	SidebarVisible bool
+	// SidebarTab names the open tab: SidebarTabOutline or SidebarTabFiles.
+	SidebarTab string
 	// Zoom is the window content zoom, 1 for actual size, clamped to 0.5..3.
 	Zoom float32
 }
@@ -43,6 +55,27 @@ func clampZoom(z float32) float32 {
 	return z
 }
 
+func normalizeSidebarTab(tab string) string {
+	if tab == SidebarTabFiles {
+		return SidebarTabFiles
+	}
+	return SidebarTabOutline
+}
+
+func sidebarTabIndex(tab string) int {
+	if normalizeSidebarTab(tab) == SidebarTabFiles {
+		return sidebarTabFilesIndex
+	}
+	return sidebarTabOutlineIndex
+}
+
+func sidebarTabName(index int) string {
+	if index == sidebarTabFilesIndex {
+		return SidebarTabFiles
+	}
+	return SidebarTabOutline
+}
+
 // SetPreferences applies shared view preferences to the shell without
 // reporting them back as a user change.
 func (a *App) SetPreferences(p Preferences) {
@@ -62,16 +95,12 @@ func (a *App) SetPreferences(p Preferences) {
 		a.syncCurrentFile(a.currentFile())
 	}
 
-	outline := p.OutlineVisible
-	files := p.FileTreeVisible
-	if files {
-		outline = false
-	} else if outline {
-		files = false
-	}
-	a.outlineVisible.Set(outline)
-	a.fileTreeVisible.Set(files)
-	if !outline {
+	tab := normalizeSidebarTab(p.SidebarTab)
+	index := sidebarTabIndex(tab)
+	a.sidebarTab.Set(index)
+	a.sidebarTabNotified = index
+	a.sidebarVisible.Set(p.SidebarVisible)
+	if !(p.SidebarVisible && tab == SidebarTabOutline) {
 		a.outlineChosen.Set("")
 		a.outlinePressed = ""
 	}
@@ -81,10 +110,10 @@ func (a *App) SetPreferences(p Preferences) {
 // Preferences returns the shell's current view preferences.
 func (a *App) Preferences() Preferences {
 	return Preferences{
-		Workspace:       a.workspaceRoot.Peek(),
-		OutlineVisible:  a.outlineVisible.Peek(),
-		FileTreeVisible: a.fileTreeVisible.Peek(),
-		Zoom:            a.Zoom(),
+		Workspace:      a.workspaceRoot.Peek(),
+		SidebarVisible: a.sidebarVisible.Peek(),
+		SidebarTab:     sidebarTabName(a.sidebarTab.Peek()),
+		Zoom:           a.Zoom(),
 	}
 }
 

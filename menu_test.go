@@ -49,8 +49,9 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 		id, label, accel string
 		role             mygo.MenuRole
 	}{
-		{"view.files", "Toggle File Tree", accelToggleFileTree, ""},
-		{"view.outline", "Toggle Outline", accelToggleOutline, ""},
+		{menuSidebarID, "Toggle Sidebar", "", ""},
+		{menuToggleOutlineID, "Toggle Outline", accelToggleOutline, ""},
+		{menuToggleFilesID, "Toggle Files", accelToggleFiles, ""},
 		{"view.zoom-in", "Zoom In", accelZoomIn, ""},
 		{"view.zoom-out", "Zoom Out", accelZoomOut, ""},
 		{"view.actual-size", "Actual Size", accelActualSize, ""},
@@ -74,6 +75,38 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 	for _, accel := range []string{accelZoomIn, accelZoomOut, accelActualSize} {
 		if accel == "CmdOrCtrl+0" || accel == "CmdOrCtrl+=" || accel == "CmdOrCtrl+-" {
 			t.Errorf("zoom accelerator %q collides with heading/paragraph shortcuts", accel)
+		}
+	}
+
+	// The Files sidebar's former buttons are Workspace menu items now: open,
+	// new file/folder, rename, delete and refresh, with dialogs marked by an
+	// ellipsis and no accelerator colliding with the View switches or export.
+	workspace := menuSubmenu(t, items, "Workspace")
+	workspaceCases := []struct{ id, label string }{
+		{menuOpenFolderID, "Open Folder…"},
+		{menuNewFileID, "New File…"},
+		{menuNewFolderID, "New Folder…"},
+		{menuRenameID, "Rename…"},
+		{menuDeleteID, "Delete…"},
+		{menuRefreshID, "Refresh"},
+	}
+	for _, c := range workspaceCases {
+		it := viewItem(t, workspace, c.id)
+		if it.Label != c.label {
+			t.Errorf("%s label = %q, want %q", c.id, it.Label, c.label)
+		}
+		if it.Accelerator != "" {
+			t.Errorf("%s accelerator = %q, want none", c.id, it.Accelerator)
+		}
+		if it.Click == nil {
+			t.Errorf("%s has no Click handler", c.id)
+		}
+	}
+	for _, label := range []string{"Open Folder", "New File", "New Folder", "Rename", "Delete", "Refresh"} {
+		for _, it := range workspace {
+			if it.Role != "" && (it.Label == label || it.Label == label+"…") {
+				t.Errorf("Workspace item %q still has role %q", it.Label, it.Role)
+			}
 		}
 	}
 }
@@ -105,8 +138,8 @@ func TestAppMenuTemplateExportItemAndClickDispatch(t *testing.T) {
 	if export.Accelerator != "" {
 		t.Errorf("accelerator = %q, want none (CmdOrCtrl+Shift+E toggles the file tree)", export.Accelerator)
 	}
-	if export.Accelerator == accelToggleFileTree {
-		t.Fatalf("export accelerator collides with %s", accelToggleFileTree)
+	if export.Accelerator == accelToggleFiles {
+		t.Fatalf("export accelerator collides with %s", accelToggleFiles)
 	}
 	if export.Click == nil {
 		t.Fatal("export item has no Click handler")
@@ -252,6 +285,70 @@ func TestApplicationMenuExpandsDocumentRoleMenus(t *testing.T) {
 	app := findTop(mygo.RoleAppMenu)
 	if len(app.Submenu) == 0 {
 		t.Fatal("RoleAppMenu did not expand")
+	}
+}
+
+func TestAppMenuWorkspaceAndSidebarDispatch(t *testing.T) {
+	calls := map[string]int{}
+	var gotWin *mygo.Window
+	mark := func(name string) func(*mygo.Window) {
+		return func(win *mygo.Window) {
+			calls[name]++
+			gotWin = win
+		}
+	}
+	items := appMenuTemplate(menuActions{
+		toggleSidebar:    mark("toggleSidebar"),
+		openFolder:       mark("openFolder"),
+		newFile:          mark("newFile"),
+		newFolder:        mark("newFolder"),
+		renameEntry:      mark("renameEntry"),
+		deleteEntry:      mark("deleteEntry"),
+		refreshWorkspace: mark("refreshWorkspace"),
+	})
+	view := menuSubmenu(t, items, "View")
+	workspace := menuSubmenu(t, items, "Workspace")
+	window := &mygo.Window{}
+	dispatch := []struct {
+		name  string
+		items []*mygo.MenuItem
+		id    string
+	}{
+		{"toggleSidebar", view, menuSidebarID},
+		{"openFolder", workspace, menuOpenFolderID},
+		{"newFile", workspace, menuNewFileID},
+		{"newFolder", workspace, menuNewFolderID},
+		{"renameEntry", workspace, menuRenameID},
+		{"deleteEntry", workspace, menuDeleteID},
+		{"refreshWorkspace", workspace, menuRefreshID},
+	}
+	for _, d := range dispatch {
+		it := viewItem(t, d.items, d.id)
+		if it.Click == nil {
+			t.Fatalf("%s has no Click handler", d.name)
+		}
+		it.Click(it, window)
+		if calls[d.name] != 1 {
+			t.Errorf("%s click count = %d, want 1", d.name, calls[d.name])
+		}
+		if gotWin != window {
+			t.Errorf("%s got window %v, want %v", d.name, gotWin, window)
+		}
+	}
+
+	// A nil action still leaves an inert Click handler rather than panicking.
+	empty := appMenuTemplate(menuActions{})
+	for _, menu := range []string{"View", "Workspace"} {
+		for _, it := range menuSubmenu(t, empty, menu) {
+			if it.ID == menuSidebarID || it.ID == menuOpenFolderID || it.ID == menuNewFileID ||
+				it.ID == menuNewFolderID || it.ID == menuRenameID || it.ID == menuDeleteID ||
+				it.ID == menuRefreshID {
+				if it.Click == nil {
+					t.Fatalf("nil action %s has no Click handler", it.ID)
+				}
+				it.Click(it, window)
+			}
+		}
 	}
 }
 

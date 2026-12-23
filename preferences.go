@@ -59,17 +59,17 @@ func (s *preferencesStore) Modify(fn func(*settings.Values)) error {
 func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 	return s.Modify(func(v *settings.Values) {
 		v.Workspace = p.Workspace
-		v.OutlineVisible = p.OutlineVisible
-		v.FileTreeVisible = p.FileTreeVisible
+		v.SidebarVisible = p.SidebarVisible
+		v.SidebarTab = p.SidebarTab
 		v.Zoom = p.Zoom
 	})
 }
 
 func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 	return shell.Preferences{
-		Workspace:       v.Workspace,
-		OutlineVisible:  v.OutlineVisible,
-		FileTreeVisible: v.FileTreeVisible,
-		Zoom:            v.Zoom,
+		Workspace:      v.Workspace,
+		SidebarVisible: v.SidebarVisible,
+		SidebarTab:     v.SidebarTab,
+		Zoom:           v.Zoom,
 	}
 }
