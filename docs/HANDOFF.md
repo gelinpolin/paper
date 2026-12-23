@@ -18,6 +18,7 @@ the workflow and committing code without further confirmation.
 ## Outcome
 
 - Committed baseline ADR 0042 feature work as `f6e2b90`.
+- Pushed local commits `f6e2b90..f329c03` to `main/main` on 2026-12-24 and closed issues #15–#17 after recording fix evidence.
 - Filed issues:
   - #15 switching document tabs permanently closes image/Mermaid/math loaders and skips view teardown cleanup.
   - #16 canceling a later close prompt after Don't Save destroys earlier tabs' recovery copy and stops their watcher/keeper.
@@ -42,12 +43,11 @@ From `/home/nikki/Documents/go/paper`:
 ## Not verified / remaining
 
 - Real-window manual matrix (Linux first, then macOS/Windows) remains pending, including tab switch/close prompts, recovery restore after real crash, and prior-build recovery import on real user data.
-- Local commits are not pushed to `origin/main`; GitHub issues #15–#17 are filed with fix evidence but not closed (remote push/close awaits owner approval per repo workflow).
+- Local commits are pushed to `main/main` (`f329c03`); GitHub issues #15–#17 are closed with fix evidence comments.
 - `docs/USER_MANUAL.md` and `docs/TESTING.md` manual rows still describe the prior one-window-per-document/tab placement model and need a docs pass.
 - Untitled crash recovery and directory-rename following remain unsupported per ADR 0042.
 
 ## Next Action
 
-1. Push local `main` commits (`f6e2b90`, `4366817` + docs commit), then close #15–#17 with the verification evidence.
-2. Run the real-window manual matrix on Linux first, then macOS/Windows.
-3. Update `docs/USER_MANUAL.md` and `docs/TESTING.md` for ADR 0042.
+1. Run the real-window manual matrix on Linux first, then macOS/Windows.
+2. Update `docs/USER_MANUAL.md` and `docs/TESTING.md` for ADR 0042.

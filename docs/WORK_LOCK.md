@@ -11,8 +11,8 @@ Default policy: one coding agent writes to one Git working tree at a time.
   deferred close-prompt discard/release, one-time import of prior MyGo/legacy recovery
   layouts, regression tests and project docs; baseline feature work committed in `f6e2b90`,
   review fixes in `4366817`.
-- Released at: 2026-12-24 (Asia/Shanghai)
-- Expected handoff: local review-fix commit on `main` (not pushed); push and close #15–#17
-  after owner approval; real-window manual matrix and USER_MANUAL/TESTING docs pass remain.
+- Released at: 2026-12-24 (Asia/Shanghai); `f6e2b90..f329c03` pushed to `main/main`,
+  issues #15–#17 closed.
+- Expected handoff: real-window manual matrix and USER_MANUAL/TESTING docs pass remain.
 
 Before editing, claim this lock. Before another writer takes over, the current owner must hand off and release it. For parallel implementation, use separate Git worktrees rather than sharing one checkout.
