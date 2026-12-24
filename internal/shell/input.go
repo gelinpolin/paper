@@ -230,6 +230,7 @@ func (a *App) inCodeRange(off int) bool {
 // it, so the affordance does not depend on a tooltip.
 func (a *App) hover(ev editor.InputEvent) {
 	dest, ok := a.linkAtPoint(ev.X, ev.Y)
+	a.st.NoDefinitionLink = !ok
 	if !ok {
 		a.hint.Set("")
 		a.highlight(markdown.Range{})
@@ -251,6 +252,16 @@ func (a *App) hover(ev editor.InputEvent) {
 		return
 	}
 	a.highlight(r)
+}
+
+// trackLinkPointer runs before MyGo evaluates its pointer cursor and enables
+// the editor's own definition-link cursor only over app links: Ctrl/Cmd+hover
+// then shows a hand there while prose words keep the I-beam and no word is
+// highlighted. MyGo's definition-link word detection itself stays off for
+// non-links, as before.
+func (a *App) trackLinkPointer(x, y float32) {
+	_, ok := a.linkAtPoint(x, y)
+	a.st.NoDefinitionLink = !ok
 }
 
 // highlight fills the link's bytes while Cmd is held over it, and clears the

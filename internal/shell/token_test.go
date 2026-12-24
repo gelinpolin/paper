@@ -186,6 +186,7 @@ func TestProseThemeCombinesFaces(t *testing.T) {
 	th := editorTheme()
 	text := s.Palette.Text
 	code := s.LightDark(s.Hex("#0a3069"), s.Hex("#a5d6ff"))
+	link := linkColor()
 	for _, tc := range []struct {
 		kind                                  editor.TokenKind
 		bold, italic, strike, underline, mono bool
@@ -204,7 +205,7 @@ func TestProseThemeCombinesFaces(t *testing.T) {
 		{kind: editor.TokenTag, strike: true, mono: true, color: code},
 		{kind: editor.TokenAttribute, bold: true, italic: true, mono: true, color: code},
 		{kind: editor.TokenMeta, bold: true, strike: true, mono: true, color: code},
-		{kind: editor.TokenLink, italic: true, strike: true, mono: true, color: code},
+		{kind: editor.TokenLink, italic: true, strike: true, mono: true, color: link},
 		{kind: editor.TokenInserted, bold: true, italic: true, strike: true, mono: true, color: code},
 		{kind: editor.TokenInvalid, underline: true, color: text},
 	} {

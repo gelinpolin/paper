@@ -617,6 +617,7 @@ func (a *App) Mount() {
 			ui.Show(a.sidebarVisible, a.sidebarView)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
+				a.editor.OnPointerMove(a.trackLinkPointer)
 				a.editor.ContextMenu(a.editorContextMenu)
 				a.editor.OnMenuPress(a.editorMenuPress)
 				a.editor.Focus()
@@ -2252,15 +2253,40 @@ const linkSemanticKind = editor.TokenHeading
 
 // linkSemanticTokens overlays link label colours through SemanticTokens,
 // which paint colour without replacing the label's bold/italic/code faces.
+// The one prose combination rendered through TokenLink (italic + strike +
+// code) also receives a TokenCode overlay outside links, because TokenLink's
+// theme colour is the link colour used by MyGo's definition-link cursor.
 func linkSemanticTokens(runs []projection.Run) []editor.SemanticToken {
+	var links []projection.Run
 	var out []editor.SemanticToken
 	for _, r := range runs {
 		if r.Style&projection.Link == 0 || r.End <= r.Start {
 			continue
 		}
+		links = append(links, r)
 		out = append(out, editor.SemanticToken{Start: r.Start, End: r.End, Kind: linkSemanticKind})
 	}
-	return out
+	codeCombo := projection.Italic | projection.Strikethrough | projection.Code
+	var combo []editor.SemanticToken
+	for _, r := range runs {
+		if r.Style != codeCombo || r.End <= r.Start {
+			continue
+		}
+		start := r.Start
+		for _, l := range links {
+			if l.End <= start || l.Start >= r.End {
+				continue
+			}
+			if l.Start > start {
+				combo = append(combo, editor.SemanticToken{Start: start, End: l.Start, Kind: editor.TokenCode})
+			}
+			start = max(start, l.End)
+		}
+		if start < r.End {
+			combo = append(combo, editor.SemanticToken{Start: start, End: r.End, Kind: editor.TokenCode})
+		}
+	}
+	return append(out, combo...)
 }
 
 // editorTheme is the editor's theme template: prose faces and every
@@ -2290,7 +2316,10 @@ func editorTheme() *editor.Theme {
 	th.Tokens[editor.TokenTag] = editor.TokenStyle{Color: code, Font: "monospace", Strikethrough: true}
 	th.Tokens[editor.TokenAttribute] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Italic: true}
 	th.Tokens[editor.TokenMeta] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Strikethrough: true}
-	th.Tokens[editor.TokenLink] = editor.TokenStyle{Color: code, Font: "monospace", Italic: true, Strikethrough: true}
+	// MyGo paints its definition-link cursor and underline with TokenLink;
+	// it is also the italic+strikethrough+code slot, whose code colour is
+	// restored by SemanticTokens outside links.
+	th.Tokens[editor.TokenLink] = editor.TokenStyle{Color: linkColor(), Font: "monospace", Italic: true, Strikethrough: true}
 	th.Tokens[editor.TokenInserted] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Italic: true, Strikethrough: true}
 	th.Tokens[editor.TokenInvalid] = editor.TokenStyle{Color: text, Underline: true}
 	// Link labels reuse the Heading token kind through SemanticTokens; give
