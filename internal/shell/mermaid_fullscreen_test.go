@@ -471,12 +471,15 @@ func TestMermaidFullScreenFenceErrorsAndStaleResult(t *testing.T) {
 	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid sequence diagram"); ok {
 		t.Fatal("stale render drew over the broken-fence error")
 	}
-	// Restore the closing fence; the cached C render reappears.
+	// Restore the closing fence on a new visible line; the cached C render
+	// reappears.
 	snap := a.doc.Buffer().Snapshot()
-	_, windowEnd := diagramFullWindowRange(st.source, snap)
-	st.source.Select(windowEnd, windowEnd)
+	win := diagramFullWindowOf(st.source, snap)
+	st.source.Select(win.maxCaret, win.maxCaret)
 	tr.Frame()
-	tr.Type("```\n")
+	// Deleting the closing fence leaves its still-visible line empty; typing
+	// the fence back on that line restores the block.
+	tr.Type("```")
 	tr.Frame()
 	tr.Frame()
 	if got := a.doc.Src(); got != wantC {
@@ -766,13 +769,30 @@ func TestMermaidFullScreenKeyboardRoutingAndFocusModel(t *testing.T) {
 			t.Fatalf("viewer shortcut %+v fired while typing in source: motion=%+v", tc, st.motion)
 		}
 	}
-	// Typed characters still arrive and insert normally.
-	for _, s := range []string{"+", "-", "0"} {
+	// Typing keys must not be consumed by OnInput: on macOS/Windows a
+	// handled key suppresses text insertion. Typed characters arrive and
+	// insert normally, including + - 0 =.
+	for _, key := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+	}{
+		{0, ui.KeyEqual},
+		{ui.Shift, ui.KeyEqual},
+		{0, ui.KeyMinus},
+		{0, ui.Key0},
+		{0, ui.KeyLeft},
+		{0, ui.KeyRight},
+	} {
+		if st.source.OnInput(editor.InputEvent{Kind: editor.InputKeyDown, Key: key.key, Mods: key.mods}) {
+			t.Fatalf("source editor consumed typing key %+v", key)
+		}
+	}
+	for _, s := range []string{"+", "-", "0", "="} {
 		tr.Type(s)
 		tr.Frame()
 	}
-	if got := a.doc.Src(); !strings.Contains(got, "graph TD+-0") {
-		t.Fatalf("typing +-0 in the source editor produced %q", got)
+	if got := a.doc.Src(); !strings.Contains(got, "graph TD+-0=") {
+		t.Fatalf("typing +-0= in the source editor produced %q", got)
 	}
 	if st.motion.zoom != zoom || st.motion.panX != panX || st.motion.panY != panY {
 		t.Fatalf("typing +/-/0 triggered viewer motion: %+v", st.motion)
@@ -908,11 +928,14 @@ func TestMermaidFullScreenSelectionBoundariesAndClickOutside(t *testing.T) {
 	blockStart := strings.Index(srcLf, "```mermaid")
 	blockEnd := blockStart + len("```mermaid\ngraph TD\nA-->B\n```\n")
 	block := srcLf[blockStart:blockEnd]
+	// With hidden trailing lines the last visible line ends at end-1 (before
+	// its newline), so Select All selects visible bytes within that bound.
+	wantSelected := block[:len(block)-1]
 
 	tr.Key(ui.Cmd, ui.KeyA)
 	tr.Frame()
-	if got := st.source.SelectedText(); got != block {
-		t.Fatalf("Select All in viewer = %q, want only the fenced block %q", got, block)
+	if got := st.source.SelectedText(); got != wantSelected {
+		t.Fatalf("Select All in viewer = %q, want only the visible fenced block %q", got, wantSelected)
 	}
 	// Backspace at the hidden leading edge does not touch the prefix.
 	fullSourceEdit(t, a, tr, blockStart, blockStart, "")
@@ -946,12 +969,12 @@ func TestMermaidFullScreenSelectionBoundariesAndClickOutside(t *testing.T) {
 		t.Fatalf("clicking the source pane moved the main selection to %+v, want %+v", got, mainSel)
 	}
 	snap := a.doc.Buffer().Snapshot()
-	start, end := diagramFullWindowRange(st.source, snap)
-	if start != blockStart || end != blockEnd {
-		t.Fatalf("click outside changed the source window to %d..%d, want %d..%d", start, end, blockStart, blockEnd)
+	win := diagramFullWindowOf(st.source, snap)
+	if win.start != blockStart || win.end != blockEnd {
+		t.Fatalf("click outside changed the source window to %d..%d, want %d..%d", win.start, win.end, blockStart, blockEnd)
 	}
-	if sel := st.source.Selection(); sel.Head < start || sel.Head > end || sel.Anchor < start || sel.Anchor > end {
-		t.Fatalf("click outside leaked the source caret to %+v outside window %d..%d", sel, start, end)
+	if sel := st.source.Selection(); sel.Head < win.minCaret || sel.Head > win.maxCaret || sel.Anchor < win.minCaret || sel.Anchor > win.maxCaret {
+		t.Fatalf("click outside leaked the source caret to %+v outside editable bounds %d..%d", sel, win.minCaret, win.maxCaret)
 	}
 	texts := strings.Join(tr.Texts(), "\n")
 	if strings.Contains(texts, "PREFIX_SECRET") || strings.Contains(texts, "TAIL_SECRET") {
@@ -987,5 +1010,391 @@ func TestMermaidFullScreenQuotedBlock(t *testing.T) {
 	}
 	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
 		t.Fatalf("quoted block preview missing: %v", tr.Texts())
+	}
+}
+
+const fullscreenTailSrc = "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n```\nTAIL_SECRET\nAFTER_SECRET\n"
+
+func newFullscreenTailApp(t *testing.T) (*App, *ui.Tester, diagramFullWindow) {
+	t.Helper()
+	a, tr := newDiagramApp(t, fullscreenTailSrc, &fakeDiagramEngine{})
+	openMermaidFullScreen(t, a, tr)
+	w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+	if w.hasLead != true || w.hasTail != true || w.end <= w.start {
+		t.Fatalf("fixture window = %+v, want hidden lead and tail", w)
+	}
+	return a, tr, w
+}
+
+func assertNoHiddenSecrets(t *testing.T, where, text string) {
+	t.Helper()
+	for _, secret := range []string{"PREFIX_SECRET", "TAIL_SECRET", "AFTER_SECRET"} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("%s leaked hidden bytes %q: %q", where, secret, text)
+		}
+	}
+}
+
+func assertSelectionsInWindow(t *testing.T, st *diagramFullState, w diagramFullWindow) []editor.Selection {
+	t.Helper()
+	sels := st.source.Selections()
+	if len(sels) == 0 {
+		t.Fatal("no selections")
+	}
+	for i, s := range sels {
+		if s.Anchor < w.minCaret || s.Anchor > w.maxCaret || s.Head < w.minCaret || s.Head > w.maxCaret {
+			t.Fatalf("selection %d = %+v outside editable bounds %d..%d", i, s, w.minCaret, w.maxCaret)
+		}
+	}
+	return sels
+}
+
+// Blocker 1 regression: a caret at the visible end (before the hidden trailing
+// line) must not copy, cut or delete hidden bytes with any ordinary line
+// command or key chord, and multi-cursor selections are all clamped.
+func TestMermaidFullScreenHiddenTailCommands(t *testing.T) {
+	t.Run("copy at document end", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		sels := assertSelectionsInWindow(t, &a.diagramFull, w)
+		if len(sels) != 1 || sels[0].Head != w.maxCaret {
+			t.Fatalf("Ctrl/Cmd+End selection = %+v, want caret at maxCaret %d", sels, w.maxCaret)
+		}
+		tr.SetClipboard("SENTINEL")
+		tr.Key(ui.Cmd, ui.KeyC)
+		tr.Frame()
+		clip := tr.Clipboard()
+		assertNoHiddenSecrets(t, "clipboard after copy at end", clip)
+		if clip != "```\n" {
+			t.Fatalf("copy at edge clipboard = %q, want the visible closing fence line", clip)
+		}
+	})
+
+	t.Run("cut at document end", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		assertSelectionsInWindow(t, &a.diagramFull, w)
+		tr.SetClipboard("SENTINEL")
+		tr.Key(ui.Cmd, ui.KeyX)
+		tr.Frame()
+		clip := tr.Clipboard()
+		assertNoHiddenSecrets(t, "clipboard after cut at end", clip)
+		want := "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\nTAIL_SECRET\nAFTER_SECRET\n"
+		if got := a.doc.Src(); got != want {
+			t.Fatalf("cut at edge source = %q, want %q", got, want)
+		}
+		// Undo/redo reflect only the visible line edit.
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after edge cut = %q", got)
+		}
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != want {
+			t.Fatalf("redo after edge cut = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("delete line at document end", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		assertSelectionsInWindow(t, &a.diagramFull, w)
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyK)
+		tr.Frame()
+		got := a.doc.Src()
+		want := "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\nTAIL_SECRET\nAFTER_SECRET\n"
+		if got != want {
+			t.Fatalf("delete line at edge source = %q, want %q", got, want)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after DeleteLine = %q", got)
+		}
+	})
+
+	t.Run("delete to line start and end", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		assertSelectionsInWindow(t, &a.diagramFull, w)
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyDelete)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("DeleteToLineEnd at the hidden edge changed source to %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyHome)
+		tr.Frame()
+		assertSelectionsInWindow(t, &a.diagramFull, w)
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyBackspace)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("DeleteToLineStart at the hidden edge changed source to %q", got)
+		}
+		// Word deletions at the hidden edges are no-ops too.
+		tr.Key(ui.Ctrl, ui.KeyBackspace)
+		tr.Frame()
+		tr.Key(ui.Alt, ui.KeyBackspace)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("word delete at hidden start changed source to %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		tr.Key(ui.Ctrl, ui.KeyDelete)
+		tr.Frame()
+		tr.Key(ui.Alt, ui.KeyDelete)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("word delete at hidden end changed source to %q", got)
+		}
+		// Inside the last visible line it still deletes visible bytes only.
+		a.diagramFull.source.Select(w.maxCaret-1, w.maxCaret-1)
+		tr.Frame()
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyDelete)
+		tr.Frame()
+		got := a.doc.Src()
+		if !strings.HasPrefix(got, "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n``\nTAIL_SECRET\nAFTER_SECRET\n") {
+			t.Fatalf("visible DeleteToLineEnd source = %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after visible DeleteToLineEnd = %q", got)
+		}
+	})
+
+	t.Run("select line and cut selection", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		tr.Key(ui.Cmd, ui.KeyL)
+		tr.Frame()
+		sels := assertSelectionsInWindow(t, &a.diagramFull, w)
+		if len(sels) != 1 || sels[0].Head > w.maxCaret {
+			t.Fatalf("SelectLine selection = %+v, want within %d..%d", sels, w.minCaret, w.maxCaret)
+		}
+		tr.SetClipboard("SENTINEL")
+		tr.Key(ui.Cmd, ui.KeyC)
+		tr.Frame()
+		clip := tr.Clipboard()
+		assertNoHiddenSecrets(t, "clipboard after SelectLine copy", clip)
+		if clip != "```" {
+			t.Fatalf("SelectLine copy = %q, want visible fence text only", clip)
+		}
+		tr.Key(ui.Cmd, ui.KeyX)
+		tr.Frame()
+		assertNoHiddenSecrets(t, "clipboard after SelectLine cut", tr.Clipboard())
+		if got := a.doc.Src(); got != "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n\nTAIL_SECRET\nAFTER_SECRET\n" {
+			t.Fatalf("SelectLine cut source = %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after SelectLine cut = %q", got)
+		}
+	})
+
+	t.Run("move join duplicate edges", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		tr.Key(ui.Alt, ui.KeyDown)
+		tr.Frame()
+		tr.Key(ui.Ctrl, ui.KeyJ)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("MoveLinesDown/JoinLines at hidden edge changed source to %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyHome)
+		tr.Frame()
+		tr.Key(ui.Alt, ui.KeyUp)
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("MoveLinesUp at hidden edge changed source to %q", got)
+		}
+		// DuplicateLinesDown works on the visible line only.
+		tr.Key(ui.Cmd, ui.KeyEnd)
+		tr.Frame()
+		tr.Key(ui.Alt|ui.Shift, ui.KeyDown)
+		tr.Frame()
+		got := a.doc.Src()
+		if strings.Contains(got[:strings.LastIndex(got, "```")+3], "TAIL_SECRET") {
+			t.Fatalf("duplicate moved hidden bytes into the window: %q", got)
+		}
+		if !strings.HasPrefix(got, "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n```\n```\nTAIL_SECRET\nAFTER_SECRET\n") {
+			t.Fatalf("duplicate at edge source = %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after duplicate = %q", got)
+		}
+		_ = w
+	})
+
+	t.Run("multi cursor clamp copy and cut", func(t *testing.T) {
+		a, tr, w := newFullscreenTailApp(t)
+		st := &a.diagramFull
+		st.source.SetSelections(
+			editor.Selection{Anchor: w.end, Head: w.end},
+			editor.Selection{Anchor: 0, Head: w.end - 2},
+		)
+		tr.SetClipboard("SENTINEL")
+		// Copy immediately, before a frame's watcher runs: OnInput must clamp
+		// every selection first.
+		tr.Key(ui.Cmd, ui.KeyC)
+		tr.Frame()
+		tr.Frame()
+		sels := assertSelectionsInWindow(t, st, w)
+		if len(sels) != 2 {
+			t.Fatalf("multi selections = %+v, want 2", sels)
+		}
+		clip := tr.Clipboard()
+		assertNoHiddenSecrets(t, "multi-cursor copy", clip)
+		// Multi-cursor cut at the two window edges deletes only visible lines.
+		st.source.SetSelections(
+			editor.Selection{Anchor: 0, Head: 0},
+			editor.Selection{Anchor: w.end, Head: w.end},
+		)
+		tr.Key(ui.Cmd, ui.KeyX)
+		tr.Frame()
+		tr.Frame()
+		sels = assertSelectionsInWindow(t, st, w)
+		if len(sels) != 2 {
+			t.Fatalf("multi cut selections = %+v, want 2 carets", sels)
+		}
+		assertNoHiddenSecrets(t, "multi-cursor cut clipboard", tr.Clipboard())
+		if got := a.doc.Src(); !strings.HasPrefix(got, "PREFIX_SECRET\n\n") || !strings.HasSuffix(got, "TAIL_SECRET\nAFTER_SECRET\n") {
+			t.Fatalf("multi-cursor cut corrupted hidden bytes: %q", got)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := a.doc.Src(); got != fullscreenTailSrc {
+			t.Fatalf("undo after multi-cursor cut = %q", got)
+		}
+	})
+}
+
+// Major 2 regression: the accessible value of the source editor reports only
+// the visible window and follows edits and undo, not the hidden document text.
+func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
+	const src = "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n```\n\nTAIL_SECRET\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	info, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatalf("source text field missing: %v", tr.Texts())
+	}
+	snap := a.doc.Buffer().Snapshot()
+	w := diagramFullWindowOf(st.source, snap)
+	want := snap.Slice(w.start, w.end)
+	if info.Value != want {
+		t.Fatalf("accessible value = %q, want visible window %q", info.Value, want)
+	}
+	if !info.Multiline {
+		t.Fatal("source field is not reported as multiline")
+	}
+	assertNoHiddenSecrets(t, "accessible value", info.Value)
+
+	off := strings.Index(a.doc.Src(), "A-->B")
+	fullSourceEdit(t, a, tr, off+4, off+5, "C")
+	tr.Frame()
+	tr.Frame()
+	info, ok = tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatal("source text field disappeared after edit")
+	}
+	snap = a.doc.Buffer().Snapshot()
+	w = diagramFullWindowOf(st.source, snap)
+	want = snap.Slice(w.start, w.end)
+	if info.Value != want || !strings.Contains(info.Value, "A-->C") {
+		t.Fatalf("accessible value after edit = %q, want %q", info.Value, want)
+	}
+	assertNoHiddenSecrets(t, "accessible value after edit", info.Value)
+
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	info, ok = tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatal("source text field disappeared after undo")
+	}
+	snap = a.doc.Buffer().Snapshot()
+	w = diagramFullWindowOf(st.source, snap)
+	want = snap.Slice(w.start, w.end)
+	if info.Value != want || !strings.Contains(info.Value, "A-->B") {
+		t.Fatalf("accessible value after undo = %q, want %q", info.Value, want)
+	}
+	assertNoHiddenSecrets(t, "accessible value after undo", info.Value)
+}
+
+// Major 1 regression: valid Mermaid fences indented inside lists or quote+list
+// containers open in the split viewer and keep rendering live while editing,
+// preserving container context during extraction.
+func TestMermaidFullScreenIndentedContainerFences(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "list four spaces",
+			src:  "- outer\n\n    ```mermaid\n    graph TD\n    A-->B\n    ```\n\nTAIL\n",
+		},
+		{
+			name: "nested list six spaces",
+			src:  "- outer\n  - inner\n\n      ```mermaid\n      graph TD\n      A-->B\n      ```\n\nTAIL\n",
+		},
+		{
+			name: "quote and list",
+			src:  "> - outer\n>\n>     ```mermaid\n>     graph TD\n>     A-->B\n>     ```\n>\n> TAIL\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeDiagramEngine{}
+			a, tr := newDiagramApp(t, tc.src, f)
+			settle(a, tr)
+			blocks := a.State().Blocks()
+			if len(blocks) != 1 || blocks[0].Label != "Mermaid flowchart diagram" {
+				t.Fatalf("fixture did not render an inline diagram block: %+v", blocks)
+			}
+			openMermaidFullScreen(t, a, tr)
+			st := &a.diagramFull
+			off := strings.Index(a.doc.Src(), "A-->B")
+			if off < 0 {
+				t.Fatal("fixture has no code line to edit")
+			}
+			fullSourceEdit(t, a, tr, off+4, off+5, "C")
+			want := strings.Replace(tc.src, "A-->B", "A-->C", 1)
+			if got := a.doc.Src(); got != want {
+				t.Fatalf("container edit source = %q, want %q", got, want)
+			}
+			settle(a, tr)
+			if st.view.status != diagramReady || st.label != "Mermaid flowchart diagram" {
+				t.Fatalf("container preview after edit = %+v label %q texts=%v", st.view, st.label, tr.Texts())
+			}
+			if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+				t.Fatalf("container preview image missing: %v", tr.Texts())
+			}
+			calls, reqs, _ := f.snapshot()
+			if calls < 2 || reqs[len(reqs)-1].Source != "graph TD\nA-->C\n" {
+				t.Fatalf("container preview request = %d %+v, want code with container prefixes stripped", calls, reqs)
+			}
+			if got := a.doc.Src(); got != want {
+				t.Fatalf("live preview changed container source to %q", got)
+			}
+		})
 	}
 }

@@ -391,17 +391,19 @@ quadrantChart
   缩放范围 50%–400%，步进 1.25 倍。百分比以“适配尺寸”为 100%。
 - 内联放大时块高度随缩放增高（图表不会被固定高度裁切）；宽度最多扩展到编辑器列宽，超出部分可左右拖动平移。
   `Ctrl/Cmd+滚轮` 按指针位置缩放悬停图表；普通滚轮仍滚动文档；双指捏合也可缩放。
-- 全屏对话框为左右分栏：左侧 `Mermaid source` 可编辑完整围栏源码（含开闭围栏/引用前缀），直接写入文档源缓冲区并共享撤销/重做与 IME；
-  右侧实时预览走现有异步加载器（专用槽位合并排队请求，拒绝过期结果）；加载新源码时保留上一张有效预览并在标题栏显示 `Rendering…`，
+- 全屏对话框为左右分栏：左侧 `Mermaid source` 可编辑完整围栏源码（含开闭围栏/列表引用容器前缀），直接写入文档源缓冲区并共享撤销/重做与 IME；
+  右侧实时预览走现有异步加载器（专用槽位合并排队请求，拒绝过期结果；从完整文档解析并选取完整行落在可见窗口内的闭合非空 Mermaid 块，保留列表/引用上下文）；加载新源码时保留上一张有效预览并在标题栏显示 `Rendering…`，
   无有效预览时显示加载卡，语法/渲染失败用稳定错误卡替换旧预览（不泄漏 goja/Pele 原文），围栏改名/删除/未闭合/空块显示
   `Mermaid preview unavailable — keep one complete fenced mermaid block`；修正/恢复后重新显示。
-- 打开全屏聚焦左栏源码编辑器：在其中输入 `+`/`-`/`0` 与方向键只编辑/移动源码，不触发缩放/平移；单击右侧预览（聚焦带名称的 RoleImage）
-  后 `+`/`-`/`0` 缩放/适配、方向键平移；`Ctrl/Cmd+A` 只选中围栏源码，隐藏边缘 Backspace/Delete 为无操作，点击空白处不泄漏光标；
+- 打开全屏聚焦左栏源码编辑器：在其中输入 `+`/`-`/`0`/`=` 与方向键只编辑/移动源码，不触发缩放/平移（源码 OnInput 不吞掉字符键，macOS/Windows 平台文本输入不被抑制）；单击右侧预览（聚焦带名称的 RoleImage）
+  后由预览视口自己的 OnKey 处理 `+`/Shift+=、`-`/`0` 缩放/适配、方向键平移；`Ctrl/Cmd+A` 只选中可见围栏源码，所有选区夹在可见边界内（隐藏尾行前最大光标 `end-1`），
+  Copy/Cut/DeleteLine/DeleteToLineStart/DeleteToLineEnd/MoveLines/JoinLines/按词删除等边缘键位不会复制/删除隐藏文本，隐藏边缘 Backspace/Delete 为无操作，点击空白处不泄漏光标；
   `Esc`/Close 关闭并恢复正文焦点；仅打开/关闭/缩放/平移/Fit 等查看操作不改源码/正文光标选区/撤销历史，关闭保留编辑与共享撤销历史。
+- 左栏可访问 `Value` 只报告当前可见窗口源码（随编辑/撤销更新）并报告多行状态；不报告 `LineBoxes`，MyGo `TextInputClient.TextForRange` 仍读完整共享缓冲区（上游限制）。
 - 右栏图片视口铺满右侧预览舞台：`Fit` 只按右栏舞台重新适配（窗口缩放后仍能完整显示），放大后可拖动、
   普通滚轮上下平移（Shift+滚轮左右平移）、`Ctrl/Cmd+滚轮` 或捏合缩放、双击在适配与 2× 间切换；这些交互都不修改 Markdown 源。
 - 图表最大显示宽 640 DIP 或编辑器列宽，高最多为编辑器视口 55%；重渲染前保持上一高度，页面不跳。
-- 限制：空 Mermaid 块保持源码；闭合围栏位于文件末尾且无尾随换行时整块保持源码——解析器虽识别闭合 `CodeBlock`，但 MyGo beta.14 的 `replacedLines` 无法隐藏未终止的最后一行，投影因此回退源码（ADR 0018 修正案）；在文件末尾补一个换行即可预览，应用不会自动改源。全屏左栏同样受未终止末行限制：最后一行内容由单行替换隐藏，底部可能留下一个空白行（不会显示/编辑隐藏文本，选区夹在可见窗口内）；全屏左栏只支持通过该编辑窗口进行的源码修改。不支持可点击节点；不做 Mermaid.js 像素级一致保证；错误卡片不会显示 goja/Pele 原始内部异常。
+- 限制：空 Mermaid 块保持源码；闭合围栏位于文件末尾且无尾随换行时整块保持源码——解析器虽识别闭合 `CodeBlock`，但 MyGo beta.14 的 `replacedLines` 无法隐藏未终止的最后一行，投影因此回退源码（ADR 0018 修正案）；在文件末尾补一个换行即可预览，应用不会自动改源。全屏左栏同样受未终止末行限制：最后一行内容由单行替换隐藏，底部可能留下一个空白行（隐藏字节不显示/不被默认键位的 Copy/Cut/行命令编辑，选区夹在可见窗口 `end-1` 内）；全屏左栏只支持通过该编辑窗口进行的源码修改，直接 `State.Run` 或自定义绑定绕过 OnInput 边缘守卫不属于支持路径；左栏可访问 `Value` 仅报告可见窗口但不提供 `LineBoxes`，MyGo `TextForRange` 仍读全缓冲区（上游限制）。不支持可点击节点；不做 Mermaid.js 像素级一致保证；错误卡片不会显示 goja/Pele 原始内部异常。
 
 ---
 ## 8. 表格
@@ -684,7 +686,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 16. 表格完整交互（单击编辑、Tab/Enter、加删行列、拖拽排序/调宽、内部滚动、多选清空、
     撤销与外部变更回退）见第 8 节；数学公式见第 16 节；Mermaid 见第 7 节。
 17. 段落/格式快捷键：`Ctrl/Cmd+1…6`/`0` 设置标题/段落，`Ctrl/Cmd+=`/`-` 提升/降低标题级别，`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用，`Ctrl+Shift+[`/`]`（macOS `Cmd+Alt+O/U`）列表，`Ctrl+Shift+K`/`M`（macOS `Cmd+Alt+C`/`B`）代码围栏/数学块，`Ctrl+T`（macOS `Cmd+Alt+T`）插入表格；`Ctrl/Cmd+/` 切换 Source Code Mode。
-18. Mermaid 全屏左右分栏：点击 `⤢` 后左侧完整围栏源码聚焦、右侧实时预览；左栏输入 `+`/`-`/`0`/方向键只编辑源码，单击预览后查看器快捷键生效；`Ctrl/Cmd+A` 只选中围栏源；编辑/删除/恢复围栏、多行编辑、CJK IME、撤销/重做与关闭保留修改均不破坏围栏外字节与 CRLF/混合行尾/缺失末尾换行；错误卡/不可用卡/加载中保留预览与恢复路径清晰；Esc/Close 恢复正文焦点；仅打开/关闭/缩放/平移/Fit 不改源码/正文选区/撤销历史。
+18. Mermaid 全屏左右分栏：点击 `⤢` 后左侧完整围栏源码聚焦、右侧实时预览；左栏输入 `+`/`-`/`0`/`=`/方向键只编辑源码（macOS/Windows 真实键盘不得吞字符键），单击预览后查看器快捷键生效；`Ctrl/Cmd+A` 只选中可见围栏源；编辑/删除/恢复围栏、多行编辑、CJK IME、撤销/重做与关闭保留修改均不破坏围栏外字节与 CRLF/混合行尾/缺失末尾换行；隐藏尾行边缘的 Copy/Cut/DeleteLine/DeleteToLineStart-End/MoveLines/JoinLines/按词删除、多光标选择与点击空白处均不碰隐藏字节；4/6 空格嵌套列表与引用+列表围栏编辑后正常预览；左栏可访问 `Value` 仅含可见窗口（不含 `LineBoxes`，`TextForRange` 仍为上游全缓冲区）；错误卡/不可用卡/加载中保留预览与恢复路径清晰；Esc/Close 恢复正文焦点；仅打开/关闭/缩放/平移/Fit 不改源码/正文选区/撤销历史。
 
 ---
 
@@ -773,8 +775,8 @@ $$
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
 - **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS），原始 HTML 转义为文本、HTML 注释丢弃、仅成对 `<u>/<ins>/<sup>/<sub>` 作为语义标签、URL 仅允许相对与 http/https/mailto/tel/ftp（不安全 scheme 去掉 href/src）；数学和 Mermaid 以可读源码 `pre/code` 输出；没有原生打印/图片导出。
 - **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，页脚 `<标题> · <页> / <总页>`；保存后渲染与写盘在后台 goroutine 执行，完成后经 UI 线程更新状态栏，不阻塞窗口。内嵌字体回退栈：Droid Sans 常规/粗体与 Fallback（拉丁/CJK）、Liberation Mono（代码）、DejaVu Sans、Noto Sans Symbols 与 Symbols 2、Noto Emoji（单色矢量）、Thai/Devanagari/Hebrew/Armenian/Georgian/Tamil/Ethiopic 与 NanumGothic（韩文）；非 BMP 码点经 BMP 私用区重映射绕开 fpdf 限制，未覆盖字符（如大部分 CJK 扩展 B 区）才替换 `?`，零宽/变体选择符丢弃；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写且从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示），重映射字符复制/抽取为 PUA。**PDF 大纲与跳转**：每个 Markdown 标题生成 PDF 书签/大纲条目（按级别嵌套，含引用/列表内标题，空标题显示 `(empty heading)`，标题目标记录所在页与顶部位置）；`#标题` 链接（Markdown、行内/块级 HTML `<a href>`、表格单元格；支持 CJK、百分号编码、大小写与重名 `-1` 后缀）生成可点击的内部跳转注释并跳到同一书签目的地，缺失锚点不产生注释；外部 http/https/mailto/ftp 链接保持 URI 注释。**HTML/CSS 排版**复用 `internal/htmlcss`：块级 HTML 按计算样式布局（背景/透明度、padding/margin/auto 居中、宽高、solid/dashed 边框、圆角、flex 行列/reverse/justify/align/gap、文本样式与对齐、`pre` 保白并忽略首换行、`br`/`hr`、`img`、`display:none` 跳过、style-only 跳过、不可渲染块回退代码面板，长盒按页切片分页）；行内 HTML 配对隐藏无样式标签、按样式/类/语义标签渲染为行内原子盒（含内层 Markdown 粗体/斜体/代码/链接/图片转换），不支持的标签保持源码；行内 Markdown 图片与 HTML `<img>`（本地/`data:`，CSS/属性宽高、等比适配）嵌入并计入 Markdown/表格行高，缺失回退 `[image: alt]`。表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排（含行内原子盒行高）；Mermaid 经 Pele + MyGo SVG 8× 栅格化（每边≤3600 px，307+ DPI）后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF（GIF 首帧转 PNG，≤64 MiB）与 base64 `data:image/png|jpeg|gif` 完整缩放嵌入，缺失/远程/畸形回退 `[image: alt]`；标题/段落/真实拉丁粗体与 12° 剪切斜体（非拉丁粗体描边）/删除线/下划线/链接注释/行内代码/引用/列表/任务/围栏代码（等宽 + MyGo 分词器语法高亮，自动折行分页）/缩进代码/向量数学（Untie display list 绘制块级与行内，失败回退代码）。不联网、不嵌入远程图片。
-- **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。
-- **仍需真实桌面手测**：原生菜单/对话框各平台行为、View/Workspace 菜单与侧栏标签切换/状态栏 Sidebar 按钮、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、Mermaid 全屏左右分栏源码编辑/IME/焦点/错误恢复、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038/0039 导出菜单（HTML/PDF）的实际保存/错误路径。
+- **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。全屏左栏在无末尾换行时可能留下一个空白底行，隐藏文本不被默认键位编辑；左栏可访问 `Value` 只含可见窗口，但 `LineBoxes` 不提供且 `TextForRange` 仍读全缓冲区。
+- **仍需真实桌面手测**：原生菜单/对话框各平台行为、View/Workspace 菜单与侧栏标签切换/状态栏 Sidebar 按钮、关闭/退出保存提示/恢复副本、冲突/Revert、文件树文件系统操作与删除确认、图片选择/剪贴板/拖放、全屏、主题切换、Mermaid 全屏左右分栏源码编辑/IME/焦点/错误恢复（含 macOS/Windows 真实键盘输入 `+ - 0 =` 不在源码中被吞、Linux 真实 AT-SPI 核对左栏可见 Value 与 LineBoxes/TextForRange 上游限制）、物理 IME、屏幕阅读器辅助技术，以及 ADR 0038/0039 导出菜单（HTML/PDF）的实际保存/错误路径。
 
 ---
 

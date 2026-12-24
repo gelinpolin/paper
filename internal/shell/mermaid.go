@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -813,9 +816,6 @@ type diagramFullState struct {
 	// loading is true while a newer source is rendering. A ready view stays
 	// visible with a Rendering indicator; otherwise a loading card shows.
 	loading bool
-	// requestedCode is the Mermaid code last asked of the loader. Results are
-	// displayed only for this code, so stale async results cannot win.
-	requestedCode string
 }
 
 // diagramStateFor returns the persistent inline viewer motion for a diagram
@@ -973,20 +973,6 @@ func (a *App) revealDiagramAt(offset int) {
 	}
 }
 
-// openDiagramFullscreen opens the split viewer for a Mermaid block found in
-// the current document. The inline full-screen button passes the block's
-// descriptor directly to openDiagramFullscreenBlock; this wrapper keeps the
-// old code-only entry point for callers that already know the code.
-func (a *App) openDiagramFullscreen(code, label string, view diagramView) {
-	doc := a.ensureParsed()
-	for _, d := range projection.Build(doc, nil, a.mode).Diagrams {
-		if d.Code == code {
-			a.openDiagramFullscreenBlock(d, label, view)
-			return
-		}
-	}
-}
-
 // openDiagramFullscreenBlock captures the current ready view into the modal
 // split viewer with a fresh fit zoom. The left editor is a second MyGo State
 // over the document's one Buffer, with replacements hiding every line outside
@@ -999,7 +985,6 @@ func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, vie
 	snap := a.doc.Buffer().Snapshot()
 	st.preview = ui.NewSignal[uint64](0)
 	st.code, st.label, st.view = d.Code, label, view
-	st.requestedCode = d.Code
 	st.source = &editor.State{
 		Buffer:         a.doc.Buffer(),
 		Font:           editor.Font{Size: 13},
@@ -1025,11 +1010,10 @@ func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, vie
 	}
 }
 
-// diagramFullSourceInput keeps the viewer's keyboard shortcuts from eating
-// keys typed into the focused source editor. Arrows are already editor
-// bindings; +/-/0 are not, so the editor would leave them to the modal's
-// OverlayShortcut unless consumed here. Typed characters still arrive as
-// InputText, so +, - and 0 insert normally.
+// diagramFullSourceInput guards the source pane's window edges without
+// consuming typing keys. Returning true for a typing key would tell the
+// platform the key was handled and suppress text input on macOS/Windows, so
+// only selection scoping and boundary-crossing commands are intercepted here.
 func (a *App) diagramFullSourceInput(ev editor.InputEvent) bool {
 	st := &a.diagramFull
 	if st.source == nil {
@@ -1037,59 +1021,115 @@ func (a *App) diagramFullSourceInput(ev editor.InputEvent) bool {
 	}
 	switch ev.Kind {
 	case editor.InputCommand:
-		if ev.Text == "selectAll" {
+		a.clampDiagramFullSelections(st)
+		switch ev.Text {
+		case "selectAll":
 			a.selectDiagramFullWindow(st)
 			return true
+		case "delete":
+			// The Edit menu's delete is a Backspace: block it at the hidden
+			// leading edge, where it would consume a hidden newline.
+			return a.diagramFullAtHiddenStart(st)
 		}
 		return false
 	case editor.InputKeyDown:
+		a.clampDiagramFullSelections(st)
 	default:
 		return false
 	}
+	if ev.Key == ui.KeyA && ev.Mods == ui.Cmd {
+		a.selectDiagramFullWindow(st)
+		return true
+	}
+	return a.diagramFullEdgeCommand(st, ev)
+}
+
+// diagramFullEdgeCommand blocks the ordinary key chords of edge commands that
+// MyGo implements over full buffer lines and would otherwise cross from the
+// visible window into a hidden leading/trailing line (deleting the separator,
+// joining or moving with a hidden line). It never consumes plain typing keys.
+func (a *App) diagramFullEdgeCommand(st *diagramFullState, ev editor.InputEvent) bool {
+	snap := a.doc.Buffer().Snapshot()
+	w := diagramFullWindowOf(st.source, snap)
+	sels := st.source.Selections()
+	if len(sels) == 0 {
+		return false
+	}
+	emptyAt := func(pos int, start bool) bool {
+		for _, s := range sels {
+			if !s.Empty() {
+				continue
+			}
+			if start && s.Head <= pos || !start && s.Head >= pos {
+				return true
+			}
+		}
+		return false
+	}
+	touchesLine := func(line int) bool {
+		for _, s := range sels {
+			a, h := snap.LineOf(s.Start()), snap.LineOf(s.End())
+			if min(a, h) <= line && line <= max(a, h) {
+				return true
+			}
+		}
+		return false
+	}
+	windowsVisible := w.end > w.start
+	firstLine, lastLine := -1, -1
+	if windowsVisible {
+		firstLine, lastLine = snap.LineOf(w.start), snap.LineOf(w.end-1)
+	}
+	isMac := ui.Cmd == ui.Super
 	switch ev.Key {
-	case ui.KeyEqual:
-		return ev.Mods == 0 || ev.Mods == ui.Shift
-	case ui.KeyMinus, ui.Key0:
-		return ev.Mods == 0
-	case ui.KeyA:
-		if ev.Mods == ui.Cmd {
-			a.selectDiagramFullWindow(st)
-			return true
-		}
 	case ui.KeyBackspace:
-		if ev.Mods == 0 {
-			sel := st.source.Selection()
-			if sel.Empty() {
-				snap := a.doc.Buffer().Snapshot()
-				start, _ := diagramFullWindowRange(st.source, snap)
-				if sel.Head <= start {
-					// The hidden leading edge is not editable from the pane.
-					return true
-				}
-			}
-		}
+		// Every Backspace chord in the default bindings deletes backward.
+		return emptyAt(w.minCaret, true)
 	case ui.KeyDelete:
-		if ev.Mods == 0 {
-			sel := st.source.Selection()
-			if sel.Empty() {
-				snap := a.doc.Buffer().Snapshot()
-				_, end := diagramFullWindowRange(st.source, snap)
-				if sel.Head >= end {
-					// The hidden trailing edge is not editable from the pane.
-					return true
-				}
-			}
+		// Shift+Delete is Cut on PC; the other Delete chords delete forward.
+		if ev.Mods == ui.Shift && !isMac {
+			return false
+		}
+		return emptyAt(w.maxCaret, false)
+	case ui.KeyH:
+		if isMac && ev.Mods == ui.Ctrl {
+			return emptyAt(w.minCaret, true)
+		}
+	case ui.KeyW:
+		if isMac && ev.Mods == ui.Ctrl {
+			return emptyAt(w.minCaret, true)
+		}
+	case ui.KeyK:
+		if isMac && ev.Mods == ui.Ctrl {
+			return emptyAt(w.maxCaret, false)
+		}
+	case ui.KeyUp:
+		return windowsVisible && ev.Mods == ui.Alt && w.hasLead && touchesLine(firstLine)
+	case ui.KeyDown:
+		return windowsVisible && ev.Mods == ui.Alt && w.hasTail && touchesLine(lastLine)
+	case ui.KeyJ:
+		return windowsVisible && ev.Mods == ui.Ctrl && w.hasTail && touchesLine(lastLine)
+	}
+	return false
+}
+
+func (a *App) diagramFullAtHiddenStart(st *diagramFullState) bool {
+	snap := a.doc.Buffer().Snapshot()
+	w := diagramFullWindowOf(st.source, snap)
+	for _, s := range st.source.Selections() {
+		if s.Empty() && s.Head <= w.minCaret {
+			return true
 		}
 	}
 	return false
 }
 
-// selectDiagramFullWindow selects only the visible fenced block, so Select All
-// in the pane cannot copy or delete the hidden document text around it.
+// selectDiagramFullWindow selects only the visible fenced block bytes inside
+// the editable bounds, so Select All cannot copy or delete hidden text.
 func (a *App) selectDiagramFullWindow(st *diagramFullState) {
 	snap := a.doc.Buffer().Snapshot()
-	start, end := diagramFullWindowRange(st.source, snap)
-	st.source.SetSelections(editor.Selection{Anchor: start, Head: end})
+	w := diagramFullWindowOf(st.source, snap)
+	st.source.SetSelections(editor.Selection{Anchor: w.start, Head: w.maxCaret})
 }
 
 // diagramFullSourceReplacements hides all source outside [start, end) with
@@ -1120,12 +1160,20 @@ func diagramFullSourceReplacements(start, end int, snap editor.Snapshot) []edito
 	return reps
 }
 
-// diagramFullWindowRange recovers the visible source window from the moved
-// labelled replacements. Leading lines stay hidden before start; trailing
-// lines stay hidden from end, and an absent edge means that side reaches the
-// buffer edge.
-func diagramFullWindowRange(source *editor.State, snap editor.Snapshot) (start, end int) {
-	start, end = 0, snap.Len()
+// diagramFullWindow is the visible source window recovered from the moved
+// labelled replacements: bytes [start, end) show, carets/selections are
+// clamped to [minCaret, maxCaret]. When a hidden trailing line follows the
+// window's newline, maxCaret is end-1 (the last visible line's end before its
+// newline), so no caret can sit on the hidden line start; at EOF maxCaret is
+// the buffer length.
+type diagramFullWindow struct {
+	start, end         int
+	minCaret, maxCaret int
+	hasLead, hasTail   bool
+}
+
+func diagramFullWindowOf(source *editor.State, snap editor.Snapshot) diagramFullWindow {
+	start, end := 0, snap.Len()
 	lead, tail := false, false
 	for _, r := range source.Replacements() {
 		switch r.Label {
@@ -1149,18 +1197,72 @@ func diagramFullWindowRange(source *editor.State, snap editor.Snapshot) (start, 
 	}
 	start = max(0, min(start, snap.Len()))
 	end = max(start, min(end, snap.Len()))
-	return start, end
+	w := diagramFullWindow{
+		start: start, end: end, minCaret: start, maxCaret: end,
+		hasLead: lead, hasTail: tail,
+	}
+	if tail && end > start && snap.Slice(end-1, end) == "\n" {
+		w.maxCaret = end - 1
+	}
+	if w.maxCaret < w.minCaret {
+		w.maxCaret = w.minCaret
+	}
+	return w
 }
 
-// diagramFullCodeForWindow parses the visible fenced source on its own and
-// returns its closed Mermaid block's code. Broken, renamed or open fences and
-// an empty block become a stable shell error; the source is never rewritten.
-// Parsing only the window keeps hidden document text after an unclosed fence
-// out of the preview.
-func diagramFullCodeForWindow(src string) (string, *diagramError) {
-	doc := markdown.Parse(src)
+func diagramFullWindowRange(source *editor.State, snap editor.Snapshot) (start, end int) {
+	w := diagramFullWindowOf(source, snap)
+	return w.start, w.end
+}
+
+// clampDiagramFullSelections keeps every selection (primary and additional
+// carets) inside the editable window bounds. It is used after editor
+// selection changes and before commands that copy or delete bytes.
+func (a *App) clampDiagramFullSelections(st *diagramFullState) {
+	if st.source == nil {
+		return
+	}
+	snap := a.doc.Buffer().Snapshot()
+	w := diagramFullWindowOf(st.source, snap)
+	sels := st.source.Selections()
+	if len(sels) == 0 {
+		return
+	}
+	out := make([]editor.Selection, len(sels))
+	changed := false
+	for i, s := range sels {
+		anchor := max(w.minCaret, min(s.Anchor, w.maxCaret))
+		head := max(w.minCaret, min(s.Head, w.maxCaret))
+		out[i] = editor.Selection{Anchor: anchor, Head: head}
+		if anchor != s.Anchor || head != s.Head {
+			changed = true
+		}
+	}
+	if changed {
+		st.source.SetSelections(out...)
+	}
+}
+
+func diagramFullSelectionsEqual(a, b []editor.Selection) bool {
+	return slices.Equal(a, b)
+}
+
+// diagramFullCodeForWindow inspects the parsed whole document (preserving
+// list/quote container context that a standalone window slice would lose)
+// and returns a closed, non-empty Mermaid block whose complete source lines
+// lie inside [start, end). Broken, renamed, open or empty fences and blocks
+// extending into hidden text stay unavailable; the source is never rewritten.
+func diagramFullCodeForWindow(doc *markdown.Doc, start, end int) (string, *diagramError) {
+	src := doc.Src()
 	for _, n := range doc.Nodes() {
-		if n.Kind == markdown.CodeBlock && n.IsMermaid() && !n.Open && strings.TrimSpace(n.Code) != "" {
+		if n.Kind != markdown.CodeBlock || !n.IsMermaid() || n.Open || strings.TrimSpace(n.Code) == "" {
+			continue
+		}
+		first := doc.LineOf(n.Start)
+		last := doc.LineOf(max(n.Start, n.End-1))
+		lineStart := doc.LineStart(first)
+		lineEnd := min(doc.LineEnd(last)+1, len(src))
+		if lineStart >= start && lineEnd <= end {
 			return n.Code, nil
 		}
 	}
@@ -1209,17 +1311,16 @@ func (a *App) syncDiagramFullPreview() {
 		return
 	}
 	snap := a.doc.Buffer().Snapshot()
-	start, end := diagramFullWindowRange(st.source, snap)
-	st.source.SetReplacements(diagramFullSourceReplacements(start, end, snap))
-	code, derr := diagramFullCodeForWindow(snap.Slice(start, end))
+	w := diagramFullWindowOf(st.source, snap)
+	st.source.SetReplacements(diagramFullSourceReplacements(w.start, w.end, snap))
+	a.clampDiagramFullSelections(st)
+	code, derr := diagramFullCodeForWindow(a.ensureParsed(), w.start, w.end)
 	if derr != nil {
-		st.requestedCode = ""
 		a.setDiagramFullPreview(st, diagramView{status: diagramFailed, err: derr}, "Mermaid diagram", false)
 		return
 	}
 	theme := a.diagramTheme()
 	view := a.mermaid.request(code, theme, theme.FontFamily, diagramFullSlot)
-	st.requestedCode = code
 	switch view.status {
 	case diagramReady:
 		st.code = code
@@ -1416,6 +1517,31 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 	})
 }
 
+// diagramFullViewportKey runs the viewer's keyboard gestures only while the
+// preview viewport itself has the keyboard focus (clicking it focuses it), so
+// the source editor keeps all typing keys, including +, -, 0 and =.
+func (a *App) diagramFullViewportKey(m *diagramMotion, k ui.KeyEvent) bool {
+	switch {
+	case k.Key == ui.KeyEqual && (k.Mods == 0 || k.Mods == ui.Shift):
+		a.zoomDiagramMotion(m, diagramZoomStep)
+	case k.Key == ui.KeyMinus && k.Mods == 0:
+		a.zoomDiagramMotion(m, 1/diagramZoomStep)
+	case k.Key == ui.Key0 && k.Mods == 0:
+		a.resetDiagramMotion(m)
+	case k.Key == ui.KeyLeft && k.Mods == 0:
+		a.panDiagramMotion(m, diagramPanStep, 0)
+	case k.Key == ui.KeyRight && k.Mods == 0:
+		a.panDiagramMotion(m, -diagramPanStep, 0)
+	case k.Key == ui.KeyUp && k.Mods == 0:
+		a.panDiagramMotion(m, 0, diagramPanStep)
+	case k.Key == ui.KeyDown && k.Mods == 0:
+		a.panDiagramMotion(m, 0, -diagramPanStep)
+	default:
+		return false
+	}
+	return true
+}
+
 // diagramViewport builds the clipped, pannable picture surface. baseW/baseH
 // is the fitted image size at zoom 1; viewW/viewH is the visible inline
 // window, while full fills the modal stage and pans inside it. It consumes a
@@ -1437,9 +1563,11 @@ func (a *App) diagramViewport(view diagramView, motion *diagramMotion, baseW, ba
 		viewport = viewport.Role(ui.RoleImage).Label(label)
 	}
 	if full {
-		// The preview takes focus on a press, so viewer shortcuts work while
-		// it is focused; the source editor keeps its own keys when focused.
-		viewport = viewport.Focusable()
+		// The preview takes focus on a press, and its OnKey handles viewer
+		// shortcuts there; no modal-wide overlay consumes typing keys.
+		viewport = viewport.Focusable().OnKey(func(k ui.KeyEvent) bool {
+			return a.diagramFullViewportKey(motion, k)
+		})
 	}
 	motion.viewport = viewport
 	var dragging, moved bool
@@ -1597,6 +1725,60 @@ func diagramControlButton(name, text string, fn func()) {
 	})
 }
 
+// setDiagramFullSourceAccess installs an accessibility callback on the source
+// editor root that reports only the visible window and its selection as the
+// accessible value. MyGo beta.14's editor root uses Element.Access to write
+// the full rope value, and access callbacks run after Element.Value props, so
+// a Value binding alone cannot exclude hidden bytes. Access takes a callback
+// whose parameter type is MyGo's internal platform.AccessNode, so the bridge
+// is built with reflection; the callback still runs on the editor's own node,
+// keeping its focus id, role and label intact.
+func (a *App) setDiagramFullSourceAccess(el ui.Element, st *diagramFullState) {
+	m := reflect.ValueOf(el).MethodByName("Access")
+	if !m.IsValid() || m.Type().NumIn() != 1 {
+		return
+	}
+	fnType := m.Type().In(0)
+	if fnType.Kind() != reflect.Func || fnType.NumIn() != 1 || fnType.In(0).Kind() != reflect.Pointer {
+		return
+	}
+	cb := reflect.MakeFunc(fnType, func(args []reflect.Value) []reflect.Value {
+		if len(args) != 1 || args[0].IsNil() || st.source == nil {
+			return nil
+		}
+		n := args[0].Elem()
+		if n.Kind() != reflect.Struct {
+			return nil
+		}
+		snap := a.doc.Buffer().Snapshot()
+		win := diagramFullWindowOf(st.source, snap)
+		value := snap.Slice(win.start, win.end)
+		sel := st.source.Selection()
+		start := max(0, min(sel.Start(), win.end)-win.start)
+		end := max(start, min(sel.End(), win.end)-win.start)
+		start = min(start, len(value))
+		end = min(end, len(value))
+		setString := func(name, v string) {
+			if f := n.FieldByName(name); f.IsValid() && f.CanSet() && f.Kind() == reflect.String {
+				f.SetString(v)
+			}
+		}
+		setInt := func(name string, v int) {
+			if f := n.FieldByName(name); f.IsValid() && f.CanSet() && f.Kind() == reflect.Int {
+				f.SetInt(int64(v))
+			}
+		}
+		setString("Value", value)
+		setInt("SelStart", utf8.RuneCountInString(value[:start]))
+		setInt("SelEnd", utf8.RuneCountInString(value[:end]))
+		if f := n.FieldByName("LineBoxes"); f.IsValid() && f.CanSet() {
+			f.Set(reflect.Zero(f.Type()))
+		}
+		return nil
+	})
+	m.Call([]reflect.Value{cb})
+}
+
 // drawDiagramFullscreen builds the modal full-screen viewer each time it
 // opens: a header with zoom controls and Close, then a left/right split whose
 // left pane edits the fenced block's source in the document buffer and whose
@@ -1622,16 +1804,6 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 		s.Enter(s.Opacity(0), s.Scale(0.98)),
 		s.Exit(s.Opacity(0), s.Scale(0.98)),
 	)).Label("Mermaid diagram full screen")
-	zoomIn := func() { a.zoomDiagramMotion(m, diagramZoomStep) }
-	zoomOut := func() { a.zoomDiagramMotion(m, 1/diagramZoomStep) }
-	panel.OverlayShortcut(0, ui.KeyEqual, zoomIn).
-		OverlayShortcut(ui.Shift, ui.KeyEqual, zoomIn).
-		OverlayShortcut(0, ui.KeyMinus, zoomOut).
-		OverlayShortcut(0, ui.Key0, func() { a.resetDiagramMotion(m) }).
-		OverlayShortcut(0, ui.KeyLeft, func() { a.panDiagramMotion(m, diagramPanStep, 0) }).
-		OverlayShortcut(0, ui.KeyRight, func() { a.panDiagramMotion(m, -diagramPanStep, 0) }).
-		OverlayShortcut(0, ui.KeyUp, func() { a.panDiagramMotion(m, 0, diagramPanStep) }).
-		OverlayShortcut(0, ui.KeyDown, func() { a.panDiagramMotion(m, 0, -diagramPanStep) })
 	panel.Children(func() {
 		ui.Row().Style(diagramFullHeader).Children(func() {
 			ui.Text(func() string {
@@ -1653,7 +1825,8 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 		})
 		ui.Row().Style(diagramFullSplit).Children(func() {
 			ui.Column().Style(diagramFullSourcePane).Role(ui.RoleGroup).Label("Mermaid source pane").Children(func() {
-				editor.View(st.source).Style(diagramFullSourceEditor).AutoFocus()
+				srcView := editor.View(st.source).Style(diagramFullSourceEditor).AutoFocus().Multiline(true)
+				a.setDiagramFullSourceAccess(srcView, st)
 			})
 			ui.Column().Style(diagramFullPreviewPane).Role(ui.RoleGroup).Label("Mermaid preview pane").Children(func() {
 				stage := ui.Box().Style(diagramFullStage)
@@ -1677,23 +1850,17 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 			return struct{}{}
 		})
 	})
-	// A press below the source rows would otherwise place the caret in a
-	// hidden trailing line; keep every selection inside the visible block.
-	ui.Watch(func() editor.Selection { return st.source.Selection() }, func(sel, _ editor.Selection) {
+	// A press below the source rows or a multi-cursor command would
+	// otherwise place a caret/selection on a hidden line or its boundary;
+	// keep every selection inside the visible window's editable bounds.
+	ui.WatchFunc(func() []editor.Selection { return st.source.Selections() }, func(_, _ []editor.Selection) {
 		ui.Untrack(func() struct{} {
-			if !a.diagramFullOpen.Peek() || &a.diagramFull != st {
-				return struct{}{}
-			}
-			snap := a.doc.Buffer().Snapshot()
-			start, end := diagramFullWindowRange(st.source, snap)
-			anchor := max(start, min(sel.Anchor, end))
-			head := max(start, min(sel.Head, end))
-			if anchor != sel.Anchor || head != sel.Head {
-				st.source.SetSelections(editor.Selection{Anchor: anchor, Head: head})
+			if a.diagramFullOpen.Peek() && &a.diagramFull == st {
+				a.clampDiagramFullSelections(st)
 			}
 			return struct{}{}
 		})
-	})
+	}, diagramFullSelectionsEqual)
 }
 
 // drawDiagramFullPreview builds the right pane for the current preview state:

@@ -1,7 +1,8 @@
 # ADR 0024: Mermaid Interaction — Responsive Fit, Inline Zoom/Pan and Full Screen
 
 - Status: Accepted; amended by ADR 0034 (2026-12-22: full-stage viewport, pointer-anchored
-  zoom/pan/wheel/keyboard gestures, inline zoom grows the block, Fit re-fits after resize)
+  zoom/pan/wheel/keyboard gestures, inline zoom grows the block, Fit re-fits after resize) and
+  amended 2026-12-25 (issue #23: full-screen split source editing and live preview)
 - Date: 2026-12-19
 - Related: ADR 0018 (Mermaid preview), ADR 0023 (deferred cleanup batch 1),
   `docs/issues/0010-mermaid-interaction.md`
@@ -109,27 +110,37 @@ They never edit the buffer, move the main editor's selection, or add an undo ent
    document history, and keeps edits after close; the main editor follows the shared buffer as it
    would any other second view (its selection maps through edits; view-only operations leave it
    untouched). The modal keeps no second document model.
-2. **Source window strategy: labelled full-line replacements.** The left state hides all lines
-   outside the fenced block (including quote/list prefixes inside it remain visible) with empty
-   whole-line replacements tagged `mermaid-full-lead` / `mermaid-full-tail`. MyGo moves
-   replacements through edits; the viewer recovers the visible window from their moved ranges
-   each buffer version, so typing, newlines, undo/redo, fence edits/deletes/restores and window
-   growth/shrink keep surrounding bytes trivially unchanged. A final line without a newline cannot
-   be hidden whole by beta.14 `replacedLines`; its content is hidden by a single-line replacement,
-   leaving at most one blank bottom row (the EOF limitation in ADR 0018 is unchanged). Select All
-   is scoped to the visible window, a selection watcher clamps pointer clicks/selections into the
-   window, and Backspace/Delete at the hidden edges are no-ops. Verified limits: edits made only
-   through the left editor window are tracked; arbitrary external programmatic edits while the
-   modal is open are not a supported editing path.
-3. **Live preview extract and async policy.** Each buffer version parses only the visible window
-   as a standalone Markdown fragment and accepts one closed `mermaid` code block with non-empty
-   code (container prefixes stripped by the parser). A renamed, deleted or still-open fence (or an
-   empty block) never renders stale or hidden text; it shows a stable shell error card
-   `Mermaid preview unavailable — keep one complete fenced mermaid block` and makes no render
-   request. Valid code goes through `diagramLoader.request` under a dedicated slot (-1), so
-   typing coalesces queued renders and never collides with inline block slots. The displayed
-   preview is only the result for the code requested now; results for older code land in the
-   source-keyed cache but cannot overwrite the current state.
+2. **Source window strategy: labelled full-line replacements and clamped edit bounds.**
+   The left state hides all lines outside the fenced block (while keeping quote/list prefixes
+   inside it visible) with empty whole-line replacements tagged `mermaid-full-lead` /
+   `mermaid-full-tail`. MyGo moves replacements through edits; the viewer recovers the visible
+   window from their moved ranges each buffer version, so typing, newlines, undo/redo, fence
+   edits/deletes/restores and window growth/shrink keep surrounding bytes unchanged. A final line
+   without a newline cannot be hidden whole by beta.14 `replacedLines`; its content is hidden by a
+   single-line replacement, leaving at most one blank bottom row (the EOF limitation in ADR 0018
+   is unchanged). When a hidden trailing line follows the visible newline, the maximum editable
+   caret is `end-1` (the end of the last visible line before its newline), never the hidden line
+   start; at buffer EOF `len` is allowed. Every selection (primary and additional carets) is
+   clamped to those bounds before commands and after selection changes; Select All selects only
+   visible bytes inside the bounds. Backspace/Delete and their word/line/join/move-line chords
+   whose MyGo implementations would consume a hidden boundary newline or the adjacent hidden line
+   are guarded on the source editor's OnInput (the guards never consume typing keys). Verified
+   limits: edits are tracked through the left editor window; arbitrary external programmatic edits
+   while the modal is open are not a supported editing path; commands invoked by direct
+   `State.Run` bypass OnInput guards, as do unusual custom bindings, so the pane relies on the
+   default key bindings documented here.
+3. **Live preview extract and async policy.** Each buffer version consults the parsed full
+   document (reusing the shell's cached parse) so list/quote container context is preserved, and
+   accepts one closed, non-empty `mermaid` code block whose complete source line range lies
+   inside the visible window (container prefixes stripped by the parser). Parsing with container
+   context fixes valid fences indented 4+ spaces in lists/quote+list, while the line-range check
+   keeps hidden text after a broken/unclosed fence out of the preview. A renamed, deleted or
+   still-open fence (or an empty block) never renders stale or hidden text; it shows a stable
+   shell error card `Mermaid preview unavailable — keep one complete fenced mermaid block` and
+   makes no render request. Valid code goes through `diagramLoader.request` under a dedicated
+   slot (-1), so typing coalesces queued renders and never collides with inline block slots. The
+   displayed preview is only the result for the code requested now; results for older code land
+   in the source-keyed cache but cannot overwrite the current state.
 4. **Loading and failure policy.** While a newer code is rendering, the last ready preview stays
    visible with a header `Rendering…` indicator. If there is no ready preview (for example after
    an error), a loading card `Rendering Mermaid diagram…` shows. A syntax or renderer failure
@@ -141,13 +152,27 @@ They never edit the buffer, move the main editor's selection, or add an undo ent
    fitted base is recomputed while zoom stays relative; zoom/pan/Fit, drag, wheel, Shift+wheel,
    Ctrl/Cmd+wheel, pinch, double-click, `+`/`-`/`0` and arrows behave as in ADR 0034.
 6. **Focus and keyboard routing.** Opening focuses the left source editor (`Mermaid source`,
-   RoleTextField); clicking the preview focuses its focusable RoleImage viewport and gives viewer
-   `+`/`-`/`0`/arrows to the panel OverlayShortcuts. While the source editor is focused it
-   consumes `+`/`-`/`0` before the overlay (typed characters still arrive as text input) and
-   arrows move its caret through editor bindings, so typing never triggers zoom/pan. Escape and
-   Close restore the main editor focus through `DialogBase`, and the modal continues to hold
-   window-level app shortcuts. The header shows title and Rendering status; the split panes,
-   source field, preview and error/loading cards are named for assistive technology.
+   RoleTextField). The viewer's keyboard zoom/pan gestures live on the focusable preview
+   viewport's own `OnKey`, not on a modal-wide `OverlayShortcut`; clicking the preview focuses
+   it (verified in headless tests), where `+`/Shift+=`, `-`, `0` and arrows operate the viewer.
+   The source editor's OnInput/OnKey never consumes typing keys (`+`, `-`, `0`, `=`, letters
+   or digits): on macOS/Windows a handled key suppresses platform text insertion, so typing keys
+   must return false and insert normally through text input. Arrows remain source editor bindings
+   while the source has focus. Escape and Close restore the main editor focus through
+   `DialogBase` (Escape also works from the focused source editor or preview), and the modal
+   continues to hold window-level app shortcuts. The header shows title and Rendering status; the
+   split panes, source field, preview and error/loading cards are named for assistive technology.
+7. **Accessible source value and upstream limits.** MyGo beta.14's editor root exposes the full
+   rope through an `Element.Access` callback that runs after `Element.Value` props, so a Value
+   prop alone cannot exclude hidden bytes. The shell installs its own accessibility callback on
+   the source editor root that reports the visible window source as `Value`, reports the
+   selection in runes relative to that value, and keeps the field multiline; the callback is
+   bridged with reflection because MyGo's callback parameter type is internal. The custom
+   callback clears `LineBoxes` (no line boxes are reported for the pane). MyGo's
+   `TextInputClient.TextForRange` used by input methods/range APIs still reads the full shared
+   buffer and cannot be narrowed from the app without an upstream hook; that remains a documented
+   upstream limitation. Hidden bytes are thus absent from the accessible `Value` and visible
+   rendering, while the input-method range API retains full-buffer access.
 
 Headless evidence: `TestMermaidFullScreenSplitSourceEditing`,
 `TestMermaidFullScreenSourceFidelityUndoAndClose`, `TestMermaidFullScreenWindowTracksLineEdits`,
@@ -158,6 +183,9 @@ Headless evidence: `TestMermaidFullScreenSplitSourceEditing`,
 `TestMermaidFullScreenViewOpsCreateNoUndoEntries`,
 `TestMermaidFullScreenKeyboardRoutingAndFocusModel`,
 `TestMermaidFullScreenSelectionBoundariesAndClickOutside`,
-`TestMermaidFullScreenQuotedBlock`, plus adapted `TestMermaidFullScreenViewer`,
-`TestMermaidFullScreenUsesWholeStage`, `TestMermaidFullScreenPanZoomGestures`,
-`TestMermaidFullScreenFitAfterResize`. Real-window Linux IME/focus/pixel checks remain manual.
+`TestMermaidFullScreenHiddenTailCommands`,
+`TestMermaidFullScreenAccessibleValueExcludesHiddenText`,
+`TestMermaidFullScreenIndentedContainerFences`, `TestMermaidFullScreenQuotedBlock`, plus
+adapted `TestMermaidFullScreenViewer`, `TestMermaidFullScreenUsesWholeStage`,
+`TestMermaidFullScreenPanZoomGestures`, `TestMermaidFullScreenFitAfterResize`. Real-window
+Linux IME/focus/pixel/AT and physical-keyboard checks remain manual.

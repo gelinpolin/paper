@@ -1,10 +1,12 @@
 # ADR 0034: Mermaid Viewer Usability and Typora-Aligned In-Place Source Editing
 
-- Status: Accepted (owner request, 2026-12-22)
+- Status: Accepted (owner request, 2026-12-22); amended 2026-12-25 (issue #23 full-screen split
+  source editing and live preview)
 - Date: 2026-12-22
 - Related: ADR 0018 (Mermaid preview), ADR 0024 (Mermaid interaction), ADR 0004 (reveal),
   `docs/WORK_LOCK.md` (owner request: "mermaid 放大会遮挡，现在 mermaid 还很难用，完善！对齐 typora")
-- Amends: ADR 0018 decision 6 (stacked live preview), ADR 0024 decisions 1/3/4/5/6
+- Amends: ADR 0018 decision 6 (stacked live preview), ADR 0024 decisions 1/3/4/5/6; amended by
+  the 2026-12-25 full-screen split amendment below
 
 ## Context
 
@@ -115,16 +117,21 @@ right preview pane is now the stage whose measured size drives Fit and gestures 
 whole modal); opening still captures the current ready view and the zoom/pan/Fit behavior from
 decisions 2 and 5 is preserved.
 
-The focus model is deliberate: opening focuses the source editor, where typing `+`, `-`, `0`
-and arrows edits/moves the source and never triggers viewer gestures; clicking the preview (a
-focusable named RoleImage) focuses it, where the viewer keyboard shortcuts work; Escape/Close
-restore the main editor and the modal holds app-level window shortcuts. Source window hiding uses
-empty whole-line replacements labelled for tracking, with Select All scoped to the window and
-selection/deletion clamps at the hidden edges; see ADR 0024's amendment for the replacement,
-loading/error, stale-result and remaining-limit details. Broken, renamed or open fences show a
-stable unavailable card instead of stale text; syntax/render failures replace the last picture
-with a diagnostic card; while a newer render loads, the last ready picture stays visible with a
-`Rendering…` header indicator (or a loading card when no ready picture exists). No viewer
-operation writes source or creates undo entries; closing keeps edits and dirty/undo state, and
-reopening reflects them. Headless coverage is listed in ADR 0024; real-window Linux checks remain
-manual.
+The focus model is deliberate: opening focuses the source editor, where typing `+`, `-`, `0`,
+`=` and arrows edits/moves the source (source OnInput/OnKey never consumes typing keys, which
+would suppress platform text insertion on macOS/Windows) and never triggers viewer gestures;
+clicking the preview (a focusable named RoleImage) focuses it, where the preview viewport's own
+OnKey handles viewer `+`/`-`/`0`/arrows; the modal no longer has keyboard OverlayShortcuts.
+Escape/Close restore the main editor and the modal holds app-level window shortcuts. Source
+window hiding uses empty whole-line replacements labelled for tracking, with every selection
+clamped inside the editable bounds (max caret `end-1` before a hidden trailing line), Select All
+scoped to visible bytes, and edge deletion/line-move/join chords guarded; container-aware code
+extraction handles 4+ space indented list/quote fences; broken, renamed or open fences show a
+stable unavailable card. Syntax/render failures replace the last picture with a diagnostic card;
+while a newer render loads, the last ready picture stays visible with a `Rendering…` header
+indicator (or a loading card). The accessible source value reports only the visible window (via
+an app-level MyGo accessibility bridge; LineBoxes omitted, TextForRange remains full-buffer
+upstream). No viewer operation writes source or creates undo entries; closing keeps edits and
+dirty/undo state, and reopening reflects them. See ADR 0024's amendment for the replacement,
+loading/error, stale-result, accessibility and remaining-limit details; headless coverage is
+listed there, and real-window Linux checks remain manual.
