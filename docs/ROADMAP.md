@@ -372,6 +372,35 @@ Status: Done — merged on `main` at `46589c6` and headlessly verified; real-win
   all checks clean, all 16 packages ok in `go test` (root 0.755s, export 1.784s, shell 3.555s)
   and race (root 7.331s, export 14.659s, shell 23.514s); full-label underline spans tested.
 
+## Mermaid full-screen split editing (2026-12-25 batch, issue #23)
+
+Status: Done — merged on `main` at `72e9dee` (commits `c76c6a1`, `705889a`, `72e9dee`) and headlessly verified; real-window manual checks remain.
+
+- [x] Full-screen viewer opens an equal left/right split: left pane edits the fenced block's complete Markdown source
+      (fence lines, indentation, quote/list prefixes) as a second MyGo `editor.State` over the document's one
+      `editor.Buffer` sharing undo/redo and IME; outside lines hidden with labelled whole-line replacements.
+      Selections are clamped to the editable window; edge/empty-window line/copy/cut commands are guarded; the
+      full-screen source context menu is limited to guarded Cut/Copy/Paste/Select All.
+- [x] Right pane renders current Mermaid code live through the existing async loader on dedicated slot -1 with stale
+      result rejection; loading keeps the last ready preview with `Rendering…`; syntax/render errors replace it with
+      stable diagnostic cards; broken/renamed/open/empty fences show a stable unavailable card without source edits.
+- [x] Right-pane Fit/measure uses the preview pane; zoom/pan/wheel/pinch/double-click/drag gestures preserved; viewer
+      keyboard `+`/`Shift+=`/`-`/`0`/arrows act only while the preview viewport is focused (clicking focuses it);
+      opening focuses source; Escape/Close/backdrop close and restore main focus; view ops leave source, main
+      caret/selection and undo history untouched; closing retains edits and shared undo/redo.
+- [x] Accessible source value/selection report only the visible window via a reflection bridge over pinned MyGo
+      beta.14's `Access` callback (LineBoxes omitted; `TextForRange` full-buffer upstream limit documented).
+- [x] Regression tests in `internal/shell/mermaid_fullscreen_test.go` and adapted existing tests (source fidelity incl.
+      CRLF/mixed/missing final newline and CJK IME, shared undo/redo, close/reopen, stale previews, fence/error
+      recovery, 4+ space/nested/quote containers, view-op immutability, keyboard/focus routing, hidden-tail and
+      empty-window guards, guarded context menu, accessible value/selection); ADR 0024/0034 amendments,
+      README/USER_MANUAL/TESTING/all-features and headless screenshots updated.
+- Verified on `main` at `72e9dee`: `gofmt -l .` clean; `go build ./...`/`go vet ./...` exit 0; `go mod tidy -diff` no
+  diff; `git diff --check` clean; `go test -count=1 ./...` all 16 packages ok (shell 3.619s, export 1.784s);
+  `go test -race -count=1 ./...` all 16 packages ok (shell 25.124s, export 14.602s); screenshot test regenerated
+  `docs/images/m5-mermaid-*.png` and split full-screen image inspected. Two independent verifier REJECT rounds
+  (boundary/routing/container/accessibility and empty-window bypass) were fixed before final APPROVE.
+
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
 One remaining Typora difference needs a MyGo change, not an app-level workaround; the app-side
