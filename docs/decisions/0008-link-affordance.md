@@ -56,3 +56,18 @@ is clickable.
   `.md`/`.markdown` opens or focuses a document tab (plus `#anchor` jump), other existing
   files/directories go to the system opener, and missing paths/failures show
   `Open failed: <reason>`. Unsupported schemes and `#fragment` behavior stay as before.
+
+## 2026-12-24 cursor amendment
+
+- While Ctrl/Cmd is held over a real link (Markdown, raw HTML anchor, including CJK labels),
+  the pointer becomes the hand cursor. `App.OnPointerMove` (`trackLinkPointer`) runs before
+  MyGo's `PointerCursor` and switches `State.NoDefinitionLink` off only when `linkAtPoint`
+  finds an app link; prose words keep the I-beam and no word is highlighted. `hover` mirrors
+  the same state. MyGo's definition-link paint uses `TokenLink`, so its theme colour is set to
+  `linkColor()` and `linkSemanticTokens` adds a `TokenCode` semantic overlay for the
+  italic+strikethrough+code combination outside link labels (and no code overlay inside link
+  ranges), keeping that combination's code colour.
+- Limits: MyGo's definition-link cursor is word-based, so the hand shows over words/CJK
+  characters in a link label but not over spaces or punctuation inside it; the hovered word
+  also receives a link-coloured underline. Cross-platform real-window cursor checks remain
+  manual.

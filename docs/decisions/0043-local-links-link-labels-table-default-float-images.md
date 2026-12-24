@@ -76,8 +76,13 @@ floated text are derived and disposable, and rendering never rewrites source byt
 - Inactive table cells use `ui.RichText`; `cellRunStyle` adds
   `s.TextColor(linkColor())` for Link runs, so table links are blue without changing
   table projection or TSV semantics.
-- Link colouring is display-only: hover/click/hover highlight behaviour is unchanged,
-  and HTML/PDF export link styling is not changed by this ADR.
+- Link label colouring is display-only: hover/click/hover highlight behaviour is unchanged,
+  and HTML/PDF export link styling is not changed by this ADR. The Ctrl/Cmd hover hand
+  cursor is documented in the ADR 0008 cursor amendment.
+- MyGo's definition-link cursor and underline paint through `TokenLink`; its theme colour is
+  set to `linkColor()`, and `linkSemanticTokens` overlays `TokenCode` on the
+  italic+strikethrough+code combination outside link ranges so that combination keeps its
+  code colour. The hand cursor is enabled only when `linkAtPoint` finds a real link.
 
 ### 3. Tables default to fully expanded
 

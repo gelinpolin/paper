@@ -145,3 +145,11 @@ combinations, atomic inline code) is superseded by the current kernel:
    model; code and math ranges and line endings are preserved by the non-mutating source edits.
    Editing commands that apply these faces (`internal/editing/commands.go`) and the Typora
    shortcut table are recorded in ADR 0029.
+
+## 2026-12-24 amendment (ADR 0043 / ADR 0008 cursor amendment)
+
+- `TokenLink` now uses `linkColor()` instead of the code colour because MyGo paints its
+  definition-link hover cursor/underline with `TokenLink`. The italic+strikethrough+code
+  combination keeps its code colour through a `TokenCode` semantic overlay emitted by
+  `linkSemanticTokens` outside link ranges; other code combination slots still use the code
+  colour.
