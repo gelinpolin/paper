@@ -2,6 +2,7 @@ package shell
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -273,6 +274,7 @@ func (a *App) highlight(r markdown.Range) {
 	}
 	a.hoverLink.Set(r)
 	a.refreshTextBackgrounds()
+	a.editor.Repaint()
 }
 
 // refreshTextBackgrounds derives the state's text fills from the paired
@@ -326,6 +328,132 @@ func (a *App) linkAtPoint(x, y float32) (string, bool) {
 		return "", false
 	}
 	return a.linkAt(off)
+}
+
+// linkUnderlineRects returns the 1 DIP underline rectangles for a visible
+// link label in the editor's content coordinates. A single-row label uses
+// the caret positions before its first and after its last byte, covering
+// spaces and punctuation too; a wrapped label is split per rune/row.
+func (a *App) linkUnderlineRects(label markdown.Range) []ui.Rect {
+	src := a.doc.Src()
+	start := max(0, min(label.Start, len(src)))
+	end := max(0, min(label.End, len(src)))
+	if end <= start {
+		return nil
+	}
+	if r0, ok0 := a.st.Rect(start); ok0 {
+		if r1, ok1 := a.st.Rect(end); ok1 && r0.Y == r1.Y && r1.X > r0.X {
+			return []ui.Rect{{X: r0.X, Y: r0.Y + r0.H - 2, W: r1.X - r0.X, H: 1}}
+		}
+	}
+	family := ""
+	if a.ctx != nil {
+		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
+	}
+	var out []ui.Rect
+	add := func(x0, x1, y float32) {
+		if x1 <= x0 {
+			return
+		}
+		if n := len(out); n > 0 {
+			last := &out[n-1]
+			if last.Y == y && x0 <= last.X+last.W+1 {
+				if x1 > last.X+last.W {
+					last.W = x1 - last.X
+				}
+				return
+			}
+		}
+		out = append(out, ui.Rect{X: x0, Y: y, W: x1 - x0, H: 1})
+	}
+	for pos := start; pos < end; {
+		r, size := utf8.DecodeRuneInString(src[pos:end])
+		if size <= 0 {
+			break
+		}
+		if r == '\n' || r == '\r' {
+			pos += size
+			continue
+		}
+		if cur, ok := a.st.Rect(pos); ok {
+			nxt, okNext := a.st.Rect(pos + size)
+			var x1 float32
+			if okNext && nxt.Y == cur.Y {
+				x1 = nxt.X
+			} else {
+				w := scriptTextWidth(src[pos:pos+size], family, documentFontSize)
+				if w <= 0 {
+					w = documentFontSize / 2
+				}
+				x1 = cur.X + w
+			}
+			add(cur.X, x1, cur.Y+cur.H-2)
+		}
+		pos += size
+	}
+	return out
+}
+
+// hoverLinkUnderlineRects merges the underline rectangles of every link-label
+// run inside a link range, so a formatted label split into adjacent Link runs
+// still paints as one continuous underline.
+func (a *App) hoverLinkUnderlineRects(link markdown.Range) []ui.Rect {
+	var out []ui.Rect
+	for _, label := range a.linkLabels {
+		if label.Start < link.Start || label.End > link.End || label.End <= label.Start {
+			continue
+		}
+		for _, seg := range a.linkUnderlineRects(label) {
+			merged := false
+			for i := range out {
+				last := &out[i]
+				if last.Y == seg.Y && seg.X <= last.X+last.W+1 && seg.X+seg.W >= last.X-1 {
+					left := min(last.X, seg.X)
+					right := max(last.X+last.W, seg.X+seg.W)
+					last.X, last.W = left, right-left
+					merged = true
+					break
+				}
+			}
+			if !merged {
+				out = append(out, seg)
+			}
+		}
+	}
+	return out
+}
+
+// drawLinkUnderline paints a single underline across the whole hovered link
+// label when Ctrl/Cmd is held, replacing the word-only affordance of MyGo's
+// definition link while keeping its hand cursor. Called through DrawOver.
+func (a *App) drawLinkUnderline(p *ui.Painter, r ui.Rect) {
+	if a.parsed == nil {
+		return
+	}
+	link := a.hoverLink.Get()
+	if link.End <= link.Start {
+		return
+	}
+	segs := a.hoverLinkUnderlineRects(link)
+	if a.sourceMode {
+		// Source Code Mode shows the whole link syntax: underline that range.
+		segs = a.linkUnderlineRects(link)
+	}
+	color := linkColor()
+	for _, seg := range segs {
+		fill := ui.Rect{X: r.X + seg.X, Y: r.Y + seg.Y, W: seg.W, H: seg.H}
+		if fill.X < r.X {
+			fill.W -= r.X - fill.X
+			fill.X = r.X
+		}
+		if right := r.X + r.W; fill.X+fill.W > right {
+			fill.W = right - fill.X
+		}
+		if fill.Y < r.Y || fill.Y >= r.Y+r.H || fill.W <= 0 {
+			continue
+		}
+		p.Fill(fill, color, 0)
+	}
 }
 
 // copySelection puts the selection on the clipboard. Filtered, it is the text

@@ -153,9 +153,11 @@ type App struct {
 
 	// hint is the destination of the link under the pointer, shown while the
 	// pointer is on it, and hoverLink the link's bytes, filled while Cmd is
-	// held over it.
-	hint      *ui.Signal[string]
-	hoverLink *ui.Signal[markdown.Range]
+	// held over it. linkLabels are the visible label ranges from Apply, used
+	// to underline the whole link rather than MyGo's pointer word.
+	hint       *ui.Signal[string]
+	hoverLink  *ui.Signal[markdown.Range]
+	linkLabels []markdown.Range
 
 	// outline is the headings Apply derived from the last parse.
 	// outlineChosen is the outline panel's selected item, which a click sets
@@ -618,6 +620,7 @@ func (a *App) Mount() {
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
 				a.editor.OnPointerMove(a.trackLinkPointer)
+				a.editor.DrawOver(a.drawLinkUnderline)
 				a.editor.ContextMenu(a.editorContextMenu)
 				a.editor.OnMenuPress(a.editorMenuPress)
 				a.editor.Focus()
@@ -1050,6 +1053,7 @@ func (a *App) Apply() {
 		// the mode restores the live preview without another parse contract.
 		a.runs = nil
 		a.codeTokens = nil
+		a.linkLabels = nil
 		a.st.SemanticTokens = nil
 		a.st.SetReplacements(nil)
 		a.st.SetBlocks(nil)
@@ -1337,6 +1341,12 @@ func (a *App) Apply() {
 	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
 	a.st.SemanticTokens = linkSemanticTokens(res.Runs)
+	a.linkLabels = a.linkLabels[:0]
+	for _, r := range res.Runs {
+		if r.Style&projection.Link != 0 && r.End > r.Start {
+			a.linkLabels = append(a.linkLabels, markdown.Range{Start: r.Start, End: r.End})
+		}
+	}
 	a.refreshTextBackgrounds()
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/markdown"
 )
 
 // Moving the pointer onto a link names it in the status bar; moving off it
@@ -143,6 +144,111 @@ func TestCtrlHoverShowsLinkPointerCursor(t *testing.T) {
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("source changed while hovering: %q", got)
+	}
+}
+
+// Holding Ctrl over a multi-word link underlines the whole visible label
+// (spaces included), not just the word under the pointer, and the painted
+// underline reaches the far end of the label without changing source bytes.
+func TestCtrlHoverUnderlinesWholeLink(t *testing.T) {
+	const src = "A [English summary](https://example.com) here.\n"
+	a := New(document.New("t.md", src))
+	tr := ui.NewTester(a.Mount, 900, 700)
+	defer tr.Close()
+	a.Apply()
+	tr.Frame()
+
+	field, ok := tr.AccessByRole(ui.RoleTextField, "Code editor")
+	if !ok {
+		t.Fatalf("editor field missing: %v", tr.Texts())
+	}
+	labelAt := strings.Index(src, "English summary")
+	secondAt := strings.Index(src, "summary")
+	labelEnd := labelAt + len("English summary")
+	rStart, ok := a.State().Rect(labelAt)
+	if !ok {
+		t.Fatal("no rect for label start")
+	}
+	rSecond, ok := a.State().Rect(secondAt)
+	if !ok {
+		t.Fatal("no rect for second word")
+	}
+	rEnd, ok := a.State().Rect(labelEnd)
+	if !ok {
+		t.Fatal("no rect for label end")
+	}
+
+	point := ui.Point{X: field.Bounds.X + rStart.X + 2, Y: field.Bounds.Y + rStart.Y + rStart.H/2}
+	tr.MoveTo(point)
+	tr.HoldModifiers(ui.Ctrl)
+	tr.Frame()
+	if got := tr.Cursor(); got != s.CursorPointer {
+		t.Fatalf("cursor over link = %v, want hand", got)
+	}
+
+	label := markdown.Range{Start: labelAt, End: labelEnd}
+	segs := a.linkUnderlineRects(label)
+	if len(segs) != 1 {
+		t.Fatalf("underline segments = %+v, want one full-label segment", segs)
+	}
+	if seg := segs[0]; seg.X != rStart.X || seg.W != rEnd.X-rStart.X || seg.Y != rStart.Y+rStart.H-2 || seg.H != 1 {
+		t.Fatalf("underline seg = %+v, want X %.2f W %.2f Y %.2f H 1", seg, rStart.X, rEnd.X-rStart.X, rStart.Y+rStart.H-2)
+	}
+	if seg := segs[0]; seg.W <= rSecond.X-rStart.X {
+		t.Fatalf("underline width %.2f stops at the first word (second word starts at +%.2f)", seg.W, rSecond.X-rStart.X)
+	}
+
+	underlineY := int(field.Bounds.Y + rStart.Y + rStart.H - 2)
+	farX := int(field.Bounds.X + rEnd.X - 2)
+	if c := tr.Image().RGBAAt(farX, underlineY); int(c.B) <= int(c.R)+55 || int(c.B) <= 130 {
+		t.Fatalf("pixel under far end of link %d,%d = %+v, want blue underline", farX, underlineY, c)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("underline rendering changed source to %q", got)
+	}
+}
+
+// Whole-label underline geometry works for formatted labels, raw HTML
+// anchors and CJK labels, using the caret positions around the visible label.
+func TestLinkUnderlineRectsWholeLabelForms(t *testing.T) {
+	for _, src := range []string{
+		"A [English summary](https://e.test) here.\n",
+		"A [**bold** text](https://e.test) here.\n",
+		"A <a href=\"https://e.test\">raw anchor text</a> here.\n",
+		"A [中文 链接](https://e.test) here.\n",
+	} {
+		t.Run(src, func(t *testing.T) {
+			a := New(document.New("t.md", src))
+			tr := ui.NewTester(a.Mount, 900, 700)
+			defer tr.Close()
+			a.Apply()
+			tr.Frame()
+			if len(a.linkLabels) == 0 {
+				t.Fatalf("no link label runs")
+			}
+			link, _, ok := a.parsed.LinkRangeAt(a.linkLabels[0].Start)
+			if !ok {
+				t.Fatal("missing link range")
+			}
+			label := a.linkLabels[0]
+			r0, ok0 := a.State().Rect(label.Start)
+			lastLabel := a.linkLabels[len(a.linkLabels)-1]
+			r1, ok1 := a.State().Rect(lastLabel.End)
+			if !ok0 || !ok1 {
+				t.Fatalf("missing rects for labels %+v", a.linkLabels)
+			}
+			segs := a.hoverLinkUnderlineRects(link)
+			if len(segs) != 1 {
+				t.Fatalf("segments = %+v, want one", segs)
+			}
+			seg := segs[0]
+			if seg.X != r0.X || seg.W != r1.X-r0.X || seg.Y != r0.Y+r0.H-2 || seg.H != 1 {
+				t.Fatalf("segment = %+v, want X %.2f W %.2f Y %.2f H 1", seg, r0.X, r1.X-r0.X, r0.Y+r0.H-2)
+			}
+			if got := a.Document().Buffer().String(); got != src {
+				t.Fatalf("source changed to %q", got)
+			}
+		})
 	}
 }
 
