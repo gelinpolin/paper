@@ -46,6 +46,7 @@ permissions; then asked to run the process again and continue improving while th
 - **Independent review:** first verifier REJECT found 2 blockers + 2 majors (hidden tail bytes via line commands; `+ - 0 =`
   swallowed on macOS/Windows; 4+ space list fences false error; accessible value leaked whole document); second REJECT found
   an empty-visible-window hidden-byte bypass; all fixed with regression tests and final verifier verdict APPROVE.
+- **Follow-up polish (`4309dc4`):** corrected stale README/all-features/USER_MANUAL descriptions of File/Edit menus, single-window document tabs, closing tabs, external-change/Revert, and recovery (Untitled drafts have no crash recovery); strengthened CI with `go mod tidy -diff` and cross-OS `go build ./...`, and release checks with tidy + `go vet ./...`. Re-ran gofmt/build/vet/full tests after the change (all 16 packages ok); workflow YAML parsed with PyYAML.
 - **Maturity gap assessment (two read-only subagent audits, `main@d132b61`):** recording in `docs/PROJECT_STATE.md`
   "Maturity Gap Assessment (2026-12-25)". Key gaps: real-window manual matrix not run (P0); release/system integration
   unsigned tar.gz only + file associations only via unpinned MyGo CLI packaging (P0); untitled draft crash recovery missing
