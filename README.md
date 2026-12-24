@@ -93,14 +93,14 @@ paper [--help] [--version] [file.md ...]
 
 ## 菜单与视图
 
-默认的 File 与 Edit 菜单由 MyGo Documents 提供文档角色；Paper 另外安装 View、Workspace 和 macOS Window 菜单：
+File 菜单由 Paper 自定义并在各平台保持一致；Edit 使用 MyGo 默认编辑角色；View、Workspace 与 macOS Window 菜单由 Paper 安装：
 
-- **File**：New、Open、Open Recent、Save、Save As（Linux/Windows；macOS 为 Duplicate / Rename / Move To）、Revert、Close、Quit；Revert 之后还有 Paper 的 `Export to HTML…` 与 `Export to PDF…`（均无快捷键）。
-- **Edit**：系统/MyGo 默认编辑菜单。
+- **File**：New、Open、Open Recent、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit；macOS 不提供 MyGo 的 Duplicate/Rename/Move To，需要新路径时使用 Save As。
+- **Edit**：系统/MyGo 默认编辑菜单（Cut/Copy/Paste/Select All/Undo/Redo 等），与编辑器、活动单元格和表格选区路由集成。
 - **View**：Toggle Sidebar（无快捷键，保留当前侧栏标签）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Toggle Files（`CmdOrCtrl+Shift+E`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
 - **Workspace**：Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）；这些是原 Files 侧栏操作，菜单动作按当前窗口在 UI 线程执行。
 - 侧栏使用 `Outline`/`Files` 标签并记住当前标签；状态栏单一 `Sidebar` 按钮控制显示/隐藏。
-- 缩放按固定档位在 0.5–3 倍间切换并持久化，所有打开的文档窗口共享；不实现主题切换或完整偏好设置面板。
+- 缩放按固定档位在 0.5–3 倍间切换并持久化，所有文档标签共享；不实现主题切换或完整偏好设置面板。
 
 ## 快捷键摘要
 

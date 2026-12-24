@@ -704,7 +704,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | `<mark>` 颜色属性 | 固定黄色背景 | 入口只用固定背景色；`color`/`style` 属性不解析 |
 | 表格单元格内数学公式 | 保持 `$...$` 源码 | 主投影与单元格投影都跳过表格内数学 |
 | 缩进代码块（4 空格） | 普通 Markdown 源码 | 没有 `CodeBlock` 节点、围栏隐藏、底色或高亮 |
-| 混排/标题/表格单元格内的行内图片 | 保持源码 | 只有独占单行段落的图片（或单图片链接）成为块级图片 |
+| 混排/标题/列表/引用/强调/链接包裹的行内图片与单行 HTML `<img>` | 以单行高内联图片绘制（受 MyGo 单行高限制） | 活动表格单元格保持源码，非活动单元格渲染 Markdown/HTML 图片；远程/缺失图片显示 alt 占位；不支持 SVG/WebP |
 | 远程图片 URL | 显示带 alt 的占位 | 不联网；只读取本地文件与 `data:` base64 |
 | Mermaid 空块或末尾闭合围栏无换行 | 保持源码 | 空块无可绘制内容；末尾无换行闭合围栏是已验证 MyGo beta.14 上游限制（replacedLines 无法隐藏未终止末行），补一个换行即可预览；应用不会为渲染改源 |
 | Mermaid 节点点击/跳转 | 不支持 | 图表块只支持揭示、缩放、平移、全屏 |
@@ -713,7 +713,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | 表格自定义列宽 | 会话内派生布局状态 | 不写入 Markdown；行移动/列数变化后重置 |
 | 未知代码语言或含填充制表符的围栏 | 普通等宽字体 + 底色 | 无语法 token 颜色 |
 | 引用软换行的第二视觉行 | 左边框只画在源码行第一视觉行 | MyGo beta.14 `wrapIndent` 不读取替换宽度 |
-| 应用内打开/另存/设置/主题切换/多标签 | File 菜单提供 New/Open/Open Recent/Save/Save As/Revert/Close/Quit（macOS 另有 Duplicate/Rename/Move To）；视图偏好写入 settings.json；无标签页/分屏 | 仍无主题切换 UI/偏好窗口/快捷键自定义/字号 UI；主题跟随 MyGo 窗口主题；多文档为多窗口 |
+| 应用内打开/另存/设置/主题切换/多标签 | 单窗口文档标签（顶部标签栏、关闭 `×` 与新建 `+` 按钮）；自定义跨平台 File 菜单（New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit；macOS 无 Duplicate/Rename/Move To）；设置写入 `settings.json` | 无通用分屏（仅 Mermaid 全屏左右源码/预览分栏）、独立文档切换器/Quick Open、主题切换 UI/偏好窗口/快捷键自定义/字号 UI；主题跟随 MyGo 窗口主题 |
 | 换行保真与复制 | 保存逐字节保留行尾；复制使用 LF 快照 | CRLF/CR 文件复制结果会被规范化为 LF |
 
 已经实现且在本文件覆盖的能力：源码唯一权威的 Live Preview、span 级揭示、粗体/斜体/删除线及任意组合/行内代码、
@@ -766,8 +766,8 @@ $$
 
 这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0038/0039/0041/0018 修正案）。
 
-- **CLI 与多窗口**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 打开两个独立文档窗口；没有参数打开 Untitled 窗口。
-- **File/Edit/View/Workspace/Window 菜单**：File 有 New、Open…（原生多选 `.md/.markdown`）、Open Recent、Save、Save As…、Revert、Close、Quit（macOS 文档布局为 Duplicate、Rename…、Move To…、Revert to Saved）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle Sidebar（无快捷键）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Toggle Files（`Ctrl/Cmd+Shift+E`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）；Workspace 为 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）。
+- **CLI 与单窗口标签**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 在同一窗口内打开两个文档标签（已打开文件聚焦现有标签）；没有参数打开一个 Untitled 文档标签。
+- **File/Edit/View/Workspace/Window 菜单**：File 为 Paper 自定义跨平台菜单：New、Open…（原生多选 `.md/.markdown`）、Open Recent（含 Clear Recent）、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit（macOS 不提供 Duplicate/Rename/Move To）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle Sidebar（无快捷键）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Toggle Files（`Ctrl/Cmd+Shift+E`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）；Workspace 为 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）。
 - **保存与退出提示**：仅显式 `Ctrl/Cmd+S` / File > Save 或关闭/退出提示中选择保存才写盘（`AutosaveOff`）；停止编辑或失焦不会自动保存。关闭已编辑文档或退出应用时（`AskOnQuit: true`）对每一篇未保存文档弹原生提示（保存/放弃/取消；多文档为全部保存/放弃/取消），Untitled 选择保存时弹 Save As 对话框；取消中止关闭/退出并保留窗口。外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后的恢复副本由 MyGo 管理并在下次启动重新打开，保存/放弃/Revert 后清除。
 - **文件树**：单一 220 DIP 侧栏内用标签区分 `Outline` / `Files`，状态栏只有一个 `Sidebar` 开关（记住当前标签）；Files 标签内只显示工作区基名、空/错误提示与 `Files` 树（无操作按钮）。未选工作区显示 `Open a folder to browse files`；缺失/错误工作区显示对应提示；Workspace 菜单提供 `Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`（按窗口在 UI 线程派发；Open Folder 选中文件夹后/其它操作在有工作区时显示 Files 标签，取消保持原状态；无工作区或未选条目保留状态提示）。只显示非隐藏 `.md/.markdown` 与目录，跳过隐藏项、符号链接目录、`.git`/`node_modules`，深度上限 32；无 watcher，需 Refresh；Delete 弹出确认（Cancel/破坏性 Delete）并用 `os.RemoveAll` 永久删除，无撤销；New File/Rename 用窗口内输入面板（Enter 提交、Esc 取消），名称校验与工作区包含检查；文件树操作不改文档源/选区/撤销；绑定文档高亮并展开祖先目录。
 - **视图偏好与缩放**：缩放范围 0.5–3，档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3，Actual Size 为 1；写入 MyGo 用户数据目录的 `settings.json`（`workspace`、`sidebarVisible`、`sidebarTab`（`outline`/`files`）、`zoom`，以及兼容保留的 `fontSize`）；旧 `outlineVisible`/`fileTreeVisible` 仅在加载时迁移（任一为 true 则侧栏显示并选择对应标签，两者同时为 true 时 files 优先）且保存时清除旧字段。缺失文件用默认值，损坏 JSON 记录日志并回退默认但不阻止启动；保存为原子替换（0600 文件/0700 目录）；变化实时广播到其它打开窗口。没有独立偏好窗口、主题选择器、字号 UI 或快捷键自定义。
