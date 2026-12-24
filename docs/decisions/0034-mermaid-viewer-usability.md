@@ -104,3 +104,27 @@ the caret or selection, or enters undo history.
   for Typora alignment and it still pushes the editable source away.
 - **Remove inline zoom and use only full screen**: rejected; inline magnification remains
   useful and now grows the diagram instead of cropping it.
+
+## Amendment 2026-12-25 — Full-screen split editing and live preview (issue #23)
+
+The full-screen viewer from decisions 1–2 is now a left/right split: the left pane edits the
+fenced block's complete Markdown source (opening/closing fence lines, indentation and container
+prefixes) through a second `editor.State` over the document's one source buffer and undo
+history; the right pane renders the current code asynchronously with the existing loader. The
+right preview pane is now the stage whose measured size drives Fit and gestures (rather than the
+whole modal); opening still captures the current ready view and the zoom/pan/Fit behavior from
+decisions 2 and 5 is preserved.
+
+The focus model is deliberate: opening focuses the source editor, where typing `+`, `-`, `0`
+and arrows edits/moves the source and never triggers viewer gestures; clicking the preview (a
+focusable named RoleImage) focuses it, where the viewer keyboard shortcuts work; Escape/Close
+restore the main editor and the modal holds app-level window shortcuts. Source window hiding uses
+empty whole-line replacements labelled for tracking, with Select All scoped to the window and
+selection/deletion clamps at the hidden edges; see ADR 0024's amendment for the replacement,
+loading/error, stale-result and remaining-limit details. Broken, renamed or open fences show a
+stable unavailable card instead of stale text; syntax/render failures replace the last picture
+with a diagnostic card; while a newer render loads, the last ready picture stays visible with a
+`Rendering…` header indicator (or a loading card when no ready picture exists). No viewer
+operation writes source or creates undo entries; closing keeps edits and dirty/undo state, and
+reopening reflects them. Headless coverage is listed in ADR 0024; real-window Linux checks remain
+manual.

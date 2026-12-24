@@ -695,6 +695,9 @@ func (a *App) Mount() {
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()
+			if a.diagramFullOpen != nil && a.diagramFullOpen.Peek() {
+				a.syncDiagramFullPreview()
+			}
 			return struct{}{}
 		})
 	})
@@ -1010,6 +1013,11 @@ func (a *App) refreshDiagrams() {
 	}
 	a.Apply()
 	a.editor.Relayout()
+	// The full-screen viewer shares the loader: pick up its latest render
+	// (or keep its error/retained view) while it is open.
+	if a.diagramFullOpen != nil && a.diagramFullOpen.Peek() {
+		a.syncDiagramFullPreview()
+	}
 }
 
 // Apply recomputes the projection from the buffer and the selections and hands

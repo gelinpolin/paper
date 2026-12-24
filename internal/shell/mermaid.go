@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/mermaid"
 	"github.com/gelinpolin/paper/internal/projection"
 )
@@ -122,6 +123,19 @@ const (
 	// does a residual pose scale fall back to bitmap scaling.
 	diagramMaxRasterSide = 4096
 	diagramRasterMargin  = 8
+
+	// diagramFullSlot is the full-screen viewer's render slot. Inline blocks
+	// use their opening fence line, so this never coalesces with them.
+	diagramFullSlot = -1
+	// Labels tag the full-screen source editor's two hidden-edge
+	// replacements. MyGo moves replacements through edits; the labels let the
+	// viewer recover the visible source window after every edit.
+	diagramFullLeadLabel = "mermaid-full-lead"
+	diagramFullTailLabel = "mermaid-full-tail"
+	// diagramFullFenceCode is a shell-local stable failure: the editable
+	// window no longer parses as one closed Mermaid fenced block. It never
+	// comes from goja or Pele and is mapped by diagramFailureText.
+	diagramFullFenceCode = "mermaid-fence"
 )
 
 // diagramLoader renders Mermaid blocks off the UI thread and caches the parsed
@@ -787,8 +801,21 @@ type diagramFullState struct {
 	code, label string
 	view        diagramView
 	motion      diagramMotion
-	// stage is the modal's available canvas, measured while it is open.
+	// stage is the right preview pane's canvas, measured while it is open.
 	stage ui.Element
+	// source is the left editor: a second State over the document's one
+	// buffer, so editing writes the real Markdown source and shares its undo
+	// history while keeping its own selections and scroll.
+	source *editor.State
+	// preview bumps when the displayed view, label or loading state changes,
+	// rebuilding only the right pane (never the source editor or pane layout).
+	preview *ui.Signal[uint64]
+	// loading is true while a newer source is rendering. A ready view stays
+	// visible with a Rendering indicator; otherwise a loading card shows.
+	loading bool
+	// requestedCode is the Mermaid code last asked of the loader. Results are
+	// displayed only for this code, so stale async results cannot win.
+	requestedCode string
 }
 
 // diagramStateFor returns the persistent inline viewer motion for a diagram
@@ -825,14 +852,20 @@ func (a *App) measureFullStage(m *diagramMotion) {
 		return
 	}
 	if b := a.diagramFull.stage.Bounds(); b.W > 0 && b.H > 0 {
-		m.vw, m.vh = b.W, b.H
+		if m.vw != b.W || m.vh != b.H {
+			m.vw, m.vh = b.W, b.H
+			// The right pane is the fit canvas, so a first layout or a
+			// resize re-fits the base size to it (zoom stays relative).
+			a.refitFullDiagram(m)
+		}
 		m.clamp()
 	}
 }
 
 // fullDiagramBudget is the canvas a full-screen fit may use: the measured
-// stage while the dialog is laid out, else a conservative window budget that
-// leaves room for the panel padding and header.
+// right preview pane while the dialog is laid out, else a conservative window
+// budget for one half of the split that leaves room for the panel padding,
+// header and divider.
 func (a *App) fullDiagramBudget() (float32, float32) {
 	if b := a.diagramFull.stage.Bounds(); b.W >= 120 && b.H >= 80 {
 		return b.W, b.H
@@ -840,12 +873,12 @@ func (a *App) fullDiagramBudget() (float32, float32) {
 	maxW, maxH := float32(0), float32(0)
 	if a.ctx != nil {
 		size := a.ctx.Size().Peek()
-		maxW = size.Width*0.96 - 48
+		maxW = (size.Width*0.96-24-8)/2 - 8
 		maxH = size.Height*0.94 - 96
 	}
 	if maxW < 120 || maxH < 80 {
 		size := a.editor.Size().Peek()
-		maxW, maxH = size.Width-48, size.Height-96
+		maxW, maxH = size.Width/2-48, size.Height-96
 	}
 	if maxW < 120 {
 		maxW = 120
@@ -940,20 +973,272 @@ func (a *App) revealDiagramAt(offset int) {
 	}
 }
 
-// openDiagramFullscreen captures the current ready view into the modal
-// viewer with a fresh fit zoom. The stage fills the dialog; the fit uses a
-// budget that leaves room for its header and padding until the stage itself
-// has been laid out.
+// openDiagramFullscreen opens the split viewer for a Mermaid block found in
+// the current document. The inline full-screen button passes the block's
+// descriptor directly to openDiagramFullscreenBlock; this wrapper keeps the
+// old code-only entry point for callers that already know the code.
 func (a *App) openDiagramFullscreen(code, label string, view diagramView) {
+	doc := a.ensureParsed()
+	for _, d := range projection.Build(doc, nil, a.mode).Diagrams {
+		if d.Code == code {
+			a.openDiagramFullscreenBlock(d, label, view)
+			return
+		}
+	}
+}
+
+// openDiagramFullscreenBlock captures the current ready view into the modal
+// split viewer with a fresh fit zoom. The left editor is a second MyGo State
+// over the document's one Buffer, with replacements hiding every line outside
+// the fenced block, so edits land in the real Markdown source and share its
+// undo history without a second document model. The right preview uses the
+// existing asynchronous loader under its own slot.
+func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, view diagramView) {
 	a.diagramFull = diagramFullState{}
+	st := &a.diagramFull
+	snap := a.doc.Buffer().Snapshot()
+	st.preview = ui.NewSignal[uint64](0)
+	st.code, st.label, st.view = d.Code, label, view
+	st.requestedCode = d.Code
+	st.source = &editor.State{
+		Buffer:         a.doc.Buffer(),
+		Font:           editor.Font{Size: 13},
+		SoftWrap:       true,
+		LineNumbers:    editor.LineNumbersOff,
+		NoFolding:      true,
+		NoStickyScroll: true,
+		Label:          "Mermaid source",
+		Theme:          editorTheme(),
+	}
+	st.source.OnInput = func(ev editor.InputEvent) bool { return a.diagramFullSourceInput(ev) }
+	st.source.SetReplacements(diagramFullSourceReplacements(d.Start, d.End, snap))
+	start := max(0, min(d.Start, snap.Len()))
+	st.source.SetSelections(editor.Selection{Anchor: start, Head: start})
 	maxW, maxH := a.fullDiagramBudget()
 	m := newDiagramMotion()
 	m.iw, m.ih = diagramFitFull(view.width, view.height, maxW, maxH)
 	m.vw, m.vh = maxW, maxH
-	a.diagramFull = diagramFullState{code: code, label: label, view: view, motion: m}
+	st.motion = m
 	a.bumpDiagram()
 	if a.diagramFullOpen != nil {
 		a.diagramFullOpen.Set(true)
+	}
+}
+
+// diagramFullSourceInput keeps the viewer's keyboard shortcuts from eating
+// keys typed into the focused source editor. Arrows are already editor
+// bindings; +/-/0 are not, so the editor would leave them to the modal's
+// OverlayShortcut unless consumed here. Typed characters still arrive as
+// InputText, so +, - and 0 insert normally.
+func (a *App) diagramFullSourceInput(ev editor.InputEvent) bool {
+	st := &a.diagramFull
+	if st.source == nil {
+		return false
+	}
+	switch ev.Kind {
+	case editor.InputCommand:
+		if ev.Text == "selectAll" {
+			a.selectDiagramFullWindow(st)
+			return true
+		}
+		return false
+	case editor.InputKeyDown:
+	default:
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyEqual:
+		return ev.Mods == 0 || ev.Mods == ui.Shift
+	case ui.KeyMinus, ui.Key0:
+		return ev.Mods == 0
+	case ui.KeyA:
+		if ev.Mods == ui.Cmd {
+			a.selectDiagramFullWindow(st)
+			return true
+		}
+	case ui.KeyBackspace:
+		if ev.Mods == 0 {
+			sel := st.source.Selection()
+			if sel.Empty() {
+				snap := a.doc.Buffer().Snapshot()
+				start, _ := diagramFullWindowRange(st.source, snap)
+				if sel.Head <= start {
+					// The hidden leading edge is not editable from the pane.
+					return true
+				}
+			}
+		}
+	case ui.KeyDelete:
+		if ev.Mods == 0 {
+			sel := st.source.Selection()
+			if sel.Empty() {
+				snap := a.doc.Buffer().Snapshot()
+				_, end := diagramFullWindowRange(st.source, snap)
+				if sel.Head >= end {
+					// The hidden trailing edge is not editable from the pane.
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// selectDiagramFullWindow selects only the visible fenced block, so Select All
+// in the pane cannot copy or delete the hidden document text around it.
+func (a *App) selectDiagramFullWindow(st *diagramFullState) {
+	snap := a.doc.Buffer().Snapshot()
+	start, end := diagramFullWindowRange(st.source, snap)
+	st.source.SetSelections(editor.Selection{Anchor: start, Head: end})
+}
+
+// diagramFullSourceReplacements hides all source outside [start, end) with
+// empty full-line replacements labelled so sync can recover the window after
+// edits. A final line without a newline cannot be hidden whole by MyGo's
+// replacedLines; its content is hidden with a single-line replacement, leaving
+// at most one blank row at the bottom of the source pane (see ADR 0024).
+func diagramFullSourceReplacements(start, end int, snap editor.Snapshot) []editor.Replacement {
+	n := snap.Len()
+	start = max(0, min(start, n))
+	end = max(start, min(end, n))
+	reps := make([]editor.Replacement, 0, 3)
+	if start > 0 {
+		reps = append(reps, editor.Replacement{Start: 0, End: start, Label: diagramFullLeadLabel})
+	}
+	if end < n {
+		last := snap.LineCount() - 1
+		lastStart := snap.LineStart(last)
+		hide := end
+		if lastStart > hide {
+			reps = append(reps, editor.Replacement{Start: hide, End: lastStart, Label: diagramFullTailLabel})
+			hide = lastStart
+		}
+		if n > hide {
+			reps = append(reps, editor.Replacement{Start: hide, End: n, Label: diagramFullTailLabel})
+		}
+	}
+	return reps
+}
+
+// diagramFullWindowRange recovers the visible source window from the moved
+// labelled replacements. Leading lines stay hidden before start; trailing
+// lines stay hidden from end, and an absent edge means that side reaches the
+// buffer edge.
+func diagramFullWindowRange(source *editor.State, snap editor.Snapshot) (start, end int) {
+	start, end = 0, snap.Len()
+	lead, tail := false, false
+	for _, r := range source.Replacements() {
+		switch r.Label {
+		case diagramFullLeadLabel:
+			if !lead || r.End > start {
+				start = r.End
+			}
+			lead = true
+		case diagramFullTailLabel:
+			if !tail || r.Start < end {
+				end = r.Start
+			}
+			tail = true
+		}
+	}
+	if !lead {
+		start = 0
+	}
+	if !tail {
+		end = snap.Len()
+	}
+	start = max(0, min(start, snap.Len()))
+	end = max(start, min(end, snap.Len()))
+	return start, end
+}
+
+// diagramFullCodeForWindow parses the visible fenced source on its own and
+// returns its closed Mermaid block's code. Broken, renamed or open fences and
+// an empty block become a stable shell error; the source is never rewritten.
+// Parsing only the window keeps hidden document text after an unclosed fence
+// out of the preview.
+func diagramFullCodeForWindow(src string) (string, *diagramError) {
+	doc := markdown.Parse(src)
+	for _, n := range doc.Nodes() {
+		if n.Kind == markdown.CodeBlock && n.IsMermaid() && !n.Open && strings.TrimSpace(n.Code) != "" {
+			return n.Code, nil
+		}
+	}
+	return "", &diagramError{Code: diagramFullFenceCode}
+}
+
+// diagramFullLabel names a ready diagram for assistive technology.
+func diagramFullLabel(view diagramView) string {
+	if kind := strings.TrimSpace(view.kind); kind != "" {
+		return "Mermaid " + kind + " diagram"
+	}
+	return "Mermaid diagram"
+}
+
+func diagramFullViewEqual(a, b diagramView) bool {
+	if a.status != b.status || a.svg != b.svg || a.width != b.width || a.height != b.height ||
+		a.kind != b.kind || a.bytes != b.bytes {
+		return false
+	}
+	if a.err == nil || b.err == nil {
+		return a.err == nil && b.err == nil
+	}
+	return *a.err == *b.err
+}
+
+func (a *App) setDiagramFullPreview(st *diagramFullState, view diagramView, label string, loading bool) {
+	changed := !diagramFullViewEqual(st.view, view) || st.label != label || st.loading != loading
+	st.view, st.label, st.loading = view, label, loading
+	if changed && st.preview != nil {
+		st.preview.Set(st.preview.Peek() + 1)
+	}
+}
+
+// syncDiagramFullPreview reads the left editor's current visible window,
+// updates its hidden-edge replacements, extracts the Mermaid code and asks the
+// shared loader for its render. A cached ready result shows immediately; while
+// a new code renders, the last ready preview stays visible with a Rendering
+// indicator; a failure replaces it with a stable error card. Results belong to
+// the code requested now, so stale async renders are never shown.
+func (a *App) syncDiagramFullPreview() {
+	if !a.mounted || a.diagramFullOpen == nil || !a.diagramFullOpen.Peek() {
+		return
+	}
+	st := &a.diagramFull
+	if st.source == nil || st.preview == nil {
+		return
+	}
+	snap := a.doc.Buffer().Snapshot()
+	start, end := diagramFullWindowRange(st.source, snap)
+	st.source.SetReplacements(diagramFullSourceReplacements(start, end, snap))
+	code, derr := diagramFullCodeForWindow(snap.Slice(start, end))
+	if derr != nil {
+		st.requestedCode = ""
+		a.setDiagramFullPreview(st, diagramView{status: diagramFailed, err: derr}, "Mermaid diagram", false)
+		return
+	}
+	theme := a.diagramTheme()
+	view := a.mermaid.request(code, theme, theme.FontFamily, diagramFullSlot)
+	st.requestedCode = code
+	switch view.status {
+	case diagramReady:
+		st.code = code
+		maxW, maxH := a.fullDiagramBudget()
+		if w, h := diagramFitFull(view.width, view.height, maxW, maxH); w > 0 && h > 0 {
+			st.motion.iw, st.motion.ih = w, h
+			st.motion.clamp()
+		}
+		a.setDiagramFullPreview(st, view, diagramFullLabel(view), false)
+	case diagramLoading:
+		if st.view.status == diagramReady {
+			// Keep the last valid picture, marked as stale by the header's
+			// Rendering indicator, until the latest render lands.
+			a.setDiagramFullPreview(st, st.view, st.label, true)
+		} else {
+			a.setDiagramFullPreview(st, view, st.label, true)
+		}
+	case diagramFailed:
+		a.setDiagramFullPreview(st, view, "Mermaid diagram", false)
 	}
 }
 
@@ -1034,7 +1319,7 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 		Label:       label,
 		Interactive: interactive,
 		Content: func(e ui.Element, _ editor.Block) {
-			a.drawDiagram(e, view, revealed, baseW, baseH, width, height, errText, hint, cardName, d.Code, d.Start, label)
+			a.drawDiagram(e, view, revealed, baseW, baseH, width, height, errText, hint, cardName, d, label)
 		},
 	}
 }
@@ -1083,7 +1368,7 @@ func revealFailedSources(res *projection.Result, revealed []bool) {
 // Content runs on every SetBlocks, so it allocates elements only: it never
 // renders or parses.
 func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
-	baseW, baseH, width, height float32, errText, hint, cardName, code string, revealAt int, label string) {
+	baseW, baseH, width, height float32, errText, hint, cardName string, d projection.Diagram, label string) {
 	if cardName != "" {
 		e.Role(ui.RoleGroup).Label(cardName)
 	} else if view.status == diagramReady {
@@ -1094,16 +1379,16 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 	}
 	e.Style(diagramRow).Children(func() {
 		if view.status == diagramReady && view.svg != nil && width > 0 && height > 0 {
-			motion := a.diagramStateFor(code)
 			// The stage spans the text column so the controls sit in its corner
 			// instead of covering a narrow, tall diagram; its height stays the
 			// fitted diagram height.
+			motion := a.diagramStateFor(d.Code)
 			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(height), s.Position(s.Relative), s.Overflow(s.Clip))).Children(func() {
 				ui.Row().Style(diagramInlineStage).Children(func() {
-					a.diagramViewport(view, motion, baseW, baseH, width, height, false, revealAt, label)
+					a.diagramViewport(view, motion, baseW, baseH, width, height, false, d.Start, label)
 				})
 				a.diagramControls(motion, "Mermaid diagram", diagramControlsOverlay, func() {
-					a.openDiagramFullscreen(code, label, view)
+					a.openDiagramFullscreenBlock(d, label, view)
 				})
 			})
 			return
@@ -1150,6 +1435,11 @@ func (a *App) diagramViewport(view diagramView, motion *diagramMotion, baseW, ba
 	}
 	if label != "" {
 		viewport = viewport.Role(ui.RoleImage).Label(label)
+	}
+	if full {
+		// The preview takes focus on a press, so viewer shortcuts work while
+		// it is focused; the source editor keeps its own keys when focused.
+		viewport = viewport.Focusable()
 	}
 	motion.viewport = viewport
 	var dragging, moved bool
@@ -1308,12 +1598,15 @@ func diagramControlButton(name, text string, fn func()) {
 }
 
 // drawDiagramFullscreen builds the modal full-screen viewer each time it
-// opens: a header with zoom controls and Close, and a clipped pannable stage
-// filling the panel whose picture transforms reactively from the modal motion
-// state. Keyboard +/-/0 and arrows operate it without the mouse.
+// opens: a header with zoom controls and Close, then a left/right split whose
+// left pane edits the fenced block's source in the document buffer and whose
+// right pane renders it live. The preview is rebuilt by a preview signal while
+// the source editor and pane layout stay mounted. Keyboard +/-/0 and arrows
+// operate the preview when it (or a control) has focus; the source editor
+// consumes them while typing.
 func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 	st := &a.diagramFull
-	if st.view.status != diagramReady || st.view.svg == nil || st.motion.iw <= 0 || st.motion.ih <= 0 {
+	if st.source == nil || st.preview == nil {
 		return
 	}
 	m := &st.motion
@@ -1341,19 +1634,101 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 		OverlayShortcut(0, ui.KeyDown, func() { a.panDiagramMotion(m, 0, -diagramPanStep) })
 	panel.Children(func() {
 		ui.Row().Style(diagramFullHeader).Children(func() {
-			ui.Text(st.label).Style(diagramFullTitle)
+			ui.Text(func() string {
+				st.preview.Get()
+				return st.label
+			}).Style(diagramFullTitle)
 			ui.Box().Style(s.Of(s.Grow(1)))
+			ui.Text(func() string {
+				st.preview.Get()
+				if st.loading {
+					return "Rendering…"
+				}
+				return ""
+			}).Style(diagramHeaderStatus)
 			a.diagramControls(m, "full-screen Mermaid diagram", diagramHeaderControls, nil)
 			diagramControlButton("Close full-screen Mermaid diagram", "Close", func() {
 				a.diagramFullOpen.Set(false)
 			})
 		})
-		stage := ui.Box().Style(diagramFullStage)
-		st.stage = stage
-		stage.Children(func() {
-			a.measureFullStage(m)
-			a.diagramViewport(st.view, m, m.iw, m.ih, 0, 0, true, -1, st.label)
+		ui.Row().Style(diagramFullSplit).Children(func() {
+			ui.Column().Style(diagramFullSourcePane).Role(ui.RoleGroup).Label("Mermaid source pane").Children(func() {
+				editor.View(st.source).Style(diagramFullSourceEditor).AutoFocus()
+			})
+			ui.Column().Style(diagramFullPreviewPane).Role(ui.RoleGroup).Label("Mermaid preview pane").Children(func() {
+				stage := ui.Box().Style(diagramFullStage)
+				st.stage = stage
+				stage.Children(func() {
+					a.measureFullStage(m)
+					ui.DynamicOn(func() uint64 { return st.preview.Get() }, func(_ uint64) {
+						a.drawDiagramFullPreview(st)
+					})
+				})
+			})
 		})
+	})
+	// The left editor follows the shared buffer; each buffer version change
+	// refreshes the hidden-edge window, extracted code and live preview.
+	ui.Watch(func() uint64 { return st.source.Version() }, func(_, _ uint64) {
+		ui.Untrack(func() struct{} {
+			if a.diagramFullOpen.Peek() && &a.diagramFull == st {
+				a.syncDiagramFullPreview()
+			}
+			return struct{}{}
+		})
+	})
+	// A press below the source rows would otherwise place the caret in a
+	// hidden trailing line; keep every selection inside the visible block.
+	ui.Watch(func() editor.Selection { return st.source.Selection() }, func(sel, _ editor.Selection) {
+		ui.Untrack(func() struct{} {
+			if !a.diagramFullOpen.Peek() || &a.diagramFull != st {
+				return struct{}{}
+			}
+			snap := a.doc.Buffer().Snapshot()
+			start, end := diagramFullWindowRange(st.source, snap)
+			anchor := max(start, min(sel.Anchor, end))
+			head := max(start, min(sel.Head, end))
+			if anchor != sel.Anchor || head != sel.Head {
+				st.source.SetSelections(editor.Selection{Anchor: anchor, Head: head})
+			}
+			return struct{}{}
+		})
+	})
+}
+
+// drawDiagramFullPreview builds the right pane for the current preview state:
+// the clipped, pannable picture, a stable loading card, or a clear error card
+// with position diagnostics. The source is never edited here.
+func (a *App) drawDiagramFullPreview(st *diagramFullState) {
+	m := &st.motion
+	view := st.view
+	switch view.status {
+	case diagramReady:
+		if view.svg != nil && m.iw > 0 && m.ih > 0 {
+			a.diagramViewport(view, m, m.iw, m.ih, 0, 0, true, -1, st.label)
+			return
+		}
+		a.drawDiagramFullCard("Rendering Mermaid diagram…", "Mermaid diagram rendering", false, "")
+	case diagramFailed:
+		a.drawDiagramFullCard(diagramFailureText(view.err), "Mermaid diagram error", true,
+			"Fix the source on the left to preview it again")
+	default:
+		a.drawDiagramFullCard("Rendering Mermaid diagram…", "Mermaid diagram rendering", false, "")
+	}
+}
+
+func (a *App) drawDiagramFullCard(text, name string, failed bool, hint string) {
+	style := diagramFullLoadingCard
+	textStyle := diagramMutedText
+	if failed {
+		style = diagramFullErrorCard
+		textStyle = diagramErrorText
+	}
+	ui.Box().Style(style).Role(ui.RoleGroup).Label(name).Children(func() {
+		ui.Text(text).Style(textStyle)
+		if hint != "" {
+			ui.Text(hint).Style(diagramMutedText)
+		}
 	})
 }
 
@@ -1376,6 +1751,8 @@ func diagramFailureText(err *diagramError) string {
 		return "Diagram is too large to render"
 	case "unsupported-svg":
 		return "Diagram uses elements the preview cannot draw"
+	case diagramFullFenceCode:
+		return "Mermaid preview unavailable — keep one complete fenced mermaid block"
 	default:
 		return "Diagram could not be rendered"
 	}
@@ -1431,9 +1808,26 @@ var (
 	diagramFullPanel   = s.Of(s.Width(s.Percent(96)), s.Height(s.Percent(94)), s.Padding(12),
 		s.Direction(s.Vertical), s.Gap(8), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10))
-	diagramFullHeader = s.Of(s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6))
-	diagramFullTitle  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
-	diagramFullStage  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Horizontal),
-		s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
+	diagramFullHeader   = s.Of(s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6))
+	diagramFullTitle    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
+	diagramHeaderStatus = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	// The split fills the modal below the header: equal panes, source editable
+	// on the left, live preview on the right.
+	diagramFullSplit = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Direction(s.Horizontal), s.Gap(8))
+	diagramFullSourcePane = s.Of(s.Grow(1), s.Width(0), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Direction(s.Vertical), s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6), s.Overflow(s.Clip))
+	diagramFullPreviewPane = s.Of(s.Grow(1), s.Width(0), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Direction(s.Vertical))
+	diagramFullSourceEditor = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	diagramFullStage        = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Grow(1),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 		s.Background(s.Palette.Surface), s.Radius(6))
+	diagramFullLoadingCard = s.Of(s.Width(s.Percent(82)), s.Padding(16, 20), s.Direction(s.Vertical),
+		s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8))
+	diagramFullErrorCard = s.Of(s.Width(s.Percent(82)), s.Padding(16, 20), s.Direction(s.Vertical),
+		s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Danger), s.Radius(8))
 )

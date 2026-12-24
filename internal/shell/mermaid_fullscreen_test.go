@@ -1,0 +1,991 @@
+package shell
+
+import (
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/gelinpolin/paper/internal/mermaid"
+)
+
+// openMermaidFullScreen opens the split viewer from the inline full-screen
+// button and waits for its first layout and focus.
+func openMermaidFullScreen(t *testing.T, a *App, tr *ui.Tester) {
+	t.Helper()
+	settle(a, tr)
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatalf("open full screen: %v", err)
+	}
+	tr.Frame()
+	tr.Frame()
+	tr.Advance(time.Second)
+	tr.Frame()
+}
+
+// fullSourceEdit replaces the bytes start..end in the full-screen left editor
+// through its State, as a focused selection and typing would.
+func fullSourceEdit(t *testing.T, a *App, tr *ui.Tester, start, end int, text string) {
+	t.Helper()
+	src := a.diagramFull.source
+	if src == nil {
+		t.Fatal("full-screen source editor is not open")
+	}
+	src.Select(start, end)
+	tr.Frame()
+	if text == "" && start == end {
+		return
+	}
+	if text == "" {
+		if !src.Focused() {
+			if err := tr.Focus("Mermaid source"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tr.Key(0, ui.KeyDelete)
+	} else {
+		tr.Type(text)
+	}
+	tr.Frame()
+	tr.Frame()
+}
+
+// fullScreenFakeEngine lets a test control individual renders by code.
+func fullScreenFakeEngine(render func(mermaid.Request) (mermaid.Result, error)) *fakeDiagramEngine {
+	return &fakeDiagramEngine{render: render}
+}
+
+func waitFullscreenSignal(t *testing.T, ch <-chan string, what string) string {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		return ""
+	}
+}
+
+// The full-screen Mermaid viewer opens as a left/right split: the left pane
+// is a focused text field over the fenced block's full Markdown source (with
+// surrounding document lines hidden), the right pane is the preview, and
+// typing writes the document's one source buffer.
+func TestMermaidFullScreenSplitSourceEditing(t *testing.T) {
+	const src = "intro\n\n```mermaid\ngraph TD\n  A-->B\n```\n\nTAIL\n"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	beforeSel := a.State().Selection()
+	openMermaidFullScreen(t, a, tr)
+
+	if _, ok := tr.AccessByRole(ui.RoleDialog, "Mermaid diagram full screen"); !ok {
+		t.Fatalf("full-screen dialog missing from accessibility: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid source pane"); !ok {
+		t.Fatal("source pane is not named for assistive technology")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid preview pane"); !ok {
+		t.Fatal("preview pane is not named for assistive technology")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source"); !ok {
+		t.Fatalf("source editor role/name missing: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+		t.Fatalf("preview image role/name missing: %v", tr.Texts())
+	}
+	st := &a.diagramFull
+	if st.source == nil || st.source.Buffer != a.Document().Buffer() {
+		t.Fatal("full-screen source editor does not share the document buffer")
+	}
+	if !st.source.Focused() || !tr.Focused("Mermaid source") {
+		t.Fatal("opening the viewer did not focus the source editor")
+	}
+	srcLf := a.doc.Src()
+	blockStart := strings.Index(srcLf, "```mermaid")
+	blockEnd := blockStart + len("```mermaid\ngraph TD\n  A-->B\n```\n")
+	snap := a.doc.Buffer().Snapshot()
+	start, end := diagramFullWindowRange(st.source, snap)
+	if start != blockStart || end != blockEnd {
+		t.Fatalf("visible source window = %d..%d, want the whole fence %d..%d", start, end, blockStart, blockEnd)
+	}
+	if got := st.source.Cursor(); got != blockStart {
+		t.Fatalf("opening source caret = %d, want block start %d", got, blockStart)
+	}
+	// Surrounding document lines are hidden, not copied into the pane.
+	hasLead, hasTail := false, false
+	for _, r := range st.source.Replacements() {
+		switch r.Label {
+		case diagramFullLeadLabel:
+			hasLead = r.Start == 0 && r.End == blockStart
+		case diagramFullTailLabel:
+			hasTail = hasTail || r.Start == blockEnd
+		}
+	}
+	if !hasLead || !hasTail {
+		t.Fatalf("hidden-edge replacements missing: lead=%v tail=%v reps=%+v", hasLead, hasTail, st.source.Replacements())
+	}
+
+	// Typing into the left pane edits the real document source.
+	off := strings.Index(srcLf, "A-->B")
+	fullSourceEdit(t, a, tr, off+4, off+5, "C")
+	want := strings.Replace(src, "A-->B", "A-->C", 1)
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("source after full-screen edit = %q, want %q", got, want)
+	}
+	if !a.Document().Modified() {
+		t.Fatal("editing in the viewer did not mark the document modified")
+	}
+	if got := a.State().Selection(); got != beforeSel {
+		t.Fatalf("same-length full-screen edit moved the main selection to %+v, want %+v", got, beforeSel)
+	}
+	settle(a, tr)
+	if calls, reqs, _ := f.snapshot(); calls < 2 {
+		t.Fatalf("live preview did not request the changed code: calls=%d reqs=%+v", calls, reqs)
+	} else if last := reqs[len(reqs)-1].Source; !strings.Contains(last, "A-->C") {
+		t.Fatalf("last render source = %q, want the edited code", last)
+	}
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("live preview changed the source to %q", got)
+	}
+	// The window still tracks exactly the fenced block after the edit.
+	start, end = diagramFullWindowRange(st.source, a.doc.Buffer().Snapshot())
+	if start != blockStart || end != blockEnd {
+		t.Fatalf("window after edit = %d..%d, want %d..%d", start, end, blockStart, blockEnd)
+	}
+}
+
+// Source fidelity: CJK IME commits, CRLF/mixed line endings and a missing final
+// newline keep every untouched byte and line-ending code exactly as written,
+// undo/redo is the document's shared history, and closing retains edits.
+func TestMermaidFullScreenSourceFidelityUndoAndClose(t *testing.T) {
+	const src = "top\r\n\r\n```mermaid\r\ngraph TD\r\n  开始 --> 结束\r\n```\n\nTAIL\r\nend"
+	f := &fakeDiagramEngine{render: func(req mermaid.Request) (mermaid.Result, error) {
+		if strings.Contains(req.Source, "中文") {
+			return fakeDiagramResult(300, 150, "sequence"), nil
+		}
+		return fakeDiagramResult(200, 100, "flowchart"), nil
+	}}
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	srcLf := a.Document().Src()
+	off := strings.Index(srcLf, "开始")
+	a.diagramFull.source.Select(off, off)
+	tr.Frame()
+	tr.Compose("中文", 2)
+	tr.Type("中文")
+	tr.Frame()
+	tr.Frame()
+	wantRaw := strings.Replace(src, "开始", "中文开始", 1)
+	if got := string(a.Document().Bytes()); got != wantRaw {
+		t.Fatalf("bytes after CJK IME in full screen:\ngot  %q\nwant %q", got, wantRaw)
+	}
+	settle(a, tr)
+	if st := &a.diagramFull; st.view.status != diagramReady || st.label != "Mermaid sequence diagram" {
+		t.Fatalf("live preview after CJK edit = %+v label %q", st.view, st.label)
+	}
+	// IME commit is one shared undo step, then redo restores it.
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	if got := string(a.Document().Bytes()); got != src {
+		t.Fatalf("one undo after CJK IME commit = %q, want %q", got, src)
+	}
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	if got := string(a.Document().Bytes()); got != wantRaw {
+		t.Fatalf("redo after CJK IME commit = %q, want %q", got, wantRaw)
+	}
+	// Closing keeps the edit and the document's dirty/undo state.
+	if err := tr.Click("Close full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Frame()
+	if a.diagramFullOpen.Peek() {
+		t.Fatal("Close left the full-screen dialog open")
+	}
+	if got := string(a.Document().Bytes()); got != wantRaw {
+		t.Fatalf("closing changed the source to %q", got)
+	}
+	if !a.Document().Modified() {
+		t.Fatal("closing lost the document's modified state")
+	}
+	if !a.State().Focused() {
+		t.Fatal("closing did not restore focus to the main document editor")
+	}
+	// The main editor shares the same undo history.
+	a.State().Run(editor.Undo)
+	a.Apply()
+	tr.Frame()
+	if got := string(a.Document().Bytes()); got != src {
+		t.Fatalf("main undo after close = %q, want %q", got, src)
+	}
+	a.State().Run(editor.Redo)
+	a.Apply()
+	tr.Frame()
+	if got := string(a.Document().Bytes()); got != wantRaw {
+		t.Fatalf("main redo after close = %q, want %q", got, wantRaw)
+	}
+	// Reopening reflects the retained edit on the left and in the preview.
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Frame()
+	tr.Advance(time.Second)
+	st := &a.diagramFull
+	if st.source == nil {
+		t.Fatal("reopened full-screen source editor is missing")
+	}
+	snap := a.doc.Buffer().Snapshot()
+	start, end := diagramFullWindowRange(st.source, snap)
+	if !strings.Contains(snap.Slice(start, end), "中文开始") {
+		t.Fatalf("reopened full-screen source window %q does not reflect the edit", snap.Slice(start, end))
+	}
+	if st.label != "Mermaid sequence diagram" {
+		t.Fatalf("reopened preview label = %q", st.label)
+	}
+}
+
+// Multi-line edits inside the fence grow/shrink the visible window while the
+// document tail stays hidden and untouched; missing final newline is preserved.
+func TestMermaidFullScreenWindowTracksLineEdits(t *testing.T) {
+	const src = "before\n\n```mermaid\ngraph TD\nA-->B\n```\n\nTAIL"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	srcLf := a.doc.Src()
+	off := strings.Index(srcLf, "A-->B")
+	a.diagramFull.source.Select(off, off)
+	tr.Frame()
+	tr.Type("X\nY\n")
+	tr.Frame()
+	tr.Frame()
+	want := "before\n\n```mermaid\ngraph TD\nX\nY\nA-->B\n```\n\nTAIL"
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("source after multi-line edit = %q, want %q", got, want)
+	}
+	if got := string(a.Document().Bytes()); got != want {
+		t.Fatalf("missing final newline was not preserved: %q", got)
+	}
+	blockStart := strings.Index(want, "```mermaid")
+	blockEnd := blockStart + len("```mermaid\ngraph TD\nX\nY\nA-->B\n```\n")
+	start, end := diagramFullWindowRange(st.source, a.doc.Buffer().Snapshot())
+	if start != blockStart || end != blockEnd {
+		t.Fatalf("window after adding lines = %d..%d, want %d..%d", start, end, blockStart, blockEnd)
+	}
+	// The hidden tail is still hidden after the window grew.
+	if got := st.source.Replacements(); len(got) == 0 {
+		t.Fatal("hidden tail replacement disappeared")
+	} else {
+		tailStart := -1
+		for _, r := range got {
+			if r.Label == diagramFullTailLabel && (tailStart < 0 || r.Start < tailStart) {
+				tailStart = r.Start
+			}
+		}
+		if tailStart != blockEnd {
+			t.Fatalf("tail replacement starts at %d, want %d: %+v", tailStart, blockEnd, got)
+		}
+	}
+	settle(a, tr)
+	if calls, reqs, _ := f.snapshot(); calls < 2 || !strings.Contains(reqs[len(reqs)-1].Source, "X\nY\n") {
+		t.Fatalf("live preview did not render the added lines: calls=%d reqs=%+v", calls, reqs)
+	}
+}
+
+// Live preview: while a render is in flight the last ready picture stays
+// visible with a Rendering indicator; a stale result for an older edit can
+// never replace the latest source's preview.
+func TestMermaidFullScreenLivePreviewStaleAndLoading(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	started := make(chan string, 8)
+	releaseC := make(chan struct{})
+	releaseD := make(chan struct{})
+	var onceC, onceD sync.Once
+	closeC := func() { onceC.Do(func() { close(releaseC) }) }
+	closeD := func() { onceD.Do(func() { close(releaseD) }) }
+	t.Cleanup(func() { closeC(); closeD() })
+	f := fullScreenFakeEngine(func(req mermaid.Request) (mermaid.Result, error) {
+		switch {
+		case strings.Contains(req.Source, "A-->C"):
+			started <- req.Source
+			<-releaseC
+			return fakeDiagramResult(300, 150, "sequence"), nil
+		case strings.Contains(req.Source, "A-->D"):
+			started <- req.Source
+			<-releaseD
+			return fakeDiagramResult(400, 200, "sequence"), nil
+		default:
+			return fakeDiagramResult(200, 100, "flowchart"), nil
+		}
+	})
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+
+	off := strings.Index(a.doc.Src(), "A-->B")
+	fullSourceEdit(t, a, tr, off+4, off+5, "C")
+	if got := waitFullscreenSignal(t, started, "render C"); !strings.Contains(got, "A-->C") {
+		t.Fatalf("first live render source = %q", got)
+	}
+	tr.Frame()
+	if !st.loading {
+		t.Fatal("a pending newer render did not set the loading state")
+	}
+	if st.view.status != diagramReady || st.view.width != 200 || st.label != "Mermaid flowchart diagram" {
+		t.Fatalf("loading replaced the last ready preview: view=%+v label=%q", st.view, st.label)
+	}
+	if texts := strings.Join(tr.Texts(), " "); !strings.Contains(texts, "Rendering…") {
+		t.Fatalf("loading indicator missing while retaining the preview: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+		t.Fatalf("last ready preview disappeared while loading: %v", tr.Texts())
+	}
+
+	// Change the code again while the C render is still in flight.
+	off = strings.Index(a.doc.Src(), "A-->C")
+	fullSourceEdit(t, a, tr, off+4, off+5, "D")
+	closeC()
+	if got := waitFullscreenSignal(t, started, "render D"); !strings.Contains(got, "A-->D") {
+		t.Fatalf("second live render source = %q", got)
+	}
+	// The stale C result has landed by now; frames run its refresh while the
+	// current source is D, so C must never replace the retained B preview.
+	tr.Frame()
+	tr.Frame()
+	if !st.loading {
+		t.Fatal("loading cleared before the latest D render landed")
+	}
+	if st.view.status != diagramReady || st.view.width != 200 || st.label != "Mermaid flowchart diagram" {
+		t.Fatalf("stale C render was shown: view=%+v label=%q", st.view, st.label)
+	}
+
+	closeD()
+	a.WaitDiagrams()
+	tr.Frame()
+	tr.Frame()
+	tr.Frame()
+	if st.loading {
+		t.Fatal("loading stayed true after the latest render landed")
+	}
+	if st.view.status != diagramReady || st.view.width != 400 || st.label != "Mermaid sequence diagram" {
+		t.Fatalf("latest D preview = %+v label %q", st.view, st.label)
+	}
+	if texts := strings.Join(tr.Texts(), " "); strings.Contains(texts, "Rendering…") {
+		t.Fatalf("Rendering indicator stayed after the render landed: %v", tr.Texts())
+	}
+	if got := a.Document().Buffer().String(); got != "```mermaid\ngraph TD\nA-->D\n```\n\ntail\n" {
+		t.Fatalf("live preview changed the source to %q", got)
+	}
+}
+
+// Broken, renamed or deleted fences show a stable unavailable card without
+// touching the source, make no renderer request, and recover when restored. A
+// stale render that lands while the fence is broken cannot override the error.
+func TestMermaidFullScreenFenceErrorsAndStaleResult(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	started := make(chan string, 4)
+	release := make(chan struct{})
+	var once sync.Once
+	closeGate := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(closeGate)
+	f := fullScreenFakeEngine(func(req mermaid.Request) (mermaid.Result, error) {
+		if strings.Contains(req.Source, "A-->C") {
+			started <- req.Source
+			<-release
+			return fakeDiagramResult(300, 150, "sequence"), nil
+		}
+		return fakeDiagramResult(200, 100, "flowchart"), nil
+	})
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	calls, _, _ := f.snapshot()
+
+	// Change the fence language to something that is not Mermaid.
+	lang := strings.Index(a.doc.Src(), "mermaid")
+	fullSourceEdit(t, a, tr, lang, lang+len("mermaid"), "meraid")
+	tr.Frame()
+	texts := strings.Join(tr.Texts(), "\n")
+	if !strings.Contains(texts, "Mermaid preview unavailable") {
+		t.Fatalf("broken fence did not show unavailable card: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram error"); !ok {
+		t.Fatalf("broken fence error group missing: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); ok {
+		t.Fatal("broken fence kept showing the old preview")
+	}
+	if got := a.doc.Src(); got != strings.Replace(src, "```mermaid", "```meraid", 1) {
+		t.Fatalf("fence error changed the source to %q", got)
+	}
+	if after, _, _ := f.snapshot(); after != calls {
+		t.Fatalf("invalid fence requested %d renders, want %d", after-calls, 0)
+	}
+
+	// Restoring the language brings the preview back from cache.
+	lang = strings.Index(a.doc.Src(), "meraid")
+	fullSourceEdit(t, a, tr, lang, lang+len("meraid"), "mermaid")
+	settle(a, tr)
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+		t.Fatalf("restoring the fence did not restore the preview: %v", tr.Texts())
+	}
+	if got := a.doc.Src(); got != src {
+		t.Fatalf("restoring the fence changed the source to %q", got)
+	}
+
+	// Start a render for C, then delete the closing fence while it is running.
+	off := strings.Index(a.doc.Src(), "A-->B")
+	fullSourceEdit(t, a, tr, off+4, off+5, "C")
+	if got := waitFullscreenSignal(t, started, "render C"); !strings.Contains(got, "A-->C") {
+		t.Fatalf("gated render source = %q", got)
+	}
+	wantC := strings.Replace(src, "A-->B", "A-->C", 1)
+	closeStart := strings.LastIndex(a.doc.Src(), "```\n")
+	if closeStart < 0 {
+		t.Fatal("no closing fence to delete")
+	}
+	fullSourceEdit(t, a, tr, closeStart, closeStart+len("```\n"), "")
+	texts = strings.Join(tr.Texts(), "\n")
+	if !strings.Contains(texts, "Mermaid preview unavailable") {
+		t.Fatalf("deleted closing fence did not show unavailable card: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid sequence diagram"); ok {
+		t.Fatal("deleted fence kept showing a preview")
+	}
+	// Release the stale C result while the fence is still broken.
+	closeGate()
+	a.WaitDiagrams()
+	tr.Frame()
+	tr.Frame()
+	tr.Frame()
+	texts = strings.Join(tr.Texts(), "\n")
+	if !strings.Contains(texts, "Mermaid preview unavailable") {
+		t.Fatalf("stale render overrode the broken-fence error: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid sequence diagram"); ok {
+		t.Fatal("stale render drew over the broken-fence error")
+	}
+	// Restore the closing fence; the cached C render reappears.
+	snap := a.doc.Buffer().Snapshot()
+	_, windowEnd := diagramFullWindowRange(st.source, snap)
+	st.source.Select(windowEnd, windowEnd)
+	tr.Frame()
+	tr.Type("```\n")
+	tr.Frame()
+	tr.Frame()
+	if got := a.doc.Src(); got != wantC {
+		t.Fatalf("restored closing fence source = %q, want %q", got, wantC)
+	}
+	settle(a, tr)
+	if st.view.status != diagramReady || st.label != "Mermaid sequence diagram" {
+		t.Fatalf("restored fence preview = %+v label %q", st.view, st.label)
+	}
+}
+
+// Syntax errors and renderer failures show clear stable diagnostics with no
+// renderer/goja/Pele text, replace the stale preview, never alter the source,
+// and recover; loading from an error state shows a loading card.
+func TestMermaidFullScreenErrorCardsAndRecovery(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	started := make(chan string, 4)
+	release := make(chan struct{})
+	var once sync.Once
+	closeGate := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(closeGate)
+	f := fullScreenFakeEngine(func(req mermaid.Request) (mermaid.Result, error) {
+		switch {
+		case strings.Contains(req.Source, "bad"):
+			return mermaid.Result{}, &mermaid.RenderError{Code: mermaid.CodeSyntax, Line: 2, Column: 5, Message: "goja Pele raw secret"}
+		case strings.Contains(req.Source, "boom"):
+			return mermaid.Result{}, &mermaid.RenderError{Code: mermaid.CodeTooLarge, Message: "raw Pele limit detail"}
+		case strings.Contains(req.Source, "later"):
+			started <- req.Source
+			<-release
+			return fakeDiagramResult(260, 130, "sequence"), nil
+		default:
+			return fakeDiagramResult(200, 100, "flowchart"), nil
+		}
+	})
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+
+	off := strings.Index(a.doc.Src(), "A-->B")
+	fullSourceEdit(t, a, tr, off, off+5, "bad")
+	settle(a, tr)
+	texts := strings.Join(tr.Texts(), "\n")
+	if !strings.Contains(texts, "Mermaid syntax error at 2:5") {
+		t.Fatalf("syntax error diagnostic missing: %v", tr.Texts())
+	}
+	for _, leak := range []string{"goja", "Pele", "raw secret"} {
+		if strings.Contains(texts, leak) {
+			t.Fatalf("error card leaked %q: %v", leak, tr.Texts())
+		}
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram error"); !ok {
+		t.Fatalf("error card role/name missing: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); ok {
+		t.Fatal("failed render kept the old preview instead of an error card")
+	}
+	wantBad := strings.Replace(src, "A-->B", "bad", 1)
+	if got := a.doc.Src(); got != wantBad {
+		t.Fatalf("syntax error path changed the source to %q", got)
+	}
+	// Undo returns to valid source and the preview recovers.
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	settle(a, tr)
+	if got := a.doc.Src(); got != src {
+		t.Fatalf("undo after syntax error = %q", got)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+		t.Fatalf("preview did not recover after undo: %v", tr.Texts())
+	}
+
+	// A second renderer failure uses its stable sentence and leaks nothing.
+	off = strings.Index(a.doc.Src(), "A-->B")
+	fullSourceEdit(t, a, tr, off, off+5, "boom")
+	settle(a, tr)
+	texts = strings.Join(tr.Texts(), "\n")
+	if !strings.Contains(texts, "Diagram is too large to render") {
+		t.Fatalf("renderer failure sentence missing: %v", tr.Texts())
+	}
+	for _, leak := range []string{"goja", "Pele", "raw Pele"} {
+		if strings.Contains(texts, leak) {
+			t.Fatalf("renderer failure leaked %q: %v", leak, tr.Texts())
+		}
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); ok {
+		t.Fatal("renderer failure kept the old preview")
+	}
+
+	// Editing from an error to a pending valid render shows a loading card,
+	// not the stale error or preview.
+	off = strings.Index(a.doc.Src(), "boom")
+	fullSourceEdit(t, a, tr, off, off+4, "later")
+	if got := waitFullscreenSignal(t, started, "render later"); !strings.Contains(got, "later") {
+		t.Fatalf("pending render source = %q", got)
+	}
+	tr.Frame()
+	if !st.loading {
+		t.Fatal("pending render after error did not set loading")
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram rendering"); !ok {
+		t.Fatalf("loading card missing after error edit: %v", tr.Texts())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleGroup, "Mermaid diagram error"); ok {
+		t.Fatal("error card stayed while the new render was loading")
+	}
+	closeGate()
+	a.WaitDiagrams()
+	tr.Frame()
+	tr.Frame()
+	tr.Frame()
+	if st.loading || st.view.status != diagramReady || st.label != "Mermaid sequence diagram" {
+		t.Fatalf("recovered preview = %+v label %q loading=%v", st.view, st.label, st.loading)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid sequence diagram"); !ok {
+		t.Fatalf("recovered preview image missing: %v", tr.Texts())
+	}
+}
+
+// Opening, closing, zooming, panning, Fit and wheel/pinch gestures leave the
+// document source, main caret/selection and undo history untouched.
+func TestMermaidFullScreenViewOpsLeaveDocumentUntouched(t *testing.T) {
+	const src = "before\n\n```mermaid\ngraph TD\nA-->B\n```\n\nTAIL\n"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	settle(a, tr)
+	tail := strings.Index(src, "TAIL")
+	a.doc.Replace(tail, tail+4, "TAIZ")
+	edited := strings.Replace(src, "TAIL", "TAIZ", 1)
+	a.State().Select(2, 5)
+	a.Apply()
+	tr.Frame()
+	tr.Frame()
+	settle(a, tr)
+	beforeRaw := string(a.Document().Bytes())
+	beforeVersion := a.Document().Version()
+	beforeSel := a.State().Selection()
+	if beforeRaw != edited {
+		t.Fatalf("fixture edit = %q, want %q", beforeRaw, edited)
+	}
+	if !a.doc.Buffer().CanUndo() {
+		t.Fatal("fixture edit left no undo history")
+	}
+
+	openMermaidFullScreen(t, a, tr)
+	if got := a.Document().Version(); got != beforeVersion {
+		t.Fatalf("opening the viewer changed the buffer version to %d, want %d", got, beforeVersion)
+	}
+	if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Reset full-screen Mermaid diagram zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatalf("no preview pane for gestures: %v", tr.Texts())
+	}
+	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	tr.ClickAt(center)
+	tr.Frame()
+	tr.Key(0, ui.KeyEqual)
+	tr.Frame()
+	tr.Key(0, ui.KeyLeft)
+	tr.Frame()
+	tr.Drag(center, ui.Point{X: center.X + 30, Y: center.Y + 20})
+	tr.Frame()
+	tr.HoldModifiers(ui.Ctrl)
+	tr.Scroll(center, 0, -30)
+	tr.HoldModifiers(0)
+	tr.Frame()
+	tr.Pinch(center, 1.2)
+	tr.Frame()
+	tr.Key(0, ui.Key0)
+	tr.Frame()
+	if err := tr.Click("Reset full-screen Mermaid diagram zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	tr.Frame()
+	if a.diagramFullOpen.Peek() {
+		t.Fatal("Escape left the full-screen viewer open")
+	}
+	if !a.State().Focused() {
+		t.Fatal("closing the viewer did not restore the main editor focus")
+	}
+	if got := string(a.Document().Bytes()); got != beforeRaw {
+		t.Fatalf("viewer operations changed source bytes to %q, want %q", got, beforeRaw)
+	}
+	if got := a.Document().Version(); got != beforeVersion {
+		t.Fatalf("viewer operations changed buffer version to %d, want %d", got, beforeVersion)
+	}
+	if got := a.State().Selection(); got != beforeSel {
+		t.Fatalf("viewer operations moved main selection to %+v, want %+v", got, beforeSel)
+	}
+	if !a.doc.Buffer().CanUndo() {
+		t.Fatal("viewer operations consumed the prior undo history")
+	}
+	// One undo returns to the text before the fixture edit, proving the
+	// viewer added no undo entry of its own.
+	a.State().Run(editor.Undo)
+	a.Apply()
+	tr.Frame()
+	if got := string(a.Document().Bytes()); got != src {
+		t.Fatalf("first undo after viewer operations = %q, want %q", got, src)
+	}
+	if a.doc.Buffer().CanUndo() {
+		t.Fatal("viewer operations created an undo entry")
+	}
+}
+
+// With no prior edits, opening and closing the viewer plus fit/zoom gestures
+// leaves no undo entry and no source change.
+func TestMermaidFullScreenViewOpsCreateNoUndoEntries(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	settle(a, tr)
+	mainSel := a.State().Selection()
+	openMermaidFullScreen(t, a, tr)
+	if err := tr.Click("Zoom in full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	if err := tr.Click("Reset full-screen Mermaid diagram zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	tr.Frame()
+	if a.doc.Buffer().CanUndo() {
+		t.Fatal("open/close/zoom/fit created an undo entry")
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("viewer operations changed source to %q", got)
+	}
+	if got := a.State().Selection(); got != mainSel {
+		t.Fatalf("viewer operations moved main selection to %+v, want %+v", got, mainSel)
+	}
+}
+
+// Keyboard routing and focus model: opening focuses the left source editor,
+// typing + - 0 and arrows edits/moves there without triggering viewer zoom or
+// pan, clicking the preview focuses it where + - 0 and arrows operate the
+// viewer, Escape/Close restore the main editor, and window-level app shortcuts
+// stay held by the modal.
+func TestMermaidFullScreenKeyboardRoutingAndFocusModel(t *testing.T) {
+	const src = "```mermaid\ngraph TD\nA-->B\n```\n\ntail\n"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	if !st.source.Focused() {
+		t.Fatal("source editor is not focused after open")
+	}
+	// App-level Cmd+B is held by DialogBase: it must not bold the document.
+	mainSel := a.State().Selection()
+	tr.Key(ui.Cmd, ui.KeyB)
+	tr.Frame()
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("window shortcut ran behind the modal: source=%q", got)
+	}
+	if got := a.State().Selection(); got != mainSel {
+		t.Fatalf("window shortcut moved the main selection to %+v, want %+v", got, mainSel)
+	}
+
+	codeOff := strings.Index(a.doc.Src(), "graph TD")
+	st.source.Select(codeOff+len("graph TD"), codeOff+len("graph TD"))
+	tr.Frame()
+	zoom, panX, panY := st.motion.zoom, st.motion.panX, st.motion.panY
+	for _, tc := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+	}{
+		{0, ui.KeyEqual},
+		{ui.Shift, ui.KeyEqual},
+		{0, ui.KeyMinus},
+		{0, ui.Key0},
+	} {
+		tr.Key(tc.mods, tc.key)
+		tr.Frame()
+		if st.motion.zoom != zoom || st.motion.panX != panX || st.motion.panY != panY {
+			t.Fatalf("viewer shortcut %+v fired while typing in source: motion=%+v", tc, st.motion)
+		}
+	}
+	// Typed characters still arrive and insert normally.
+	for _, s := range []string{"+", "-", "0"} {
+		tr.Type(s)
+		tr.Frame()
+	}
+	if got := a.doc.Src(); !strings.Contains(got, "graph TD+-0") {
+		t.Fatalf("typing +-0 in the source editor produced %q", got)
+	}
+	if st.motion.zoom != zoom || st.motion.panX != panX || st.motion.panY != panY {
+		t.Fatalf("typing +/-/0 triggered viewer motion: %+v", st.motion)
+	}
+	// Arrows move the source caret, never the viewer.
+	selOff := strings.Index(a.doc.Src(), "A-->B")
+	st.source.Select(selOff+2, selOff+2)
+	tr.Frame()
+	mainSel = a.State().Selection()
+	beforeCur := st.source.Cursor()
+	tr.Key(0, ui.KeyRight)
+	tr.Frame()
+	if st.source.Cursor() == beforeCur {
+		t.Fatal("Right arrow did not move the source caret")
+	}
+	for _, k := range []ui.Key{ui.KeyLeft, ui.KeyUp, ui.KeyDown} {
+		tr.Key(0, k)
+		tr.Frame()
+	}
+	if st.motion.zoom != zoom || st.motion.panX != panX || st.motion.panY != panY {
+		t.Fatalf("arrow keys triggered viewer pan: %+v", st.motion)
+	}
+	if got := a.State().Selection(); got != mainSel {
+		t.Fatalf("typing/arrows in the modal moved the main selection to %+v, want %+v", got, mainSel)
+	}
+
+	// Click the preview to focus it; viewer keyboard gestures now work.
+	settle(a, tr)
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatalf("no preview to focus: %v", tr.Texts())
+	}
+	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	tr.ClickAt(center)
+	tr.Frame()
+	if !tr.Focused("Mermaid flowchart diagram") {
+		t.Fatal("clicking the preview did not focus it")
+	}
+	if st.source.Focused() {
+		t.Fatal("source editor kept focus after clicking the preview")
+	}
+	beforeZoom, beforePanX := st.motion.zoom, st.motion.panX
+	bufBefore := a.Document().Buffer().String()
+	mainSel = a.State().Selection()
+	modalSel := st.source.Selection()
+	tr.Key(0, ui.KeyEqual)
+	tr.Frame()
+	if !closeEnough(st.motion.zoom, beforeZoom*diagramZoomStep) {
+		t.Fatalf("preview + zoom = %v, want %v", st.motion.zoom, beforeZoom*diagramZoomStep)
+	}
+	tr.Key(0, ui.KeyLeft)
+	tr.Frame()
+	if st.motion.panX == beforePanX && st.motion.zoom > 1 {
+		// Pan can already be clamped only if there is no horizontal overflow;
+		// zoom higher to ensure overflow before requiring a pan change.
+		tr.Key(0, ui.KeyEqual)
+		tr.Frame()
+		tr.Key(0, ui.KeyLeft)
+		tr.Frame()
+	}
+	if st.motion.zoom <= 1 || st.motion.panX == beforePanX {
+		t.Fatalf("preview arrow did not pan a zoomed picture: %+v", st.motion)
+	}
+	tr.Key(0, ui.KeyMinus)
+	tr.Frame()
+	if st.motion.zoom >= beforeZoom*diagramZoomStep {
+		t.Fatalf("preview - did not zoom out: %v", st.motion.zoom)
+	}
+	tr.Key(0, ui.Key0)
+	tr.Frame()
+	if st.motion.zoom != 1 || st.motion.panX != 0 || st.motion.panY != 0 {
+		t.Fatalf("preview 0 did not fit: %+v", st.motion)
+	}
+	if got := a.Document().Buffer().String(); got != bufBefore {
+		t.Fatalf("viewer keyboard gestures changed the source to %q", got)
+	}
+	if got := a.State().Selection(); got != mainSel {
+		t.Fatalf("viewer keyboard gestures moved the main selection to %+v, want %+v", got, mainSel)
+	}
+	if got := st.source.Selection(); got != modalSel {
+		t.Fatalf("viewer keyboard gestures moved the source selection to %+v, want %+v", got, modalSel)
+	}
+
+	// Escape closes from the focused preview and restores the main editor.
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	tr.Frame()
+	if a.diagramFullOpen.Peek() || !a.State().Focused() {
+		t.Fatal("Escape from preview did not close and restore main focus")
+	}
+	// Escape closes from the focused source editor too.
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Frame()
+	tr.Advance(time.Second)
+	if !a.diagramFull.source.Focused() {
+		t.Fatal("reopening did not focus the source editor")
+	}
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	tr.Frame()
+	if a.diagramFullOpen.Peek() || !a.State().Focused() {
+		t.Fatal("Escape from source editor did not close and restore main focus")
+	}
+	// Close restores focus as well.
+	if err := tr.Click("Open Mermaid diagram full screen"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Frame()
+	tr.Advance(time.Second)
+	if err := tr.Click("Close full-screen Mermaid diagram"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	tr.Frame()
+	if a.diagramFullOpen.Peek() || !a.State().Focused() {
+		t.Fatal("Close did not close and restore main focus")
+	}
+}
+
+// Select All is scoped to the visible block, hidden-edge Backspace/Delete are
+// no-ops, and clicking blank space in the source pane neither edits nor leaks
+// the caret into hidden document text.
+func TestMermaidFullScreenSelectionBoundariesAndClickOutside(t *testing.T) {
+	const src = "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n```\n\nTAIL_SECRET"
+	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	srcLf := a.doc.Src()
+	blockStart := strings.Index(srcLf, "```mermaid")
+	blockEnd := blockStart + len("```mermaid\ngraph TD\nA-->B\n```\n")
+	block := srcLf[blockStart:blockEnd]
+
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Frame()
+	if got := st.source.SelectedText(); got != block {
+		t.Fatalf("Select All in viewer = %q, want only the fenced block %q", got, block)
+	}
+	// Backspace at the hidden leading edge does not touch the prefix.
+	fullSourceEdit(t, a, tr, blockStart, blockStart, "")
+	tr.Key(0, ui.KeyBackspace)
+	tr.Frame()
+	if got := a.doc.Src(); got != srcLf {
+		t.Fatalf("Backspace at the hidden leading edge changed source to %q", got)
+	}
+	// Delete at the hidden trailing edge does not touch the suffix.
+	st.source.Select(blockEnd, blockEnd)
+	tr.Frame()
+	tr.Key(0, ui.KeyDelete)
+	tr.Frame()
+	if got := a.doc.Src(); got != srcLf {
+		t.Fatalf("Delete at the hidden trailing edge changed source to %q", got)
+	}
+	// Click blank space below the lines in the left pane.
+	info, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok || info.Bounds.W == 0 || info.Bounds.H == 0 {
+		t.Fatalf("no source editor bounds: %+v (%v)", info, ok)
+	}
+	mainSel := a.State().Selection()
+	click := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H - 8}
+	tr.ClickAt(click)
+	tr.Frame()
+	tr.Frame()
+	if got := a.doc.Src(); got != srcLf {
+		t.Fatalf("clicking blank source-pane space changed source to %q", got)
+	}
+	if got := a.State().Selection(); got != mainSel {
+		t.Fatalf("clicking the source pane moved the main selection to %+v, want %+v", got, mainSel)
+	}
+	snap := a.doc.Buffer().Snapshot()
+	start, end := diagramFullWindowRange(st.source, snap)
+	if start != blockStart || end != blockEnd {
+		t.Fatalf("click outside changed the source window to %d..%d, want %d..%d", start, end, blockStart, blockEnd)
+	}
+	if sel := st.source.Selection(); sel.Head < start || sel.Head > end || sel.Anchor < start || sel.Anchor > end {
+		t.Fatalf("click outside leaked the source caret to %+v outside window %d..%d", sel, start, end)
+	}
+	texts := strings.Join(tr.Texts(), "\n")
+	if strings.Contains(texts, "PREFIX_SECRET") || strings.Contains(texts, "TAIL_SECRET") {
+		t.Fatalf("hidden document text appeared in the viewer: %v", tr.Texts())
+	}
+}
+
+// A Mermaid fence inside a block quote keeps its full source with container
+// prefixes in the left pane while the live preview renders the stripped code.
+func TestMermaidFullScreenQuotedBlock(t *testing.T) {
+	const src = "> ```mermaid\n> graph TD\n> A-->B\n> ```\n\ntail\n"
+	f := &fakeDiagramEngine{}
+	a, tr := newDiagramApp(t, src, f)
+	openMermaidFullScreen(t, a, tr)
+	st := &a.diagramFull
+	srcLf := a.doc.Src()
+	blockStart := strings.Index(srcLf, "> ```mermaid")
+	blockEnd := strings.Index(srcLf, "\n\ntail") + 1
+	start, end := diagramFullWindowRange(st.source, a.doc.Buffer().Snapshot())
+	if start != blockStart || end != blockEnd {
+		t.Fatalf("quoted source window = %d..%d, want %d..%d", start, end, blockStart, blockEnd)
+	}
+	off := strings.Index(srcLf, "A-->B")
+	fullSourceEdit(t, a, tr, off+4, off+5, "C")
+	want := strings.Replace(src, "A-->B", "A-->C", 1)
+	if got := a.Document().Buffer().String(); got != want {
+		t.Fatalf("quoted block edit changed source to %q, want %q", got, want)
+	}
+	settle(a, tr)
+	calls, reqs, _ := f.snapshot()
+	if calls < 2 || reqs[len(reqs)-1].Source != "graph TD\nA-->C\n" {
+		t.Fatalf("quoted preview request = %d %+v, want stripped edited code", calls, reqs)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram"); !ok {
+		t.Fatalf("quoted block preview missing: %v", tr.Texts())
+	}
+}

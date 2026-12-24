@@ -94,3 +94,70 @@ bytes.
 - **Making every hidden Mermaid block focusable for keyboard zoom**: rejected for now; the
   controls are accessible buttons, and focus/keyboard navigation for the diagram itself is part
   of the deferred clickable-node/manual accessibility work.
+
+## Amendment 2026-12-25 — Full-screen viewer is a source/preview split with live editing
+
+Issue #23 changes the full-screen modal from a read-only preview into a left/right split. The
+Markdown source buffer remains the sole authoritative document; the left pane edits it through
+MyGo, and the right pane is derived output of the existing asynchronous loader. Opening, closing,
+zooming, panning, Fit and wheel/pinch/keyboard viewer gestures still change only derived UI state.
+They never edit the buffer, move the main editor's selection, or add an undo entry.
+
+1. **Left pane is a second MyGo `editor.State` over the document buffer.** It has its own
+   selection, scroll and replacements, while the document's one `editor.Buffer` owns text,
+   line endings and undo/redo. Editing therefore writes the real Markdown source, shares the
+   document history, and keeps edits after close; the main editor follows the shared buffer as it
+   would any other second view (its selection maps through edits; view-only operations leave it
+   untouched). The modal keeps no second document model.
+2. **Source window strategy: labelled full-line replacements.** The left state hides all lines
+   outside the fenced block (including quote/list prefixes inside it remain visible) with empty
+   whole-line replacements tagged `mermaid-full-lead` / `mermaid-full-tail`. MyGo moves
+   replacements through edits; the viewer recovers the visible window from their moved ranges
+   each buffer version, so typing, newlines, undo/redo, fence edits/deletes/restores and window
+   growth/shrink keep surrounding bytes trivially unchanged. A final line without a newline cannot
+   be hidden whole by beta.14 `replacedLines`; its content is hidden by a single-line replacement,
+   leaving at most one blank bottom row (the EOF limitation in ADR 0018 is unchanged). Select All
+   is scoped to the visible window, a selection watcher clamps pointer clicks/selections into the
+   window, and Backspace/Delete at the hidden edges are no-ops. Verified limits: edits made only
+   through the left editor window are tracked; arbitrary external programmatic edits while the
+   modal is open are not a supported editing path.
+3. **Live preview extract and async policy.** Each buffer version parses only the visible window
+   as a standalone Markdown fragment and accepts one closed `mermaid` code block with non-empty
+   code (container prefixes stripped by the parser). A renamed, deleted or still-open fence (or an
+   empty block) never renders stale or hidden text; it shows a stable shell error card
+   `Mermaid preview unavailable — keep one complete fenced mermaid block` and makes no render
+   request. Valid code goes through `diagramLoader.request` under a dedicated slot (-1), so
+   typing coalesces queued renders and never collides with inline block slots. The displayed
+   preview is only the result for the code requested now; results for older code land in the
+   source-keyed cache but cannot overwrite the current state.
+4. **Loading and failure policy.** While a newer code is rendering, the last ready preview stays
+   visible with a header `Rendering…` indicator. If there is no ready preview (for example after
+   an error), a loading card `Rendering Mermaid diagram…` shows. A syntax or renderer failure
+   replaces the stale picture with an error card using `diagramFailureText` and the stable
+   `diagramError` code/line/column (no goja/Pele text); fixing the source (or restoring the
+   fence) returns to the preview. Errors never alter the source.
+5. **Right-pane fit and gestures.** `diagramFull.stage` is now the right preview pane; Fit,
+   measured viewport and the fit budget use that pane, not the whole modal. On a stage resize the
+   fitted base is recomputed while zoom stays relative; zoom/pan/Fit, drag, wheel, Shift+wheel,
+   Ctrl/Cmd+wheel, pinch, double-click, `+`/`-`/`0` and arrows behave as in ADR 0034.
+6. **Focus and keyboard routing.** Opening focuses the left source editor (`Mermaid source`,
+   RoleTextField); clicking the preview focuses its focusable RoleImage viewport and gives viewer
+   `+`/`-`/`0`/arrows to the panel OverlayShortcuts. While the source editor is focused it
+   consumes `+`/`-`/`0` before the overlay (typed characters still arrive as text input) and
+   arrows move its caret through editor bindings, so typing never triggers zoom/pan. Escape and
+   Close restore the main editor focus through `DialogBase`, and the modal continues to hold
+   window-level app shortcuts. The header shows title and Rendering status; the split panes,
+   source field, preview and error/loading cards are named for assistive technology.
+
+Headless evidence: `TestMermaidFullScreenSplitSourceEditing`,
+`TestMermaidFullScreenSourceFidelityUndoAndClose`, `TestMermaidFullScreenWindowTracksLineEdits`,
+`TestMermaidFullScreenLivePreviewStaleAndLoading`,
+`TestMermaidFullScreenFenceErrorsAndStaleResult`,
+`TestMermaidFullScreenErrorCardsAndRecovery`,
+`TestMermaidFullScreenViewOpsLeaveDocumentUntouched`,
+`TestMermaidFullScreenViewOpsCreateNoUndoEntries`,
+`TestMermaidFullScreenKeyboardRoutingAndFocusModel`,
+`TestMermaidFullScreenSelectionBoundariesAndClickOutside`,
+`TestMermaidFullScreenQuotedBlock`, plus adapted `TestMermaidFullScreenViewer`,
+`TestMermaidFullScreenUsesWholeStage`, `TestMermaidFullScreenPanZoomGestures`,
+`TestMermaidFullScreenFitAfterResize`. Real-window Linux IME/focus/pixel checks remain manual.

@@ -1498,8 +1498,13 @@ func TestMermaidFullScreenViewer(t *testing.T) {
 	if !closeEnough(a.diagramFull.motion.zoom, diagramZoomStep) {
 		t.Fatalf("full-screen zoom %v", a.diagramFull.motion.zoom)
 	}
-	// The modal stage occupies the center of the window; drag to pan.
-	tr.Drag(ui.Point{X: 450, Y: 380}, ui.Point{X: 480, Y: 392})
+	// The preview pane on the right is the drag/wheel surface.
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok || info.Bounds.W == 0 || info.Bounds.H == 0 {
+		t.Fatalf("no full-screen preview pane: %+v (%v)", info, ok)
+	}
+	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	tr.Drag(center, ui.Point{X: center.X + 30, Y: center.Y + 12})
 	tr.Frame()
 	if a.diagramFull.motion.panX <= 0 {
 		t.Fatalf("full-screen drag did not pan: %+v", a.diagramFull.motion)
@@ -1507,14 +1512,14 @@ func TestMermaidFullScreenViewer(t *testing.T) {
 	// Ctrl+wheel zooms the full-screen viewer; plain wheel does not.
 	beforeZoom := a.diagramFull.motion.zoom
 	tr.HoldModifiers(ui.Ctrl)
-	tr.Scroll(ui.Point{X: 450, Y: 380}, 0, -30)
+	tr.Scroll(center, 0, -30)
 	tr.HoldModifiers(0)
 	tr.Frame()
 	if a.diagramFull.motion.zoom <= beforeZoom {
 		t.Fatalf("full-screen Ctrl+wheel did not zoom in: %v -> %v", beforeZoom, a.diagramFull.motion.zoom)
 	}
 	beforeZoom = a.diagramFull.motion.zoom
-	tr.Scroll(ui.Point{X: 450, Y: 380}, 0, 30)
+	tr.Scroll(center, 0, 30)
 	tr.Frame()
 	if a.diagramFull.motion.zoom != beforeZoom {
 		t.Fatalf("full-screen plain wheel changed zoom: %v -> %v", beforeZoom, a.diagramFull.motion.zoom)
@@ -1752,6 +1757,15 @@ func TestMermaidFullScreenPanZoomGestures(t *testing.T) {
 	tr.Frame()
 	tr.Advance(time.Second)
 	m := &a.diagramFull.motion
+	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
+	if !ok {
+		t.Fatal("no full-screen picture viewport")
+	}
+	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+	// Clicking the preview focuses it, where the viewer's keyboard gestures
+	// operate; opening focuses the source editor instead.
+	tr.ClickAt(center)
+	tr.Frame()
 
 	// Keyboard shortcuts: +, -, 0 and arrows.
 	tr.Key(0, ui.KeyEqual)
@@ -1771,12 +1785,6 @@ func TestMermaidFullScreenPanZoomGestures(t *testing.T) {
 	}
 	tr.Key(0, ui.Key0)
 	tr.Frame()
-
-	info, ok := tr.AccessByRole(ui.RoleImage, "Mermaid flowchart diagram")
-	if !ok {
-		t.Fatal("no full-screen picture viewport")
-	}
-	center := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
 
 	// Double click toggles fit and 2x; double click again returns to fit.
 	tr.ClickCount(center, 1)
