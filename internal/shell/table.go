@@ -928,6 +928,9 @@ func cellRunStyle(style projection.Style) s.Attr {
 	if style&projection.Underline != 0 {
 		attrs = append(attrs, s.Underline(true))
 	}
+	if style&projection.Link != 0 {
+		attrs = append(attrs, s.TextColor(linkColor()))
+	}
 	return s.Of(attrs...)
 }
 
@@ -2321,23 +2324,26 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	})
 }
 
-// tableExpandedAt reports whether the table starting at line is fully expanded.
+// tableExpandedAt reports whether the table starting at line is fully
+// expanded. Tables start expanded so every row shows without an inner scroll
+// viewport; the map records the tables the user explicitly collapsed.
 func (a *App) tableExpandedAt(line int) bool {
-	return a.tableExpanded[line]
+	_, collapsed := a.tableExpanded[line]
+	return !collapsed
 }
 
-// toggleTableExpanded switches one table between the clamped scrolling grid
-// and fully expanded height. It resets the inner vertical scroll offset, then
-// rebuilds the blocks and asks the editor to remeasure the changed block height;
-// the document source is untouched.
+// toggleTableExpanded switches one table between the default expanded height
+// and the clamped scrolling grid. It resets the inner vertical scroll offset,
+// then rebuilds the blocks and asks the editor to remeasure the changed block
+// height; the document source is untouched.
 func (a *App) toggleTableExpanded(line int) {
 	if a.tableExpanded == nil {
 		a.tableExpanded = make(map[int]bool)
 	}
-	if a.tableExpanded[line] {
-		delete(a.tableExpanded, line)
+	if a.tableExpandedAt(line) {
+		a.tableExpanded[line] = false
 	} else {
-		a.tableExpanded[line] = true
+		delete(a.tableExpanded, line)
 	}
 	if scroll := a.tableScroll[line]; scroll != nil {
 		scroll.ScrollTo(scroll.X(), 0)

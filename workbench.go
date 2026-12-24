@@ -41,6 +41,10 @@ type appWorkbench struct {
 	// promptClose asks whether an edited tab closes with Save or Don't Save;
 	// nil uses the native message dialog. Tests replace it.
 	promptClose func(tab *docTab) closeDecision
+
+	// openPathExternally hands a non-Markdown local link (or directory) to
+	// the system. Tests replace it to observe local link routing.
+	openPathExternally func(path string) error
 }
 
 // closeDecision is the user's answer to a tab's close prompt.
@@ -144,8 +148,15 @@ func (h *tabDocumentHost) State() shell.FileState {
 	return st
 }
 
+func openLocalPathExternally(path string) error {
+	if !mygo.App.IsReady() {
+		return errors.New("desktop file opener unavailable")
+	}
+	return mygo.Shell.OpenPath(path)
+}
+
 func newWorkbench(prefs *preferencesStore, store *recovery.Store) *appWorkbench {
-	wb := &appWorkbench{prefs: prefs, store: store, nextID: 1}
+	wb := &appWorkbench{prefs: prefs, store: store, nextID: 1, openPathExternally: openLocalPathExternally}
 	wb.shellWin = shell.NewDocumentWindow(
 		func(id int) { wb.selectTab(id) },
 		func(id int) { wb.closeTab(id) },
@@ -231,6 +242,7 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 	app.Bind(host)
 	app.SetPreferences(wb.preferences())
 	app.SetWorkspaceHost(&desktopWorkspaceHost{wb: wb})
+	app.SetLocalLinkOpener(wb.openLocalLink)
 	app.SetOnWorkspaceEdit(func() { wb.syncWorkspaceTrees(tab) })
 	app.BindMedia(&dialogMediaHost{win: wb.win})
 	app.OnPreferencesChanged(func(p shell.Preferences) {
@@ -440,6 +452,34 @@ func (wb *appWorkbench) OpenFile(path string) error {
 	}
 	wb.activate(tab)
 	return nil
+}
+
+// openLocalLink opens a link resolved from a document to an absolute local
+// path. Markdown targets open or focus a document tab (jumping to a fragment
+// when present); other files and directories go to the system opener.
+func (wb *appWorkbench) openLocalLink(path, fragment string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".md", ".markdown":
+			if err := wb.OpenFile(path); err != nil {
+				return err
+			}
+			if fragment != "" {
+				if tab := wb.activeTab(); tab != nil && tab.app != nil {
+					tab.app.JumpToAnchor(fragment)
+				}
+			}
+			return nil
+		}
+	}
+	if wb.openPathExternally == nil {
+		return errors.New("system file opener unavailable")
+	}
+	return wb.openPathExternally(path)
 }
 
 // OpenDocument shows the native open dialog and opens every chosen Markdown

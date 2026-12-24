@@ -155,6 +155,7 @@ type Doc struct {
 	items     []Item
 	tables    []Table
 	blocks    []Range // every leaf block of the parse, for definition detection
+	paras     []Range // top-level paragraph blocks, for floated HTML image layout
 	quotes    []quoteBlock
 	indented  []Range // indented code blocks, which have no Node
 }
@@ -196,6 +197,9 @@ func Parse(src string) *Doc {
 		case parser.Table:
 			d.table(p, i, b)
 		case parser.Paragraph:
+			if b.Parent < 0 || p.Block(b.Parent).Kind == parser.Root {
+				d.paras = append(d.paras, Range{Start: b.Start, End: b.End})
+			}
 			d.inlines(p, i, b)
 			d.blockImage(p, i, b)
 		case parser.TableCell:
@@ -498,6 +502,56 @@ func (d *Doc) inlineWithChildren(in parser.Inline, ins []parser.Inline, k, end i
 	// No children: fall back to the delimiter run the source shows.
 	n.Markers = d.delimiters(n.Start, n.End)
 	return n
+}
+
+// Paragraph is one top-level paragraph block in source bytes and lines.
+type Paragraph struct {
+	First, Last int // source lines, inclusive
+	Start, End  int // paragraph content bytes
+}
+
+// ParagraphAfterLine returns the next top-level paragraph when only blank
+// lines separate it from afterLine. A heading, list, quote, table, fence or
+// HTML block in between means there is no following paragraph to flow around
+// a floated image.
+func (d *Doc) ParagraphAfterLine(afterLine int) (Paragraph, bool) {
+	for _, r := range d.paras {
+		if r.End <= r.Start || r.Start < 0 || r.End > len(d.src) {
+			continue
+		}
+		first := d.LineOf(r.Start)
+		if first <= afterLine {
+			continue
+		}
+		blank := true
+		for line := afterLine + 1; line < first; line++ {
+			if strings.TrimSpace(d.src[d.LineStart(line):d.LineTextEnd(line)]) != "" {
+				blank = false
+				break
+			}
+		}
+		if !blank {
+			return Paragraph{}, false
+		}
+		last := d.LineOf(max(r.Start, r.End-1))
+		if last < first {
+			continue
+		}
+		return Paragraph{First: first, Last: last, Start: r.Start, End: r.End}, true
+	}
+	return Paragraph{}, false
+}
+
+// HTMLAnchorLabels returns the inner text ranges of paired raw <a href>
+// anchors, for link-label styling. The tag bytes themselves stay excluded.
+func (d *Doc) HTMLAnchorLabels() []Range {
+	var out []Range
+	for _, l := range d.htmlLinks {
+		if l.innerEnd > l.innerStart {
+			out = append(out, Range{Start: l.innerStart, End: l.innerEnd})
+		}
+	}
+	return out
 }
 
 // LinkAt returns the destination of the innermost link holding the byte

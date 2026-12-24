@@ -376,8 +376,26 @@ func TestTallTableScrollsInsideBlock(t *testing.T) {
 	if len(blocks) != 1 {
 		t.Fatalf("blocks = %d, want 1", len(blocks))
 	}
-	if want := float32(tableMaxGridHeight + tableToolbarHeight); blocks[0].Height != want {
-		t.Fatalf("tall table block height %v, want %v", blocks[0].Height, want)
+	tbl := a.parsed.Tables()[0]
+	if !a.tableExpandedAt(tbl.First) {
+		t.Fatal("tall table should start expanded")
+	}
+	if want := float32(len(tbl.Rows)*tableRowHeight) + tableToolbarHeight; blocks[0].Height != want {
+		t.Fatalf("expanded tall table block height %v, want %v", blocks[0].Height, want)
+	}
+	a.State().ScrollTo(0)
+	tr.Frame()
+	tr.Frame()
+	if err := tr.Click("Collapse table"); err != nil {
+		t.Fatalf("collapse tall table: %v", err)
+	}
+	tr.Frame()
+	tr.Frame()
+	if a.tableExpandedAt(tbl.First) {
+		t.Fatal("collapse button did not collapse the tall table")
+	}
+	if want := float32(tableMaxGridHeight + tableToolbarHeight); a.State().Blocks()[0].Height != want {
+		t.Fatalf("collapsed tall table block height %v, want %v", a.State().Blocks()[0].Height, want)
 	}
 	head, ok := tr.Find("h1")
 	if !ok {
@@ -425,15 +443,30 @@ func TestTableExpandCollapseOption(t *testing.T) {
 	tr.Frame()
 
 	tbl := markdown.Parse(src).Tables()[0]
-	if got := tableBlockHeight(tbl, true); got != float32(len(tbl.Rows)*tableRowHeight)+tableToolbarHeight {
-		t.Fatalf("expanded height estimate %v", got)
+	expanded := float32(len(tbl.Rows)*tableRowHeight) + tableToolbarHeight
+	if got := tableBlockHeight(tbl, true); got != expanded {
+		t.Fatalf("expanded height estimate %v, want %v", got, expanded)
 	}
 	clamped := float32(tableMaxGridHeight + tableToolbarHeight)
-	if blocks := a.State().Blocks(); len(blocks) != 1 || blocks[0].Height != clamped {
-		t.Fatalf("collapsed block = %+v, want height %v", blocks, clamped)
+	if blocks := a.State().Blocks(); len(blocks) != 1 || blocks[0].Height != expanded {
+		t.Fatalf("default expanded block = %+v, want height %v", blocks, expanded)
 	}
+	if !a.tableExpandedAt(tbl.First) {
+		t.Fatal("table did not start expanded")
+	}
+	if err := tr.Click("Collapse table"); err != nil {
+		t.Fatalf("click collapse: %v", err)
+	}
+	tr.Frame()
+	tr.Frame()
 	if a.tableExpandedAt(tbl.First) {
-		t.Fatal("table starts expanded")
+		t.Fatal("collapse button did not mark the table collapsed")
+	}
+	if got := a.State().Blocks()[0].Height; got != clamped {
+		t.Fatalf("collapsed block height %v, want %v", got, clamped)
+	}
+	if got := a.Document().Buffer().String(); got != src {
+		t.Fatalf("collapsing changed source: %q", got)
 	}
 	if err := tr.Click("Expand table"); err != nil {
 		t.Fatalf("click expand: %v", err)
@@ -441,10 +474,7 @@ func TestTableExpandCollapseOption(t *testing.T) {
 	tr.Frame()
 	tr.Frame()
 	if !a.tableExpandedAt(tbl.First) {
-		t.Fatal("expand button did not mark the table expanded")
-	}
-	if got := a.Document().Buffer().String(); got != src {
-		t.Fatalf("expanding changed source: %q", got)
+		t.Fatal("expand button did not restore the expanded state")
 	}
 	expandedHeight := a.State().Blocks()[0].Height
 	if expandedHeight <= clamped {
@@ -472,42 +502,10 @@ func TestTableExpandCollapseOption(t *testing.T) {
 		t.Fatalf("expanded table inner vertical scroll = %v, want 0", got)
 	}
 
-	if err := tr.Click("Collapse table"); err != nil {
-		t.Fatalf("click collapse: %v", err)
-	}
-	tr.Frame()
-	tr.Frame()
-	if a.tableExpandedAt(tbl.First) {
-		t.Fatal("collapse button did not clear expanded state")
-	}
-	if got := a.State().Blocks()[0].Height; got != clamped {
-		t.Fatalf("collapsed block height %v, want %v", got, clamped)
-	}
-	if got := a.Document().Buffer().String(); got != src {
-		t.Fatalf("collapsing changed source: %q", got)
-	}
-
-	// The table context menu exposes the same option.
+	// The context menu exposes the collapse option while expanded.
 	v1, ok := tr.Find("v1")
 	if !ok {
 		t.Fatal("v1 cell not found")
-	}
-	tr.RightClickAt(ui.Point{X: v1.X + v1.W/2, Y: v1.Y + v1.H/2})
-	tr.Frame()
-	if menu := strings.Join(tr.Menu(), "|"); !strings.Contains(menu, "Expand table") {
-		t.Fatalf("table menu missing Expand table: %s", menu)
-	}
-	if err := tr.ChooseMenuItem("Expand table"); err != nil {
-		t.Fatalf("menu expand: %v", err)
-	}
-	tr.Frame()
-	tr.Frame()
-	if !a.tableExpandedAt(tbl.First) || a.State().Blocks()[0].Height <= clamped {
-		t.Fatalf("menu expand failed: expanded=%v block=%+v", a.tableExpandedAt(tbl.First), a.State().Blocks())
-	}
-	v1, ok = tr.Find("v1")
-	if !ok {
-		t.Fatal("v1 cell not found after expand")
 	}
 	tr.RightClickAt(ui.Point{X: v1.X + v1.W/2, Y: v1.Y + v1.H/2})
 	tr.Frame()
@@ -521,6 +519,23 @@ func TestTableExpandCollapseOption(t *testing.T) {
 	tr.Frame()
 	if a.tableExpandedAt(tbl.First) || a.State().Blocks()[0].Height != clamped {
 		t.Fatalf("menu collapse failed: expanded=%v block=%+v", a.tableExpandedAt(tbl.First), a.State().Blocks())
+	}
+	v1, ok = tr.Find("v1")
+	if !ok {
+		t.Fatal("v1 cell not found after collapse")
+	}
+	tr.RightClickAt(ui.Point{X: v1.X + v1.W/2, Y: v1.Y + v1.H/2})
+	tr.Frame()
+	if menu := strings.Join(tr.Menu(), "|"); !strings.Contains(menu, "Expand table") {
+		t.Fatalf("table menu missing Expand table: %s", menu)
+	}
+	if err := tr.ChooseMenuItem("Expand table"); err != nil {
+		t.Fatalf("menu expand: %v", err)
+	}
+	tr.Frame()
+	tr.Frame()
+	if !a.tableExpandedAt(tbl.First) || a.State().Blocks()[0].Height <= clamped {
+		t.Fatalf("menu expand failed: expanded=%v block=%+v", a.tableExpandedAt(tbl.First), a.State().Blocks())
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("menu toggles changed source: %q", got)
@@ -547,6 +562,18 @@ func TestTableExpandKeepsHorizontalScroll(t *testing.T) {
 	src := b.String()
 	a, tr := tableDragApp(t, src, 520, 600)
 	tbl := a.parsed.Tables()[0]
+	if !a.tableExpandedAt(tbl.First) {
+		t.Fatal("wide table did not start expanded")
+	}
+	// Collapse then expand: both states keep the horizontal inner scroll.
+	if err := tr.Click("Collapse table"); err != nil {
+		t.Fatalf("click collapse: %v", err)
+	}
+	tr.Frame()
+	tr.Frame()
+	if a.tableExpandedAt(tbl.First) {
+		t.Fatal("wide table did not collapse")
+	}
 	if err := tr.Click("Expand table"); err != nil {
 		t.Fatalf("click expand: %v", err)
 	}

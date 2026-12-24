@@ -364,6 +364,16 @@ func TestTableKeyboardScrollsFocusIntoView(t *testing.T) {
 		src := b.String()
 		a, tr := tableKeysApp(t, src)
 		version := a.Document().Version()
+		// Tables start expanded; collapse this one so keyboard focus scrolls
+		// inside the clamped grid.
+		a.State().ScrollTo(0)
+		tr.Frame()
+		tr.Frame()
+		if err := tr.Click("Collapse table"); err != nil {
+			t.Fatalf("collapse tall table: %v", err)
+		}
+		tr.Frame()
+		tr.Frame()
 		shiftClickTableCell(t, tr, "r1")
 		requireTableFocus(t, a, 1, 0)
 		tbl := a.parsed.Tables()[0]

@@ -111,6 +111,13 @@ type App struct {
 	// media chooses image files natively when bound; nil keeps the inline
 	// image placeholder shortcut behavior.
 	media MediaHost
+	// openLocalLink opens local file links through the desktop host; nil
+	// reports a status message instead.
+	openLocalLink LocalLinkOpener
+	// pendingAnchor is a heading line a newly opened/activated document
+	// should scroll to once mounted. pendingAnchorSet avoids a sentinel line.
+	pendingAnchor    int
+	pendingAnchorSet bool
 
 	// revision changes when the file's saved state does, so the filename's
 	// unsaved mark follows a save: Buffer.MarkSaved does not change the
@@ -262,9 +269,10 @@ type App struct {
 	// frames, keyed by the table's first line; it tracks both vertical
 	// (tall tables) and horizontal (wide tables) scrolling.
 	tableScroll map[int]*ui.ScrollState
-	// tableExpanded records tables the user fully expanded, keyed by the
-	// table's first line. Like scroll offsets and column widths it is
-	// session-only derived UI state; the Markdown source never changes.
+	// tableExpanded records tables the user explicitly collapsed, keyed by
+	// the table's first line (absent means the default expanded height).
+	// Like scroll offsets and column widths it is session-only derived UI
+	// state; the Markdown source never changes.
 	tableExpanded map[int]bool
 	// tableWidths holds each table's derived column layout by first line.
 	// Custom widths are UI state only; the Markdown table has no width
@@ -579,6 +587,10 @@ func (a *App) Mount() {
 	a.st.OnInput = a.onInput
 	a.st.OnDefinition = a.openLink
 	a.st.NoDefinitionLink = true
+	if a.pendingAnchorSet && a.ctx != nil {
+		ctx := a.ctx
+		ctx.Post(func() { a.applyPendingAnchor() })
+	}
 
 	// Programmatic viewport motion: one derived value drives SetScrollY only
 	// while a jump is active; it settles and asks for no frames at rest.
@@ -1037,6 +1049,7 @@ func (a *App) Apply() {
 		// the mode restores the live preview without another parse contract.
 		a.runs = nil
 		a.codeTokens = nil
+		a.st.SemanticTokens = nil
 		a.st.SetReplacements(nil)
 		a.st.SetBlocks(nil)
 		a.st.SetLineStyles(nil)
@@ -1322,6 +1335,7 @@ func (a *App) Apply() {
 	}
 	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
+	a.st.SemanticTokens = linkSemanticTokens(res.Runs)
 	a.refreshTextBackgrounds()
 }
 
@@ -1776,9 +1790,9 @@ func (a *App) Save() {
 // bumpRevision tells the filename that the saved state changed.
 func (a *App) bumpRevision() { a.revision.Set(a.revision.Get() + 1) }
 
-// openLink opens the link under the byte offset, for Cmd+click and F12. Only
-// addresses a browser or mail client takes are opened; a relative path or an
-// anchor is left alone in M1.
+// openLink opens the link under the byte offset, for Cmd+click and F12. Web
+// and mail addresses go to the system, same-document #anchors scroll, and
+// local file links go to the host opener (Markdown tabs or the default app).
 func (a *App) openLink(offset int) {
 	dest, ok := a.linkAt(offset)
 	if !ok {
@@ -1787,9 +1801,15 @@ func (a *App) openLink(offset int) {
 	a.openURL(dest)
 }
 
-// openURL hands an address to the system. It says nothing in the status bar:
-// opening a link is an action, not a command result worth leaving behind.
+// openURL opens a destination: a #anchor in this document, an external web or
+// mail address through the system, or a local file link through the host.
+// Missing local targets and failed openers report a status message; opening
+// an external link stays silent as before.
 func (a *App) openURL(dest string) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return
+	}
 	if strings.HasPrefix(dest, "#") {
 		if a.parsed != nil {
 			if line, ok := a.parsed.AnchorLine(dest); ok {
@@ -1800,7 +1820,59 @@ func (a *App) openURL(dest string) {
 	}
 	if url, ok := openableURL(dest); ok {
 		ui.Current().OpenURL(url)
+		return
 	}
+	path, fragment, local, err := localLinkTarget(a.doc.Path(), dest)
+	if !local {
+		return
+	}
+	if err != nil {
+		a.status.Set("Open failed: " + err.Error())
+		return
+	}
+	if a.openLocalLink == nil {
+		a.status.Set("Open failed: local file links are unavailable")
+		return
+	}
+	if err := a.openLocalLink(path, fragment); err != nil {
+		a.status.Set("Open failed: " + err.Error())
+	}
+}
+
+// JumpToAnchor scrolls to a heading fragment in this document once it has
+// mounted and laid out. The desktop host calls it after opening a local
+// Markdown link with a #fragment; a missing anchor returns false.
+func (a *App) JumpToAnchor(fragment string) bool {
+	fragment = strings.TrimSpace(fragment)
+	if fragment == "" {
+		return false
+	}
+	if !strings.HasPrefix(fragment, "#") {
+		fragment = "#" + fragment
+	}
+	doc := a.ensureParsed()
+	line, ok := doc.AnchorLine(fragment)
+	if !ok {
+		return false
+	}
+	a.pendingAnchor, a.pendingAnchorSet = line, true
+	if a.mounted && a.ctx != nil {
+		ctx := a.ctx
+		ctx.Post(func() { a.applyPendingAnchor() })
+	}
+	return true
+}
+
+// applyPendingAnchor scrolls to a pending heading after the frame laid out
+// the text. It is called through Context.Post from Mount or JumpToAnchor.
+func (a *App) applyPendingAnchor() {
+	if !a.pendingAnchorSet || !a.mounted {
+		return
+	}
+	line := a.pendingAnchor
+	a.pendingAnchorSet = false
+	a.Apply()
+	a.scrollToLine(line)
 }
 
 // linkAt returns the destination of the link at the offset.
@@ -2107,7 +2179,7 @@ func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base 
 		if start > at {
 			dst = append(dst, editor.Token{End: start, Kind: base})
 		}
-		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Style)})
+		dst = append(dst, editor.Token{End: end, Kind: tokenKind(r.Style &^ projection.Link)})
 		at = end
 	}
 	if at > 0 && at < len(text) {
@@ -2170,6 +2242,27 @@ func tokenKind(style projection.Style) editor.TokenKind {
 	return editor.TokenText
 }
 
+// linkColor is the link label colour in the light and dark themes.
+func linkColor() s.Color { return s.LightDark(s.Hex("#0969da"), s.Hex("#58a6ff")) }
+
+// linkSemanticKind is the token kind whose theme colour link labels use.
+// SemanticTokens only take a token's colour, so reusing Heading's slot keeps
+// every prose combination and code token kind unchanged.
+const linkSemanticKind = editor.TokenHeading
+
+// linkSemanticTokens overlays link label colours through SemanticTokens,
+// which paint colour without replacing the label's bold/italic/code faces.
+func linkSemanticTokens(runs []projection.Run) []editor.SemanticToken {
+	var out []editor.SemanticToken
+	for _, r := range runs {
+		if r.Style&projection.Link == 0 || r.End <= r.Start {
+			continue
+		}
+		out = append(out, editor.SemanticToken{Start: r.Start, End: r.End, Kind: linkSemanticKind})
+	}
+	return out
+}
+
 // editorTheme is the editor's theme template: prose faces and every
 // combination draw in the window's text colour (Palette.Text) or the inline
 // code colour, with matching decorations, so prose follows the light/dark
@@ -2200,5 +2293,8 @@ func editorTheme() *editor.Theme {
 	th.Tokens[editor.TokenLink] = editor.TokenStyle{Color: code, Font: "monospace", Italic: true, Strikethrough: true}
 	th.Tokens[editor.TokenInserted] = editor.TokenStyle{Color: code, Font: "monospace", Bold: true, Italic: true, Strikethrough: true}
 	th.Tokens[editor.TokenInvalid] = editor.TokenStyle{Color: text, Underline: true}
+	// Link labels reuse the Heading token kind through SemanticTokens; give
+	// it the link colour while code headings keep their colour family.
+	th.Tokens[editor.TokenHeading] = editor.TokenStyle{Color: linkColor(), Bold: true}
 	return th
 }

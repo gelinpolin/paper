@@ -380,8 +380,9 @@ func (d *Doc) nodeInside(first, start, end int) bool {
 // iterate Nodes never see a synthetic link, while hover, click and F12
 // navigation resolve it through LinkAt/LinkRangeAt.
 type htmlAnchorLink struct {
-	start, end int
-	dest       string
+	start, end           int
+	innerStart, innerEnd int
+	dest                 string
 }
 
 // collectHTMLAnchorLinks pairs hidden inline <a> tags within each Markdown
@@ -423,9 +424,9 @@ func (d *Doc) collectHTMLAnchorLinks() {
 			continue
 		}
 		d.htmlLinks = append(d.htmlLinks, htmlAnchorLink{
-			start: open.node.Start,
-			end:   n.End,
-			dest:  open.dest,
+			start: open.node.Start, end: n.End,
+			innerStart: open.node.End, innerEnd: n.Start,
+			dest: open.dest,
 		})
 	}
 }

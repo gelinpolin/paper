@@ -105,6 +105,9 @@ const (
 	Strikethrough
 	Code
 	Underline
+	// Link marks a link label's text so the editor and table cells can
+	// colour it; it composes with the other faces without adding tokens.
+	Link
 )
 
 // String names the style's faces in a stable order, for reports and tests.
@@ -127,6 +130,9 @@ func (s Style) String() string {
 	}
 	if s&Code != 0 {
 		parts = append(parts, "code")
+	}
+	if s&Link != 0 {
+		parts = append(parts, "link")
 	}
 	return strings.Join(parts, "+")
 }
@@ -171,6 +177,14 @@ type Image struct {
 	Height   htmlcss.Length
 	MaxWidth htmlcss.Length
 	Align    htmlcss.TextAlign
+	// Float is set for a right-aligned standalone raw HTML image followed
+	// by a top-level paragraph: Start..End hides the image line together
+	// with the paragraph's lines, and TextStart..TextEnd is that paragraph's
+	// source for the shell to flow to the left of the picture. The entire
+	// region reveals together when a selection touches any of its lines.
+	Float     bool
+	TextStart int
+	TextEnd   int
 }
 
 // ImageInline is an image in an inline context: mixed with text, inside a
@@ -332,15 +346,8 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			})
 		}
 		if n.Kind == markdown.Image && n.ImageBlock {
-			// A picture stands in for the line the image is alone on, so a
-			// caret anywhere on that line reveals the source to edit, and
-			// nowhere else does.
-			if lineRevealed(doc, n.Line, sels) {
-				continue
-			}
 			start := doc.LineStart(n.Line)
 			end := min(doc.LineEnd(n.Line)+1, len(doc.Src()))
-			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
 			img := Image{
 				Line: n.Line, Start: start, End: end,
 				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: n.LinkDest,
@@ -351,6 +358,33 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 						st.Width, st.Height, st.MaxWidth, st.TextAlign
 				}
 			}
+			// A right-aligned raw HTML picture flows the following top-level
+			// paragraph to its left. The block then stands in for the image
+			// line and that paragraph together; a selection touching any of
+			// those lines reveals their exact source.
+			if img.Align == htmlcss.TextAlignRight {
+				if para, ok := doc.ParagraphAfterLine(n.Line); ok && !paragraphIsBlockImage(doc, para) {
+					floatEnd := min(doc.LineEnd(para.Last)+1, len(doc.Src()))
+					if floatEnd > start {
+						if linesRevealed(doc, n.Line, para.Last, sels) {
+							continue
+						}
+						img.Start, img.End = start, floatEnd
+						img.Float = true
+						img.TextStart, img.TextEnd = para.Start, para.End
+						res.Replacements = append(res.Replacements, Replacement{Start: start, End: floatEnd})
+						res.Images = append(res.Images, img)
+						continue
+					}
+				}
+			}
+			// A picture stands in for the line the image is alone on, so a
+			// caret anywhere on that line reveals the source to edit, and
+			// nowhere else does.
+			if lineRevealed(doc, n.Line, sels) {
+				continue
+			}
+			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
 			res.Images = append(res.Images, img)
 			continue
 		}
@@ -471,6 +505,11 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		if st := styleOf(n.Kind); st != 0 {
 			res.Runs = append(res.Runs, Run{Start: n.Start, End: n.End, Style: st})
 		}
+		if n.Kind == markdown.Link {
+			if r, ok := linkLabelRange(n); ok {
+				res.Runs = append(res.Runs, Run{Start: r.Start, End: r.End, Style: Link})
+			}
+		}
 		if revealed(doc, n, sels, mode) {
 			continue
 		}
@@ -503,6 +542,9 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		for _, m := range n.Markers {
 			res.Replacements = append(res.Replacements, Replacement{Start: m.Start, End: m.End, Text: text})
 		}
+	}
+	for _, r := range doc.HTMLAnchorLabels() {
+		res.Runs = append(res.Runs, Run{Start: r.Start, End: r.End, Style: Link})
 	}
 	res.Runs = resolveRuns(res.Runs)
 	res.HTMLInlines = prepareHTMLInlines(doc, htmlRules, tableRanges, sels, mode, res.Runs)
@@ -861,6 +903,36 @@ func (res *Result) filterDescriptors() {
 func overlapsReplacement(rs []Replacement, start, end int) bool {
 	i := sort.Search(len(rs), func(i int) bool { return rs[i].End > start })
 	return i < len(rs) && rs[i].Start < end
+}
+
+// paragraphIsBlockImage reports whether a paragraph is itself a block image,
+// so a right-aligned image never flows another picture beside itself.
+func paragraphIsBlockImage(doc *markdown.Doc, p markdown.Paragraph) bool {
+	for _, n := range doc.Nodes() {
+		if n.Kind == markdown.Image && n.ImageBlock && n.Line == p.First {
+			return true
+		}
+	}
+	return false
+}
+
+// linkLabelRange returns the link node's visible label bytes, excluding the
+// hidden delimiters and destination. Autolinks and bare URLs carry their own
+// markers or none; a marker touching the node boundary is its delimiter.
+func linkLabelRange(n markdown.Node) (markdown.Range, bool) {
+	start, end := n.Start, n.End
+	for _, m := range n.Markers {
+		if m.Start <= start && m.End > start {
+			start = m.End
+		}
+		if m.End >= end && m.Start < end {
+			end = m.Start
+		}
+	}
+	if start < end {
+		return markdown.Range{Start: start, End: end}, true
+	}
+	return markdown.Range{}, false
 }
 
 // styleOf maps an inline node kind to the face it draws, or 0 when the kind

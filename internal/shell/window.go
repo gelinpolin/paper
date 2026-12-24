@@ -28,10 +28,16 @@ var (
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
 		s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
 	docTabTitle = s.Of(s.FontSize(12), s.SingleLine(true), s.MaxWidth(180), s.Padding(2, 4))
-	docTabClose = s.Of(s.Padding(2), s.Radius(3), s.Cursor(s.CursorPointer), s.NoShrink(true),
+	// Close and new-tab buttons are square, centered hit targets so their
+	// icons share one vertical center with the tab title text.
+	docTabClose = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Width(22), s.Height(22), s.Padding(0), s.Radius(4),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
-	docTabNew = s.Of(s.Padding(4), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true),
+	docTabNew = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Width(24), s.Height(24), s.Padding(0), s.Radius(4),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 )
@@ -115,7 +121,7 @@ func (w *Window) tabStrip() {
 				w.onNew()
 			}
 		}).Children(func() {
-			ui.Icon(plusIcon).Style(s.Of(s.Width(14), s.Height(14)))
+			ui.Icon(plusIcon).Style(s.Of(s.Width(13), s.Height(13)))
 		})
 	})
 }
@@ -149,7 +155,7 @@ func (w *Window) tabRow(t TabInfo) {
 					w.onClose(id)
 				}
 			}).Children(func() {
-				ui.Icon(closeIcon).Style(s.Of(s.Width(12), s.Height(12)))
+				ui.Icon(closeIcon).Style(s.Of(s.Width(11), s.Height(11)))
 			})
 		})
 }

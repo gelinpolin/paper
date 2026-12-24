@@ -973,6 +973,15 @@ func TestTableTallMultiLineRowsScroll(t *testing.T) {
 	if len(a.State().Blocks()) != 1 || !a.State().Blocks()[0].Interactive {
 		t.Fatalf("tall table block missing: %+v", a.State().Blocks())
 	}
+	// Tables start expanded; collapse this one to exercise the clamped grid.
+	a.State().ScrollTo(0)
+	pumpFrames(tr, 2)
+	if err := tr.Click("Collapse table"); err != nil {
+		t.Fatalf("collapse tall table: %v", err)
+	}
+	pumpFrames(tr, 3)
+	header = cellBounds(t, tr, ui.RoleColumnHeader, "h1")
+	toolbar = cellBounds(t, tr, ui.RoleButton, "Add row")
 	tr.Scroll(ui.Point{X: header.X + 10, Y: header.Y + 10}, 0, 2000)
 	pumpFrames(tr, 3)
 	toolbar2 := cellBounds(t, tr, ui.RoleButton, "Add row")

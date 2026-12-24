@@ -566,6 +566,9 @@ func (a *App) imageMaxColumn() float32 {
 // block is not interactive: a press falls through to the text and the caret
 // can enter the line to edit the source.
 func (a *App) imageBlock(img projection.Image) editor.Block {
+	if img.Float && img.TextEnd > img.TextStart {
+		return a.floatImageBlock(img)
+	}
 	bitmap, status := a.images.bitmap(a.doc.Path(), img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {

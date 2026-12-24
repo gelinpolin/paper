@@ -474,6 +474,15 @@ func TestTableImageTallTableScrollsAndKeepsSource(t *testing.T) {
 	}
 	header := cellBounds(t, tr, ui.RoleColumnHeader, "h1")
 	toolbar := cellBounds(t, tr, ui.RoleButton, "Add row")
+	// Tables start expanded; collapse this one to exercise the clamped grid.
+	a.State().ScrollTo(0)
+	pumpFrames(tr, 2)
+	if err := tr.Click("Collapse table"); err != nil {
+		t.Fatalf("collapse tall image table: %v", err)
+	}
+	pumpFrames(tr, 3)
+	header = cellBounds(t, tr, ui.RoleColumnHeader, "h1")
+	toolbar = cellBounds(t, tr, ui.RoleButton, "Add row")
 	tr.Scroll(ui.Point{X: header.X + 10, Y: header.Y + 10}, 0, 3000)
 	pumpFrames(tr, 3)
 	if got := cellBounds(t, tr, ui.RoleButton, "Add row"); got != toolbar {
@@ -575,27 +584,32 @@ func TestTableImageExpandedTableLayout(t *testing.T) {
 	b.WriteString("\nend\n")
 	src := b.String()
 	a, tr := tableImageApp(t, dir, src)
-	collapsedEnd := docRect(a, "end")
-	if err := tr.Click("Expand table"); err != nil {
-		t.Fatalf("expand table: %v", err)
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Collapse table"); !ok {
+		t.Fatal("tall image table did not start expanded")
 	}
-	pumpFrames(tr, 4)
-	a.Apply()
+	a.State().ScrollTo(0)
 	pumpFrames(tr, 2)
 	expandedEnd := docRect(a, "end")
-	if expandedEnd.Y <= collapsedEnd.Y+100 {
-		t.Fatalf("expanded image table did not grow: %v -> %v", collapsedEnd.Y, expandedEnd.Y)
-	}
 	if err := tr.Click("Collapse table"); err != nil {
 		t.Fatalf("collapse table: %v", err)
 	}
 	pumpFrames(tr, 4)
 	a.Apply()
 	pumpFrames(tr, 2)
-	if got := docRect(a, "end"); got.Y != collapsedEnd.Y {
-		t.Fatalf("collapsed table paragraph moved: %v -> %v", collapsedEnd.Y, got.Y)
+	collapsedEnd := docRect(a, "end")
+	if collapsedEnd.Y >= expandedEnd.Y-100 {
+		t.Fatalf("collapsing image table did not shrink it: %v -> %v", expandedEnd.Y, collapsedEnd.Y)
+	}
+	if err := tr.Click("Expand table"); err != nil {
+		t.Fatalf("expand table: %v", err)
+	}
+	pumpFrames(tr, 4)
+	a.Apply()
+	pumpFrames(tr, 2)
+	if got := docRect(a, "end"); got.Y != expandedEnd.Y {
+		t.Fatalf("expanded table paragraph moved: %v -> %v", expandedEnd.Y, got.Y)
 	}
 	if got := a.Document().Buffer().String(); got != src {
-		t.Fatalf("expand/collapse changed source: %q", got)
+		t.Fatalf("collapse/expand changed source: %q", got)
 	}
 }
