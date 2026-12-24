@@ -124,11 +124,20 @@ They never edit the buffer, move the main editor's selection, or add an undo ent
    clamped to those bounds before commands and after selection changes; Select All selects only
    visible bytes inside the bounds. Backspace/Delete and their word/line/join/move-line chords
    whose MyGo implementations would consume a hidden boundary newline or the adjacent hidden line
-   are guarded on the source editor's OnInput (the guards never consume typing keys). Verified
-   limits: edits are tracked through the left editor window; arbitrary external programmatic edits
-   while the modal is open are not a supported editing path; commands invoked by direct
-   `State.Run` bypass OnInput guards, as do unusual custom bindings, so the pane relies on the
-   default key bindings documented here.
+   are guarded on the source editor's OnInput (the guards never consume typing keys). When the
+   visible window has been emptied while hidden prefix or tail bytes remain (for example after
+   Select All, deleting the visible block and cutting the last visible newline), every ordinary
+   clipboard/line command would resolve against the hidden line next to the collapsed caret. In
+   that state OnInput blocks all non-insertion key chords and InputCommand names except typing
+   keys (mirroring MyGo's typingKey classification), paste, undo/redo, navigation/selection,
+   plain Enter/Tab and Escape/close; typing, paste or undo restores visible bytes and the live
+   preview. The source pane's context menu is replaced with a guarded Cut/Copy/Paste/Select All
+   menu (Cut/Copy are no-ops in the empty-window state) so MyGo's default menu items, which call
+   `ed.run` directly and bypass OnInput, cannot reach hidden lines. Verified limits: edits are
+   tracked through the left editor window; arbitrary external programmatic edits while the modal
+   is open are not a supported editing path; commands invoked by direct `State.Run` bypass
+   OnInput guards, as do unusual custom bindings, so the pane relies on the default key bindings
+   and guarded context menu documented here.
 3. **Live preview extract and async policy.** Each buffer version consults the parsed full
    document (reusing the shell's cached parse) so list/quote container context is preserved, and
    accepts one closed, non-empty `mermaid` code block whose complete source line range lies
@@ -184,6 +193,7 @@ Headless evidence: `TestMermaidFullScreenSplitSourceEditing`,
 `TestMermaidFullScreenKeyboardRoutingAndFocusModel`,
 `TestMermaidFullScreenSelectionBoundariesAndClickOutside`,
 `TestMermaidFullScreenHiddenTailCommands`,
+`TestMermaidFullScreenEmptyWindowGuards`,
 `TestMermaidFullScreenAccessibleValueExcludesHiddenText`,
 `TestMermaidFullScreenIndentedContainerFences`, `TestMermaidFullScreenQuotedBlock`, plus
 adapted `TestMermaidFullScreenViewer`, `TestMermaidFullScreenUsesWholeStage`,

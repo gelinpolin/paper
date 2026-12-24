@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -1287,6 +1288,393 @@ func TestMermaidFullScreenHiddenTailCommands(t *testing.T) {
 	})
 }
 
+// emptyFullscreenWindow deletes the visible block and, when the closing fence
+// newline remains, cuts that visible line so the visible window is empty while
+// hidden prefix/tail bytes still surround the caret.
+func emptyFullscreenWindow(t *testing.T, a *App, tr *ui.Tester) diagramFullWindow {
+	t.Helper()
+	st := &a.diagramFull
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Frame()
+	tr.Key(0, ui.KeyBackspace)
+	tr.Frame()
+	tr.Frame()
+	snap := a.doc.Buffer().Snapshot()
+	w := diagramFullWindowOf(st.source, snap)
+	if w.start != w.end && w.end-w.start <= 2 && strings.Trim(snap.Slice(w.start, w.end), "\r\n") == "" {
+		tr.Key(ui.Cmd, ui.KeyX)
+		tr.Frame()
+		tr.Frame()
+		w = diagramFullWindowOf(st.source, a.doc.Buffer().Snapshot())
+	}
+	if w.start != w.end {
+		t.Fatalf("fixture window not emptied: %+v source=%q", w, a.doc.Src())
+	}
+	if !w.hasLead && !w.hasTail {
+		t.Fatalf("fixture emptied window without hidden neighbors: %+v", w)
+	}
+	return w
+}
+
+// hiddenTailEmptySrc is the source left when fullscreenTailSrc's visible block
+// is deleted: hidden prefix and tail lines remain without visible bytes.
+func hiddenTailEmptySrc() string {
+	return "PREFIX_SECRET\n\n" + "TAIL_SECRET\nAFTER_SECRET\n"
+}
+
+// emptyWindowRiskyKeys are the ordinary clipboard/delete/line/transform key
+// chords that must never touch hidden bytes while the visible window is empty.
+var emptyWindowRiskyKeys = []struct {
+	name string
+	mods ui.Modifiers
+	key  ui.Key
+}{
+	{"backspace", 0, ui.KeyBackspace},
+	{"delete", 0, ui.KeyDelete},
+	{"shift backspace", ui.Shift, ui.KeyBackspace},
+	{"shift delete", ui.Shift, ui.KeyDelete},
+	{"alt backspace", ui.Alt, ui.KeyBackspace},
+	{"alt delete", ui.Alt, ui.KeyDelete},
+	{"ctrl backspace", ui.Ctrl, ui.KeyBackspace},
+	{"ctrl delete", ui.Ctrl, ui.KeyDelete},
+	{"cmd backspace", ui.Cmd, ui.KeyBackspace},
+	{"cmd delete", ui.Cmd, ui.KeyDelete},
+	{"delete line", ui.Cmd | ui.Shift, ui.KeyK},
+	{"cut", ui.Cmd, ui.KeyX},
+	{"copy", ui.Cmd, ui.KeyC},
+	{"paste plain ctrl-alt", ui.Ctrl | ui.Alt, ui.KeyV},
+	{"select line", ui.Cmd, ui.KeyL},
+	{"select all matches", ui.Cmd | ui.Shift, ui.KeyL},
+	{"move line up", ui.Alt, ui.KeyUp},
+	{"move line down", ui.Alt, ui.KeyDown},
+	{"duplicate line up", ui.Alt | ui.Shift, ui.KeyUp},
+	{"duplicate line down", ui.Alt | ui.Shift, ui.KeyDown},
+	{"join lines", ui.Ctrl, ui.KeyJ},
+	{"transpose", ui.Ctrl, ui.KeyT},
+	{"toggle comment", ui.Cmd, ui.KeySlash},
+	{"indent", ui.Cmd, ui.KeyBracketRight},
+	{"outdent", ui.Cmd, ui.KeyBracketLeft},
+	{"backtab", ui.Shift, ui.KeyTab},
+	{"newline below", ui.Cmd, ui.KeyEnter},
+	{"newline above", ui.Cmd | ui.Shift, ui.KeyEnter},
+	{"undo selection", ui.Cmd, ui.KeyU},
+	{"copy line end", ui.Ctrl, ui.KeyK},
+	{"pc copy insert", ui.Ctrl, ui.KeyInsert},
+	{"add cursor above", ui.Cmd | ui.Alt, ui.KeyUp},
+	{"add cursor below", ui.Cmd | ui.Alt, ui.KeyDown},
+}
+
+func assertEmptyWindowIntact(t *testing.T, where string, a *App, tr *ui.Tester, want string, w diagramFullWindow) {
+	t.Helper()
+	if got := string(a.doc.Bytes()); got != want {
+		t.Fatalf("%s changed source to %q, want hidden bytes preserved %q", where, got, want)
+	}
+	if clip := tr.Clipboard(); clip != "SENTINEL" {
+		t.Fatalf("%s changed clipboard to %q, want SENTINEL", where, clip)
+	}
+	now := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+	if now.start != now.end {
+		t.Fatalf("%s made the visible window non-empty: %+v", where, now)
+	}
+	if got := a.diagramFull.source.SelectedText(); got != "" {
+		t.Fatalf("%s selected hidden text %q", where, got)
+	}
+	_ = w
+}
+
+// Blocker regression: once the visible window is empty while hidden prefix or
+// tail lines remain, every non-insertion key and InputCommand must be blocked
+// so hidden bytes cannot be copied, cut, deleted, reordered or joined. Typing,
+// paste, undo/redo, navigation and Escape remain usable and recover the pane.
+func TestMermaidFullScreenEmptyWindowGuards(t *testing.T) {
+	t.Run("hidden tail", func(t *testing.T) {
+		a, tr, _ := newFullscreenTailApp(t)
+		_ = emptyFullscreenWindow(t, a, tr)
+		emptySrc := hiddenTailEmptySrc()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("empty tail fixture source = %q, want %q", got, emptySrc)
+		}
+		tr.SetClipboard("SENTINEL")
+		for _, tc := range emptyWindowRiskyKeys {
+			tr.Key(tc.mods, tc.key)
+			tr.Frame()
+			w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+			assertEmptyWindowIntact(t, "key "+tc.name, a, tr, emptySrc, w)
+		}
+		for _, name := range []string{"copy", "cut", "delete"} {
+			tr.Command(name)
+			tr.Frame()
+			w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+			assertEmptyWindowIntact(t, "InputCommand "+name, a, tr, emptySrc, w)
+		}
+		// The source pane's context menu uses the guarded items only: it
+		// must not offer MyGo's default line/transform commands and its
+		// Cut/Copy entries must be no-ops while the window is empty.
+		info, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+		if !ok || info.Bounds.W == 0 || info.Bounds.H == 0 {
+			t.Fatalf("no source editor bounds for context menu: %+v (%v)", info, ok)
+		}
+		menuPoint := ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2}
+		for _, want := range []string{"Cut", "Copy"} {
+			tr.RightClickAt(menuPoint)
+			menu := strings.Join(tr.Menu(), "|")
+			if !strings.Contains(menu, want) {
+				tr.CloseMenu()
+				t.Fatalf("source context menu missing %q: %s", want, menu)
+			}
+			for _, bad := range []string{"Join Lines", "Transform", "Uppercase", "Toggle Comment"} {
+				if strings.Contains(menu, bad) {
+					tr.CloseMenu()
+					t.Fatalf("source context menu offered unsafe %q: %s", bad, menu)
+				}
+			}
+			if err := tr.ChooseMenuItem(want); err != nil {
+				t.Fatalf("choose context menu %q: %v", want, err)
+			}
+			tr.Frame()
+			w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+			assertEmptyWindowIntact(t, "context menu "+want, a, tr, emptySrc, w)
+		}
+		// Navigation stays clamped at the empty window and changes nothing.
+		for _, tc := range []struct {
+			mods ui.Modifiers
+			key  ui.Key
+		}{
+			{0, ui.KeyLeft}, {0, ui.KeyRight}, {0, ui.KeyUp}, {0, ui.KeyDown},
+			{ui.Shift, ui.KeyLeft}, {ui.Cmd, ui.KeyHome}, {ui.Cmd, ui.KeyEnd},
+			{0, ui.KeyPageUp}, {0, ui.KeyPageDown},
+		} {
+			tr.Key(tc.mods, tc.key)
+			tr.Frame()
+			w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+			assertEmptyWindowIntact(t, "navigation", a, tr, emptySrc, w)
+		}
+		// Select All on the empty window selects nothing hidden.
+		tr.Key(ui.Cmd, ui.KeyA)
+		tr.Frame()
+		w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+		assertEmptyWindowIntact(t, "select all empty", a, tr, emptySrc, w)
+
+		// Typing a complete fence recovers a visible window, preserves hidden
+		// bytes and renders.
+		const fullFence = "```mermaid\ngraph TD\nA-->B\n```\n"
+		tr.Type(fullFence)
+		tr.Frame()
+		tr.Frame()
+		typed := "PREFIX_SECRET\n\n" + fullFence + "TAIL_SECRET\nAFTER_SECRET\n"
+		if got := string(a.doc.Bytes()); got != typed {
+			t.Fatalf("typing after empty window source = %q, want %q", got, typed)
+		}
+		w = diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+		if got := a.doc.Buffer().Snapshot().Slice(w.start, w.end); got != fullFence {
+			t.Fatalf("window after typing = %q, want inserted fence", got)
+		}
+		settle(a, tr)
+		if st := &a.diagramFull; st.view.status != diagramReady || st.label != "Mermaid flowchart diagram" {
+			t.Fatalf("preview after typing recovery = %+v label %q", st.view, st.label)
+		}
+		// Undo/redo are allowed from the empty window and preserve hidden bytes.
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("undo typed recovery source = %q, want %q", got, emptySrc)
+		}
+		w = diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+		if w.start != w.end {
+			t.Fatalf("undo typed recovery did not restore empty window: %+v", w)
+		}
+		tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != typed {
+			t.Fatalf("redo typed recovery source = %q, want %q", got, typed)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("second undo source = %q, want %q", got, emptySrc)
+		}
+
+		// InputCommand paste of a complete fence is allowed and recovers.
+		const pasteFence = "```mermaid\ngraph TD\nC-->D\n```\n"
+		tr.SetClipboard(pasteFence)
+		if !tr.Command("paste") {
+			t.Fatal("paste InputCommand not taken at empty window")
+		}
+		tr.Frame()
+		tr.Frame()
+		pasted := "PREFIX_SECRET\n\n" + pasteFence + "TAIL_SECRET\nAFTER_SECRET\n"
+		if got := string(a.doc.Bytes()); got != pasted {
+			t.Fatalf("paste InputCommand source = %q, want %q", got, pasted)
+		}
+		settle(a, tr)
+		if st := &a.diagramFull; st.view.status != diagramReady || st.label != "Mermaid flowchart diagram" {
+			t.Fatalf("preview after paste recovery = %+v label %q", st.view, st.label)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("undo paste recovery source = %q, want %q", got, emptySrc)
+		}
+
+		// Paste via the platform key chord (Cmd+V, or Shift+Insert on PC).
+		const keyFence = "```mermaid\ngraph TD\nE-->F\n```\n"
+		tr.SetClipboard(keyFence)
+		if ui.Cmd == ui.Super {
+			tr.Key(ui.Cmd, ui.KeyV)
+		} else {
+			tr.Key(ui.Shift, ui.KeyInsert)
+		}
+		tr.Frame()
+		tr.Frame()
+		pastedKey := "PREFIX_SECRET\n\n" + keyFence + "TAIL_SECRET\nAFTER_SECRET\n"
+		if got := string(a.doc.Bytes()); got != pastedKey {
+			t.Fatalf("paste key source = %q, want %q", got, pastedKey)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("undo paste key source = %q, want %q", got, emptySrc)
+		}
+
+		// The guarded context-menu Paste also recovers a visible window.
+		tr.SetClipboard(keyFence)
+		tr.RightClickAt(menuPoint)
+		if err := tr.ChooseMenuItem("Paste"); err != nil {
+			t.Fatalf("choose context menu Paste: %v", err)
+		}
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != pastedKey {
+			t.Fatalf("context menu paste source = %q, want %q", got, pastedKey)
+		}
+		tr.Key(ui.Cmd, ui.KeyZ)
+		tr.Frame()
+		tr.Frame()
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("undo context menu paste source = %q, want %q", got, emptySrc)
+		}
+
+		// Escape still closes the modal and restores the main editor focus.
+		tr.Key(0, ui.KeyEscape)
+		tr.Frame()
+		tr.Frame()
+		if a.diagramFullOpen.Peek() || !a.State().Focused() {
+			t.Fatal("Escape from an empty source window did not close and restore main focus")
+		}
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("closing from empty window changed source to %q", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "eof blank line prefix",
+			src:  "PREFIX_SECRET\n\n```mermaid\ngraph TD\nA-->B\n```\n",
+			want: "PREFIX_SECRET\n\n",
+		},
+		{
+			name: "eof single newline prefix",
+			src:  "\n```mermaid\ngraph TD\nA-->B\n```\n",
+			want: "\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := newDiagramApp(t, tc.src, &fakeDiagramEngine{})
+			openMermaidFullScreen(t, a, tr)
+			w := emptyFullscreenWindow(t, a, tr)
+			if !w.hasLead || w.hasTail {
+				t.Fatalf("EOF window = %+v, want hidden leading prefix only", w)
+			}
+			if got := string(a.doc.Bytes()); got != tc.want {
+				t.Fatalf("EOF empty source = %q, want hidden prefix %q", got, tc.want)
+			}
+			tr.SetClipboard("SENTINEL")
+			for _, rk := range emptyWindowRiskyKeys {
+				tr.Key(rk.mods, rk.key)
+				tr.Frame()
+				now := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+				assertEmptyWindowIntact(t, "EOF key "+rk.name, a, tr, tc.want, now)
+			}
+			for _, name := range []string{"copy", "cut", "delete"} {
+				tr.Command(name)
+				tr.Frame()
+				now := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+				assertEmptyWindowIntact(t, "EOF InputCommand "+name, a, tr, tc.want, now)
+			}
+			const eofFence = "```mermaid\ngraph TD\nA-->B\n```\n"
+			tr.Type(eofFence)
+			tr.Frame()
+			tr.Frame()
+			typed := tc.want + eofFence
+			if got := string(a.doc.Bytes()); got != typed {
+				t.Fatalf("EOF typing source = %q, want %q", got, typed)
+			}
+			settle(a, tr)
+			if st := &a.diagramFull; st.view.status != diagramReady {
+				t.Fatalf("EOF preview after typing = %+v", st.view)
+			}
+		})
+	}
+
+	t.Run("crlf and mixed endings", func(t *testing.T) {
+		const src = "top\r\n\r\n```mermaid\r\ngraph TD\r\nA-->B\r\n```\n\nTAIL\r\nend"
+		a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
+		openMermaidFullScreen(t, a, tr)
+		_ = emptyFullscreenWindow(t, a, tr)
+		emptySrc := "top\r\n\r\n" + "\nTAIL\r\nend"
+		if got := string(a.doc.Bytes()); got != emptySrc {
+			t.Fatalf("mixed-ending empty source = %q, want %q", got, emptySrc)
+		}
+		tr.SetClipboard("SENTINEL")
+		for _, tc := range emptyWindowRiskyKeys {
+			tr.Key(tc.mods, tc.key)
+			tr.Frame()
+			w := diagramFullWindowOf(a.diagramFull.source, a.doc.Buffer().Snapshot())
+			assertEmptyWindowIntact(t, "mixed key "+tc.name, a, tr, emptySrc, w)
+		}
+		const mixedFence = "```mermaid\ngraph TD\nA-->B\n```\n"
+		tr.Type(mixedFence)
+		tr.Frame()
+		tr.Frame()
+		typed := "top\r\n\r\n" + mixedFence + "\nTAIL\r\nend"
+		if got := string(a.doc.Bytes()); got != typed {
+			t.Fatalf("mixed-ending typing source = %q, want %q", got, typed)
+		}
+		settle(a, tr)
+		if st := &a.diagramFull; st.view.status != diagramReady {
+			t.Fatalf("mixed-ending preview after typing = %+v", st.view)
+		}
+	})
+}
+
+// fullscreenSourceAccessNode returns the raw accessible value and selection
+// offsets of the full-screen source field. Tester.AccessInfo omits SelStart and
+// SelEnd, so the test reads the platform access node through Tester.Access.
+func fullscreenSourceAccessNode(t *testing.T, tr *ui.Tester) (value string, selStart, selEnd int) {
+	t.Helper()
+	tree := tr.Access()
+	if tree == nil {
+		t.Fatal("no accessibility tree")
+	}
+	for i := range tree.Nodes {
+		n := &tree.Nodes[i]
+		if n.Role == ui.RoleTextField && n.Label == "Mermaid source" {
+			return n.Value, n.SelStart, n.SelEnd
+		}
+	}
+	t.Fatalf("Mermaid source field missing from accessibility tree: %v", tr.Texts())
+	return "", 0, 0
+}
+
 // Major 2 regression: the accessible value of the source editor reports only
 // the visible window and follows edits and undo, not the hidden document text.
 func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
@@ -1294,6 +1682,28 @@ func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})
 	openMermaidFullScreen(t, a, tr)
 	st := &a.diagramFull
+	checkSelection := func(t *testing.T, src string) {
+		t.Helper()
+		snap := a.doc.Buffer().Snapshot()
+		w := diagramFullWindowOf(st.source, snap)
+		value := snap.Slice(w.start, w.end)
+		sel := st.source.Selection()
+		a0 := max(0, min(sel.Start(), w.end)-w.start)
+		a1 := max(a0, min(sel.End(), w.end)-w.start)
+		a0 = min(a0, len(value))
+		a1 = min(a1, len(value))
+		wantStart := utf8.RuneCountInString(value[:a0])
+		wantEnd := utf8.RuneCountInString(value[:a1])
+		gotValue, gotStart, gotEnd := fullscreenSourceAccessNode(t, tr)
+		if gotValue != value {
+			t.Fatalf("%s raw accessible value = %q, want %q", src, gotValue, value)
+		}
+		if gotStart != wantStart || gotEnd != wantEnd {
+			t.Fatalf("%s accessible selection = %d..%d, want rune-relative %d..%d (value=%q sel=%+v window=%d..%d)",
+				src, gotStart, gotEnd, wantStart, wantEnd, value, sel, w.start, w.end)
+		}
+	}
+
 	info, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source")
 	if !ok {
 		t.Fatalf("source text field missing: %v", tr.Texts())
@@ -1308,6 +1718,7 @@ func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
 		t.Fatal("source field is not reported as multiline")
 	}
 	assertNoHiddenSecrets(t, "accessible value", info.Value)
+	checkSelection(t, "after open")
 
 	off := strings.Index(a.doc.Src(), "A-->B")
 	fullSourceEdit(t, a, tr, off+4, off+5, "C")
@@ -1324,6 +1735,7 @@ func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
 		t.Fatalf("accessible value after edit = %q, want %q", info.Value, want)
 	}
 	assertNoHiddenSecrets(t, "accessible value after edit", info.Value)
+	checkSelection(t, "after edit")
 
 	tr.Key(ui.Cmd, ui.KeyZ)
 	tr.Frame()
@@ -1339,6 +1751,63 @@ func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
 		t.Fatalf("accessible value after undo = %q, want %q", info.Value, want)
 	}
 	assertNoHiddenSecrets(t, "accessible value after undo", info.Value)
+	checkSelection(t, "after undo")
+
+	tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tr.Frame()
+	tr.Frame()
+	info, ok = tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatal("source text field disappeared after redo")
+	}
+	snap = a.doc.Buffer().Snapshot()
+	w = diagramFullWindowOf(st.source, snap)
+	want = snap.Slice(w.start, w.end)
+	if info.Value != want || !strings.Contains(info.Value, "A-->C") {
+		t.Fatalf("accessible value after redo = %q, want %q", info.Value, want)
+	}
+	assertNoHiddenSecrets(t, "accessible value after redo", info.Value)
+	checkSelection(t, "after redo")
+
+	// Reversed selection over CJK text reports rune offsets relative to the
+	// visible window value, never byte offsets or hidden-prefix offsets.
+	const cjkSrc = "前\r\n\r\n```mermaid\r\ngraph TD\r\n开始-->结束\r\n```\r\n尾\r\n"
+	ca, ctr := newDiagramApp(t, cjkSrc, &fakeDiagramEngine{})
+	openMermaidFullScreen(t, ca, ctr)
+	cst := &ca.diagramFull
+	cinfo, ok := ctr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatalf("CJK source text field missing: %v", ctr.Texts())
+	}
+	csnap := ca.doc.Buffer().Snapshot()
+	cw := diagramFullWindowOf(cst.source, csnap)
+	cvalue := csnap.Slice(cw.start, cw.end)
+	if cinfo.Value != cvalue {
+		t.Fatalf("CJK accessible value = %q, want %q", cinfo.Value, cvalue)
+	}
+	if strings.Contains(cinfo.Value, "前") || strings.Contains(cinfo.Value, "尾") {
+		t.Fatalf("CJK accessible value leaked hidden text: %q", cinfo.Value)
+	}
+	startByte := strings.Index(ca.doc.Src(), "开始")
+	if startByte < 0 {
+		t.Fatal("CJK fixture has no 开始 text")
+	}
+	cst.source.SetSelections(editor.Selection{Anchor: startByte + len("开始"), Head: startByte})
+	ctr.Frame()
+	ctr.Frame()
+	cinfo, ok = ctr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatalf("CJK source text field missing after selection: %v", ctr.Texts())
+	}
+	cwantStart := utf8.RuneCountInString(cvalue[:startByte-cw.start])
+	cvalueRaw, cgotStart, cgotEnd := fullscreenSourceAccessNode(t, ctr)
+	if cvalueRaw != cvalue {
+		t.Fatalf("CJK raw accessible value = %q, want %q", cvalueRaw, cvalue)
+	}
+	if cgotStart != cwantStart || cgotEnd != cwantStart+2 {
+		t.Fatalf("CJK reversed selection = %d..%d, want rune-relative %d..%d (value=%q)",
+			cgotStart, cgotEnd, cwantStart, cwantStart+2, cvalue)
+	}
 }
 
 // Major 1 regression: valid Mermaid fences indented inside lists or quote+list

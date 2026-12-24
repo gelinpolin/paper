@@ -125,13 +125,17 @@ OnKey handles viewer `+`/`-`/`0`/arrows; the modal no longer has keyboard Overla
 Escape/Close restore the main editor and the modal holds app-level window shortcuts. Source
 window hiding uses empty whole-line replacements labelled for tracking, with every selection
 clamped inside the editable bounds (max caret `end-1` before a hidden trailing line), Select All
-scoped to visible bytes, and edge deletion/line-move/join chords guarded; container-aware code
+scoped to visible bytes, edge deletion/line-move/join chords guarded, and an empty visible window
+over hidden neighbors blocks all non-insertion key chords and InputCommand clipboard/line
+commands while typing, paste and undo/redo recover; the source context menu is replaced with a
+guarded Cut/Copy/Paste/Select All menu so MyGo's default direct `ed.run` line/transform items
+cannot bypass the boundaries; container-aware code
 extraction handles 4+ space indented list/quote fences; broken, renamed or open fences show a
 stable unavailable card. Syntax/render failures replace the last picture with a diagnostic card;
 while a newer render loads, the last ready picture stays visible with a `Rendering…` header
-indicator (or a loading card). The accessible source value reports only the visible window (via
-an app-level MyGo accessibility bridge; LineBoxes omitted, TextForRange remains full-buffer
-upstream). No viewer operation writes source or creates undo entries; closing keeps edits and
+indicator (or a loading card). The accessible source value reports only the visible window with rune-relative
+SelStart/SelEnd (CJK and reversed selections covered; via an app-level MyGo accessibility
+bridge; LineBoxes omitted, TextForRange remains full-buffer upstream). No viewer operation writes source or creates undo entries; closing keeps edits and
 dirty/undo state, and reopening reflects them. See ADR 0024's amendment for the replacement,
 loading/error, stale-result, accessibility and remaining-limit details; headless coverage is
 listed there, and real-window Linux checks remain manual.

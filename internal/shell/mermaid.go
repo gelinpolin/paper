@@ -1022,11 +1022,17 @@ func (a *App) diagramFullSourceInput(ev editor.InputEvent) bool {
 	switch ev.Kind {
 	case editor.InputCommand:
 		a.clampDiagramFullSelections(st)
-		switch ev.Text {
-		case "selectAll":
+		if ev.Text == "selectAll" {
 			a.selectDiagramFullWindow(st)
 			return true
-		case "delete":
+		}
+		if a.diagramFullEmptyHidden(st) {
+			// Once the visible window is empty, every ordinary command
+			// would act on the hidden line next to the collapsed caret;
+			// only insertion and history commands stay safe.
+			return !diagramFullEmptyHiddenCommandAllowed(ev.Text)
+		}
+		if ev.Text == "delete" {
 			// The Edit menu's delete is a Backspace: block it at the hidden
 			// leading edge, where it would consume a hidden newline.
 			return a.diagramFullAtHiddenStart(st)
@@ -1034,12 +1040,15 @@ func (a *App) diagramFullSourceInput(ev editor.InputEvent) bool {
 		return false
 	case editor.InputKeyDown:
 		a.clampDiagramFullSelections(st)
+		if ev.Key == ui.KeyA && ev.Mods == ui.Cmd {
+			a.selectDiagramFullWindow(st)
+			return true
+		}
+		if a.diagramFullEmptyHidden(st) {
+			return !diagramFullEmptyHiddenKeyAllowed(ev)
+		}
 	default:
 		return false
-	}
-	if ev.Key == ui.KeyA && ev.Mods == ui.Cmd {
-		a.selectDiagramFullWindow(st)
-		return true
 	}
 	return a.diagramFullEdgeCommand(st, ev)
 }
@@ -1109,6 +1118,76 @@ func (a *App) diagramFullEdgeCommand(st *diagramFullState, ev editor.InputEvent)
 		return windowsVisible && ev.Mods == ui.Alt && w.hasTail && touchesLine(lastLine)
 	case ui.KeyJ:
 		return windowsVisible && ev.Mods == ui.Ctrl && w.hasTail && touchesLine(lastLine)
+	}
+	return false
+}
+
+// diagramFullEmptyHidden reports whether the visible source window is empty
+// while hidden prefix or tail bytes still surround it. In that state MyGo's
+// ordinary clipboard and line commands would act on the hidden line next to
+// the collapsed caret, so the handler blocks all non-insertion commands until
+// typing, paste or undo restores visible bytes.
+func (a *App) diagramFullEmptyHidden(st *diagramFullState) bool {
+	if st.source == nil {
+		return false
+	}
+	w := diagramFullWindowOf(st.source, a.doc.Buffer().Snapshot())
+	return w.start == w.end && (w.hasLead || w.hasTail)
+}
+
+// diagramFullEmptyHiddenKeyAllowed lists the source-editor key chords that are
+// safe while the visible window is empty with hidden neighbors: typing keys
+// (the platform delivers the character as text input), navigation, paste,
+// undo/redo, plain newline/tab insertion and Escape/close. Everything else,
+// especially copy/cut/delete and line commands, is consumed (blocked).
+func diagramFullEmptyHiddenKeyAllowed(ev editor.InputEvent) bool {
+	if diagramFullTypingKey(ev) {
+		return true
+	}
+	isMac := ui.Cmd == ui.Super
+	switch ev.Key {
+	case ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown:
+		return true
+	case ui.KeyUp, ui.KeyDown:
+		// Alt+Up/Down are MoveLines/DuplicateLines in the default keymap.
+		return ev.Mods&ui.Alt == 0
+	case ui.KeyEscape:
+		return true
+	case ui.KeyEnter:
+		return ev.Mods == 0 || ev.Mods == ui.Shift
+	case ui.KeyTab:
+		return ev.Mods == 0
+	case ui.KeyZ:
+		return ev.Mods == ui.Cmd || ev.Mods == (ui.Cmd|ui.Shift)
+	case ui.KeyY:
+		return !isMac && ev.Mods == ui.Cmd
+	case ui.KeyV:
+		return ev.Mods == ui.Cmd
+	case ui.KeyInsert:
+		return !isMac && ev.Mods == ui.Shift
+	}
+	return false
+}
+
+// diagramFullTypingKey mirrors MyGo's engine typingKey classification: a key
+// that types a character with at most Shift/Alt held. Letting these through
+// keeps platform text insertion working on macOS and Windows.
+func diagramFullTypingKey(ev editor.InputEvent) bool {
+	if ev.Mods&^(ui.Shift|ui.Alt) != 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyUnknown, ui.KeySpace, ui.KeyMinus, ui.KeyEqual, ui.KeyComma, ui.KeyPeriod, ui.KeySlash,
+		ui.KeySemicolon, ui.KeyQuote, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyBackslash, ui.KeyBackquote:
+		return true
+	}
+	return ev.Key >= ui.Key0 && ev.Key <= ui.Key9 || ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ
+}
+
+func diagramFullEmptyHiddenCommandAllowed(name string) bool {
+	switch name {
+	case "paste", "pasteAndMatchStyle", "undo", "redo":
+		return true
 	}
 	return false
 }
@@ -1725,6 +1804,40 @@ func diagramControlButton(name, text string, fn func()) {
 	})
 }
 
+// diagramFullSourceMenu is the full-screen source pane's context menu. It
+// offers only the guarded editing items, routed through the same clamping and
+// empty-window boundaries as the key chords; Cut/Copy become no-ops when the
+// visible window is empty over hidden neighbors, and line/transform commands
+// that MyGo runs over full buffer lines are not offered.
+func (a *App) diagramFullSourceMenu(m *ui.Menu) {
+	st := &a.diagramFull
+	if st.source == nil {
+		return
+	}
+	run := func(cmd editor.Command) func() {
+		return func() {
+			ui.Untrack(func() struct{} {
+				a.clampDiagramFullSelections(st)
+				if (cmd == editor.Cut || cmd == editor.Copy) && a.diagramFullEmptyHidden(st) {
+					return struct{}{}
+				}
+				st.source.Run(cmd)
+				return struct{}{}
+			})
+		}
+	}
+	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).OnClick(run(editor.Cut))
+	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
+	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(run(editor.Paste))
+	m.Separator()
+	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() {
+		ui.Untrack(func() struct{} {
+			a.selectDiagramFullWindow(st)
+			return struct{}{}
+		})
+	})
+}
+
 // setDiagramFullSourceAccess installs an accessibility callback on the source
 // editor root that reports only the visible window and its selection as the
 // accessible value. MyGo beta.14's editor root uses Element.Access to write
@@ -1784,8 +1897,8 @@ func (a *App) setDiagramFullSourceAccess(el ui.Element, st *diagramFullState) {
 // left pane edits the fenced block's source in the document buffer and whose
 // right pane renders it live. The preview is rebuilt by a preview signal while
 // the source editor and pane layout stay mounted. Keyboard +/-/0 and arrows
-// operate the preview when it (or a control) has focus; the source editor
-// consumes them while typing.
+// operate the preview while the preview viewport itself has focus; the source
+// editor keeps all typing keys, including +, -, 0 and =.
 func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 	st := &a.diagramFull
 	if st.source == nil || st.preview == nil {
@@ -1826,6 +1939,9 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 		ui.Row().Style(diagramFullSplit).Children(func() {
 			ui.Column().Style(diagramFullSourcePane).Role(ui.RoleGroup).Label("Mermaid source pane").Children(func() {
 				srcView := editor.View(st.source).Style(diagramFullSourceEditor).AutoFocus().Multiline(true)
+				// Replace MyGo's default menu, whose Cut/Copy/line items call
+				// ed.run directly and would bypass the window-edge guards.
+				srcView.ContextMenu(func(m *ui.Menu) { a.diagramFullSourceMenu(m) })
 				a.setDiagramFullSourceAccess(srcView, st)
 			})
 			ui.Column().Style(diagramFullPreviewPane).Role(ui.RoleGroup).Label("Mermaid preview pane").Children(func() {
