@@ -46,3 +46,13 @@ is clickable.
   highlight.
 - `internal/shell/link_click_test.go`: Ctrl+click opens the link, over every link of
   `all-features.md`.
+
+## 2026-12-24 amendment (ADR 0043)
+
+- Link labels (Markdown visible label bytes and paired raw HTML `<a href>` inner text) are
+  drawn in the link blue (`#0969da` light / `#58a6ff` dark) through semantic tokens and
+  table-cell RichText styling, without changing hover/click affordances or export colours.
+- `Ctrl/Cmd+click`/`F12` on a local file link resolves it against the document directory:
+  `.md`/`.markdown` opens or focuses a document tab (plus `#anchor` jump), other existing
+  files/directories go to the system opener, and missing paths/failures show
+  `Open failed: <reason>`. Unsupported schemes and `#fragment` behavior stay as before.

@@ -246,3 +246,12 @@ amendment "Images in Inactive Table Cells". Block image behavior in this ADR is 
   `TestInlineRawHTMLImageBoundsAndReveal`, `TestInlineImageSourceFidelityScrollAndReveal`,
   `TestInlineImageNoDocumentPath`, `TestInlineImageDisplaySizeAndRowHeight`,
   `TestInlineImageLoadsAsynchronouslyAndUpdatesLayout`, `TestCellProjectionKeepsImageSource`).
+
+## 2026-12-24 amendment (ADR 0043)
+
+- A standalone raw HTML block `<img>` whose computed style is right-aligned and which is
+  followed (blank lines only) by one top-level paragraph, not itself a block image, now
+  hides the image line through the paragraph and renders a derived left-text/right-image
+  GitHub-style float block. Clicking/touching the region reveals both source parts
+  together; left/center alignment and other adjacent blocks keep the existing block image
+  path. See `internal/projection/float_test.go` and `internal/shell/float_image_test.go`.

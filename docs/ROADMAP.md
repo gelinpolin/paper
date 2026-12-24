@@ -220,10 +220,11 @@ Status: **In Progress** — implementation is merged on `main` (including the HT
 menus, ADR 0038/0039, and review hardening) and headlessly verified; the real-window manual
 matrix has not been run.
 
-- [x] Desktop document lifecycle via MyGo Documents: CLI flags, one window per document, native
-      File roles/menus, Open Recent, explicit save only with close/quit prompts (no background autosave), Save As/Revert/Close/Quit, conflicts,
-      deleted/read-only handling, recovery copies, quit prompt (ADR 0035; commits `3c0b0e8`,
-      `3592f79`).
+- [x] Desktop document lifecycle via MyGo Documents: CLI flags, native File roles/menus,
+      Open Recent, explicit save only with close/quit prompts (no background autosave),
+      Save As/Revert/Close/Quit, conflicts, deleted/read-only handling, recovery copies,
+      quit prompt (ADR 0035; commits `3c0b0e8`, `3592f79`; original one-window-per-document
+      model later superseded by ADR 0042 single-window document tabs and custom File menu).
 - [x] Workspace file tree + persistent preferences + View menu/zoom: mutually exclusive
       Files/Outline sidebar, folder picker, New File/Folder/Rename/Delete/Refresh with native
       confirmation, `settings.json`, zoom 0.5–3 and full screen (ADR 0036; commits `397ed3e`,
@@ -326,6 +327,33 @@ Status: Done — merged on `main` and headlessly verified (full test + race); re
   16 packages ok (shell 23.016s, export 14.755s); headless README render confirmed 128 px right-aligned
   icon and rendered screenshot table images; inline-image probe confirmed mixed text/heading/list/
   quote/link/raw-HTML inline images.
+
+## UX polish (2026-12-24 batch, ADR 0043)
+
+Status: Done — merged on `main` at `46589c6` and headlessly verified; real-window manual checks remain.
+
+- [x] Local file links: `LocalLinkOpener` resolves relative/absolute local paths (percent-decoded,
+      query ignored, local `file://`), Markdown targets open/focus tabs + `#heading` scroll via
+      `JumpToAnchor`, other existing files/directories use `mygo.Shell.OpenPath`, failures show
+      `Open failed: ...`; source/selection unchanged.
+- [x] Link label colour: Markdown visible label bytes and paired raw HTML anchor inner text get a
+      projection `Link` run; shell semantic tokens recolour the Heading slot (`#0969da`/
+      `#58a6ff`) without changing the 25 token slots/15 face combinations; inactive table cells
+      use RichText text colour; source/active cells and exports unchanged.
+- [x] Tables default fully expanded; `tableExpanded` records only explicitly collapsed tables and
+      the toolbar/context toggle collapses to the 280 DIP inner-scroll viewport and expands back.
+- [x] Right-floated standalone raw HTML `<img>` with computed right alignment followed by one
+      top-level paragraph: derived left-text/right-image block (16 DIP gap, ≥160 DIP text, alt
+      placeholder, shared reveal on click/selection); all other alignment/block/multi-paragraph
+      cases keep existing behavior.
+- [x] Document tab strip close/new buttons aligned as fixed centered 22×22/24×24 targets with
+      11×11/13×13 icons.
+- Verified on `main` at `46589c6`: `gofmt -l .` no output, build/vet/tidy/diff-check clean,
+  `go test -count=1 ./...` all 16 packages ok (root 0.757s, export 1.769s, shell 3.497s),
+  `go test -race -count=1 ./...` all 16 packages ok (root 7.091s, export 14.558s, shell 23.771s).
+  Tests: `TestLocalLinkTarget`, `TestWorkbenchLocalMarkdownLinkOpensTabAndAnchor`,
+  `TestLinkLabelsRenderBlue`, `TestTableExpandCollapseOption`, `TestFloatRightImageWrapsFollowingParagraph`,
+  `TestHTMLImageFloatRightTextLeft`, `TestDocumentTabButtonsCenterIcons` (plus updated table/scroll tests).
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 

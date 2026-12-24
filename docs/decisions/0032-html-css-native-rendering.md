@@ -186,3 +186,17 @@ Status: accepted on `fix/image-layout-review`; source-first invariant unchanged.
   `TestHTMLFlexChildAllocatedWidths`, `TestHTMLFlexRowGapDistribution`,
   `TestInlineImageDisplaySizeClampsToColumn`, `TestInlineWideImageClampsToColumn`; and
   `internal/export` `TestPDFInlineRawHTMLImagePercentSizing`.
+
+## 2026-12-24 amendment (ADR 0043)
+
+- **Right-floated raw HTML images.** A standalone raw HTML block `<img>` with computed
+  text-align right (`align="right"` or inline style) followed directly by one top-level
+  paragraph flows that paragraph to its left in a derived block (`projection.Image.Float`,
+  `shell.floatImageBlock`). The picture keeps HTML width/height/max-width sizing, shrinks
+  to reserve at least 160 DIP for text plus a 16 DIP gap, uses a 96×96 or requested-size
+  alt placeholder until loaded, and reveals the image line and paragraph source together
+  when touched/clicked. Only this right-float case is supported; left/center images and
+  HTML-block images keep their existing block layouts.
+- **Link labels in HTML anchors.** Paired raw HTML `<a href>` inner text receives a
+  projection `Link` run and is coloured link blue in the editor, matching Markdown link
+  labels.

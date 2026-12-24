@@ -2,54 +2,51 @@
 
 ## Session
 
-- Date/time: 2026-12-24 03:19–04:35 (Asia/Shanghai)
-- Agent role: architect/developer (root session) with worker and verifier subagents in separate Git worktrees
+- Date/time: 2026-12-24 (Asia/Shanghai)
+- Agent role: root architect/developer session
 - Workspace / repository path: /home/nikki/Documents/go/paper
 - Branch: main
-- Related ADRs: 0013, 0019, 0023, 0030, 0032, 0039 amendments (issues #18–#22)
+- Related ADRs: 0043 (amends 0008, 0013, 0030, 0032, 0042)
 
 ## Task
 
-Owner reported that image display is still stiff — the 1024×1024 README icon with `width="128" align="right"` rendered huge and centered — and that tables cannot display images. Owner asked to organize all related rendering problems and have the team implement them, with full permission to use the remote repository and commit while they slept.
+Owner requested five UX improvements from the README/tabbed-editor screenshot:
+
+1. Local file links (e.g. README links to translated docs/other files) should work.
+2. Align document-tab close `×` and new `+` icons.
+3. Tables should be expanded by default.
+4. Render right-aligned images GitHub-style: text on the left, floated image on the right.
+5. Link label text should be coloured (blue) so links are visible.
 
 ## Outcome
 
-- Filed and closed issues #18–#22 on 2026-12-24 with implementation/test evidence comments:
-  - #18 HTML `<img>` attributes and rendered HTML-block images (README icon): standalone raw HTML `<img>` honors `width`/`height` attributes (px/percent), inline `style` `width`/`height`/`max-width`, aspect ratio, column clamp and `align="left|center|right"`; README icon renders 128×128 right-aligned. `<img>` inside rendered HTML blocks draws through the shared async image loader with alt fallback, title tooltip and block-height updates; HTML presentation `align` and CSS `max-width` mapped in `internal/htmlcss`.
-  - #19 Images in inactive table cells: Markdown images (inline, reference-style via document definitions, link-wrapped) and standalone raw HTML `<img>` tags render as native cell images via the shared async loader, fit cell content width preserving aspect ratio, honor HTML width/height attributes and inline style width/height, follow column alignment, show alt/placeholder fallbacks, and grow/shrink row and table heights on load/column resize. Active cells keep raw-source editing; TSV/selection/gestures/source fidelity unchanged.
-  - #20 Inline images: non-block Markdown images (mixed text, headings, list items, quotes, emphasis, link-wrapped badges) and single-line raw HTML `<img>` outside source-only containers render as measured one-row inline native objects using the shared loader, capped to MyGo row height (body 24 DIP; headings per level), with natural size kept when smaller, alt-chip placeholders for loading/missing/remote/unsupported, tooltip + accessible alt, clickable linked images and exact span reveal. Table active-cell source and export behavior preserved.
-  - #22 Final verifier fixes: flex row shares now apply to nested/auto/fixed child boxes and propagate into content-width/height measurement; flex `gap` is subtracted from available share space; wide natural Markdown/raw-HTML inline images are clamped to the editor column (not just row height); PDF inline raw HTML `<img>` percentage `width`/`max-width` resolves against the laid-out paragraph width during refit. Regression tests in shell/export.
-  - #21 Review defect fixes from the independent verifier of #18/#19: `mergeCellImages` range clipping stops raw Markdown leakage for entity/emphasis/code/escaped-pipe alt text; effective container content widths propagate through fixed/padded/flex HTML block containers so percent-sized images fit and block height estimates match painted sizes; loaded HTML-block images carry an accessible Label (alt or `Image`) and the block wrapper exposes children as a group; PDF export clamps HTML image width by CSS `max-width` with aspect ratio.
-- Commits pushed to `main/main` on 2026-12-24:
-  - `e65a34f` feat: render HTML img sizing, alignment and images inside HTML blocks (#18)
-  - `1e0a437` feat: render Markdown and raw HTML images in inactive table cells (#19) (from branch commit `94c3e2a`)
-  - `098bd3a` feat: render inline Markdown and raw HTML images (#20) (from branch commit `0d91786`)
-  - `a411fa6` fix: resolve image rendering review defects (#21) (from branch commit `0698a74`)
-  - `519168a` fix: apply flex shares/gap, clamp wide inline images and PDF inline HTML percentages (#22) (from branch commit `5cf08e6`)
-  - Plus this documentation commit (PROJECT_STATE, ROADMAP, HANDOFF, WORK_LOCK; README/JSDoc were updated in `a411fa6` and ADR/USER_MANUAL in the implementation commits).
-- Updated docs: `docs/USER_MANUAL.md` image/table/HTML/known-limits sections, `README.md` core features and limits, ADR 0013/0019/0023/0030/0032/0039 amendments, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md` (new image rendering polish batch), `docs/WORK_LOCK.md`, this handoff.
+- **Local file links:** added `shell.LocalLinkOpener` / `SetLocalLinkOpener` and `localLinkTarget` (relative to document dir, percent-decoded, query ignored, local `file://` accepted, non-local host error, Untitled relative error). `App.openURL` routes local destinations through the host; failures/missing opener report `Open failed: ...` without changing source/selection. Workbench `openLocalLink` opens/focuses `.md`/`.markdown` tabs and calls `JumpToAnchor(fragment)` (posts `Apply` + `scrollToLine` after mount); directories/other existing files go through `mygo.Shell.OpenPath` (injectable `openPathExternally`).
+- **Link labels blue:** `projection.Style`/`Run` gains `Link`; Markdown label ranges exclude markers/dest via `linkLabelRange`, paired raw HTML anchor inner text comes from `markdown.Doc.HTMLAnchorLabels()`. Shell overlays `SemanticTokens` using the Heading token slot recoloured `#0969da` light / `#58a6ff` dark while masking `Link` out of `tokenKind` (existing 25 slots/15 face combinations unchanged); inactive table cells add `TextColor(linkColor())`; Source Code Mode clears semantic tokens; active cells keep source; exports unchanged.
+- **Tables expanded by default:** `tableExpandedAt` returns true unless an explicit map entry records collapse; `toggleTableExpanded` writes `false` or deletes; toolbar/context shows `Collapse table` first, collapses to the 280 DIP inner-scroll viewport, `Expand table` restores; source untouched, Reload clears presentation state.
+- **Right-floated HTML images:** standalone raw HTML block `<img>` with computed right alignment (attr or inline style) followed by one top-level paragraph separated only by blank lines (and not itself a block image) gets `projection.Image.Float` + `TextStart/TextEnd`; hidden range spans image line through paragraph end and reveals together. New `shell/float_image.go` renders horizontal derived block: left paragraph RichText (soft breaks spaces, hard breaks newlines), right image/alt placeholder with 16 DIP gap, minimum 160 DIP text, shared sizing/placeholder dims and tooltip/alt label; no links clickable in derived paragraph; clicking/touching falls through and reveals source next frame.
+- **Tab icons aligned:** `docTabClose` 22×22 and `docTabNew` 24×24 fixed square centered targets (zero padding, radius 4), icons 11×11 / 13×13; roles/labels/callbacks unchanged.
+- **Commits:** code/tests commit `46589c6` `feat: polish links, tables, image float layout and tab icons`; documentation commit follows (ADR 0043, ADR amendments, README, USER_MANUAL, TESTING, PROJECT_STATE, ROADMAP, WORK_LOCK, HANDOFF). Pushed to `main/main` (remote `main`).
+- **New tests:** `internal/shell/locallinks_internal_test.go` (`TestLocalLinkTarget`), `internal/shell/locallinks_test.go` (`TestCtrlClickLocalFileLinkUsesHost`, `TestLocalFileLinkFailuresReportStatus`), root `locallink_test.go` (`TestWorkbenchLocalMarkdownLinkOpensTabAndAnchor`, `TestWorkbenchLocalNonMarkdownAndMissingLinks`), `internal/projection/link_style_test.go` (`TestLinkLabelRuns`, `TestLinkLabelStaysColouredWhenRevealed`), `internal/shell/link_style_internal_test.go` (`TestLinkSemanticTokensAndThemeColor`), `internal/shell/link_style_test.go` (`TestLinkLabelsRenderBlue`), `internal/projection/float_test.go` (`TestFloatRightImageWrapsFollowingParagraph`, `TestFloatRightImageNeedsImmediateParagraph`, `TestFloatRightImageMultiLineParagraphTextRange`), `internal/shell/float_image_test.go` (`TestHTMLImageFloatRightTextLeft`, `TestHTMLImageFloatRightMissingPlaceholderAndReveal`), `internal/shell/window_test.go` (`TestDocumentTabButtonsCenterIcons`); updated table expand/scroll/image tests for default expansion.
 
-## Verification executed (2026-12-24, from `/home/nikki/Documents/go/paper`, on `519168a`)
+## Verification executed (2026-12-24, from /home/nikki/Documents/go/paper on code at `46589c6`)
 
 - `gofmt -l .` — no output.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
 - `go mod tidy -diff` — no diff.
 - `git diff --check` — clean.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.768s, export 1.825s, shell 3.374s).
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 7.081s, export 14.755s, shell 23.016s).
-- Headless `ui.Tester` render of the real `README.md`: `assets/icon.png` block measured 128×128 (block height 144 with pad) right-aligned; the screenshot table's image cells rendered native cell bitmaps instead of raw Markdown. Probe test removed.
-- Headless inline-image probe: mixed paragraph, heading, list item, quote, link-wrapped badge and inline raw HTML `<img>` rendered small row-height inline images; code span `![` stayed literal source; buffer stayed byte-identical. Probe test removed.
-- Worker branch gates (before cherry-pick): each branch ran gofmt/build/vet/full tests/race for changed packages and reported green; #21 and #22 ran full `go test -count=1 ./...` and race for shell/export. Independent verifier review of #20/#21 found the four #22 flex/inline/PDF defects (verified fixed by #22 regression tests); earlier review of #18/#19 found the four #21 defects (fixed by #21 regression tests).
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 16 packages ok (root 0.757s, export 1.769s, shell 3.497s).
+- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 16 packages ok (root 7.091s, export 14.558s, shell 23.771s).
+- Headless README render probe (during this batch) confirmed right-floated 128×128 icon beside the first paragraph, blue link labels, rendered screenshot-table images and default-expanded table toolbar; probes were removed before commit.
 
 ## Not verified / remaining
 
-- Real-window manual matrix on Linux, macOS and Windows remains pending for the existing production-hardening features and for the new image behavior (native menus/dialogs/roles, close/quit prompts, recovery, drag-drop/clipboard, HTML/PDF export dialogs, visual inspection of README icon/table images/inline images/HTML-block images/PDF widths).
-- Known image limits after this batch: inline images cannot exceed the MyGo editor row height (body 24 DIP; headings by level) and do not expand a row; very wide short images may exceed a row/column; HTML-block images do not float/wrap around text or open links; table-cell images render only in inactive cells (active cells edit source); math in table cells stays source; remote images are placeholders (no network fetch); only PNG/JPEG/GIF and base64 `data:` are supported; table flex-row proportional shrink is a simplified approximation for mixed auto/percent children.
-- Merged local branches/worktrees `feat/html-image-rendering`, `feat/table-cell-images`, `feat/inline-images`, `fix/image-render-review`, `fix/image-layout-review` under `/home/nikki/Documents/go/paper-wt/issue-{18,19,20,21,22}` remain for inspection; they are not needed for main.
-- A final read-only verifier review of #22 itself was not run after the cherry-pick; #22's worker ran full shell/export tests, full `go test ./...`, and race, and the root session reran the full suite/race on `519168a`.
+- Real-window manual matrix for the new UX items remains pending on Linux/macOS/Windows: local links opening `.md` tabs with/without `#heading`, existing tab focus, non-Markdown/directory system opener, missing/Untitled/error status; blue labels in light/dark and in tables/raw HTML anchors; default-expanded long tables with Collapse/Expand and reload reset; floated README icon, click reveal, narrow resize, missing/remote placeholder; tab close/new icon visual alignment/DPI.
+- Existing manual matrix (native menus/dialogs, close/quit prompts, recovery, OS clipboard/drop, IME, PDF export viewing, HTML export, Mermaid/HTML/CSS) remains pending as recorded in docs/TESTING.md.
+- Known limits: local links only handle existing paths (queries ignored, no file/dir viewer, missing anchors leave default scroll); link colour is preview-only and exports unchanged; default-expanded tables may make long docs taller until collapsed and collapse state is session-only; right-float only supports standalone right-aligned raw HTML `<img>` followed by one top-level paragraph (other alignment/block/multi-paragraph/another-image cases do not float), paragraph is derived read-only with non-clickable links until source reveal; tab icon alignment is style-only.
 
 ## Next Action
 
-1. Run the real-window manual matrix (Linux first, then macOS/Windows) including the new image cases: README icon 128 px right-aligned, HTML-block `<img>` sizing/alignment inside fixed/padded/flex containers and alt accessibility, table-cell images with auto row-growth/column resize/missing/remote fallbacks, inline mixed-text/heading/list/quote/link images and reveal, PDF `max-width` output. Record dates/evidence and update `docs/TESTING.md`.
-2. Optional cleanup: remove merged worktrees/branches once no longer needed; tag `v*` when a release is wanted.
+1. Run real-window checks for the five UX items on Linux first, then macOS/Windows; record dates/evidence and update `docs/TESTING.md` and `docs/PROJECT_STATE.md`.
+2. Continue the pending production-readiness/image/PDF manual matrix in `docs/TESTING.md` (native menus/dialogs, prompts/recovery, OS open-with/drop/clipboard, IME, HTML/PDF export viewing and controls).
+3. When a release is wanted, tag `v*` so the release workflow builds/checksums archives; optional MyGo CLI packaging and platform signing/installers remain separate tasks.

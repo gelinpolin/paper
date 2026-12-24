@@ -397,3 +397,11 @@ their existing raw-source editing.
   the cell's visible or accessible text. Images still emit once at their exact source
   position and source bytes stay unchanged. Evidence:
   `TestTableImageAltSyntaxDoesNotLeakSource`.
+
+- **Default expanded (ADR 0043, 2026-12-24).** Tables now start fully expanded at measured
+  content height; the `tableExpanded` session map records only tables explicitly collapsed
+  to the 280 DIP inner-scroll viewport. The toolbar/context toggle shows `Collapse table`
+  first; collapsing resets inner scroll, expanding restores full height, and `Reload`
+  clears the presentation state. Markdown source is untouched. Regression tests cover the
+  expand/collapse option, tall-table inner scrolling, horizontal scroll preservation and
+  table-cell image layouts.
