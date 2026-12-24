@@ -67,7 +67,15 @@ is clickable.
   `linkColor()` and `linkSemanticTokens` adds a `TokenCode` semantic overlay for the
   italic+strikethrough+code combination outside link labels (and no code overlay inside link
   ranges), keeping that combination's code colour.
+- The underline covers the whole visible link label, not just the hovered word: `Apply`
+  collects each link-label run, and `drawLinkUnderline` (editor `DrawOver`) paints one
+  link-coloured line from the label's first caret position to its last, merging adjacent
+  runs of formatted labels and handling wrapped labels per row; Source Code Mode underlines
+  the whole link syntax instead. MyGo's own word underline has the same colour and row and
+  is visually subsumed by this line.
 - Limits: MyGo's definition-link cursor is word-based, so the hand shows over words/CJK
-  characters in a link label but not over spaces or punctuation inside it; the hovered word
-  also receives a link-coloured underline. Cross-platform real-window cursor checks remain
+  characters in a link label but not over spaces or punctuation inside it (the underline
+  itself spans the whole label). Cross-platform real-window cursor/underline checks remain
   manual.
+- Evidence: `TestCtrlHoverShowsLinkPointerCursor`, `TestCtrlHoverUnderlinesWholeLink`,
+  `TestLinkUnderlineRectsWholeLabelForms` (`internal/shell/hover_test.go`).

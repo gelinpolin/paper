@@ -8,10 +8,12 @@ Default policy: one coding agent writes to one Git working tree at a time.
 - Branch: main
 - Worktree path: /home/nikki/Documents/go/paper
 - Scope: ADR 0043 UX polish — local file links, link label colour, default-expanded tables,
-  right-floated raw HTML images, aligned document tab close/new icons — plus the ADR 0008
-  cursor amendment (Ctrl/Cmd hover hand pointer over real links; `TokenLink`/semantic code
-  combo colour preservation). Code/tests commits `46589c6` and `4a5e105`; documentation
-  commits `56924a2` and the follow-up docs commit; pushed to `main/main` on 2026-12-24.
+  right-floated raw HTML images, aligned document tab close/new icons — plus ADR 0008/0043
+  cursor and underline amendments: Ctrl/Cmd hover hand pointer over real links,
+  `TokenLink`/semantic code combo preservation, and a whole-link-label underline via editor
+  `DrawOver` (formatted runs merged; Source Code Mode uses full link syntax). Code/tests
+  commits `46589c6`, `4a5e105`, `d93f216`; documentation commits `56924a2`, `a1a01c1` and the
+  follow-up docs commit; pushed to `main/main` on 2026-12-24.
 - Released at: 2026-12-24 (Asia/Shanghai); real-window manual checks and the existing manual
   matrix remain pending.
 

@@ -79,10 +79,13 @@ floated text are derived and disposable, and rendering never rewrites source byt
 - Link label colouring is display-only: hover/click/hover highlight behaviour is unchanged,
   and HTML/PDF export link styling is not changed by this ADR. The Ctrl/Cmd hover hand
   cursor is documented in the ADR 0008 cursor amendment.
-- MyGo's definition-link cursor and underline paint through `TokenLink`; its theme colour is
-  set to `linkColor()`, and `linkSemanticTokens` overlays `TokenCode` on the
+- MyGo's definition-link cursor and word underline paint through `TokenLink`; its theme
+  colour is set to `linkColor()`, and `linkSemanticTokens` overlays `TokenCode` on the
   italic+strikethrough+code combination outside link ranges so that combination keeps its
-  code colour. The hand cursor is enabled only when `linkAtPoint` finds a real link.
+  code colour. The hand cursor is enabled only when `linkAtPoint` finds a real link, and
+  the shell paints a whole-label underline through editor `DrawOver` (`Apply` stores the
+  link-label runs, `input.go` merges their underline segments across spaces and formatted
+  runs; Source Code Mode uses the full link range).
 
 ### 3. Tables default to fully expanded
 
@@ -175,5 +178,11 @@ floated text are derived and disposable, and rendering never rewrites source byt
   `internal/shell/float_image_test.go`: `TestHTMLImageFloatRightTextLeft`,
   `TestHTMLImageFloatRightMissingPlaceholderAndReveal`.
 - `internal/shell/window_test.go`: `TestDocumentTabButtonsCenterIcons`.
+- Cursor/underline follow-ups (`internal/shell/hover_test.go`):
+  `TestCtrlHoverShowsLinkPointerCursor` (hand over Markdown/raw HTML/CJK links, I-beam over
+  prose and after release), `TestCtrlHoverUnderlinesWholeLink` (whole-label underline reaches
+  the second word, segment geometry and source fidelity), `TestLinkUnderlineRectsWholeLabelForms`
+  (formatted runs, raw HTML anchor, CJK label); `TestSemanticTokensPreserveCodeComboColour`
+  and updated token-theme tests preserve the code combination colour via `TokenCode` overlay.
 - Full repository verification is recorded in `docs/PROJECT_STATE.md` and
   `docs/HANDOFF.md` (gofmt/build/vet/tidy/diff-check, all package tests and race).

@@ -352,9 +352,14 @@ Status: Done — merged on `main` at `46589c6` and headlessly verified; real-win
       only over real Markdown/raw HTML/CJK links (`trackLinkPointer` gates `NoDefinitionLink`),
       so prose keeps the I-beam; `TokenLink` uses link colour and a `TokenCode` semantic
       overlay preserves italic+strikethrough+code colour outside links. Hand is word-based
-      (label spaces/punctuation keep I-beam) and the hovered word gets a link-coloured
-      underline. Tests: `TestCtrlHoverShowsLinkPointerCursor`,
+      (label spaces/punctuation keep I-beam). Tests: `TestCtrlHoverShowsLinkPointerCursor`,
       `TestSemanticTokensPreserveCodeComboColour`, updated token-theme tests.
+- [x] Whole-link hover underline (commit `d93f216`): `Apply` collects link-label runs and
+      `drawLinkUnderline` (editor `DrawOver`) paints one continuous 1 DIP underline from the
+      label's first caret to its last across spaces/words/formatted runs (wrapped labels per
+      row; Source Code Mode uses the full link syntax), aligned with MyGo's word underline;
+      hand cursor remains word-based over link words/CJK chars. Tests:
+      `TestCtrlHoverUnderlinesWholeLink`, `TestLinkUnderlineRectsWholeLabelForms`.
 - Verified on `main` at `46589c6`: `gofmt -l .` no output, build/vet/tidy/diff-check clean,
   `go test -count=1 ./...` all 16 packages ok (root 0.757s, export 1.769s, shell 3.497s),
   `go test -race -count=1 ./...` all 16 packages ok (root 7.091s, export 14.558s, shell 23.771s).
@@ -363,7 +368,9 @@ Status: Done — merged on `main` at `46589c6` and headlessly verified; real-win
   `TestHTMLImageFloatRightTextLeft`, `TestDocumentTabButtonsCenterIcons` (plus updated table/scroll tests).
   Follow-up `4a5e105`: `gofmt`/build/vet/tidy/diff-check clean, all 16 packages ok in `go test`
   (root 1.302s, export 2.876s, shell 5.450s) and race (root 10.292s, export 20.508s, shell 30.085s);
-  hand cursor and code-combo colour regressions covered.
+  hand cursor and code-combo colour regressions covered. Whole-link underline follow-up `d93f216`:
+  all checks clean, all 16 packages ok in `go test` (root 0.755s, export 1.784s, shell 3.555s)
+  and race (root 7.331s, export 14.659s, shell 23.514s); full-label underline spans tested.
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
