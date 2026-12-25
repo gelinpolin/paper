@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -82,6 +83,7 @@ func runExportAction(a exportAction) string {
 	snap := a.source()
 	dest, err := a.save(exportDialogOptions(a.parent, snap, a.documentsDir))
 	if err != nil {
+		log.Printf("paper: export html: %v", err)
 		if a.setStatus != nil {
 			a.setStatus("Export failed: " + err.Error())
 		}
@@ -92,6 +94,7 @@ func runExportAction(a exportAction) string {
 	}
 	written, err := a.write(dest, snap.Source, snap.Title)
 	if err != nil {
+		log.Printf("paper: export html: %v", err)
 		if a.setStatus != nil {
 			a.setStatus("Export failed: " + err.Error())
 		}

@@ -177,13 +177,13 @@ Linux 无显示环境：
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
 ```
 
-CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、`go mod tidy -diff`、构建、vet、全部 16 个包的测试和 race，以及有界性能基准与模糊测试烟测（`-benchtime=1x` / `-fuzztime=10s`）；macOS/Windows job 构建全部包并运行除 `internal/shell` 外的纯 Go 包 vet 与测试（动态获取包列表，新增包不会遗漏）。
+CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、`go mod tidy -diff`、构建、vet、全部 17 个包的测试和 race，以及有界性能基准与模糊测试烟测（`-benchtime=1x` / `-fuzztime=10s`）；macOS/Windows job 构建全部包并运行除 `internal/shell` 外的纯 Go 包 vet 与测试（动态获取包列表，新增包不会遗漏）。
 
 ## 8. 常见问题
 
 - **Linux 启动失败，提示缺少 GTK 4**：安装系统 GTK 4 运行时（例如 Fedora 的 `gtk4`，Debian/Ubuntu 的 `libgtk-4-1`）。
 - **macOS 提示无法验证开发者**：当前归档未签名/未公证；可右键打开，或在确认来源后移除隔离属性（`xattr -d com.apple.quarantine paper`）。
-- **Windows 双击后没有控制台输出**：发布构建使用 `-H=windowsgui`，日志不显示在控制台；这是 GUI 应用的预期行为。
+- **Windows 双击后没有控制台输出 / 出错在哪里看日志**：发布构建使用 `-H=windowsgui`，stderr 不显示在控制台；这是 GUI 应用的预期行为。Paper 会把标准日志同时写入 `<userData>/logs/paper.log`（MyGo 用户数据目录下，POSIX 通常为 `~/.config/Paper/logs/paper.log`，macOS 为 `~/Library/Application Support/Paper/logs/paper.log`，Windows 为 `%AppData%\Paper\logs\paper.log`），单文件上限 1 MiB，轮转保留 `paper.log.1`。可在应用内选择 **View > Open Log Folder** 用系统文件管理器打开日志目录，或 **View > Copy Diagnostics** 复制版本/OS/架构/日志路径摘要（均无快捷键）。日志只保存在本机（无遥测/网络），不记录文档内容、剪贴板内容或密钥；目录/文件不可写时应用会回退为仅 stderr 并继续启动。
 - **`paper --version` 显示 `dev` 或空**：使用 `make build` 或 `scripts/build.sh`，或手动传入 `-ldflags "-X main.version=..."`。
 - **`go tool mygo` 报 `no such tool "mygo"`**：本模块没有添加 tool 指令；使用普通 `go build`，或按第 5 节用 `go run ...@version`。
 - **双击 `.md` 仍由其他程序打开**：普通 `go build` 不会注册系统文件关联；需要系统集成时使用 MyGo 原生打包，或在系统中手动把 `.md` 关联到已安装的 `paper`。

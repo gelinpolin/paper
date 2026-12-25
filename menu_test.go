@@ -372,6 +372,52 @@ func TestAppMenuWorkspaceAndSidebarDispatch(t *testing.T) {
 	}
 }
 
+func TestViewMenuDiagnosticsItemsAndDispatch(t *testing.T) {
+	calls := map[string]int{}
+	items := appMenuTemplate(menuActions{
+		openLogFolder:   func(*mygo.Window) { calls["openLogFolder"]++ },
+		copyDiagnostics: func(*mygo.Window) { calls["copyDiagnostics"]++ },
+	})
+	view := menuSubmenu(t, items, "View")
+	window := &mygo.Window{}
+	for _, c := range []struct{ id, label, call string }{
+		{menuOpenLogID, "Open Log Folder", "openLogFolder"},
+		{menuCopyDiagID, "Copy Diagnostics", "copyDiagnostics"},
+	} {
+		it := viewItem(t, view, c.id)
+		if it.Label != c.label {
+			t.Errorf("%s label = %q, want %q", c.id, it.Label, c.label)
+		}
+		if it.Accelerator != "" {
+			t.Errorf("%s accelerator = %q, want none", c.id, it.Accelerator)
+		}
+		if it.Role != "" {
+			t.Errorf("%s role = %q, want none", c.id, it.Role)
+		}
+		if it.Click == nil {
+			t.Fatalf("%s has no Click handler", c.id)
+		}
+		it.Click(it, window)
+		if calls[c.call] != 1 {
+			t.Errorf("%s dispatch count = %d, want 1", c.call, calls[c.call])
+		}
+	}
+	// A nil action still has an inert Click handler.
+	empty := appMenuTemplate(menuActions{})
+	emptyView := menuSubmenu(t, empty, "View")
+	for _, id := range []string{menuOpenLogID, menuCopyDiagID} {
+		it := viewItem(t, emptyView, id)
+		if it.Click == nil {
+			t.Fatalf("%s nil action has no Click handler", id)
+		}
+		it.Click(it, window)
+	}
+	actions := makeMenuActions()
+	if actions.openLogFolder == nil || actions.copyDiagnostics == nil {
+		t.Fatal("makeMenuActions did not wire diagnostics actions")
+	}
+}
+
 func TestAppMenuDocumentWorkflowEntriesAndDispatch(t *testing.T) {
 	calls := map[string]int{}
 	mark := func(name string) func(*mygo.Window) {

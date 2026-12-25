@@ -460,7 +460,9 @@ func (wb *appWorkbench) discardRecovery(tab *docTab) {
 	}
 	if wb.store != nil {
 		if key := tab.recoveryKey(); key != "" {
-			_ = wb.store.Remove(key)
+			if err := wb.store.Remove(key); err != nil {
+				log.Printf("paper: recovery: %v", err)
+			}
 		}
 	}
 }
@@ -481,6 +483,7 @@ func (wb *appWorkbench) startWatch(tab *docTab) {
 	go func() {
 		w, err := mygo.WatchFiles(ctx, path, mygo.FileWatchOptions{Debounce: 100 * time.Millisecond})
 		if err != nil {
+			log.Printf("paper: watch %s: %v", path, err)
 			return
 		}
 		defer w.Close()
@@ -514,9 +517,7 @@ func (wb *appWorkbench) startup(files []string) {
 	// was restored; refresh so the strip reflects every restored tab.
 	wb.refreshTabs()
 	for _, f := range files {
-		if err := wb.OpenFile(f); err != nil {
-			log.Printf("paper: open %s: %v", f, err)
-		}
+		_ = wb.OpenFile(f)
 	}
 	if len(wb.tabs) == 0 {
 		wb.NewDocument()
@@ -552,7 +553,7 @@ func (wb *appWorkbench) restoreSession() int {
 			skipped++
 			continue
 		}
-		if err := wb.OpenFile(abs); err != nil {
+		if err := wb.openFile(abs, false); err != nil {
 			log.Printf("paper: session: skip %q: %v", p, err)
 			skipped++
 			continue
@@ -693,14 +694,17 @@ func (wb *appWorkbench) restoreRecovery() {
 		}
 		data, err := os.ReadFile(c.Entry.Path)
 		if err != nil {
+			log.Printf("paper: recovery restore %s: %v", c.Entry.Path, err)
 			continue
 		}
 		saved, err := readSnapshot(bytes.NewReader(data))
 		if err != nil {
+			log.Printf("paper: recovery restore %s: %v", c.Entry.Path, err)
 			continue
 		}
 		draft, err := readSnapshot(bytes.NewReader(c.Text))
 		if err != nil {
+			log.Printf("paper: recovery restore %s: %v", c.Entry.Path, err)
 			continue
 		}
 		if snapshotsEqual(draft, saved) {
@@ -904,7 +908,12 @@ func (wb *appWorkbench) NewDocument() {
 }
 
 // OpenFile opens path in a tab, focusing an existing tab when already open.
-func (wb *appWorkbench) OpenFile(path string) error {
+func (wb *appWorkbench) OpenFile(path string) error { return wb.openFile(path, true) }
+
+// openFile opens path; report controls whether a read/snapshot failure is
+// logged here. Callers with their own contextual log pass false to avoid a
+// duplicate line.
+func (wb *appWorkbench) openFile(path string, report bool) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		abs = path
@@ -918,10 +927,16 @@ func (wb *appWorkbench) OpenFile(path string) error {
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
+		if report {
+			log.Printf("paper: open %s: %v", abs, err)
+		}
 		return err
 	}
 	snap, err := readSnapshot(bytes.NewReader(data))
 	if err != nil {
+		if report {
+			log.Printf("paper: open %s: %v", abs, err)
+		}
 		return err
 	}
 	st := stampOf(abs)
@@ -941,6 +956,7 @@ func (wb *appWorkbench) OpenFile(path string) error {
 func (wb *appWorkbench) openLocalLink(path, fragment string) error {
 	info, err := os.Stat(path)
 	if err != nil {
+		log.Printf("paper: local link %s: %v", path, err)
 		return err
 	}
 	if !info.IsDir() {
@@ -958,9 +974,14 @@ func (wb *appWorkbench) openLocalLink(path, fragment string) error {
 		}
 	}
 	if wb.openPathExternally == nil {
+		log.Printf("paper: local link %s: system file opener unavailable", path)
 		return errors.New("system file opener unavailable")
 	}
-	return wb.openPathExternally(path)
+	if err := wb.openPathExternally(path); err != nil {
+		log.Printf("paper: local link %s: %v", path, err)
+		return err
+	}
+	return nil
 }
 
 // OpenDocument shows the native open dialog and opens every chosen Markdown
@@ -980,6 +1001,7 @@ func (wb *appWorkbench) OpenDocument() {
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
+		log.Printf("paper: open dialog: %v", err)
 		wb.setStatus("Open failed: " + err.Error())
 		return
 	}
@@ -1126,6 +1148,7 @@ func (wb *appWorkbench) saveAsActive() {
 			tab.app.SetStatus("Not saved")
 			return
 		}
+		log.Printf("paper: save %s: %v", tab.title(), err)
 		tab.app.SetStatus("Save failed: " + err.Error())
 		return
 	}
@@ -1161,11 +1184,13 @@ func (wb *appWorkbench) revertActive() {
 	}
 	data, err := os.ReadFile(tab.path)
 	if err != nil {
+		log.Printf("paper: revert %s: %v", tab.title(), err)
 		tab.app.SetStatus("Revert failed: " + err.Error())
 		return
 	}
 	snap, err := readSnapshot(bytes.NewReader(data))
 	if err != nil {
+		log.Printf("paper: revert %s: %v", tab.title(), err)
 		tab.app.SetStatus("Revert failed: " + err.Error())
 		return
 	}
@@ -1281,7 +1306,9 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	if changedPath {
 		wb.stopTab(tab)
 		if wb.store != nil && oldKey != "" {
-			_ = wb.store.Remove(oldKey)
+			if err := wb.store.Remove(oldKey); err != nil {
+				log.Printf("paper: recovery: %v", err)
+			}
 		}
 		wb.startKeeper(tab)
 		wb.startWatch(tab)
@@ -1381,10 +1408,12 @@ func (wb *appWorkbench) checkTabDisk(tab *docTab) {
 	}
 	data, err := os.ReadFile(tab.path)
 	if err != nil {
+		log.Printf("paper: reload %s: %v", tab.title(), err)
 		return
 	}
 	snap, err := readSnapshot(bytes.NewReader(data))
 	if err != nil {
+		log.Printf("paper: reload %s: %v", tab.title(), err)
 		return
 	}
 	tab.host.snap = snap
@@ -1443,6 +1472,7 @@ func (wb *appWorkbench) confirmCloseTab(tab *docTab) bool {
 	case closeSave:
 		if err := wb.saveTab(tab, false); err != nil {
 			if !errors.Is(err, shell.ErrSaveCanceled) {
+				log.Printf("paper: save %s: %v", tab.title(), err)
 				tab.app.SetStatus("Save failed: " + err.Error())
 			}
 			return false
@@ -1541,7 +1571,7 @@ func (wb *appWorkbench) ReopenClosedTab() {
 			wb.activate(tab)
 			return
 		}
-		if err := wb.OpenFile(path); err != nil {
+		if err := wb.openFile(path, false); err != nil {
 			log.Printf("paper: reopen %s: %v", path, err)
 			lastErr = err
 			continue

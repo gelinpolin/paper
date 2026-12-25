@@ -1,19 +1,35 @@
 // Package export converts Markdown source into a standalone HTML document.
 //
-// The package is pure Go and independent of the UI: it imports only the
-// standard library and internal/markdown, whose parser is the editor's parser,
-// so block constructs such as tables, fences, math, headings and inline
-// markup follow the editor's semantics. The Markdown source is only read; it
-// is never rewritten.
+// The package is pure Go and independent of MyGo's UI stack: it imports the
+// standard library, internal/markdown (the editor's parser, so block
+// constructs follow editor semantics), internal/htmlcss, internal/math,
+// internal/mermaid, and MyGo's pure-Go ui/syntax lexer (which imports only
+// regexp and does not depend on package ui; the boundary test allows this
+// single MyGo exception, documented in ADR 0047). PDF export additionally
+// uses fpdf and x/image/sfnt. The Markdown source is only read; it is never
+// rewritten.
 //
-// Safety policy: generated documents contain no JavaScript. Text and
-// attributes are HTML-escaped. Raw HTML blocks and inline tags are escaped as
-// visible text rather than passed through, except that the paired editor
-// spans <u>/<ins> and <sup>/<sub> are rendered as those semantic elements.
-// HTML comments are dropped like editor metadata. Link and image URLs are
-// restricted to relative references and a small set of safe schemes; unsafe
-// schemes such as javascript:, vbscript: and data: produce no URL attribute.
-// The standalone CSS is a package constant and does not depend on the input.
+// Rendering parity: raw HTML/CSS blocks and paired inline HTML reuse the
+// editor's internal/htmlcss parser and cascade and emit a safe whitelist of
+// tags with computed inline styles (editor-excluded mark/sup/sub/u/ins keep
+// their semantic path without computed CSS); math is typeset statically as
+// script-free inline SVG through internal/math; closed Mermaid fences render
+// to static inline SVG through internal/mermaid after strict SVG
+// element/attribute allowlist sanitization; fenced code uses MyGo's pure-Go
+// syntax lexer with token CSS classes. Unsupported or unsafe raw HTML/CSS,
+// math or Mermaid failures degrade to escaped source text.
+//
+// Safety policy: generated documents contain no JavaScript. Only whitelisted
+// HTML tags and a small set of attributes are emitted; event handlers, <style>
+// text and external loads are never copied. Text and attributes are
+// HTML-escaped. HTML comments are dropped like editor metadata. Link, image
+// and SVG URLs are restricted to relative references and a small set of safe
+// schemes; unsafe schemes such as javascript:, vbscript: and data: produce no
+// URL attribute or fall back to escaped text. Mermaid SVG is rebuilt from a
+// strict allowlist (no active/embedded/HTML/MathML integration elements,
+// non-local url()/href, CSS escapes or unsafe styles). The standalone CSS is a
+// package constant and does not depend on the input (raw <style> rules only
+// feed the computed styles that are serialized inline).
 package export
 
 import (
@@ -22,9 +38,28 @@ import (
 
 // Options controls document-level output. Title is used verbatim (escaped)
 // for the HTML title; when empty the first heading's plain text is used, or
-// "Untitled" when the document has no heading.
+// "Untitled" when the document has no heading. Lang sets the HTML lang
+// attribute as a BCP 47 tag; empty or invalid values fall back to "en".
 type Options struct {
 	Title string
+	Lang  string
+}
+
+// normalizeLang validates a simple BCP 47-style language tag and falls back to
+// "en" for empty or malformed input so the attribute can never inject markup.
+func normalizeLang(lang string) string {
+	lang = strings.TrimSpace(lang)
+	if lang == "" || len(lang) > 35 {
+		return "en"
+	}
+	for i := 0; i < len(lang); i++ {
+		c := lang[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' {
+			continue
+		}
+		return "en"
+	}
+	return lang
 }
 
 // HTML renders src as a full standalone HTML document with embedded CSS.
@@ -34,6 +69,7 @@ type Options struct {
 func HTML(src string, opts Options) ([]byte, error) {
 	src = normalizeSource(src)
 	root := newRenderer(src, make(map[string]bool))
+	root.state.htmlRules = collectHTMLRules(root.doc)
 	title := strings.TrimSpace(opts.Title)
 	if title == "" {
 		if outline := root.doc.Outline(); len(outline) > 0 {
@@ -50,7 +86,9 @@ func HTML(src string, opts Options) ([]byte, error) {
 	var out strings.Builder
 	out.Grow(body.Len() + len(documentCSS) + 512)
 	out.WriteString("<!DOCTYPE html>\n")
-	out.WriteString("<html lang=\"en\">\n")
+	out.WriteString("<html lang=\"")
+	out.WriteString(escapeAttr(normalizeLang(opts.Lang)))
+	out.WriteString("\">\n")
 	out.WriteString("<head>\n")
 	out.WriteString("<meta charset=\"utf-8\">\n")
 	out.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
@@ -144,6 +182,16 @@ const documentCSS = `:root {
   --border: #d0d7de;
   --surface: #f6f8fa;
   --accent: #0969da;
+  --danger: #cf222e;
+  --hl-kw: #cf222e;
+  --hl-type: #953800;
+  --hl-fn: #8250df;
+  --hl-prop: #0550ae;
+  --hl-str: #0a3069;
+  --hl-re: #116329;
+  --hl-com: #6e7781;
+  --hl-head: #0550ae;
+  --hl-del: #82071e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -153,6 +201,16 @@ const documentCSS = `:root {
     --border: #30363d;
     --surface: #161b22;
     --accent: #58a6ff;
+    --danger: #f85149;
+    --hl-kw: #ff7b72;
+    --hl-type: #ffa657;
+    --hl-fn: #d2a8ff;
+    --hl-prop: #79c0ff;
+    --hl-str: #a5d6ff;
+    --hl-re: #7ee787;
+    --hl-com: #8b949e;
+    --hl-head: #79c0ff;
+    --hl-del: #ffa198;
   }
 }
 * { box-sizing: border-box; }
@@ -221,7 +279,23 @@ hr { border: 0; border-top: 2px solid var(--border); margin: 2em 0; }
 img { max-width: 100%; height: auto; border-radius: 4px; }
 .math { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 pre.math { white-space: pre-wrap; }
+.math-error { color: inherit; }
+.math-inline.math-svg { max-width: 100%; height: auto; }
+.math-display.math-svg { display: block; margin: 1em auto; max-width: 100%; height: auto; }
 .raw-html { white-space: pre-wrap; color: var(--muted); }
+.mermaid-diagram { margin: 1em 0; text-align: center; overflow-x: auto; }
+.mermaid-diagram svg { max-width: 100%; height: auto; }
+.hl-kw { color: var(--hl-kw); }
+.hl-type { color: var(--hl-type); }
+.hl-fn { color: var(--hl-fn); }
+.hl-prop { color: var(--hl-prop); }
+.hl-str { color: var(--hl-str); }
+.hl-re { color: var(--hl-re); }
+.hl-com { color: var(--hl-com); }
+.hl-head { color: var(--hl-head); font-weight: 700; }
+.hl-del { color: var(--hl-del); }
+.hl-strong { font-weight: 700; }
+.hl-em { font-style: italic; }
 ::selection { background: #b6d7ff; color: #0b1f33; }
 @media print {
   html { font-size: 11pt; }
