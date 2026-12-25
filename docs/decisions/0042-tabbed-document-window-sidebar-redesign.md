@@ -195,3 +195,73 @@ would make requirement 3 impossible.
   Regression tests: `TestImportLegacyRecoveryMygoLayout`,
   `TestImportLegacyRecoveryLegacyStoreAndExistingWins`,
   `TestImportLegacyRecoverySkipsMalformedSessions`.
+
+## 2026-12-25 amendment (P0-3: untitled draft crash recovery)
+
+- **Untitled sidecar identity and names:** an untitled tab receives a random
+  stable key `untitled-<16 hex>` when created; the prefix keeps it separate
+  from the 16-hex `Key(path)` file keys in the same store. `recovery.Entry`
+  gains an optional `Name` field (`omitempty`). Untitled entries have
+  `Path == ""`, `Name` equal to the tab's display name (`Untitled`,
+  `Untitled 2`, ...) and zero `Size`/`Mod`, so old sidecars still decode and
+  old empty-path entries are ignored unless the key has the untitled prefix.
+  `NewUntitledKeeper` writes without a file on disk; the keeper only writes
+  non-empty, valid UTF-8, NUL-free snapshots up to `MaxUntitledBytes` (1 MiB),
+  and `NoteExistingCopy` lets a restored keeper clear a pre-existing sidecar
+  when the buffer returns to its empty saved baseline. Untouched empty untitled
+  tabs never write a sidecar. If an untitled draft that already had a valid
+  copy becomes unstorable (NUL, invalid UTF-8 or >1 MiB), the keeper removes
+  the old copy on its next tick (not debounced; ≤200 ms), so a crash/restart
+  after that tick cannot resurrect stale earlier content (a crash during the
+  tick window may still restore the previous copy); the newer draft stays in
+  memory, and a later valid edit writes a fresh copy.
+- **Restore order and collisions:** `restoreRecovery` restores file-backed
+  drafts first (unchanged matching size/modtime and byte-difference checks),
+  then untitled drafts ordered naturally by stored name (`Untitled` before
+  `Untitled 2`, ...) with the sidecar key as a deterministic tie-break. A
+  stored name is kept only when it matches the generated `Untitled`/`Untitled
+  N` pattern and is unused by any open tab's title (including file-backed
+  tabs that happen to be titled `Untitled`) or another draft; collisions fall
+  back to `uniqueUntitledName`. Restored untitled drafts use the saved empty
+  baseline with the recovered bytes applied as an unsaved edit via
+  `EditWithLineEndings` (so per-line endings stay byte-exact), are marked
+  Edited, and are activated; existing open tabs and duplicate keys are skipped.
+- **Cleanup:** Save/Save As on an untitled tab writes the exact bytes to the
+  chosen file, stops the untitled keeper, removes the old `untitled-...`
+  sidecar, clears the tab's untitled key, starts a file-backed keeper/watcher
+  for the new path, and keeps the usual deferred-discard rule for Don't Save /
+  Cancel-then-close / closeAll. Close Tab/Close/Quit discard sidecars only
+  after confirmation; Revert on an untitled tab still reports `Not saved: the
+  document has no path` and keeps its draft; clearing an untitled buffer back
+  to empty removes its sidecar. Legacy `recovery.legacy*` and
+  `Recovery/Markdown-Document-md` import and the `recovery.imported` marker
+  are unchanged (file-backed only).
+- **Limits and source-first:** untitled recovery stores only buffer snapshots
+  in the app's private `recovery/` sidecar directory; it never writes a `.md`
+  file or introduces a second document model, the buffer remains authoritative,
+  and stores no sidecar when the live untitled draft is invalid UTF-8, contains
+  NUL or exceeds 1 MiB (an existing sidecar for the same key is removed on the
+  next keeper tick so a restart after that tick does not return stale content;
+  a crash within the ≤200 ms tick window may still restore the previous copy;
+  invalid/corrupt sidecars are also skipped on restore). Larger untitled drafts need Save As to be protected.
+  Real-window kill/restart checks remain per-platform manual tests.
+
+Verification: `internal/recovery/untitled_test.go` (`TestUntitledKeyHelpers`,
+`TestUntitledKeeperWritesExactBytesAndClears`,
+`TestUntitledKeeperSkipsEmptyUnmodifiedTabs`,
+`TestUntitledKeeperRejectsInvalidAndOversizedDrafts`,
+`TestUntitledKeeperRemovesStaleCopyForUnstorableDrafts`,
+`TestUntitledKeeperExactMaxDraftRoundTrips`,
+`TestStoreUntitledEntryCompatibilityAndCorruptSkip`) and root
+`untitled_recovery_test.go`
+(`TestWorkbenchUntitledRecoveryRoundTripFidelityAndSaveAs`,
+`TestWorkbenchFileRecoveryPreservesMixedLineEndings`,
+`TestWorkbenchUntitledRecoveryMultipleNamesAndOrder`,
+`TestWorkbenchUntitledRecoveryNameCollisionsAndExistingTabs`,
+`TestWorkbenchUntitledRecoveryNameAvoidsFileTitledUntitled`,
+`TestWorkbenchUntitledRecoverySkipsInvalidEmptyOversizedAndCorrupt`,
+`TestWorkbenchUntitledRecoveryDropsStaleCopyForUnstorableDrafts`,
+`TestWorkbenchUntitledCloseCancelAndDiscardRecovery`,
+`TestWorkbenchUntitledCloseAllCancelKeepsRecovery`,
+`TestWorkbenchUntitledCloseSaveAsClearsRecovery`,
+`TestWorkbenchUntitledRestoredEditsPersistAndClear`).
