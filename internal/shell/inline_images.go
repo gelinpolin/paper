@@ -139,7 +139,7 @@ func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) ed
 	media, status := a.images.media(a.doc.Path(), ii.Src)
 	alt := strings.TrimSpace(ii.Alt)
 	if alt == "" {
-		alt = "Image"
+		alt = a.t("Image")
 	}
 	title := strings.TrimSpace(ii.Title)
 	link := strings.TrimSpace(ii.Link)

@@ -1,7 +1,7 @@
 package shell
 
 import (
-	"fmt"
+	"errors"
 	"log"
 	"path/filepath"
 	"strings"
@@ -49,11 +49,11 @@ func (a *App) prepareImageInsert(statusMsg string) bool {
 		}
 		// Preserve a concrete save error instead of hiding it behind the
 		// save-first hint; a canceled save falls through to the hint.
-		if strings.HasPrefix(a.Status(), "Save failed: ") {
+		if strings.HasPrefix(a.Status(), a.t("Save failed")) {
 			return false
 		}
 	}
-	a.status.Set(statusMsg)
+	a.status.Set(a.t(statusMsg))
 	return false
 }
 
@@ -66,21 +66,21 @@ func (a *App) insertImageWithPicker() {
 	path, err := a.media.PickImage()
 	if err != nil {
 		log.Printf("paper: image insert: %v", err)
-		a.status.Set(statusInsertImageFailed + err.Error())
+		a.status.Set(a.tf("Insert image failed: %s", err.Error()))
 		return
 	}
 	if path == "" {
 		// Canceled: silent no-op, leaving any previous status alone.
 		return
 	}
-	markdown, _, err := imageFileMarkdown(a.doc.Path(), path)
+	markdown, _, err := a.imageFileMarkdown(a.doc.Path(), path)
 	if err != nil {
 		log.Printf("paper: image insert: %v", err)
-		a.status.Set(statusInsertImageFailed + err.Error())
+		a.status.Set(a.tf("Insert image failed: %s", err.Error()))
 		return
 	}
 	a.insertMarkdownAtSelection(markdown)
-	a.status.Set(statusImageInserted)
+	a.status.Set(a.t(statusImageInserted))
 }
 
 // InsertImageFiles imports image files in paths and inserts their Markdown
@@ -98,19 +98,19 @@ func (a *App) InsertImageFiles(paths []string) {
 	parts := make([]string, 0, len(paths))
 	var created []string
 	for _, path := range paths {
-		markdown, made, err := imageFileMarkdown(docPath, path)
+		markdown, made, err := a.imageFileMarkdown(docPath, path)
 		if err != nil {
 			log.Printf("paper: image insert: %v", err)
 			// Roll back only the files this batch copied; in-folder sources
 			// and files that predate the batch are never in created. Surface
 			// cleanup errors after (never instead of) the import failure.
-			msg := statusInsertImageFailed + err.Error()
+			msg := a.tf("Insert image failed: %s", err.Error())
 			if cleanupErrs := a.removeCreatedAssets(docPath, created); len(cleanupErrs) > 0 {
 				notes := make([]string, 0, len(cleanupErrs))
 				for _, cerr := range cleanupErrs {
 					notes = append(notes, cerr.Error())
 				}
-				msg += "; cleanup failed: " + strings.Join(notes, "; ")
+				msg += a.tf("; cleanup failed: %s", strings.Join(notes, "; "))
 			}
 			a.status.Set(msg)
 			return
@@ -122,9 +122,9 @@ func (a *App) InsertImageFiles(paths []string) {
 	}
 	a.insertMarkdownAtSelection(strings.Join(parts, "\n"))
 	if len(parts) == 1 {
-		a.status.Set(statusImageInserted)
+		a.status.Set(a.t(statusImageInserted))
 	} else {
-		a.status.Set(fmt.Sprintf("%d images inserted", len(parts)))
+		a.status.Set(a.tf("%d images inserted", len(parts)))
 	}
 }
 
@@ -142,9 +142,9 @@ func (a *App) removeCreatedAssets(docPath string, created []string) []error {
 // document folder) and builds its Markdown image reference with the file stem
 // as alt text. created is the absolute path of a newly copied asset, or ""
 // when the file was referenced in place.
-func imageFileMarkdown(docPath, srcPath string) (markdown, created string, err error) {
+func (a *App) imageFileMarkdown(docPath, srcPath string) (markdown, created string, err error) {
 	if !assets.SupportedExt(srcPath) {
-		return "", "", fmt.Errorf("unsupported image file %q (want .png, .jpg, .jpeg, .gif, .webp or .svg)", filepath.Base(srcPath))
+		return "", "", errors.New(a.tf("unsupported image file %q (want .png, .jpg, .jpeg, .gif, .webp or .svg)", filepath.Base(srcPath)))
 	}
 	imp, err := assets.ImportFileTracked(docPath, srcPath)
 	if err != nil {
@@ -182,11 +182,11 @@ func (a *App) pasteClipboardImage() bool {
 	rel, err := assets.ImportBytes(a.doc.Path(), "pasted image.png", png)
 	if err != nil {
 		log.Printf("paper: image paste: %v", err)
-		a.status.Set(statusInsertImageFailed + err.Error())
+		a.status.Set(a.tf("Insert image failed: %s", err.Error()))
 		return true
 	}
 	a.insertMarkdownAtSelection(assets.MarkdownImage("pasted image", rel))
-	a.status.Set(statusImagePasted)
+	a.status.Set(a.t(statusImagePasted))
 	return true
 }
 

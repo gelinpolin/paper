@@ -132,3 +132,16 @@ func fileStateNotice(st FileState) string {
 	}
 	return ""
 }
+
+// fileStateNotice is the status-bar notice in the app's interface language.
+func (a *App) fileStateNotice(st FileState) string {
+	switch {
+	case st.Conflict:
+		return a.t("File changed on disk — Save asks or use File > Revert")
+	case st.Deleted:
+		return a.t("File deleted on disk — Save writes it again")
+	case st.ReadOnly:
+		return a.t("Read-only file — Save asks for another file")
+	}
+	return ""
+}

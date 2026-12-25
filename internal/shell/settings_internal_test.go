@@ -197,7 +197,7 @@ func TestSettingsDialogAccessibleControlsApplyAndValidate(t *testing.T) {
 	tr.Frame()
 	focusedInside := false
 	for _, a := range tr.AccessAll() {
-		if a.Focused && (a.Role == ui.RoleComboBox || a.Role == ui.RoleTextField || a.Role == ui.RoleSwitch || a.Role == ui.RoleButton) {
+		if a.Focused && (a.Role == ui.RoleComboBox || a.Role == ui.RolePopUpButton || a.Role == ui.RoleTextField || a.Role == ui.RoleSwitch || a.Role == ui.RoleButton) {
 			focusedInside = true
 		}
 	}

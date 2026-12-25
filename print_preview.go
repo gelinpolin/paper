@@ -69,7 +69,7 @@ func runPrintPreviewWindow(win *mygo.Window, app *shell.App) {
 // opener (the user's PDF viewer), never a WebView, network service or script.
 func openPrintPreviewFile(path string) error {
 	if !mygo.App.IsReady() {
-		return errors.New("desktop file opener unavailable")
+		return errors.New(tr("desktop file opener unavailable"))
 	}
 	return mygo.Shell.OpenPath(path)
 }
@@ -88,12 +88,12 @@ func startPrintPreviewAction(a printPreviewAction, launch func(func())) {
 		if err != nil {
 			log.Printf("paper: print preview: %v", err)
 			if a.setStatus != nil {
-				a.setStatus("Print preview failed: " + err.Error())
+				a.setStatus(trf("Print preview failed: %s", err.Error()))
 			}
 			return
 		}
 		if a.setStatus != nil {
-			a.setStatus("Print preview PDF opened: " + filepath.Base(written) + " (print from the system PDF viewer)")
+			a.setStatus(trf("Print preview PDF opened: %s (print from the system PDF viewer)", filepath.Base(written)))
 		}
 	}
 	if launch == nil {
@@ -132,12 +132,12 @@ func renderAndOpenPrintPreview(a printPreviewAction, snap shell.ExportData) (str
 		return "", err
 	}
 	if written == "" {
-		return "", errors.New("no PDF preview was written")
+		return "", errors.New(tr("no PDF preview was written"))
 	}
 	if info, err := os.Stat(written); err != nil {
 		return "", err
 	} else if info.IsDir() {
-		return "", errors.New("PDF preview path is a directory")
+		return "", errors.New(tr("PDF preview path is a directory"))
 	}
 	if err := a.open(written); err != nil {
 		return "", err

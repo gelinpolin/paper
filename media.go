@@ -32,8 +32,8 @@ func (h *dialogMediaHost) PickImage() (string, error) {
 func imageOpenOptions(parent *mygo.Window) mygo.OpenDialogOptions {
 	return mygo.OpenDialogOptions{
 		Parent:   parent,
-		Title:    "Insert Image",
-		Filters:  []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
+		Title:    tr("Insert Image"),
+		Filters:  []mygo.FileFilter{{Name: tr("Images"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
 		Multiple: false,
 	}
 }
@@ -98,11 +98,11 @@ func classifyDropPaths(paths []string, stat func(string) (os.FileInfo, error)) d
 func rejectionMessage(r dropRejection) string {
 	switch r.kind {
 	case dropMissing:
-		return "File not found: " + r.path
+		return trf("File not found: %s", r.path)
 	case dropDirectory:
-		return "Folders are not supported: " + r.path
+		return trf("Folders are not supported: %s", r.path)
 	default:
-		return "Unsupported file type: " + r.path
+		return trf("Unsupported file type: %s", r.path)
 	}
 }
 
@@ -115,7 +115,7 @@ func runDropDispatch(batch dropBatch, open func(string) error, insert func([]str
 	if open != nil {
 		for _, path := range batch.documents {
 			if err := open(path); err != nil {
-				notes = append(notes, "Open failed: "+err.Error())
+				notes = append(notes, trf("Open failed: %s", err.Error()))
 			}
 		}
 	}
@@ -125,13 +125,13 @@ func runDropDispatch(batch dropBatch, open func(string) error, insert func([]str
 	if len(batch.images) > 0 && insert != nil {
 		insert(batch.images)
 		if status != nil {
-			if msg := status(); strings.HasPrefix(msg, "Insert image failed: ") {
+			if msg := status(); strings.HasPrefix(msg, tr("Insert image failed")) {
 				notes = append(notes, msg)
 			}
 		}
 	}
 	if len(notes) > 0 && setStatus != nil {
-		setStatus(strings.Join(notes, "; "))
+		setStatus(strings.Join(notes, tr("; ")))
 	}
 }
 
@@ -156,7 +156,7 @@ func handleFileDrop(win *mygo.Window, wb *appWorkbench, paths []string) {
 		runDropDispatch(batch,
 			func(path string) error {
 				if wb == nil {
-					return errors.New("documents unavailable")
+					return errors.New(tr("documents unavailable"))
 				}
 				return wb.OpenFile(path)
 			},

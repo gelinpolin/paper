@@ -15,9 +15,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/gelinpolin/paper/internal/i18n"
 	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
 )
@@ -156,6 +158,12 @@ func main() {
 			log.Printf("paper: diagnostics: %v", logErr)
 		}
 		logStartup(version, userDataDir, logPath)
+		// Paper ships English and Simplified Chinese. MyGo's own controls,
+		// dialogs and editor menus follow the app locale; the System choice
+		// matches the desktop's preferred languages through PreferredLanguages
+		// before the app loop starts.
+		mygo.App.SetLanguages(i18n.English, i18n.Chinese)
+		i18n.SetSystemPreferred(func() []string { return mygo.App.PreferredLanguages() })
 		// Load persistent view preferences before MyGo's document controller
 		// starts, so the first window mounts with the saved workspace, sidebar
 		// and zoom. A bad file logs and falls back to defaults.
@@ -167,6 +175,22 @@ func main() {
 		if err != nil {
 			log.Printf("paper: settings: %v (using defaults)", err)
 		}
+		// Mirror the stored language choice into MyGo's own locale so native
+		// dialogs/roles/editor menus match Paper's interface language. System
+		// clears any previous override and follows the desktop.
+		if choice := prefs.Snapshot().Language; i18n.NormalizeChoice(choice) == i18n.System {
+			mygo.App.SetLocale("")
+		} else {
+			mygo.App.SetLocale(i18n.NormalizeChoice(choice))
+		}
+		mygo.App.OnLocaleChanged(func(string) {
+			if workbench != nil && workbench.languageChoice() == i18n.System {
+				lang := i18n.Resolve(i18n.System)
+				if workbench.shellWin != nil && workbench.shellWin.Language() != lang {
+					workbench.applyLanguage(i18n.System)
+				}
+			}
+		})
 		var recStore *recovery.Store
 		if userDataDir != "" {
 			if s, err := recovery.New(filepath.Join(userDataDir, "recovery")); err != nil {

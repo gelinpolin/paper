@@ -34,10 +34,10 @@ const (
 func exportPDFDialogOptions(parent *mygo.Window, snap shell.ExportData, documentsDir string) mygo.SaveDialogOptions {
 	return mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       exportPDFDialogTitle,
+		Title:       tr(exportPDFDialogTitle),
 		DefaultPath: exportDefaultPathExt(snap.Path, documentsDir, ".pdf"),
 		Filters: []mygo.FileFilter{{
-			Name:       "PDF",
+			Name:       tr("PDF"),
 			Extensions: []string{"pdf"},
 		}},
 	}
@@ -63,7 +63,7 @@ func runPDFExportAction(a pdfExportAction) string {
 	if err != nil {
 		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 		}
 		return ""
 	}
@@ -74,12 +74,12 @@ func runPDFExportAction(a pdfExportAction) string {
 	if err != nil {
 		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 		}
 		return ""
 	}
 	if a.setStatus != nil {
-		a.setStatus("Exported to " + filepath.Base(written))
+		a.setStatus(trf("Exported to %s", filepath.Base(written)))
 	}
 	return written
 }
@@ -131,7 +131,7 @@ func startPDFExportAction(a pdfExportAction, launch func(func())) {
 	if err != nil {
 		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 		}
 		return
 	}
@@ -147,10 +147,10 @@ func startPDFExportAction(a pdfExportAction, launch func(func())) {
 			return
 		}
 		if err != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 			return
 		}
-		a.setStatus("Exported to " + filepath.Base(written))
+		a.setStatus(trf("Exported to %s", filepath.Base(written)))
 	}
 	if launch == nil {
 		work()

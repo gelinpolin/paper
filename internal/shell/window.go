@@ -6,6 +6,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 // TabInfo is one document tab shown in the window's tab strip.
@@ -101,22 +103,42 @@ type Window struct {
 	settingsSidebar   *ui.Signal[bool]
 	settingsWorkspace *ui.Signal[string]
 	settingsSession   *ui.Signal[string]
+	settingsLanguage  *ui.Signal[string]
 	settingsLoad      func() SettingsValues
 	settingsApply     func(SettingsValues)
 	settingsSnapshot  SettingsValues
+
+	// lang is the effective interface language (English or Chinese) and
+	// langRev bumps when it changes so the active document view and the
+	// Settings dialog rebuild their labels. The workbench/app preferences
+	// remain the source of truth; SetLanguage mirrors them here.
+	lang    string
+	langRev *ui.Signal[uint64]
+
+	// overlayRefocus remembers that a language change rebuilt the active
+	// document view while an overlay (Settings or Quick Open) was open,
+	// invalidating its saved focus-return target; closing the overlay then
+	// focuses the new editor.
+	overlayRefocus bool
+	// settingsFocusLang asks the rebuilt Settings form to put the keyboard
+	// back on the Language selector, whose element the rebuild replaced.
+	settingsFocusLang bool
 }
 
 // NewDocumentWindow returns a tabbed document window whose callbacks receive
 // the chosen/closed tab id; onNew has no tab id. Callbacks run for user
 // actions on the tab strip; nil callbacks are safe.
 func NewDocumentWindow(onSelect, onClose func(int), onNew func()) *Window {
+	lang := i18n.Resolve(i18n.System)
 	quick := command.NewState()
-	quick.Label = "Quick Open"
-	quick.Placeholder = "Search open tabs and workspace files"
-	quick.EmptyText = "No matching documents"
+	quick.Label = i18n.T(lang, "Quick Open")
+	quick.Placeholder = i18n.T(lang, "Search open tabs and workspace files")
+	quick.EmptyText = i18n.T(lang, "No matching documents")
 	quick.Width = 560
 	quick.Height = 300
 	return &Window{
+		lang:              lang,
+		langRev:           ui.NewSignal[uint64](0),
 		tabs:              ui.NewSignalFunc[[]TabInfo](nil, slices.Equal),
 		active:            ui.NewSignal(0),
 		apps:              make(map[int]*App),
@@ -137,6 +159,85 @@ func NewDocumentWindow(onSelect, onClose func(int), onNew func()) *Window {
 		settingsSidebar:   ui.NewSignal(false),
 		settingsWorkspace: ui.NewSignal(""),
 		settingsSession:   ui.NewSignal(""),
+		settingsLanguage:  ui.NewSignal(i18n.System),
+	}
+}
+
+// t translates a window-level user-interface message into the current
+// interface language. It is safe to call in event handlers and bindings.
+func (w *Window) t(key string) string {
+	if w == nil {
+		return i18n.T(i18n.English, key)
+	}
+	if w.langRev != nil {
+		// Reading the revision lets Label/Text bindings built once follow a
+		// live language change.
+		w.langRev.Get()
+	}
+	return i18n.T(w.lang, key)
+}
+
+// tf formats a translated window-level message with fmt verbs.
+func (w *Window) tf(format string, args ...any) string {
+	if w == nil {
+		return i18n.F(i18n.English, format, args...)
+	}
+	if w.langRev != nil {
+		w.langRev.Get()
+	}
+	return i18n.F(w.lang, format, args...)
+}
+
+// RefreshSettingsContext reloads the Settings dialog's read-only Workspace
+// and Session texts (and values) while it is open, after a language change
+// changes their localization. It leaves a closed dialog alone.
+func (w *Window) RefreshSettingsContext() {
+	if w == nil || w.settingsOpen == nil || !w.settingsOpen.Peek() || w.settingsLoad == nil {
+		return
+	}
+	w.loadSettings(w.settingsLoad())
+}
+
+// Language returns the window's effective interface language (English or
+// Chinese).
+func (w *Window) Language() string {
+	if w == nil {
+		return i18n.English
+	}
+	return w.lang
+}
+
+// SetLanguage applies the effective interface language to the window and its
+// registered document apps. A change rebuilds the active document view and
+// the Settings dialog labels on the next frame; document buffers, selections
+// and undo history are untouched.
+func (w *Window) SetLanguage(lang string) {
+	if w == nil {
+		return
+	}
+	lang = i18n.Resolve(lang)
+	for _, app := range w.apps {
+		if app != nil {
+			app.setLanguage(lang)
+		}
+	}
+	if w.lang == lang {
+		return
+	}
+	w.lang = lang
+	if w.SettingsVisible() {
+		w.settingsFocusLang = true
+	}
+	if w.SettingsVisible() || (w.quick != nil && w.quick.Open.Peek()) {
+		w.overlayRefocus = true
+	}
+	if w.quick != nil {
+		w.quick.Label = w.t("Quick Open")
+		w.quick.Placeholder = w.t("Search open tabs and workspace files")
+		w.quick.EmptyText = w.t("No matching documents")
+	}
+	if w.langRev != nil {
+		w.langRev.Set(w.langRev.Get() + 1)
 	}
 }
 
@@ -199,22 +300,38 @@ func (w *Window) Mount() {
 	ui.Column().Style(windowRoot).Children(func() {
 		w.tabStrip()
 		ui.Column().Style(windowBody).Children(func() {
-			ui.DynamicOn(func() int { return w.active.Get() }, func(id int) {
-				if app := w.apps[id]; app != nil {
+			type tabViewKey struct {
+				id   int
+				lang uint64
+			}
+			ui.DynamicOn(func() tabViewKey {
+				return tabViewKey{id: w.active.Get(), lang: w.langRev.Get()}
+			}, func(k tabViewKey) {
+				if app := w.apps[k.id]; app != nil {
 					app.Mount()
 				}
 			})
 		})
 	})
 	// Quick Open is a modal palette over the window; it never touches the
-	// document buffers and closes on choose, Escape or a press outside.
-	command.Palette(w.quick, w.quickCommandItems, w.chooseQuickOpen)
+	// document buffers and closes on choose, Escape or a press outside. It
+	// is rebuilt when the language changes so an already-open palette's
+	// label and placeholder follow immediately.
+	ui.DynamicOn(func() uint64 { return w.langRev.Get() }, func(_ uint64) {
+		command.Palette(w.quick, w.quickCommandItems, w.chooseQuickOpen)
+	})
 	w.showSettings()
 	// Closing a window-level overlay (Quick Open or Settings) releases the
 	// Typewriter Mode guard; wake the apps so they recenter on the next frame
 	// even when no source or selection changed.
-	ui.Watch(func() bool { return w.quick.Open.Get() }, w.wakeTypewriterAfterOverlay)
-	ui.Watch(func() bool { return w.settingsOpen.Get() }, w.wakeTypewriterAfterOverlay)
+	ui.Watch(func() bool { return w.quick.Open.Get() }, func(open, was bool) {
+		w.wakeTypewriterAfterOverlay(open, was)
+		w.refocusAfterOverlay(open, was)
+	})
+	ui.Watch(func() bool { return w.settingsOpen.Get() }, func(open, was bool) {
+		w.wakeTypewriterAfterOverlay(open, was)
+		w.refocusAfterOverlay(open, was)
+	})
 	// Keep the active tab reachable when the strip overflows.
 	ui.Effect(func() {
 		w.tabs.Get()
@@ -235,6 +352,19 @@ func (w *Window) wakeTypewriterAfterOverlay(open, was bool) {
 	}
 	for _, app := range w.apps {
 		app.wakeTypewriter()
+	}
+}
+
+// refocusAfterOverlay gives the keyboard back to the active editor when a
+// language change remounted the view while an overlay was open, so the
+// overlay's saved focus target no longer exists.
+func (w *Window) refocusAfterOverlay(open, was bool) {
+	if !was || open || !w.overlayRefocus {
+		return
+	}
+	w.overlayRefocus = false
+	if app := w.apps[w.active.Peek()]; app != nil {
+		app.focusEditor()
 	}
 }
 
@@ -298,14 +428,14 @@ func (w *Window) chooseQuickOpen(id string) {
 func (w *Window) tabStrip() {
 	ui.Row().Style(docTabBar).Children(func() {
 		ui.ScrollView().Style(docTabScroll).Children(func() {
-			ui.Row().Style(docTabList).Role(ui.RoleTabList).Label("Documents").Children(func() {
+			ui.Row().Style(docTabList).Role(ui.RoleTabList).Label(func() string { return w.t("Documents") }).Children(func() {
 				ui.For(w.tabs, func(t TabInfo) int { return t.ID }, func(t TabInfo) {
 					w.tabRow(t)
 				})
 			})
 		})
 		w.allTabsButton()
-		ui.Box().Style(docTabNew).Role(ui.RoleButton).Label("New Tab").
+		ui.Box().Style(docTabNew).Role(ui.RoleButton).Label(func() string { return w.t("New Tab") }).
 			KeepFocus().OnClick(func() {
 			if w.onNew != nil {
 				w.onNew()
@@ -319,22 +449,24 @@ func (w *Window) tabStrip() {
 // allTabsButton opens a menu listing every open tab, including tabs scrolled
 // out of the strip, so every document stays reachable.
 func (w *Window) allTabsButton() {
-	ui.PopoverMenuButton("All Tabs", func(m *ui.Menu) {
-		tabs := w.tabs.Peek()
-		if len(tabs) == 0 {
-			m.Item("No open documents").Disabled(true)
-			return
-		}
-		active := w.active.Peek()
-		for _, t := range tabs {
-			tab := t
-			m.Item(tab.Title).Checked(active == tab.ID).OnClick(func() {
-				if w.onSelect != nil {
-					w.onSelect(tab.ID)
-				}
-			})
-		}
-	}).Style(docTabsMenuButton)
+	ui.DynamicOn(func() uint64 { return w.langRev.Get() }, func(_ uint64) {
+		ui.PopoverMenuButton(w.t("All Tabs"), func(m *ui.Menu) {
+			tabs := w.tabs.Peek()
+			if len(tabs) == 0 {
+				m.Item(w.t("No open documents")).Disabled(true)
+				return
+			}
+			active := w.active.Peek()
+			for _, t := range tabs {
+				tab := t
+				m.Item(tab.Title).Checked(active == tab.ID).OnClick(func() {
+					if w.onSelect != nil {
+						w.onSelect(tab.ID)
+					}
+				})
+			}
+		}).Style(docTabsMenuButton)
+	})
 }
 
 func (w *Window) tabRow(t TabInfo) {
@@ -344,7 +476,7 @@ func (w *Window) tabRow(t TabInfo) {
 	w.tabEls[id] = row
 	row.Children(func() {
 		show := ui.Box().Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0))).
-			Role(ui.RoleButton).Label("Show " + t.Title).
+			Role(ui.RoleButton).Label(func() string { return w.tf("Show %s", t.Title) }).
 			OnClick(func() {
 				if w.onSelect != nil {
 					w.onSelect(id)
@@ -363,7 +495,7 @@ func (w *Window) tabRow(t TabInfo) {
 				return s.Of(s.TextColor(s.Palette.TextMuted))
 			})))
 		})
-		ui.Box().Style(docTabClose).Role(ui.RoleButton).Label("Close " + t.Title).
+		ui.Box().Style(docTabClose).Role(ui.RoleButton).Label(func() string { return w.tf("Close %s", t.Title) }).
 			KeepFocus().OnClick(func() {
 			if w.onClose != nil {
 				w.onClose(id)

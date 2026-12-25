@@ -1133,9 +1133,9 @@ func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement
 	if width <= 0 {
 		width = 8
 	}
-	label := "HTML inline"
+	label := a.t("HTML inline")
 	if hi.Tag != "" {
-		label = "HTML inline " + hi.Tag
+		label = a.tf("HTML inline %s", hi.Tag)
 	}
 	wrapperAttrs := []s.Attr{s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start)}
 	wrapperAttrs = append(wrapperAttrs, rootAttrs...)

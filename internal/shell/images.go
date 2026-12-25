@@ -681,7 +681,7 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 	media, status := a.images.media(docPath, img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
-		alt = "Image"
+		alt = a.t("Image")
 	}
 	if status == imageReady && media.ready() {
 		if w, h := media.size(); w > 0 && h > 0 {

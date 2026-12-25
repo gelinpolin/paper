@@ -3,6 +3,8 @@ package shell
 import (
 	"math"
 	"strings"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 // Sidebar tab identifiers shared with the settings store, menu and tests.
@@ -54,6 +56,9 @@ type Preferences struct {
 	// the system when applied as a full Preferences snapshot. (The store
 	// treats an empty theme as omitted for partial older callers.)
 	Theme string
+	// Language is the interface language choice: i18n.System, i18n.English
+	// or i18n.Chinese. Empty/unknown normalizes to System.
+	Language string
 	// Typewriter keeps the caret's line at the viewport center as it moves
 	// or the document is edited. It never edits the source.
 	Typewriter bool
@@ -85,6 +90,8 @@ func clampFontSize(size float32) float32 {
 	}
 	return size
 }
+
+func normalizeLanguage(lang string) string { return i18n.NormalizeChoice(lang) }
 
 func normalizeTheme(theme string) string {
 	switch strings.ToLower(strings.TrimSpace(theme)) {
@@ -132,6 +139,11 @@ func sidebarTabName(index int) string {
 	return SidebarTabOutline
 }
 
+// setLanguage updates the app's effective interface language without
+// changing the persisted choice; Window.SetLanguage calls it before
+// rebuilding the active view.
+func (a *App) setLanguage(lang string) { a.lang = i18n.Resolve(lang) }
+
 // SetPreferences applies shared view preferences to the shell without
 // reporting them back as a user change.
 func (a *App) SetPreferences(p Preferences) {
@@ -165,6 +177,8 @@ func (a *App) SetPreferences(p Preferences) {
 	oldSize, oldTheme := a.bodyFontSize(), a.themePreference()
 	a.fontSize = clampFontSize(p.FontSize)
 	a.theme = normalizeTheme(p.Theme)
+	a.languageChoice = normalizeLanguage(p.Language)
+	a.lang = i18n.Resolve(a.languageChoice)
 	if a.theme != oldTheme {
 		a.applyThemePreference()
 	}
@@ -184,6 +198,7 @@ func (a *App) Preferences() Preferences {
 		Zoom:           a.Zoom(),
 		FontSize:       a.bodyFontSize(),
 		Theme:          a.themePreference(),
+		Language:       normalizeLanguage(a.languageChoice),
 		Typewriter:     a.typewriterMode,
 		FocusMode:      a.focusMode,
 	}

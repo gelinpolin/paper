@@ -478,7 +478,7 @@ func (a *App) copySelection(filtered bool) bool {
 		text = editing.RenderedText(a.parsed, src, start, end)
 	}
 	ui.Current().WriteClipboard(text)
-	a.status.Set("Copied")
+	a.status.Set(a.t("Copied"))
 	return true
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/document"
+	"github.com/gelinpolin/paper/internal/i18n"
 	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
 	work "github.com/gelinpolin/paper/internal/workspace"
@@ -65,6 +66,12 @@ type appWorkbench struct {
 	store   *recovery.Store
 	closing bool
 	mounted bool
+
+	// uiLang is the effective interface language last applied to the window
+	// and menu (English or Chinese); uiLangChoice is the stored choice last
+	// mirrored into MyGo's native locale.
+	uiLang       string
+	uiLangChoice string
 
 	// workspaceWatch is the running workspace root watcher (nil when stopped);
 	// it exists only while the view is mounted and a workspace is configured.
@@ -209,23 +216,91 @@ func (h *tabDocumentHost) State() shell.FileState {
 
 func openLocalPathExternally(path string) error {
 	if !mygo.App.IsReady() {
-		return errors.New("desktop file opener unavailable")
+		return errors.New(tr("desktop file opener unavailable"))
 	}
 	return mygo.Shell.OpenPath(path)
 }
 
 func newWorkbench(prefs *preferencesStore, store *recovery.Store) *appWorkbench {
 	wb := &appWorkbench{prefs: prefs, store: store, nextID: 1, openPathExternally: openLocalPathExternally}
+	wb.uiLang = wb.language()
+	wb.uiLangChoice = wb.languageChoice()
 	wb.shellWin = shell.NewDocumentWindow(
 		func(id int) { wb.selectTab(id) },
 		func(id int) { wb.closeTab(id) },
 		func() { wb.NewDocument() },
 	)
+	wb.shellWin.SetLanguage(wb.uiLang)
 	wb.shellWin.SetTabReorder(func(id, to int) { wb.reorderTabByID(id, to) })
 	wb.shellWin.SetQuickOpen(wb.quickOpenItems, wb.chooseQuickOpen)
 	wb.shellWin.SetDocumentCommands(wb.documentCommands())
 	wb.shellWin.SetSettings(wb.settingsValues, wb.applySettingsValues)
 	return wb
+}
+
+// languageChoice is the stored interface language choice for this workbench.
+func (wb *appWorkbench) languageChoice() string {
+	if wb == nil || wb.prefs == nil {
+		return i18n.System
+	}
+	return i18n.NormalizeChoice(wb.prefs.Snapshot().Language)
+}
+
+// language is the effective interface language (English or Chinese).
+func (wb *appWorkbench) language() string {
+	if wb == nil {
+		return i18n.Resolve(i18n.System)
+	}
+	return i18n.Resolve(wb.languageChoice())
+}
+
+func (wb *appWorkbench) t(key string) string { return i18n.T(wb.language(), key) }
+
+func (wb *appWorkbench) tf(format string, args ...any) string {
+	return i18n.F(wb.language(), format, args...)
+}
+
+// applyLanguage mirrors a language choice into the window, menus and MyGo's
+// native controls. It does nothing when the effective language is unchanged.
+func (wb *appWorkbench) applyLanguage(choice string) {
+	if wb == nil {
+		return
+	}
+	choice = i18n.NormalizeChoice(choice)
+	lang := i18n.Resolve(choice)
+	changed := wb.uiLang != lang
+	choiceChanged := wb.uiLangChoice != choice
+	wb.uiLang, wb.uiLangChoice = lang, choice
+	if wb.shellWin != nil {
+		wb.shellWin.SetLanguage(lang)
+	}
+	if changed || choiceChanged {
+		applyNativeLocale(choice)
+		wb.refreshMenu()
+		wb.refreshTabs()
+		if wb.shellWin != nil {
+			wb.shellWin.RefreshSettingsContext()
+		}
+	}
+}
+
+// displayTitle is the tab title shown in the UI: untitled tabs localize the
+// default name while the internal recovery/session identity stays Untitled.
+func (wb *appWorkbench) displayTitle(t *docTab) string {
+	if t == nil {
+		return ""
+	}
+	title := t.title()
+	if t.path != "" {
+		return title
+	}
+	if title == "Untitled" {
+		return wb.t("Untitled")
+	}
+	if strings.HasPrefix(title, "Untitled ") {
+		return wb.t("Untitled") + strings.TrimPrefix(title, "Untitled")
+	}
+	return title
 }
 
 func (wb *appWorkbench) documentCommands() shell.DocumentCommands {
@@ -304,10 +379,11 @@ func (wb *appWorkbench) settingsValues() shell.SettingsValues {
 			fileTabs++
 		}
 	}
-	session := fmt.Sprintf("%d open tab(s); %d file-backed tab(s) reopen at next launch", len(wb.tabs), fileTabs)
+	session := wb.tf("%d open tab(s); %d file-backed tab(s) reopen at next launch", len(wb.tabs), fileTabs)
 	return shell.SettingsValues{
 		FontSize:       p.FontSize,
 		Theme:          p.Theme,
+		Language:       p.Language,
 		Zoom:           p.Zoom,
 		SidebarVisible: p.SidebarVisible,
 		SidebarTab:     p.SidebarTab,
@@ -326,6 +402,7 @@ func (wb *appWorkbench) applySettingsValues(v shell.SettingsValues) {
 		Zoom:           v.Zoom,
 		FontSize:       v.FontSize,
 		Theme:          v.Theme,
+		Language:       v.Language,
 	}
 	if wb.prefs != nil {
 		if err := wb.prefs.ApplyShellPreferences(p); err != nil {
@@ -335,6 +412,7 @@ func (wb *appWorkbench) applySettingsValues(v shell.SettingsValues) {
 	for _, t := range wb.tabs {
 		t.app.SetPreferences(p)
 	}
+	wb.applyLanguage(p.Language)
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
 }
@@ -364,6 +442,9 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 	wb.shellWin.InvalidateQuickOpen()
 	wb.syncModeMenuChecks()
 	wb.syncWorkspaceWatch()
+	if p.Language != "" {
+		wb.applyLanguage(p.Language)
+	}
 }
 
 func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
@@ -730,7 +811,7 @@ func (wb *appWorkbench) startup(files []string) {
 	wb.sessionSuspended = false
 	wb.persistSession()
 	if skipped > 0 {
-		wb.setStatus(fmt.Sprintf("Skipped %d unavailable tab(s) from last session", skipped))
+		wb.setStatus(wb.tf("Skipped %d unavailable tab(s) from last session", skipped))
 	}
 }
 
@@ -783,7 +864,7 @@ func (wb *appWorkbench) restoreSession() int {
 // OpenFile still reports unreadable files and invalid UTF-8 or NUL content.
 func resolvableSessionFile(p string) (string, error) {
 	if p == "" {
-		return "", errors.New("empty path")
+		return "", errors.New(tr("empty path"))
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -791,17 +872,17 @@ func resolvableSessionFile(p string) (string, error) {
 	}
 	abs = filepath.Clean(abs)
 	if !work.MarkdownExt(abs) {
-		return "", errors.New("not a Markdown file")
+		return "", errors.New(tr("not a Markdown file"))
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
 		return "", err
 	}
 	if info.IsDir() {
-		return "", errors.New("is a directory")
+		return "", errors.New(tr("is a directory"))
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("not a regular file")
+		return "", errors.New(tr("not a regular file"))
 	}
 	return abs, nil
 }
@@ -1184,7 +1265,7 @@ func (wb *appWorkbench) openLocalLink(path, fragment string) error {
 	}
 	if wb.openPathExternally == nil {
 		log.Printf("paper: local link %s: system file opener unavailable", path)
-		return errors.New("system file opener unavailable")
+		return errors.New(wb.t("system file opener unavailable"))
 	}
 	if err := wb.openPathExternally(path); err != nil {
 		log.Printf("paper: local link %s: %v", path, err)
@@ -1199,7 +1280,7 @@ func (wb *appWorkbench) openLocalLink(path, fragment string) error {
 func (wb *appWorkbench) OpenDocument() {
 	opts := mygo.OpenDialogOptions{
 		Parent:   wb.win,
-		Title:    "Open",
+		Title:    wb.t("Open"),
 		Multiple: true,
 		Filters:  markdownFilters(),
 	}
@@ -1211,7 +1292,7 @@ func (wb *appWorkbench) OpenDocument() {
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
 		log.Printf("paper: open dialog: %v", err)
-		wb.setStatus("Open failed: " + err.Error())
+		wb.setStatus(wb.tf("Open failed: %s", err.Error()))
 		return
 	}
 	var firstErr error
@@ -1221,18 +1302,18 @@ func (wb *appWorkbench) OpenDocument() {
 		}
 	}
 	if firstErr != nil {
-		wb.setStatus("Open failed: " + firstErr.Error())
+		wb.setStatus(wb.tf("Open failed: %s", firstErr.Error()))
 	}
 }
 
 func (wb *appWorkbench) OpenRecent(path string) {
 	if err := wb.OpenFile(path); err != nil {
-		wb.setStatus("Open failed: " + err.Error())
+		wb.setStatus(wb.tf("Open failed: %s", err.Error()))
 	}
 }
 
 func markdownFilters() []mygo.FileFilter {
-	return []mygo.FileFilter{{Name: "Markdown Document", Extensions: []string{"md", "markdown"}}}
+	return []mygo.FileFilter{{Name: tr("Markdown Document"), Extensions: []string{"md", "markdown"}}}
 }
 
 func (wb *appWorkbench) currentWorkspace() string {
@@ -1342,7 +1423,7 @@ func (wb *appWorkbench) selectTab(id int) {
 func (wb *appWorkbench) refreshTabs() {
 	infos := make([]shell.TabInfo, 0, len(wb.tabs))
 	for _, t := range wb.tabs {
-		infos = append(infos, shell.TabInfo{ID: t.id, Title: t.title(), Edited: t.host.State().Edited})
+		infos = append(infos, shell.TabInfo{ID: t.id, Title: wb.displayTitle(t), Edited: t.host.State().Edited})
 	}
 	active := wb.active
 	if wb.findTab(active) == nil && len(wb.tabs) > 0 {
@@ -1352,7 +1433,7 @@ func (wb *appWorkbench) refreshTabs() {
 	wb.shellWin.SetTabs(infos, active)
 	if wb.win != nil {
 		if tab := wb.activeTab(); tab != nil {
-			wb.win.SetTitle(tab.title() + " - Paper")
+			wb.win.SetTitle(wb.displayTitle(tab) + " - Paper")
 		} else {
 			wb.win.SetTitle("Paper")
 		}
@@ -1378,15 +1459,15 @@ func (wb *appWorkbench) saveAsActive() {
 	}
 	if err := wb.saveTab(tab, true); err != nil {
 		if errors.Is(err, shell.ErrSaveCanceled) {
-			tab.app.SetStatus("Not saved")
+			tab.app.SetStatus(wb.t("Not saved"))
 			return
 		}
 		log.Printf("paper: save %s: %v", tab.title(), err)
-		tab.app.SetStatus("Save failed: " + err.Error())
+		tab.app.SetStatus(wb.tf("Save failed: %s", err.Error()))
 		return
 	}
 	tab.app.UpdateFileState(tab.host.State())
-	tab.app.SetStatus("Saved")
+	tab.app.SetStatus(wb.t("Saved"))
 	wb.refreshTabs()
 }
 
@@ -1396,7 +1477,7 @@ func (wb *appWorkbench) revertActive() {
 		return
 	}
 	if tab.path == "" {
-		tab.app.SetStatus("Not saved: the document has no path")
+		tab.app.SetStatus(wb.t("Not saved: the document has no path"))
 		return
 	}
 	tab.app.FlushPending()
@@ -1404,9 +1485,9 @@ func (wb *appWorkbench) revertActive() {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent:             wb.win,
 			Type:               mygo.MessageWarning,
-			Title:              "Revert " + tab.title() + "?",
-			Message:            "Discard unsaved changes and reload the file from disk?",
-			Buttons:            []string{"Cancel", "Revert"},
+			Title:              wb.tf("Revert %s?", wb.displayTitle(tab)),
+			Message:            wb.t("Discard unsaved changes and reload the file from disk?"),
+			Buttons:            []string{wb.t("Cancel"), wb.t("Revert")},
 			DefaultButton:      0,
 			CancelButton:       0,
 			DestructiveButtons: []int{1},
@@ -1418,13 +1499,13 @@ func (wb *appWorkbench) revertActive() {
 	data, err := os.ReadFile(tab.path)
 	if err != nil {
 		log.Printf("paper: revert %s: %v", tab.title(), err)
-		tab.app.SetStatus("Revert failed: " + err.Error())
+		tab.app.SetStatus(wb.tf("Revert failed: %s", err.Error()))
 		return
 	}
 	snap, err := readSnapshot(bytes.NewReader(data))
 	if err != nil {
 		log.Printf("paper: revert %s: %v", tab.title(), err)
-		tab.app.SetStatus("Revert failed: " + err.Error())
+		tab.app.SetStatus(wb.tf("Revert failed: %s", err.Error()))
 		return
 	}
 	tab.host.snap = snap
@@ -1436,7 +1517,7 @@ func (wb *appWorkbench) revertActive() {
 	tab.app.Reload(snap)
 	tab.app.UpdateFileState(tab.host.State())
 	wb.discardRecovery(tab)
-	tab.app.SetStatus("Reverted")
+	tab.app.SetStatus(wb.t("Reverted"))
 	wb.refreshTabs()
 }
 
@@ -1450,9 +1531,9 @@ func (wb *appWorkbench) confirmOverwrite(tab *docTab, target string) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             wb.win,
 		Type:               mygo.MessageWarning,
-		Title:              "File changed on disk",
-		Message:            fmt.Sprintf("%q changed on disk since it was opened. Overwrite it?", tab.title()),
-		Buttons:            []string{"Cancel", "Overwrite"},
+		Title:              wb.t("File changed on disk"),
+		Message:            wb.tf("%q changed on disk since it was opened. Overwrite it?", wb.displayTitle(tab)),
+		Buttons:            []string{wb.t("Cancel"), wb.t("Overwrite")},
 		DefaultButton:      0,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
@@ -1465,7 +1546,7 @@ func (wb *appWorkbench) confirmOverwrite(tab *docTab, target string) bool {
 
 func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	if tab == nil {
-		return errors.New("no document")
+		return errors.New(wb.t("no document"))
 	}
 	tab.app.FlushPending()
 	target := tab.path
@@ -1492,7 +1573,7 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 		} else {
 			dest, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
 				Parent:      wb.win,
-				Title:       "Save As",
+				Title:       wb.t("Save As"),
 				DefaultPath: defaultPath,
 				Filters:     markdownFilters(),
 			})
@@ -1506,7 +1587,7 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 		if filepath.Ext(dest) == "" {
 			dest += ".md"
 		} else if !work.MarkdownExt(dest) {
-			return errors.New("save path must use .md or .markdown")
+			return errors.New(wb.t("save path must use .md or .markdown"))
 		}
 		if abs, err := filepath.Abs(dest); err == nil {
 			dest = filepath.Clean(abs)
@@ -1517,10 +1598,10 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	// session stores unique paths and Normalize would collapse the duplicate
 	// on restart, silently losing one tab.
 	if other := wb.findTabByPath(target); other != nil && other != tab {
-		return fmt.Errorf("file is already open in another tab: %s", filepath.Base(target))
+		return errors.New(wb.tf("file is already open in another tab: %s", filepath.Base(target)))
 	}
 	if info, err := os.Stat(target); err == nil && info.Mode().Perm()&0o222 == 0 {
-		return errors.New("permission denied: file is read-only")
+		return errors.New(wb.t("permission denied: file is read-only"))
 	}
 	// If overwriting the same file that changed on disk since it was opened
 	// or saved, ask before replacing it.
@@ -1679,9 +1760,9 @@ func (wb *appWorkbench) askCloseTab(tab *docTab) closeDecision {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             wb.win,
 		Type:               mygo.MessageQuestion,
-		Title:              "Save changes to " + tab.title() + "?",
-		Message:            "Your changes will be lost if you don't save them.",
-		Buttons:            []string{"Cancel", "Don't Save", "Save"},
+		Title:              wb.tf("Save changes to %s?", wb.displayTitle(tab)),
+		Message:            wb.t("Your changes will be lost if you don't save them."),
+		Buttons:            []string{wb.t("Cancel"), wb.t("Don't Save"), wb.t("Save")},
 		DefaultButton:      2,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
@@ -1717,7 +1798,7 @@ func (wb *appWorkbench) confirmCloseTab(tab *docTab) bool {
 		if err := wb.saveTab(tab, false); err != nil {
 			if !errors.Is(err, shell.ErrSaveCanceled) {
 				log.Printf("paper: save %s: %v", tab.title(), err)
-				tab.app.SetStatus("Save failed: " + err.Error())
+				tab.app.SetStatus(wb.tf("Save failed: %s", err.Error()))
 			}
 			return false
 		}
@@ -1767,14 +1848,14 @@ func (wb *appWorkbench) removeTab(tab *docTab) {
 	if wasActive && next != nil {
 		wb.activateTab(next, false)
 		if untitled {
-			wb.setStatus("Closed untitled tab (cannot be reopened)")
+			wb.setStatus(wb.t("Closed untitled tab (cannot be reopened)"))
 		}
 		return
 	}
 	wb.refreshTabs()
 	wb.persistSession()
 	if untitled && len(wb.tabs) > 0 {
-		wb.setStatus("Closed untitled tab (cannot be reopened)")
+		wb.setStatus(wb.t("Closed untitled tab (cannot be reopened)"))
 	}
 }
 
@@ -1803,7 +1884,7 @@ func (wb *appWorkbench) rememberClosedTab(tab *docTab) {
 // stored anywhere else.
 func (wb *appWorkbench) ReopenClosedTab() {
 	if len(wb.reopenClosed) == 0 {
-		wb.setStatus("No closed tab to reopen")
+		wb.setStatus(wb.t("No closed tab to reopen"))
 		return
 	}
 	var lastErr error
@@ -1820,14 +1901,14 @@ func (wb *appWorkbench) ReopenClosedTab() {
 			lastErr = err
 			continue
 		}
-		wb.setStatus("Reopened " + filepath.Base(path))
+		wb.setStatus(wb.tf("Reopened %s", filepath.Base(path)))
 		return
 	}
 	if lastErr != nil {
-		wb.setStatus("Reopen failed: " + lastErr.Error())
+		wb.setStatus(wb.tf("Reopen failed: %s", lastErr.Error()))
 		return
 	}
-	wb.setStatus("No closed tab to reopen")
+	wb.setStatus(wb.t("No closed tab to reopen"))
 }
 
 // NextTab activates the next document tab, wrapping at the ends.
@@ -1998,7 +2079,7 @@ func (wb *appWorkbench) quickOpenItems() []shell.QuickOpenItem {
 	items := make([]shell.QuickOpenItem, 0, len(wb.tabs)+maxQuickOpenWorkspaceFiles+1)
 	openPaths := make(map[string]bool, len(wb.tabs))
 	for _, t := range wb.tabs {
-		title := t.title()
+		title := wb.displayTitle(t)
 		if t.host.State().Edited {
 			// Match the dirty marker the tab strip renders.
 			title += " •"
@@ -2009,10 +2090,10 @@ func (wb *appWorkbench) quickOpenItems() []shell.QuickOpenItem {
 		}
 		if t.path != "" {
 			openPaths[filepath.Clean(t.path)] = true
-			item.Detail = "Open tab — " + t.path
+			item.Detail = wb.tf("Open tab — %s", t.path)
 			item.Keywords = t.path
 		} else {
-			item.Detail = "Open untitled tab"
+			item.Detail = wb.t("Open untitled tab")
 		}
 		items = append(items, item)
 	}
@@ -2039,8 +2120,8 @@ func (wb *appWorkbench) quickOpenItems() []shell.QuickOpenItem {
 	if truncated {
 		items = append(items, shell.QuickOpenItem{
 			ID:       "file:limit",
-			Title:    fmt.Sprintf("Showing first %d workspace files", maxQuickOpenWorkspaceFiles),
-			Detail:   "Narrow the query or use the Files panel",
+			Title:    wb.tf("Showing first %d workspace files", maxQuickOpenWorkspaceFiles),
+			Detail:   wb.t("Narrow the query or use the Files panel"),
 			Disabled: true,
 		})
 	}
@@ -2080,7 +2161,7 @@ func (wb *appWorkbench) chooseQuickOpen(id string) {
 			return
 		}
 		if err := wb.OpenFile(path); err != nil {
-			wb.setStatus("Open failed: " + err.Error())
+			wb.setStatus(wb.tf("Open failed: %s", err.Error()))
 		}
 	}
 }

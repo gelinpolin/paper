@@ -8,7 +8,6 @@ package shell
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/url"
 	"runtime"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/editing"
+	"github.com/gelinpolin/paper/internal/i18n"
 	"github.com/gelinpolin/paper/internal/markdown"
 	"github.com/gelinpolin/paper/internal/math"
 	"github.com/gelinpolin/paper/internal/projection"
@@ -212,6 +212,8 @@ type App struct {
 	zoom           float32
 	fontSize       float32
 	theme          string
+	languageChoice string
+	lang           string
 	applyingPrefs  bool
 
 	// The in-window name prompt for New File, New Folder and Rename.
@@ -257,6 +259,10 @@ type App struct {
 	ctx          *ui.Context
 	editor       ui.Element
 	mounted      bool
+	// mountSeq identifies the current Mount; a cleanup from an earlier mount
+	// (for example the branch a DynamicOn replaces when the language changes)
+	// must not suspend the view mounted in its place.
+	mountSeq uint64
 	// viewReusable marks a tab app whose view may be unmounted and mounted
 	// again while the document stays open. Unmounting then suspends the view
 	// and keeps the background loaders alive until Close.
@@ -385,6 +391,8 @@ func New(doc *document.Document) *App {
 		zoom:           1,
 		fontSize:       documentFontSize,
 		theme:          ThemeSystem,
+		languageChoice: i18n.System,
+		lang:           i18n.Resolve(i18n.System),
 		promptOpen:     ui.NewSignal(false),
 		promptTitle:    ui.NewSignal(""),
 		promptValue:    ui.NewSignal(""),
@@ -419,8 +427,8 @@ func (a *App) Close() {
 // goes away (a document tab switch or window close). The document, undo
 // history, signals and (for reusable views) loaders stay; mounting again
 // rebuilds the editor and projection from the same buffer.
-func (a *App) suspendView() {
-	if !a.mounted {
+func (a *App) suspendView(seq uint64) {
+	if seq != a.mountSeq || !a.mounted {
 		return
 	}
 	a.mounted = false
@@ -455,6 +463,16 @@ func (a *App) suspendView() {
 // State returns the editor's state, for the view and for tests.
 func (a *App) State() *editor.State { return a.st }
 
+// focusEditor gives the keyboard to the mounted editor when there is one. It
+// is used after a view rebuild (a live language change) invalidated a dialog's
+// saved focus-return target.
+func (a *App) focusEditor() {
+	if a == nil || !a.mounted || !a.editor.Valid() {
+		return
+	}
+	a.editor.Focus()
+}
+
 // ActiveCellState returns the editor state of the active table cell, or nil
 // when no table cell is being edited. A foreground edit may still sit only in
 // this cell editor until the cell commits or ExportSource flushes it.
@@ -465,6 +483,12 @@ func (a *App) Document() *document.Document { return a.doc }
 
 // Status returns the message the status bar shows.
 func (a *App) Status() string { return a.status.Get() }
+
+// t translates a user-interface message into the app's interface language.
+func (a *App) t(key string) string { return i18n.T(a.lang, key) }
+
+// tf formats a translated user-interface message with fmt.Sprintf verbs.
+func (a *App) tf(format string, args ...any) string { return i18n.F(a.lang, format, args...) }
 
 // SetStatus shows a message in the status bar.
 func (a *App) SetStatus(msg string) { a.status.Set(msg) }
@@ -477,9 +501,11 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 // the selections change.
 func (a *App) Mount() {
 	ctx := ui.Current()
+	a.mountSeq++
+	seq := a.mountSeq
 	a.ctx = ctx
 	a.mounted = true
-	ui.OnCleanup(a.suspendView)
+	ui.OnCleanup(func() { a.suspendView(seq) })
 	if a.st != nil {
 		a.st.Font.Size = a.bodyFontSize()
 	}
@@ -847,8 +873,8 @@ func (a *App) Mount() {
 func (a *App) sidebarView() {
 	ui.Column().Style(sidebarPane).Children(func() {
 		ui.TabPanels(a.sidebarTab, a.outlineView, a.fileTreeView)
-		tabs := ui.Tabs(a.sidebarTab, "Outline", "Files")
-		tabs.Label("Sidebar")
+		tabs := ui.Tabs(a.sidebarTab, a.t("Outline"), a.t("Files"))
+		tabs.Label(a.t("Sidebar"))
 		tabs.Style(sidebarTabs)
 		for i := 0; i < sidebarTabCount; i++ {
 			tabs.Choice(i).Style(s.Of(s.Width(0), s.Grow(1), s.Justify(s.Center)))
@@ -868,7 +894,7 @@ func (a *App) outlineView() {
 				// The row's accessible level is its heading level: the rows
 				// are a tree, and visual indentation alone tells assistive
 				// technology nothing.
-				ui.SidebarItem(id, nil, outlineLabel(h.Text)).Level(h.Level).
+				ui.SidebarItem(id, nil, a.outlineLabel(h.Text)).Level(h.Level).
 					Style(s.Padding(6, 8, 6, outlineIndent(h.Level)), ui.Animate(quickTransition)).
 					OnPress(func(down bool) {
 						if !down {
@@ -897,20 +923,16 @@ func (a *App) outlineView() {
 					})
 			})
 		ui.Show(func() bool { return len(a.outline.Get()) == 0 }, func() {
-			ui.Text("No headings").Style(noHeadings)
+			ui.Text(a.t("No headings")).Style(noHeadings)
 		})
-	}).Label("Outline").Style(outlinePanel)
+	}).Label(a.t("Outline")).Style(outlinePanel)
 }
 
-// emptyHeadingLabel is the row a heading with no text still gets, so an empty
-// heading is a visible, clickable row rather than a blank one.
-const emptyHeadingLabel = "(empty heading)"
-
-// outlineLabel is the row's text: the heading's own, or a note when it has
-// none.
-func outlineLabel(text string) string {
+// outlineLabel is the row's text: the heading's own, or a localized note when
+// it has none, so an empty heading is a visible, clickable row.
+func (a *App) outlineLabel(text string) string {
 	if text == "" {
-		return emptyHeadingLabel
+		return a.t("(empty heading)")
 	}
 	return text
 }
@@ -931,7 +953,7 @@ func (a *App) statusBar() {
 		// The Sidebar switch is a button-like chip so it stands out from the
 		// plain status texts. KeepFocus leaves the keyboard where it was, so
 		// pressing it never stops typing.
-		ui.Box().Style(sidebarToggle).Role(ui.RoleButton).Label("Sidebar").
+		ui.Box().Style(sidebarToggle).Role(ui.RoleButton).Label(a.t("Sidebar")).
 			Checked(func() bool { return a.sidebarVisible.Get() }).
 			KeepFocus().OnClick(a.ToggleSidebar).Children(func() {
 			ui.Icon(sidebarIcon).Style(s.Of(s.Width(16), s.Height(16)))
@@ -939,11 +961,11 @@ func (a *App) statusBar() {
 		ui.Box().Style(grow)
 		ui.Text(func() string {
 			pos := a.st.CursorPos()
-			return fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
+			return a.tf("Ln %d, Col %d", pos.Line+1, pos.Col+1)
 		}).Style(small)
 		ui.Show(func() bool { return a.fileOutsideWorkspace() }, func() {
 			ui.Box().Style(outsideNotice).Children(func() {
-				ui.Text("Not in workspace")
+				ui.Text(a.t("Not in workspace"))
 			})
 		})
 		ui.Text(func() string {
@@ -951,7 +973,7 @@ func (a *App) statusBar() {
 				return h
 			}
 			if a.host != nil {
-				if msg := fileStateNotice(a.hostState.Get()); msg != "" {
+				if msg := a.fileStateNotice(a.hostState.Get()); msg != "" {
 					return msg
 				}
 			}
@@ -961,8 +983,10 @@ func (a *App) statusBar() {
 			if a.host != nil {
 				st := a.hostState.Get()
 				name := st.Name
-				if name == "" {
-					name = "Untitled"
+				if name == "" || name == "Untitled" {
+					name = a.t("Untitled")
+				} else if strings.HasPrefix(name, "Untitled ") {
+					name = a.t("Untitled") + strings.TrimPrefix(name, "Untitled")
 				}
 				if st.Edited {
 					name += " •"
@@ -973,7 +997,7 @@ func (a *App) statusBar() {
 			a.revision.Get()
 			name := a.doc.Path()
 			if name == "" {
-				name = "Untitled"
+				name = a.t("Untitled")
 			}
 			if a.doc.Modified() {
 				name += " •"
@@ -1367,7 +1391,7 @@ func (a *App) Apply() {
 		blocks = append(blocks, editor.Block{
 			Line:        table.First,
 			Height:      tableBlockHeight(table, a.tableExpandedAt(table.First)),
-			Label:       "Table",
+			Label:       a.t("Table"),
 			Interactive: true,
 			Content: func(e ui.Element, _ editor.Block) {
 				a.drawTable(e, table, index, active, seq)
@@ -1378,7 +1402,7 @@ func (a *App) Apply() {
 		blocks = append(blocks, editor.Block{
 			Line:   r.Line,
 			Height: 17,
-			Label:  "Thematic break",
+			Label:  a.t("Thematic break"),
 			Content: func(e ui.Element, _ editor.Block) {
 				e.Style(ruleBox).Children(func() {
 					ui.Box().Style(ruleLine)
@@ -1922,31 +1946,31 @@ func (a *App) Save() {
 	if a.host != nil {
 		if err := a.host.Save(); err != nil {
 			if errors.Is(err, ErrSaveCanceled) {
-				a.status.Set("Not saved")
+				a.status.Set(a.t("Not saved"))
 				return
 			}
 			log.Printf("paper: save: %v", err)
-			a.status.Set("Save failed: " + err.Error())
+			a.status.Set(a.tf("Save failed: %s", err.Error()))
 			return
 		}
 		a.UpdateFileState(a.host.State())
-		a.status.Set("Saved")
+		a.status.Set(a.t("Saved"))
 		if a.onSaved != nil {
 			a.onSaved()
 		}
 		return
 	}
 	if err := a.doc.CanSave(); err != nil {
-		a.status.Set("Not saved: " + err.Error())
+		a.status.Set(a.tf("Not saved: %s", err.Error()))
 		return
 	}
 	if err := a.doc.Save(); err != nil {
 		log.Printf("paper: save: %v", err)
-		a.status.Set("Save failed: " + err.Error())
+		a.status.Set(a.tf("Save failed: %s", err.Error()))
 		return
 	}
 	a.bumpRevision()
-	a.status.Set("Saved")
+	a.status.Set(a.t("Saved"))
 	if a.onSaved != nil {
 		a.onSaved()
 	}
@@ -1992,15 +2016,15 @@ func (a *App) openURL(dest string) {
 		return
 	}
 	if err != nil {
-		a.status.Set("Open failed: " + err.Error())
+		a.status.Set(a.tf("Open failed: %s", a.t(err.Error())))
 		return
 	}
 	if a.openLocalLink == nil {
-		a.status.Set("Open failed: local file links are unavailable")
+		a.status.Set(a.t("Open failed: local file links are unavailable"))
 		return
 	}
 	if err := a.openLocalLink(path, fragment); err != nil {
-		a.status.Set("Open failed: " + err.Error())
+		a.status.Set(a.tf("Open failed: %s", a.t(err.Error())))
 	}
 }
 
@@ -2119,12 +2143,24 @@ func taskText(doc *markdown.Doc, src string, from int) string {
 	return strings.TrimSpace(src[from:end])
 }
 
-// taskLabel names a task's check box: what a click should do and what the task
-// says, as Typora's checkbox does and assistive technology reads.
+// taskLabel names a task's check box in English; tests pin this helper.
 func taskLabel(checked bool, text string) string {
 	action := "Not done"
 	if checked {
 		action = "Done"
+	}
+	if text == "" {
+		return action
+	}
+	return action + ": " + text
+}
+
+// taskLabel names a task's check box in the app's language: what a click
+// should do and what the task says, as assistive technology reads.
+func (a *App) taskLabel(checked bool, text string) string {
+	action := a.t("Not done")
+	if checked {
+		action = a.t("Done")
 	}
 	if text == "" {
 		return action
@@ -2138,7 +2174,7 @@ func taskLabel(checked bool, text string) string {
 // the named control assistive technology reads. The replacements are set anew
 // on every Apply, which builds the cell with the source's current state.
 func (a *App) drawTaskBox(e ui.Element, r editor.Replacement, checked bool, text string) {
-	label := taskLabel(checked, text)
+	label := a.taskLabel(checked, text)
 	box := s.Of(s.Width(taskBoxSize), s.Height(taskBoxSize), s.Radius(3),
 		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer))
@@ -2197,9 +2233,9 @@ func (a *App) scriptReplacement(sc projection.Script) editor.Replacement {
 	}
 	width := scriptTextWidth(sc.Text, family, small)
 	text := sc.Text
-	label := "superscript " + text
+	label := a.tf("superscript %s", text)
 	if !sc.Super {
-		label = "subscript " + text
+		label = a.tf("subscript %s", text)
 	}
 	return editor.Replacement{
 		Start: sc.Start, End: sc.End, Width: width, Label: label,

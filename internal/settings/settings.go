@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 // DefaultFontSize is the document body size in DIPs when the settings file does
@@ -53,6 +55,10 @@ type Values struct {
 	// Theme is the appearance choice: ThemeSystem, ThemeLight or ThemeDark.
 	// An empty or unknown value normalizes to ThemeSystem.
 	Theme string `json:"theme,omitempty"`
+	// Language is the interface language choice: i18n.System, i18n.English or
+	// i18n.Chinese. An empty or unknown value normalizes to System (follow
+	// the desktop, falling back to English).
+	Language string `json:"language,omitempty"`
 	// SidebarVisible remembers whether the tabbed sidebar is open.
 	SidebarVisible bool `json:"sidebarVisible,omitempty"`
 	// SidebarTab remembers the open sidebar tab ("outline" or "files").
@@ -84,7 +90,7 @@ type Values struct {
 
 // Default returns the built-in preferences.
 func Default() Values {
-	return Values{FontSize: DefaultFontSize, Theme: ThemeSystem, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
+	return Values{FontSize: DefaultFontSize, Theme: ThemeSystem, Language: i18n.System, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
 }
 
 // Normalize clamps and fills a loaded value so callers never see zero or
@@ -115,6 +121,7 @@ func Normalize(v Values) Values {
 	default:
 		v.Theme = ThemeSystem
 	}
+	v.Language = i18n.NormalizeChoice(v.Language)
 	switch v.SidebarTab {
 	case SidebarTabFiles:
 	case SidebarTabOutline:

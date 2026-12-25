@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/gelinpolin/paper/internal/i18n"
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
@@ -60,6 +61,9 @@ const (
 // menuActions are the menu actions resolved against the window whose menu
 // was chosen (or the focused window when the platform supplies none).
 type menuActions struct {
+	// language is the effective interface language used for menu labels at
+	// build time; empty defaults to English (tests).
+	language         string
 	newDocument      func(*mygo.Window)
 	openDocument     func(*mygo.Window)
 	openRecent       func(*mygo.Window, string)
@@ -116,58 +120,63 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		}
 	}
 	checked := func(fn func() bool) bool { return fn != nil && fn() }
+	lang := actions.language
+	if lang == "" {
+		lang = i18n.English
+	}
+	t := func(key string) string { return i18n.T(lang, key) }
 	exportItem := &mygo.MenuItem{
 		ID:    exportMenuItemID,
-		Label: exportMenuItemLabel,
+		Label: t(exportMenuItemLabel),
 		Click: click(actions.exportHTML),
 	}
 	exportPDFItem := &mygo.MenuItem{
 		ID:    exportPDFMenuItemID,
-		Label: exportPDFMenuItemLabel,
+		Label: t(exportPDFMenuItemLabel),
 		Click: click(actions.exportPDF),
 	}
 	return []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		// Paper owns the File menu because the document tabs live in the
 		// workbench rather than MyGo's one-window-per-document controller.
-		{Label: "File", Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
+		{Label: t("File"), Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
 		{Role: mygo.RoleEditMenu},
-		{Label: "View", Submenu: []*mygo.MenuItem{
-			{ID: menuNextTabID, Label: "Next Tab", Accelerator: accelNextTab, Click: click(actions.nextTab)},
-			{ID: menuPreviousTabID, Label: "Previous Tab", Accelerator: accelPreviousTab, Click: click(actions.previousTab)},
-			{ID: menuMoveTabLeftID, Label: "Move Tab Left", Click: click(actions.moveTabLeft)},
-			{ID: menuMoveTabRightID, Label: "Move Tab Right", Click: click(actions.moveTabRight)},
+		{Label: t("View"), Submenu: []*mygo.MenuItem{
+			{ID: menuNextTabID, Label: t("Next Tab"), Accelerator: accelNextTab, Click: click(actions.nextTab)},
+			{ID: menuPreviousTabID, Label: t("Previous Tab"), Accelerator: accelPreviousTab, Click: click(actions.previousTab)},
+			{ID: menuMoveTabLeftID, Label: t("Move Tab Left"), Click: click(actions.moveTabLeft)},
+			{ID: menuMoveTabRightID, Label: t("Move Tab Right"), Click: click(actions.moveTabRight)},
 			mygo.Separator(),
-			{ID: menuFocusModeID, Type: mygo.MenuItemCheckbox, Label: "Focus Mode", Accelerator: accelFocusMode, Checked: checked(actions.focusModeOn), Click: click(actions.toggleFocusMode)},
-			{ID: menuTypewriterID, Type: mygo.MenuItemCheckbox, Label: "Typewriter Mode", Accelerator: accelTypewriter, Checked: checked(actions.typewriterOn), Click: click(actions.toggleTypewriter)},
+			{ID: menuFocusModeID, Type: mygo.MenuItemCheckbox, Label: t("Focus Mode"), Accelerator: accelFocusMode, Checked: checked(actions.focusModeOn), Click: click(actions.toggleFocusMode)},
+			{ID: menuTypewriterID, Type: mygo.MenuItemCheckbox, Label: t("Typewriter Mode"), Accelerator: accelTypewriter, Checked: checked(actions.typewriterOn), Click: click(actions.toggleTypewriter)},
 			mygo.Separator(),
-			{ID: menuSidebarID, Label: "Toggle Sidebar", Click: click(actions.toggleSidebar)},
-			{ID: menuToggleOutlineID, Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
-			{ID: menuToggleFilesID, Label: "Toggle Files", Accelerator: accelToggleFiles, Click: click(actions.toggleFileTree)},
+			{ID: menuSidebarID, Label: t("Toggle Sidebar"), Click: click(actions.toggleSidebar)},
+			{ID: menuToggleOutlineID, Label: t("Toggle Outline"), Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
+			{ID: menuToggleFilesID, Label: t("Toggle Files"), Accelerator: accelToggleFiles, Click: click(actions.toggleFileTree)},
 			mygo.Separator(),
-			{ID: "view.zoom-in", Label: "Zoom In", Accelerator: accelZoomIn, Click: click(actions.zoomIn)},
-			{ID: "view.zoom-out", Label: "Zoom Out", Accelerator: accelZoomOut, Click: click(actions.zoomOut)},
-			{ID: "view.actual-size", Label: "Actual Size", Accelerator: accelActualSize, Click: click(actions.resetZoom)},
+			{ID: "view.zoom-in", Label: t("Zoom In"), Accelerator: accelZoomIn, Click: click(actions.zoomIn)},
+			{ID: "view.zoom-out", Label: t("Zoom Out"), Accelerator: accelZoomOut, Click: click(actions.zoomOut)},
+			{ID: "view.actual-size", Label: t("Actual Size"), Accelerator: accelActualSize, Click: click(actions.resetZoom)},
 			mygo.Separator(),
-			{ID: "view.fullscreen", Label: "Toggle Full Screen", Role: mygo.RoleToggleFullScreen},
+			{ID: "view.fullscreen", Label: t("Toggle Full Screen"), Role: mygo.RoleToggleFullScreen},
 			mygo.Separator(),
-			{ID: menuOpenLogID, Label: "Open Log Folder", Click: click(actions.openLogFolder)},
-			{ID: menuCopyDiagID, Label: "Copy Diagnostics", Click: click(actions.copyDiagnostics)},
+			{ID: menuOpenLogID, Label: t("Open Log Folder"), Click: click(actions.openLogFolder)},
+			{ID: menuCopyDiagID, Label: t("Copy Diagnostics"), Click: click(actions.copyDiagnostics)},
 		}},
 		// The Files sidebar's former buttons live here: workspace folder and
 		// file operations act on the Files tab without adding controls to the
 		// sidebar itself.
-		{Label: "Workspace", Submenu: []*mygo.MenuItem{
-			{ID: menuOpenFolderID, Label: "Open Folder…", Click: click(actions.openFolder)},
+		{Label: t("Workspace"), Submenu: []*mygo.MenuItem{
+			{ID: menuOpenFolderID, Label: t("Open Folder…"), Click: click(actions.openFolder)},
 			mygo.Separator(),
-			{ID: menuNewFileID, Label: "New File…", Click: click(actions.newFile)},
-			{ID: menuNewFolderID, Label: "New Folder…", Click: click(actions.newFolder)},
+			{ID: menuNewFileID, Label: t("New File…"), Click: click(actions.newFile)},
+			{ID: menuNewFolderID, Label: t("New Folder…"), Click: click(actions.newFolder)},
 			mygo.Separator(),
-			{ID: menuRenameID, Label: "Rename…", Click: click(actions.renameEntry)},
-			{ID: menuMoveID, Label: "Move to…", Click: click(actions.moveEntry)},
-			{ID: menuDeleteID, Label: "Delete…", Click: click(actions.deleteEntry)},
+			{ID: menuRenameID, Label: t("Rename…"), Click: click(actions.renameEntry)},
+			{ID: menuMoveID, Label: t("Move to…"), Click: click(actions.moveEntry)},
+			{ID: menuDeleteID, Label: t("Delete…"), Click: click(actions.deleteEntry)},
 			mygo.Separator(),
-			{ID: menuRefreshID, Label: "Refresh", Click: click(actions.refreshWorkspace)},
+			{ID: menuRefreshID, Label: t("Refresh"), Click: click(actions.refreshWorkspace)},
 		}},
 		{Role: mygo.RoleWindowMenu},
 	}
@@ -183,9 +192,14 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 			}
 		}
 	}
+	lang := actions.language
+	if lang == "" {
+		lang = i18n.English
+	}
+	t := func(key string) string { return i18n.T(lang, key) }
 	items := []*mygo.MenuItem{
-		{ID: "file.new", Label: "New", Accelerator: "CmdOrCtrl+N", Click: click(actions.newDocument)},
-		{ID: "file.open", Label: "Open…", Accelerator: "CmdOrCtrl+O", Click: click(actions.openDocument)},
+		{ID: "file.new", Label: t("New"), Accelerator: "CmdOrCtrl+N", Click: click(actions.newDocument)},
+		{ID: "file.open", Label: t("Open…"), Accelerator: "CmdOrCtrl+O", Click: click(actions.openDocument)},
 	}
 	var recent func() []string
 	if actions.recentDocs != nil {
@@ -210,30 +224,30 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 			sub = append(sub, mygo.Separator())
 		}
 		sub = append(sub, &mygo.MenuItem{
-			Label:    "Clear Recent",
+			Label:    t("Clear Recent"),
 			Disabled: len(paths) == 0,
 			Click:    click(actions.clearRecent),
 		})
-		items = append(items, &mygo.MenuItem{ID: "file.open-recent", Label: "Open Recent", Submenu: sub})
+		items = append(items, &mygo.MenuItem{ID: "file.open-recent", Label: t("Open Recent"), Submenu: sub})
 	}
 	items = append(items,
-		&mygo.MenuItem{ID: menuQuickOpenID, Label: "Quick Open…", Accelerator: accelQuickOpen, Click: click(actions.quickOpen)},
+		&mygo.MenuItem{ID: menuQuickOpenID, Label: t("Quick Open…"), Accelerator: accelQuickOpen, Click: click(actions.quickOpen)},
 		mygo.Separator(),
-		&mygo.MenuItem{ID: saveMenuItemID, Label: "Save", Accelerator: "CmdOrCtrl+S", Click: click(actions.save)},
-		&mygo.MenuItem{ID: "file.save-as", Label: "Save As…", Accelerator: "CmdOrCtrl+Shift+S", Click: click(actions.saveAs)},
-		&mygo.MenuItem{ID: "file.revert", Label: "Revert", Click: click(actions.revert)},
+		&mygo.MenuItem{ID: saveMenuItemID, Label: t("Save"), Accelerator: "CmdOrCtrl+S", Click: click(actions.save)},
+		&mygo.MenuItem{ID: "file.save-as", Label: t("Save As…"), Accelerator: "CmdOrCtrl+Shift+S", Click: click(actions.saveAs)},
+		&mygo.MenuItem{ID: "file.revert", Label: t("Revert"), Click: click(actions.revert)},
 		mygo.Separator(),
 	)
 	items = append(items, exportItems...)
 	items = append(items,
-		&mygo.MenuItem{ID: menuPrintID, Label: menuPrintLabel, Accelerator: accelPrintPreview,
-			ToolTip: "Generate a temporary A4 PDF and open it in the system PDF viewer; print from there",
+		&mygo.MenuItem{ID: menuPrintID, Label: t(menuPrintLabel), Accelerator: accelPrintPreview,
+			ToolTip: t("Generate a temporary A4 PDF and open it in the system PDF viewer; print from there"),
 			Click:   click(actions.printPreview)},
 		mygo.Separator(),
-		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
-		&mygo.MenuItem{ID: menuReopenClosedID, Label: "Reopen Closed Tab", Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
+		&mygo.MenuItem{ID: "file.close", Label: t("Close Tab"), Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
+		&mygo.MenuItem{ID: menuReopenClosedID, Label: t("Reopen Closed Tab"), Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
 		mygo.Separator(),
-		&mygo.MenuItem{ID: menuSettingsID, Label: "Settings…", Accelerator: accelSettings, Click: click(actions.settings)},
+		&mygo.MenuItem{ID: menuSettingsID, Label: t("Settings…"), Accelerator: accelSettings, Click: click(actions.settings)},
 		mygo.Separator(),
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
@@ -248,6 +262,7 @@ const saveMenuItemID = "file.save"
 
 func makeMenuActions() menuActions {
 	return menuActions{
+		language: appLanguage(),
 		newDocument: func(win *mygo.Window) {
 			withWindowWorkbench(win, func(wb *appWorkbench) { wb.NewDocument() })
 		},
@@ -370,10 +385,10 @@ func makeMenuActions() menuActions {
 			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenSettings() })
 		},
 		openLogFolder: func(win *mygo.Window) {
-			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolderIn(appLanguage(), a.SetStatus) })
 		},
 		copyDiagnostics: func(win *mygo.Window) {
-			withWindowApp(win, func(a *shell.App) { appDiagnostics.CopyDiagnostics(a.SetStatus) })
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.CopyDiagnosticsIn(appLanguage(), a.SetStatus) })
 		},
 	}
 }

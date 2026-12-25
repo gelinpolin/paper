@@ -23,6 +23,14 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/diag -v
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'InitLogging|WorkbenchFailuresLogged|DiagnosticsMenuActions|ViewMenuDiagnostics' -v
 ```
 
+Interface language (i18n, ADR 0052) focused checks:
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/i18n -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestChinese|TestSettingsLanguageSelector|TestQuickOpenLanguageChange' -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'TestWorkbenchChinese|TestWorkbenchSettingsLanguageSelector' -v
+```
+
 Focused and exploratory runs:
 
 ```sh
@@ -54,6 +62,8 @@ go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -b
 PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot|TestMathScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid ./internal/math
 ```
+
+Latest recorded run (2026-12-25, repo root on `main` at `60ee624` plus the interface language i18n change, ADR 0052): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` and `git diff --check` exit 0; full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 18 packages ok (root 16.500s, export 5.458s, i18n 0.093s, settings 0.008s, shell 4.848s); full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 18 packages ok (root 25.089s, export 43.549s, i18n 1.454s, settings 1.020s, shell 30.344s); targeted `go test -count=1 ./internal/i18n -v` passed (catalog coverage incl. menu local `t(...)`, dynamic keys, normalization/preferred matching, format-verb parity); targeted Chinese shell/root tests passed (window/shell/Settings/Quick Open labels, live switching preserving source/version/selection/undo, Settings Language selector persistence/relabel/focus, Quick Open relabel/focus, workbench Chinese persistence/menu/Quick Open/untitled title/restart). Real-window Chinese/English checks remain NOT YET MANUALLY RUN in the matrix below.
 
 Latest recorded run (2026-12-25, repo root on `main` at `a554d78` with the P0-3/P1 batch integrated and root state docs updated): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`, `go mod tidy -diff` (no diff), `git diff --check` and conflict-marker scan (`^(<<<<<<< |>>>>>>> |=======$)`) clean; full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 17.116s, export 7.192s, markdown 0.340s, projection 1.500s, shell 6.558s); full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 28.332s, export 57.553s, markdown 2.620s, projection 10.097s, shell 38.704s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -run '^$' -bench . -benchtime=1x -benchmem ./...` passed; 10 s fuzz smokes `FuzzParse` (614562 execs) and `FuzzProjection` (281780 execs) passed; `.github/workflows/ci.yml`, `.github/workflows/release.yml` and `.github/ISSUE_TEMPLATE/config.yml` parsed with PyYAML. This root run verifies the merged state of all workstreams (ADR 0042 amendment, 0044–0051); real-window manual rows below remain NOT YET MANUALLY RUN.
 
@@ -665,8 +675,29 @@ platform with a display before marking them complete.
 | Print (PDF Preview)… | File > Print (PDF Preview)… shows accelerator Cmd/Ctrl+Shift+P (not Cmd/Ctrl+P, which is Quick Open) and a tooltip stating it generates a temporary A4 PDF and opens the system PDF viewer. Invoke it: status shows `Print preview PDF opened: preview.pdf (print from the system PDF viewer)`, the OS PDF viewer opens the generated PDF showing the current cleaned-up snapshot (unsaved edits included; a pending active table cell is committed as an ordinary undoable edit first, same as Save/PDF export), and the Markdown document/source/selection/undo/dirty state is otherwise unchanged (without an active cell the snapshot is fully read-only). Print from the viewer's own dialog to confirm the file is usable. Verify a following print keeps the newest snapshot and, with old `paper-print-*` dirs in the temp root, removes snapshots older than 24 h or beyond 8 while leaving unrelated temp directories alone. Failure cases (read-only/full temp dir, missing system opener): status shows `Print preview failed: …`, the log records it, no `paper-print-*` temp dir is left behind, and no in-app crash/WebView/network activity occurs. Confirm continuously that this is a PDF preview/open fallback, not an OS-native print dialog. |
 | Settings persistence | Toggle Focus/Typewriter from the View menu and F8/F9 with one and then two file tabs: both checkboxes and all tabs reflect the same state; `settings.json` contains `focusMode`/`typewriter` only when on and keeps workspace/sidebar/zoom/fontSize/theme/session fields; restart restores modes and menu checks; an older settings file without the fields starts both off. |
 
+### Interface language i18n manual matrix (2026-12-25, ADR 0052) — NOT YET MANUALLY RUN
+
+| Area | Check |
+|---|---|
+| Language selector and live switching | Open Settings (`Cmd/Ctrl+,`): the Language selector sits after Session with Follow System / English / 简体中文 and a localized description; selecting 简体中文 persists `"language": "zh-Hans"` in `settings.json`, keeps Settings open with focus on 语言, and immediately relabels the dialog, native menus (File/View/Workspace and items/tooltips), tab strip (Documents/New Tab/All Tabs/Show/Close), sidebar (Outline/Files/Sidebar), status bar (Ln/Col, file-state notices, status messages), file tree/context menus/workspace prompts, table menus, image viewer, math/HTML/Mermaid labels, diagnostics, export/PDF/print dialogs and Quick Open. Switching back to English and Follow System persists and relabels; on a Chinese desktop `system` follows MyGo's locale (`SetLocale("")` + `OnLocaleChanged`), on other desktops it falls back to English. Restart restores the saved choice; older settings without `language` start as `system`. Verify MyGo's own built-in controls/menus/dialogs (Cut/Copy/Paste, file pickers, close prompts) and real Chinese glyph rendering on Linux/macOS/Windows. |
+| Language switching invariants and focus | Switch language with a dirty document, selection, undo history and an active table cell pending text: source bytes, version, selection, undo history, dirty marker and recovery copy are untouched; the active view rebuilds with the new labels. With Settings open, changing language keeps the dialog open and focus on the Language selector; Escape/backdrop/Close restores editor focus. With Quick Open open (or after a system-locale change), the palette relabels and Escape/choose restores editor focus. Untitled tabs display 未命名/未命名 2… while `settings.json` session/recovery keys and internal names stay `Untitled`; file names/paths are never localized. Typing Chinese/English and CJK IME in the rebuilt view works normally. Known unlocalized English: CLI usage/errors, logs, exported HTML/PDF document content/titles/footnotes/metadata and some lower-level OS/workspace/asset error detail strings. |
+| Language limits | Only English and Simplified Chinese (`zh-Hans`); all Chinese variants normalize to Simplified, other system preferred languages fall back to English, no RTL/pluralization/regional number or date formatting; MyGo built-in strings depend on MyGo's locale catalog. |
+
 ## Known product limits
 
+- Interface language (ADR 0052): only English and Simplified Chinese
+  (`zh-Hans`) are supported; all Chinese variants normalize to Simplified,
+  other preferred languages fall back to English, and there is no RTL,
+  pluralization or locale-specific number/date formatting. Localized scope is
+  Paper's own root menus/dialogs/prompts/status, shell window chrome/sidebar/
+  outline/status bar/Settings, file tree/workspace actions, tables, image
+  viewer, math/HTML/Mermaid labels, diagnostics, export/PDF/print dialogs and
+  Quick Open. CLI usage/errors, internal log lines, exported document content
+  (HTML/PDF text, titles, footnotes, metadata) and some lower-level
+  OS/workspace/asset error detail strings remain English (status prefixes are
+  localized); `cellPiecesDisplayText` keeps its "Image" fallback. MyGo's own
+  built-in labels follow `mygo.App.SetLocale`/`locales/zh-Hans`; real-window
+  Chinese/English menu/dialog/control/IME/AT checks remain pending.
 - Editor modes and printing (ADR 0051): Focus Mode and Typewriter Mode are
   view-only and persisted in `settings.json` (`focusMode`, `typewriter`).
   Focus Mode only changes **editor glyphs** through `SemanticTokens` with a

@@ -41,6 +41,7 @@ All parser, projection and layout output is derived state. The buffer is authori
 - `editor/`: editor controller, commands and mapping between user operations and source-buffer transactions (implemented as `internal/editing` plus command routing in `internal/shell`).
 - `layout/`: only custom layout behavior not already supplied by MyGo.
 - `storage/`: load/save, atomic replacement where supported, recovery and external-change handling (implemented by `main`'s `workbench.go`, `internal/recovery`, `internal/settings`, `internal/workspace`, `internal/assets` and export paths in `internal/export`).
+- `i18n/`: pure-Go interface message catalog (English text as key plus Simplified Chinese map) shared by `internal/settings`, `internal/shell` and `main`. It has no MyGo import; localization is derived presentation state and never edits Markdown source, selection or history (ADR 0052).
 
 The exact package layout changed during implementation; the responsibilities above map to the packages listed in `docs/USER_MANUAL.md` section 3.2. `internal/boundary` checks import separation for the UI-generation boundary, the parser boundary and Untie/goja confinement (markdown, projection, document, editing, mermaid, math and export); it does not enforce every responsibility listed here.
 

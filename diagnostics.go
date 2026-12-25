@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 
 	"github.com/gelinpolin/paper/internal/diag"
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 // diagnosticsState owns the local log location and the host actions behind the
@@ -36,16 +36,16 @@ func newDiagnosticsState() *diagnosticsState {
 	return &diagnosticsState{
 		openPath: func(dir string) error {
 			if dir == "" {
-				return errors.New("log folder unavailable")
+				return errors.New(tr("log folder unavailable"))
 			}
 			if !mygo.App.IsReady() {
-				return errors.New("desktop file opener unavailable")
+				return errors.New(tr("desktop file opener unavailable"))
 			}
 			return mygo.Shell.OpenPath(dir)
 		},
 		copyText: func(text string) error {
 			if !mygo.App.IsReady() {
-				return errors.New("clipboard unavailable")
+				return errors.New(tr("clipboard unavailable"))
 			}
 			return mygo.Clipboard.Write(transfer.TextData(text))
 		},
@@ -111,39 +111,48 @@ func logShutdown() {
 	log.Printf("paper: exit")
 }
 
-// Summary returns the plain-text diagnostics copied by Copy Diagnostics: build
-// version, OS/architecture and the local log location/status only.
-func (d *diagnosticsState) Summary() string {
+// Summary returns the English plain-text diagnostics copied by Copy
+// Diagnostics: build version, OS/architecture and the local log location and
+// status only.
+func (d *diagnosticsState) Summary() string { return d.SummaryIn(i18n.English) }
+
+// SummaryIn returns the diagnostics summary in lang.
+func (d *diagnosticsState) SummaryIn(lang string) string {
 	_, path, logErr := d.logInfo()
 	var b strings.Builder
-	b.WriteString("Paper diagnostics\n")
-	fmt.Fprintf(&b, "version: %s\n", version)
-	fmt.Fprintf(&b, "os: %s\n", runtime.GOOS)
-	fmt.Fprintf(&b, "arch: %s\n", runtime.GOARCH)
-	fmt.Fprintf(&b, "go: %s\n", runtime.Version())
+	b.WriteString(i18n.T(lang, "Paper diagnostics\n"))
+	b.WriteString(i18n.F(lang, "version: %s\n", version))
+	b.WriteString(i18n.F(lang, "os: %s\n", runtime.GOOS))
+	b.WriteString(i18n.F(lang, "arch: %s\n", runtime.GOARCH))
+	b.WriteString(i18n.F(lang, "go: %s\n", runtime.Version()))
 	if path == "" {
-		b.WriteString("log file: unavailable\n")
+		b.WriteString(i18n.T(lang, "log file: unavailable\n"))
 	} else {
-		fmt.Fprintf(&b, "log file: %s\n", path)
+		b.WriteString(i18n.F(lang, "log file: %s\n", path))
 	}
 	if logErr != nil {
-		fmt.Fprintf(&b, "log status: unavailable (%v)\n", logErr)
+		b.WriteString(i18n.F(lang, "log status: unavailable (%v)\n", logErr))
 	} else {
-		b.WriteString("log status: active\n")
+		b.WriteString(i18n.T(lang, "log status: active\n"))
 	}
 	return b.String()
 }
 
 // OpenLogFolder opens the local log directory in the system file manager and
-// reports success or failure in the status bar.
+// reports success or failure in the status bar (English wrapper).
 func (d *diagnosticsState) OpenLogFolder(setStatus func(string)) {
+	d.OpenLogFolderIn(i18n.English, setStatus)
+}
+
+// OpenLogFolderIn opens the local log directory and reports status in lang.
+func (d *diagnosticsState) OpenLogFolderIn(lang string, setStatus func(string)) {
 	dir, _, logErr := d.logInfo()
 	d.mu.RLock()
 	open := d.openPath
 	d.mu.RUnlock()
 	unavailable := func() {
 		if setStatus != nil {
-			setStatus("Open log folder failed: log folder unavailable")
+			setStatus(i18n.T(lang, "Open log folder failed: log folder unavailable"))
 		}
 	}
 	if dir == "" || logErr != nil {
@@ -163,35 +172,40 @@ func (d *diagnosticsState) OpenLogFolder(setStatus func(string)) {
 	if err := open(dir); err != nil {
 		log.Printf("paper: open log folder: %v", err)
 		if setStatus != nil {
-			setStatus("Open log folder failed: " + err.Error())
+			setStatus(i18n.F(lang, "Open log folder failed: %s", err.Error()))
 		}
 		return
 	}
 	if setStatus != nil {
-		setStatus("Opened log folder")
+		setStatus(i18n.T(lang, "Opened log folder"))
 	}
 }
 
 // CopyDiagnostics copies a short version/OS/log-path summary to the clipboard
-// and reports success or failure in the status bar.
+// and reports success or failure in the status bar (English wrapper).
 func (d *diagnosticsState) CopyDiagnostics(setStatus func(string)) {
+	d.CopyDiagnosticsIn(i18n.English, setStatus)
+}
+
+// CopyDiagnosticsIn copies the summary in lang and reports status in lang.
+func (d *diagnosticsState) CopyDiagnosticsIn(lang string, setStatus func(string)) {
 	d.mu.RLock()
 	copyText := d.copyText
 	d.mu.RUnlock()
 	if copyText == nil {
 		if setStatus != nil {
-			setStatus("Copy diagnostics failed: clipboard unavailable")
+			setStatus(i18n.T(lang, "Copy diagnostics failed: clipboard unavailable"))
 		}
 		return
 	}
-	if err := copyText(d.Summary()); err != nil {
+	if err := copyText(d.SummaryIn(lang)); err != nil {
 		log.Printf("paper: copy diagnostics: %v", err)
 		if setStatus != nil {
-			setStatus("Copy diagnostics failed: " + err.Error())
+			setStatus(i18n.F(lang, "Copy diagnostics failed: %s", err.Error()))
 		}
 		return
 	}
 	if setStatus != nil {
-		setStatus("Diagnostics copied")
+		setStatus(i18n.T(lang, "Diagnostics copied"))
 	}
 }

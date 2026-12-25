@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -79,8 +78,9 @@ func (a *App) alertBlock(al projection.Alert) editor.Block {
 	if title == "" {
 		title = "Alert"
 	}
+	title = a.t(title)
 	icon := alertIcon(al.Kind)
-	label := title + " alert"
+	label := a.tf("%s alert", title)
 	return editor.Block{
 		Line: al.Line, Above: true, Height: alertHeaderHeight, Label: label,
 		Content: func(e ui.Element, _ editor.Block) {
@@ -112,7 +112,7 @@ func (a *App) footnoteRefReplacement(fr projection.FootnoteRef) editor.Replaceme
 	}
 	shift := documentFontSize * scriptSuperShift
 	width := scriptTextWidth(text, family, size)
-	label := "Footnote " + text + ": " + fr.Label
+	label := a.tf("Footnote %s: %s", text, fr.Label)
 	return editor.Replacement{
 		Start: fr.Start, End: fr.End, Width: width, Label: label, Interactive: true,
 		Content: func(e ui.Element, _ editor.Replacement) {
@@ -141,9 +141,9 @@ func (a *App) footnoteBadgeReplacement(fn projection.Footnote) editor.Replacemen
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
 	}
 	width := scriptTextWidth(text, family, size*0.9) + 4
-	label := "Footnote definition: " + fn.Label
+	label := a.tf("Footnote definition: %s", fn.Label)
 	if fn.Number > 0 {
-		label = fmt.Sprintf("Footnote %d definition: %s", fn.Number, fn.Label)
+		label = a.tf("Footnote %d definition: %s", fn.Number, fn.Label)
 	}
 	return editor.Replacement{
 		Start: fn.MarkerStart, End: fn.MarkerEnd, Width: width, Label: label, Interactive: true,
@@ -217,10 +217,10 @@ func (a *App) frontmatterBlock(fm projection.Frontmatter) editor.Block {
 	if format == "" {
 		format = "YAML"
 	}
-	header := format + " front matter"
-	label := "Front matter"
+	header := a.tf("%s front matter", format)
+	label := a.t("Front matter")
 	if fm.Title != "" {
-		label = "Front matter: " + fm.Title
+		label = a.tf("Front matter: %s", fm.Title)
 	}
 	return editor.Block{
 		Line: fm.First, Above: true, Height: height, Label: label,
@@ -236,7 +236,7 @@ func (a *App) frontmatterBlock(fm projection.Frontmatter) editor.Block {
 							s.TextColor(s.Palette.Text)))
 					}
 					if more > 0 {
-						ui.Text(fmt.Sprintf("… %d more metadata line(s)", more)).
+						ui.Text(a.tf("… %d more metadata line(s)", more)).
 							Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
 					}
 				})
@@ -255,7 +255,7 @@ func (a *App) tocBlock(t projection.TOC) editor.Block {
 	}
 	height := float32(16 + rows*tocRowHeight)
 	entries := t.Entries
-	label := "Table of contents"
+	label := a.t("Table of contents")
 	return editor.Block{
 		Line: t.Line, Above: true, Height: height, Label: label, Interactive: true,
 		Content: func(e ui.Element, _ editor.Block) {
@@ -265,13 +265,13 @@ func (a *App) tocBlock(t projection.TOC) editor.Block {
 					if len(entries) == 0 {
 						ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(tocRowHeight),
 							s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 0, 0, 8))).Children(func() {
-							ui.Text("No headings").Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted)))
+							ui.Text(a.t("No headings")).Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted)))
 						})
 						return
 					}
 					for _, entry := range entries {
 						ent := entry
-						text := outlineLabel(ent.Text)
+						text := a.outlineLabel(ent.Text)
 						level := max(1, min(ent.Level, 6))
 						indent := float32(8) + float32(level-1)*outlineIndentStep
 						ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(tocRowHeight),

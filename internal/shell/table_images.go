@@ -618,7 +618,7 @@ func (a *App) drawCellImage(ref cellImageRef, maxWidth func() float32) ui.Elemen
 	media, status := a.images.media(a.doc.Path(), ref.Src)
 	alt := strings.TrimSpace(ref.Alt)
 	if alt == "" {
-		alt = "Image"
+		alt = a.t("Image")
 	}
 	if status == imageReady && media.ready() {
 		if bw, bh := media.size(); bw > 0 && bh > 0 {

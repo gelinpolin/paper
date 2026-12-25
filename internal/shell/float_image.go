@@ -124,7 +124,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 	media, status := a.images.media(docPath, img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
-		alt = "Image"
+		alt = a.t("Image")
 	}
 	title := strings.TrimSpace(img.Title)
 	column := a.imageMaxColumn()

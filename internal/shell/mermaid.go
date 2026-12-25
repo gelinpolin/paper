@@ -992,7 +992,7 @@ func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, vie
 		LineNumbers:    editor.LineNumbersOff,
 		NoFolding:      true,
 		NoStickyScroll: true,
-		Label:          "Mermaid source",
+		Label:          a.t("Mermaid source"),
 		Theme:          editorTheme(),
 	}
 	st.source.OnInput = func(ev editor.InputEvent) bool { return a.diagramFullSourceInput(ev) }
@@ -1349,11 +1349,11 @@ func diagramFullCodeForWindow(doc *markdown.Doc, start, end int) (string, *diagr
 }
 
 // diagramFullLabel names a ready diagram for assistive technology.
-func diagramFullLabel(view diagramView) string {
+func (a *App) diagramFullLabel(view diagramView) string {
 	if kind := strings.TrimSpace(view.kind); kind != "" {
-		return "Mermaid " + kind + " diagram"
+		return a.tf("Mermaid %s diagram", kind)
 	}
-	return "Mermaid diagram"
+	return a.t("Mermaid diagram")
 }
 
 func diagramFullViewEqual(a, b diagramView) bool {
@@ -1395,7 +1395,7 @@ func (a *App) syncDiagramFullPreview() {
 	a.clampDiagramFullSelections(st)
 	code, derr := diagramFullCodeForWindow(a.ensureParsed(), w.start, w.end)
 	if derr != nil {
-		a.setDiagramFullPreview(st, diagramView{status: diagramFailed, err: derr}, "Mermaid diagram", false)
+		a.setDiagramFullPreview(st, diagramView{status: diagramFailed, err: derr}, a.t("Mermaid diagram"), false)
 		return
 	}
 	theme := a.diagramTheme()
@@ -1408,7 +1408,7 @@ func (a *App) syncDiagramFullPreview() {
 			st.motion.iw, st.motion.ih = w, h
 			st.motion.clamp()
 		}
-		a.setDiagramFullPreview(st, view, diagramFullLabel(view), false)
+		a.setDiagramFullPreview(st, view, a.diagramFullLabel(view), false)
 	case diagramLoading:
 		if st.view.status == diagramReady {
 			// Keep the last valid picture, marked as stale by the header's
@@ -1418,7 +1418,7 @@ func (a *App) syncDiagramFullPreview() {
 			a.setDiagramFullPreview(st, view, st.label, true)
 		}
 	case diagramFailed:
-		a.setDiagramFullPreview(st, view, "Mermaid diagram", false)
+		a.setDiagramFullPreview(st, view, a.t("Mermaid diagram"), false)
 	}
 }
 
@@ -1448,9 +1448,9 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 		motion.vw, motion.vh = width, height
 		motion.clamp()
 	}
-	label := "Mermaid diagram"
+	label := a.t("Mermaid diagram")
 	if view.status == diagramReady && strings.TrimSpace(view.kind) != "" {
-		label = "Mermaid " + strings.TrimSpace(view.kind) + " diagram"
+		label = a.tf("Mermaid %s diagram", strings.TrimSpace(view.kind))
 	}
 	blockHeight := diagramPlaceholderHeight
 	switch view.status {
@@ -1477,14 +1477,14 @@ func (a *App) diagramBlock(d projection.Diagram, view diagramView,
 	}
 	errText, hint, cardName := "", "", ""
 	if view.status == diagramFailed {
-		errText = diagramFailureText(view.err)
-		cardName = "Mermaid diagram error"
+		errText = a.diagramFailureText(view.err)
+		cardName = a.t("Mermaid diagram error")
 		if !d.Revealed {
-			hint = "Press the diagram to edit the source"
+			hint = a.t("Press the diagram to edit the source")
 		}
 	}
 	if view.status == diagramLoading {
-		cardName = "Mermaid diagram rendering"
+		cardName = a.t("Mermaid diagram rendering")
 	}
 	revealed := d.Revealed
 	// A ready diagram is interactive even while its source is hidden so its
@@ -1567,7 +1567,7 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 				ui.Row().Style(diagramInlineStage).Children(func() {
 					a.diagramViewport(view, motion, baseW, baseH, width, height, false, d.Start, label)
 				})
-				a.diagramControls(motion, "Mermaid diagram", diagramControlsOverlay, func() {
+				a.diagramControls(motion, a.t("Mermaid diagram"), diagramControlsOverlay, func() {
 					a.openDiagramFullscreenBlock(d, label, view)
 				})
 			})
@@ -1579,7 +1579,7 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 		switch view.status {
 		case diagramReady:
 			ui.Box().Style(diagramPlaceholderCard).Children(func() {
-				ui.Text("Rendering Mermaid diagram…").Style(diagramMutedText)
+				ui.Text(a.t("Rendering Mermaid diagram…")).Style(diagramMutedText)
 			})
 		case diagramFailed:
 			ui.Box().Style(diagramErrorCard).Children(func() {
@@ -1590,7 +1590,7 @@ func (a *App) drawDiagram(e ui.Element, view diagramView, revealed bool,
 			})
 		default:
 			ui.Box().Style(diagramPlaceholderCard).Children(func() {
-				ui.Text("Rendering Mermaid diagram…").Style(diagramMutedText)
+				ui.Text(a.t("Rendering Mermaid diagram…")).Style(diagramMutedText)
 			})
 		}
 	})
@@ -1778,26 +1778,26 @@ func (a *App) diagramViewport(view diagramView, motion *diagramMotion, baseW, ba
 // button.
 func (a *App) diagramControls(motion *diagramMotion, scope string, style s.Attr, fullscreen func()) {
 	ui.Row().Style(style).Children(func() {
-		diagramControlButton("Zoom out "+scope, "−", func() {
+		a.diagramControlButton(a.tf("Zoom out %s", scope), "−", func() {
 			a.zoomDiagramMotion(motion, 1/diagramZoomStep)
 		})
 		ui.Text(func() string {
 			a.diagramEpoch.Get()
 			return zoomPercent(motion.zoom)
 		}).Style(diagramControlText)
-		diagramControlButton("Zoom in "+scope, "+", func() {
+		a.diagramControlButton(a.tf("Zoom in %s", scope), "+", func() {
 			a.zoomDiagramMotion(motion, diagramZoomStep)
 		})
-		diagramControlButton("Reset "+scope+" zoom", "Fit", func() {
+		a.diagramControlButton(a.tf("Reset %s zoom", scope), a.t("Fit"), func() {
 			a.resetDiagramMotion(motion)
 		})
 		if fullscreen != nil {
-			diagramControlButton("Open "+scope+" full screen", "⤢", fullscreen)
+			a.diagramControlButton(a.tf("Open %s full screen", scope), "⤢", fullscreen)
 		}
 	})
 }
 
-func diagramControlButton(name, text string, fn func()) {
+func (a *App) diagramControlButton(name, text string, fn func()) {
 	ui.Box().Style(diagramControlButtonStyle).Role(ui.RoleButton).Label(name).
 		Tooltip(name).KeepFocus().OnClick(fn).Children(func() {
 		ui.Text(text).Style(diagramControlText)
@@ -1826,11 +1826,11 @@ func (a *App) diagramFullSourceMenu(m *ui.Menu) {
 			})
 		}
 	}
-	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).OnClick(run(editor.Cut))
-	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
-	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(run(editor.Paste))
+	m.Item(a.t("Cut")).Shortcut(ui.Cmd, ui.KeyX).OnClick(run(editor.Cut))
+	m.Item(a.t("Copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
+	m.Item(a.t("Paste")).Shortcut(ui.Cmd, ui.KeyV).OnClick(run(editor.Paste))
 	m.Separator()
-	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() {
+	m.Item(a.t("Select All")).Shortcut(ui.Cmd, ui.KeyA).OnClick(func() {
 		ui.Untrack(func() struct{} {
 			a.selectDiagramFullWindow(st)
 			return struct{}{}
@@ -1916,7 +1916,7 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 		ui.Animate(overlayTransition),
 		s.Enter(s.Opacity(0), s.Scale(0.98)),
 		s.Exit(s.Opacity(0), s.Scale(0.98)),
-	)).Label("Mermaid diagram full screen")
+	)).Label(a.t("Mermaid diagram full screen"))
 	panel.Children(func() {
 		ui.Row().Style(diagramFullHeader).Children(func() {
 			ui.Text(func() string {
@@ -1927,24 +1927,24 @@ func (a *App) drawDiagramFullscreen(backdrop, panel ui.Element) {
 			ui.Text(func() string {
 				st.preview.Get()
 				if st.loading {
-					return "Rendering…"
+					return a.t("Rendering…")
 				}
 				return ""
 			}).Style(diagramHeaderStatus)
-			a.diagramControls(m, "full-screen Mermaid diagram", diagramHeaderControls, nil)
-			diagramControlButton("Close full-screen Mermaid diagram", "Close", func() {
+			a.diagramControls(m, a.t("full-screen Mermaid diagram"), diagramHeaderControls, nil)
+			a.diagramControlButton(a.t("Close full-screen Mermaid diagram"), a.t("Close"), func() {
 				a.diagramFullOpen.Set(false)
 			})
 		})
 		ui.Row().Style(diagramFullSplit).Children(func() {
-			ui.Column().Style(diagramFullSourcePane).Role(ui.RoleGroup).Label("Mermaid source pane").Children(func() {
+			ui.Column().Style(diagramFullSourcePane).Role(ui.RoleGroup).Label(a.t("Mermaid source pane")).Children(func() {
 				srcView := editor.View(st.source).Style(diagramFullSourceEditor).AutoFocus().Multiline(true)
 				// Replace MyGo's default menu, whose Cut/Copy/line items call
 				// ed.run directly and would bypass the window-edge guards.
 				srcView.ContextMenu(func(m *ui.Menu) { a.diagramFullSourceMenu(m) })
 				a.setDiagramFullSourceAccess(srcView, st)
 			})
-			ui.Column().Style(diagramFullPreviewPane).Role(ui.RoleGroup).Label("Mermaid preview pane").Children(func() {
+			ui.Column().Style(diagramFullPreviewPane).Role(ui.RoleGroup).Label(a.t("Mermaid preview pane")).Children(func() {
 				stage := ui.Box().Style(diagramFullStage)
 				st.stage = stage
 				stage.Children(func() {
@@ -1991,12 +1991,12 @@ func (a *App) drawDiagramFullPreview(st *diagramFullState) {
 			a.diagramViewport(view, m, m.iw, m.ih, 0, 0, true, -1, st.label)
 			return
 		}
-		a.drawDiagramFullCard("Rendering Mermaid diagram…", "Mermaid diagram rendering", false, "")
+		a.drawDiagramFullCard(a.t("Rendering Mermaid diagram…"), a.t("Mermaid diagram rendering"), false, "")
 	case diagramFailed:
-		a.drawDiagramFullCard(diagramFailureText(view.err), "Mermaid diagram error", true,
-			"Fix the source on the left to preview it again")
+		a.drawDiagramFullCard(a.diagramFailureText(view.err), a.t("Mermaid diagram error"), true,
+			a.t("Fix the source on the left to preview it again"))
 	default:
-		a.drawDiagramFullCard("Rendering Mermaid diagram…", "Mermaid diagram rendering", false, "")
+		a.drawDiagramFullCard(a.t("Rendering Mermaid diagram…"), a.t("Mermaid diagram rendering"), false, "")
 	}
 }
 
@@ -2017,7 +2017,7 @@ func (a *App) drawDiagramFullCard(text, name string, failed bool, hint string) {
 
 // diagramErrorText is the stable sentence a failure shows: a code and its
 // line/column, never a renderer message.
-func diagramFailureText(err *diagramError) string {
+func (a *App) diagramFailureText(err *diagramError) string {
 	code := ""
 	line, column := 0, 0
 	if err != nil {
@@ -2025,30 +2025,30 @@ func diagramFailureText(err *diagramError) string {
 	}
 	switch code {
 	case mermaid.CodeSyntax:
-		return "Mermaid syntax error" + diagramPosition(line, column)
+		return a.t("Mermaid syntax error") + a.diagramPosition(line, column)
 	case mermaid.CodeUnsupportedDiagram:
-		return "Unsupported Mermaid diagram" + diagramPosition(line, column)
+		return a.t("Unsupported Mermaid diagram") + a.diagramPosition(line, column)
 	case mermaid.CodeTimeout:
-		return "Diagram took too long to render"
+		return a.t("Diagram took too long to render")
 	case mermaid.CodeTooLarge:
-		return "Diagram is too large to render"
+		return a.t("Diagram is too large to render")
 	case "unsupported-svg":
-		return "Diagram uses elements the preview cannot draw"
+		return a.t("Diagram uses elements the preview cannot draw")
 	case diagramFullFenceCode:
-		return "Mermaid preview unavailable — keep one complete fenced mermaid block"
+		return a.t("Mermaid preview unavailable — keep one complete fenced mermaid block")
 	default:
-		return "Diagram could not be rendered"
+		return a.t("Diagram could not be rendered")
 	}
 }
 
-// diagramPosition writes " at 2:5" or " at line 2" when the renderer gives a
-// position.
-func diagramPosition(line, column int) string {
+// diagramPosition writes a localized " at 2:5" or " at line 2" when the
+// renderer gives a position.
+func (a *App) diagramPosition(line, column int) string {
 	if line > 0 && column > 0 {
-		return fmt.Sprintf(" at %d:%d", line, column)
+		return a.tf(" at %d:%d", line, column)
 	}
 	if line > 0 {
-		return fmt.Sprintf(" at line %d", line)
+		return a.tf(" at line %d", line)
 	}
 	return ""
 }

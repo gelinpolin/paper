@@ -177,7 +177,7 @@ Linux 无显示环境：
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
 ```
 
-CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、`go mod tidy -diff`、构建、vet、全部 17 个包的测试和 race，以及有界性能基准与模糊测试烟测（`-benchtime=1x` / `-fuzztime=10s`）；macOS/Windows job 构建全部包并运行除 `internal/shell` 外的纯 Go 包 vet 与测试（动态获取包列表，新增包不会遗漏）。
+CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、`go mod tidy -diff`、构建、vet、全部 18 个包的测试和 race，以及有界性能基准与模糊测试烟测（`-benchtime=1x` / `-fuzztime=10s`）；macOS/Windows job 构建全部包并运行除 `internal/shell` 外的纯 Go 包 vet 与测试（动态获取包列表，新增包不会遗漏）。
 
 ## 8. 常见问题
 

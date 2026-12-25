@@ -75,6 +75,9 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 		if p.Theme != "" {
 			v.Theme = p.Theme
 		}
+		if p.Language != "" {
+			v.Language = p.Language
+		}
 	})
 }
 
@@ -100,6 +103,7 @@ func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 		Zoom:           v.Zoom,
 		FontSize:       v.FontSize,
 		Theme:          v.Theme,
+		Language:       v.Language,
 		Typewriter:     v.Typewriter,
 		FocusMode:      v.FocusMode,
 	}

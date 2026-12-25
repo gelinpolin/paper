@@ -420,6 +420,16 @@ Status: Done for implemented workstreams — merged on `main` at `a554d78` (+ ro
 - [ ] General split editor view (deferred; rationale recorded in ADR 0051).
 - [ ] Manual real-window verification for the entire batch and existing matrix rows on Linux/macOS/Windows (rows marked NOT YET MANUALLY RUN in `docs/TESTING.md`).
 
+## Interface language i18n (2026-12-25, ADR 0052)
+
+Status: Done for implemented workstreams — English and Simplified Chinese (`zh-Hans`) headlessly verified (18 packages, full race); real-window language checks remain pending.
+
+- [x] Pure-Go `internal/i18n` catalog (English keys + Simplified Chinese map, normalization/system preferred-language resolution, format-verb parity/catalog coverage tests); `settings.json` `language` (`system`/`en`/`zh-Hans`) and `shell.Preferences.Language`; Settings Language selector after Session.
+- [x] Live switching: root menu/dialog/status/export/Quick Open and shell window/tab strip/sidebar/outline/status/Settings/file-tree/table/image-viewer/math/HTML/Mermaid/diagnostics localization; `DynamicOn` view/Settings/Quick Open rebuild; mount-generation cleanup guard; Settings/Quick Open focus restoration; localized untitled display names with stable internal keys; MyGo `SetLanguages`/`SetLocale`/`OnLocaleChanged` integration.
+- [x] Regression tests: catalog coverage/dynamic keys/format verbs, Chinese shell/window/Settings/Quick Open tests, workbench persistence/menu/Quick Open/restart tests, Settings Language selector end-to-end.
+- [ ] Manual real-window Chinese/English checks (native menus/dialogs/MyGo built-in labels, focus, IME/AT, restart) on Linux/macOS/Windows; row in `docs/TESTING.md`.
+- [ ] Further languages or export document-content localization (not in current scope).
+
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
 One remaining Typora difference needs a MyGo change, not an app-level workaround; the app-side

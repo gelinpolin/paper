@@ -381,7 +381,7 @@ func (a *App) refreshMath() {
 
 // mathLabel builds the accessible name for a formula: the renderer's spoken
 // description when ready, otherwise the source as written.
-func mathLabel(view mathView, source string) string {
+func (a *App) mathLabel(view mathView, source string) string {
 	if view.status == mathReady && view.result != nil {
 		if v := strings.TrimSpace(view.result.AltSpeech); v != "" {
 			return v
@@ -391,9 +391,9 @@ func mathLabel(view mathView, source string) string {
 		}
 	}
 	if src := strings.TrimSpace(source); src != "" {
-		return "Math formula: " + src
+		return a.tf("Math formula: %s", src)
 	}
-	return "Math formula"
+	return a.t("Math formula")
 }
 
 // mathInlineReplacement builds the measured object for a ready inline
@@ -406,7 +406,7 @@ func (a *App) mathInlineReplacement(mi projection.MathInline, view mathView) edi
 	if result != nil && result.Width > 0 {
 		width = result.Width
 	}
-	label := mathLabel(view, mi.Code)
+	label := a.mathLabel(view, mi.Code)
 	return editor.Replacement{
 		Start: mi.Start, End: mi.End, Width: width, Label: label,
 		Content: func(e ui.Element, _ editor.Replacement) {
@@ -438,7 +438,7 @@ func mathInlineBaselineFor(rowH, body float32) float32 {
 }
 
 func (a *App) mathBlockFor(mb projection.MathBlock, view mathView, height float32) editor.Block {
-	label := mathLabel(view, mb.Code)
+	label := a.mathLabel(view, mb.Code)
 	revealed := mb.Revealed
 	return editor.Block{
 		Line:        mb.First,
@@ -458,7 +458,7 @@ func (a *App) mathBlockFor(mb projection.MathBlock, view mathView, height float3
 				} else {
 					ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Direction(s.Horizontal),
 						s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-						ui.Text("Rendering formula…").Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted)))
+						ui.Text(a.t("Rendering formula…")).Style(s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted)))
 					})
 				}
 				if revealed {

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 func TestEditorModesLegacyDefaultsAndRoundTrip(t *testing.T) {
@@ -40,7 +42,7 @@ func TestEditorModesLegacyDefaultsAndRoundTrip(t *testing.T) {
 	}
 
 	// Saved modes round-trip and Normalize preserves them.
-	values := Values{FontSize: 20, Theme: ThemeSystem, Typewriter: true, FocusMode: true, SidebarTab: SidebarTabFiles, Zoom: 1.25}
+	values := Values{FontSize: 20, Theme: ThemeSystem, Language: i18n.System, Typewriter: true, FocusMode: true, SidebarTab: SidebarTabFiles, Zoom: 1.25}
 	norm := Normalize(values)
 	if !norm.Typewriter || !norm.FocusMode {
 		t.Fatalf("Normalize dropped modes: %+v", norm)

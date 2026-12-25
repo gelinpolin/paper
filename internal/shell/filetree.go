@@ -166,15 +166,15 @@ func (a *App) fileTreeView() {
 	panel := ui.Column().Style(filePanel).ContextMenu(func(m *ui.Menu) { a.fileTreeBackgroundMenu(m) })
 	panel.Children(func() {
 		ui.Row().Style(treeHeader).Children(func() {
-			ui.Text("Files").Style(treeTitle)
-			a.iconButton("New File", filePlusIcon, a.NewFile)
-			a.iconButton("New Folder", folderPlusIcon, a.NewFolder)
-			a.workspaceMoreButton("Workspace actions")
+			ui.Text(a.t("Files")).Style(treeTitle)
+			a.iconButton(a.t("New File"), filePlusIcon, a.NewFile)
+			a.iconButton(a.t("New Folder"), folderPlusIcon, a.NewFolder)
+			a.workspaceMoreButton(a.t("Workspace actions"))
 		})
 		ui.Box().Style(treeRule)
 		ui.Show(func() bool { return a.workspaceRoot.Get() == "" && a.workspaceError.Get() == "" }, func() {
 			ui.Column().Style(treeEmpty).Children(func() {
-				ui.Text("Open a folder to browse files").Style(treeHint)
+				ui.Text(a.t("Open a folder to browse files")).Style(treeHint)
 			})
 		})
 		ui.Show(func() bool { return a.workspaceError.Get() != "" }, func() {
@@ -218,14 +218,14 @@ func (a *App) fileTreeView() {
 				}).
 				Indent(12).
 				Style(treeList).
-				Label("Files").
+				Label(a.t("Files")).
 				ContextMenu(func(m *ui.Menu) { a.fileTreeBackgroundMenu(m) })
 		})
 		ui.Box().Style(treeRule)
-		ui.Box().Style(addFolderRow).Role(ui.RoleButton).Label("Add Folder").
+		ui.Box().Style(addFolderRow).Role(ui.RoleButton).Label(a.t("Add Folder")).
 			OnClick(a.OpenFolder).Children(func() {
 			ui.Icon(folderPlusIcon).Style(iconGlyph)
-			ui.Text("Add Folder").Style(addFolderText)
+			ui.Text(a.t("Add Folder")).Style(addFolderText)
 		})
 	})
 }
@@ -243,15 +243,15 @@ func (a *App) iconButton(label string, icon *ui.SVG, fn func()) ui.Element {
 func (a *App) workspaceMoreButton(label string) ui.Element {
 	return ui.Box().Style(iconButton).Role(ui.RoleButton).Label(label).
 		PopoverMenuButton(func(m *ui.Menu) {
-			m.Item("New File…").OnClick(a.NewFile)
-			m.Item("New Folder…").OnClick(a.NewFolder)
+			m.Item(a.t("New File…")).OnClick(a.NewFile)
+			m.Item(a.t("New Folder…")).OnClick(a.NewFolder)
 			m.Separator()
-			m.Item("Rename…").OnClick(a.RenameSelected)
-			m.Item("Move to…").OnClick(a.MoveSelected)
-			m.Item("Delete…").Danger().OnClick(a.DeleteSelected)
+			m.Item(a.t("Rename…")).OnClick(a.RenameSelected)
+			m.Item(a.t("Move to…")).OnClick(a.MoveSelected)
+			m.Item(a.t("Delete…")).Danger().OnClick(a.DeleteSelected)
 			m.Separator()
-			m.Item("Refresh").OnClick(a.RefreshWorkspace)
-			m.Item("Open Folder…").OnClick(a.OpenFolder)
+			m.Item(a.t("Refresh")).OnClick(a.RefreshWorkspace)
+			m.Item(a.t("Open Folder…")).OnClick(a.OpenFolder)
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 		Children(func() {
 			ui.Icon(ellipsisIcon).Style(iconGlyph)
@@ -263,7 +263,7 @@ func (a *App) workspaceMoreButton(label string) ui.Element {
 func (a *App) workspaceTitle() string {
 	root := a.workspaceRoot.Get()
 	if root == "" {
-		return "Files"
+		return a.t("Files")
 	}
 	if base := filepath.Base(root); base != "" && base != "." && base != string(filepath.Separator) {
 		return base
@@ -334,17 +334,17 @@ func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 		})))
 		ui.Show(func() bool { return !entry.IsDir && a.isCurrentFile(entry.Path) }, func() {
 			ui.Box().Style(currentBadge).Children(func() {
-				ui.Text("Current")
+				ui.Text(a.t("Current"))
 			})
 		})
 		if isRoot {
-			ui.Box().Style(rowMore).Role(ui.RoleButton).Label("Workspace folder actions").
+			ui.Box().Style(rowMore).Role(ui.RoleButton).Label(a.t("Workspace folder actions")).
 				PopoverMenuButton(func(m *ui.Menu) {
-					m.Item("New File…").OnClick(a.NewFile)
-					m.Item("New Folder…").OnClick(a.NewFolder)
+					m.Item(a.t("New File…")).OnClick(a.NewFile)
+					m.Item(a.t("New Folder…")).OnClick(a.NewFolder)
 					m.Separator()
-					m.Item("Refresh").OnClick(a.RefreshWorkspace)
-					m.Item("Open Folder…").OnClick(a.OpenFolder)
+					m.Item(a.t("Refresh")).OnClick(a.RefreshWorkspace)
+					m.Item(a.t("Open Folder…")).OnClick(a.OpenFolder)
 				}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}}).
 				Children(func() {
 					ui.Icon(ellipsisIcon).Style(s.Of(s.Width(14), s.Height(14)))
@@ -406,7 +406,7 @@ func (a *App) buildFileTreeMenu(m *ui.Menu, t treeMenuTarget) {
 	}
 	if t.hasEntry && !t.entry.IsDir {
 		entry := t.entry
-		m.Item("Open").OnClick(func() { a.openEntry(entry) })
+		m.Item(a.t("Open")).OnClick(func() { a.openEntry(entry) })
 		m.Separator()
 	}
 	if !t.row || (t.hasEntry && t.entry.IsDir) {
@@ -414,14 +414,14 @@ func (a *App) buildFileTreeMenu(m *ui.Menu, t treeMenuTarget) {
 		canNew := hasWS && newDir != "" && withinRoot(root, newDir)
 		tip := ""
 		if !hasWS {
-			tip = "Open a folder first"
+			tip = a.t("Open a folder first")
 		}
-		m.Item("New File…").Disabled(!canNew).Tooltip(tip).OnClick(func() {
+		m.Item(a.t("New File…")).Disabled(!canNew).Tooltip(tip).OnClick(func() {
 			if canNew {
 				a.promptNewFileIn(newDir)
 			}
 		})
-		m.Item("New Folder…").Disabled(!canNew).Tooltip(tip).OnClick(func() {
+		m.Item(a.t("New Folder…")).Disabled(!canNew).Tooltip(tip).OnClick(func() {
 			if canNew {
 				a.promptNewFolderIn(newDir)
 			}
@@ -432,27 +432,27 @@ func (a *App) buildFileTreeMenu(m *ui.Menu, t treeMenuTarget) {
 	manageTip := ""
 	switch {
 	case !hasWS:
-		manageTip = "Open a folder first"
+		manageTip = a.t("Open a folder first")
 	case !t.hasEntry:
-		manageTip = "Select a file or folder"
+		manageTip = a.t("Select a file or folder")
 	case t.isRoot || entryPath == root:
-		manageTip = "The workspace folder cannot be modified"
+		manageTip = a.t("The workspace folder cannot be modified")
 	}
 	entry := t.entry
-	rename := m.Item("Rename…").Disabled(!canManage).Tooltip(manageTip)
+	rename := m.Item(a.t("Rename…")).Disabled(!canManage).Tooltip(manageTip)
 	if canManage {
 		rename.OnClick(func() { a.promptRenameEntry(&entry) })
 	}
 	_, hasTrash := a.workspaceHost.(WorkspaceTrasher)
 	deleteTip := manageTip
 	if canManage && !hasTrash {
-		deleteTip = "Move to Trash is unavailable"
+		deleteTip = a.t("Move to Trash is unavailable")
 	}
-	del := m.Item("Delete…").Danger().Disabled(!canManage || !hasTrash).Tooltip(deleteTip)
+	del := m.Item(a.t("Delete…")).Danger().Disabled(!canManage || !hasTrash).Tooltip(deleteTip)
 	if canManage && hasTrash {
 		del.OnClick(func() { a.deleteEntryAction(entry) })
 	}
-	move := m.Item("Move to…").Disabled(!canManage).Tooltip(manageTip)
+	move := m.Item(a.t("Move to…")).Disabled(!canManage).Tooltip(manageTip)
 	if canManage {
 		move.OnClick(func() { a.promptMoveEntry(&entry) })
 	}
@@ -464,37 +464,37 @@ func (a *App) buildFileTreeMenu(m *ui.Menu, t treeMenuTarget) {
 	pathTip := ""
 	switch {
 	case !hasWS:
-		pathTip = "Open a folder first"
+		pathTip = a.t("Open a folder first")
 	case !hasPath:
-		pathTip = "Select a file or folder"
+		pathTip = a.t("Select a file or folder")
 	}
 	copyTip := pathTip
 	if copyTip == "" && !canCopy {
-		copyTip = "Clipboard unavailable"
+		copyTip = a.t("Clipboard unavailable")
 	}
-	copyItem := m.Item("Copy Path").Disabled(!hasPath || !canCopy).Tooltip(copyTip)
+	copyItem := m.Item(a.t("Copy Path")).Disabled(!hasPath || !canCopy).Tooltip(copyTip)
 	if hasPath && canCopy {
 		copyItem.OnClick(func() { a.copyEntryPath(entryPath) })
 	}
 	revealTip := pathTip
 	if revealTip == "" && !canReveal {
-		revealTip = "File manager unavailable"
+		revealTip = a.t("File manager unavailable")
 	}
-	revealItem := m.Item("Reveal in File Manager").Disabled(!hasPath || !canReveal).Tooltip(revealTip)
+	revealItem := m.Item(a.t("Reveal in File Manager")).Disabled(!hasPath || !canReveal).Tooltip(revealTip)
 	if hasPath && canReveal {
 		revealItem.OnClick(func() { a.revealEntryPath(entryPath, entry.Name) })
 	}
 	refreshTip := ""
 	if !hasWS {
-		refreshTip = "Open a folder first"
+		refreshTip = a.t("Open a folder first")
 	}
-	refresh := m.Item("Refresh").Disabled(!hasWS).Tooltip(refreshTip)
+	refresh := m.Item(a.t("Refresh")).Disabled(!hasWS).Tooltip(refreshTip)
 	if hasWS {
 		refresh.OnClick(a.RefreshWorkspace)
 	}
 	if t.isRoot || !t.row {
 		m.Separator()
-		m.Item("Open Folder…").OnClick(a.OpenFolder)
+		m.Item(a.t("Open Folder…")).OnClick(a.OpenFolder)
 	}
 }
 
@@ -518,7 +518,7 @@ func (a *App) dropTreeEntry(d treeDrag, target work.Entry) {
 		return
 	}
 	if err := a.moveEntry(d.path, target.Path); err != nil {
-		a.SetStatus("Move failed: " + err.Error())
+		a.SetStatus(a.tf("Move failed: %s", err.Error()))
 	}
 }
 
@@ -527,34 +527,34 @@ func (a *App) dropTreeEntry(d treeDrag, target work.Entry) {
 // DeleteSelected's prompt path too).
 func (a *App) deleteEntryAction(entry work.Entry) {
 	if err := a.deleteEntry(entry.Path, entry.Name); err != nil {
-		a.SetStatus("Delete failed: " + err.Error())
+		a.SetStatus(a.tf("Delete failed: %s", err.Error()))
 	}
 }
 
 func (a *App) copyEntryPath(path string) {
 	copier, ok := a.workspaceHost.(WorkspacePathCopier)
 	if !ok {
-		a.SetStatus("Copy path is unavailable")
+		a.SetStatus(a.t("Copy path is unavailable"))
 		return
 	}
 	if err := copier.CopyPath(path); err != nil {
-		a.SetStatus("Copy path failed: " + err.Error())
+		a.SetStatus(a.tf("Copy path failed: %s", err.Error()))
 		return
 	}
-	a.SetStatus("Copied path")
+	a.SetStatus(a.t("Copied path"))
 }
 
 func (a *App) revealEntryPath(path, name string) {
 	revealer, ok := a.workspaceHost.(WorkspaceRevealer)
 	if !ok {
-		a.SetStatus("Reveal is unavailable")
+		a.SetStatus(a.t("Reveal is unavailable"))
 		return
 	}
 	if err := revealer.RevealItem(path); err != nil {
-		a.SetStatus("Reveal failed: " + err.Error())
+		a.SetStatus(a.tf("Reveal failed: %s", err.Error()))
 		return
 	}
-	a.SetStatus("Revealed " + name)
+	a.SetStatus(a.tf("Revealed %s", name))
 }
 
 func (a *App) activateTreeEntry(e work.Entry) {
@@ -574,15 +574,15 @@ func (a *App) openEntry(e work.Entry) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	p := normalizePath(e.Path)
 	if root == "" || !withinRoot(root, p) {
-		a.SetStatus("Refusing to open a file outside the workspace")
+		a.SetStatus(a.t("Refusing to open a file outside the workspace"))
 		return
 	}
 	if a.workspaceHost == nil {
-		a.SetStatus("Opening files is unavailable")
+		a.SetStatus(a.t("Opening files is unavailable"))
 		return
 	}
 	a.workspaceHost.OpenFile(p)
-	a.SetStatus("Opening " + e.Name)
+	a.SetStatus(a.tf("Opening %s", e.Name))
 }
 
 // normalizePath returns an absolute, cleaned path for comparisons, or the
@@ -724,17 +724,17 @@ func (a *App) loadWorkspace() {
 		roots = nil
 	} else if info, err := os.Stat(root); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			errMsg = "Folder not found"
+			errMsg = a.t("Folder not found")
 		} else {
-			errMsg = "Could not open folder: " + err.Error()
+			errMsg = a.tf("Could not open folder: %s", err.Error())
 		}
 	} else if !info.IsDir() {
-		errMsg = "Not a folder"
+		errMsg = a.t("Not a folder")
 	} else if entries, err := work.Tree(root, maxTreeDepth); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			errMsg = "Folder not found"
+			errMsg = a.t("Folder not found")
 		} else {
-			errMsg = "Could not read folder: " + err.Error()
+			errMsg = a.tf("Could not read folder: %s", err.Error())
 		}
 	} else {
 		roots = entries
@@ -770,20 +770,20 @@ func (a *App) RefreshWorkspace() {
 		return
 	}
 	if root := a.workspaceRoot.Peek(); root != "" {
-		a.SetStatus("Refreshed " + filepath.Base(root))
+		a.SetStatus(a.tf("Refreshed %s", filepath.Base(root)))
 	}
 	a.workspaceEdited()
 }
 
 func (a *App) openFolderDialog() {
 	if a.workspaceHost == nil {
-		a.SetStatus("Open folder is unavailable")
+		a.SetStatus(a.t("Open folder is unavailable"))
 		return
 	}
 	dir, err := a.workspaceHost.ChooseFolder()
 	if err != nil {
 		log.Printf("paper: open folder: %v", err)
-		a.SetStatus("Open folder failed: " + err.Error())
+		a.SetStatus(a.tf("Open folder failed: %s", err.Error()))
 		return
 	}
 	if strings.TrimSpace(dir) == "" {
@@ -804,7 +804,7 @@ func (a *App) openWorkspace(dir string) {
 	if errMsg := a.workspaceError.Peek(); errMsg != "" {
 		a.SetStatus(errMsg)
 	} else {
-		a.SetStatus("Opened " + filepath.Base(root))
+		a.SetStatus(a.tf("Opened %s", filepath.Base(root)))
 		a.syncCurrentFile(a.currentFile())
 	}
 	a.notifyPreferences()
@@ -815,17 +815,17 @@ func (a *App) openWorkspace(dir string) {
 func (a *App) checkedWorkspacePath(path string) (string, error) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
-		return "", errors.New("open a folder first")
+		return "", errors.New(a.t("open a folder first"))
 	}
 	p := normalizePath(path)
 	if p == "" {
-		return "", errors.New("no entry selected")
+		return "", errors.New(a.t("no entry selected"))
 	}
 	if p == root {
-		return "", errors.New("cannot modify the workspace folder itself")
+		return "", errors.New(a.t("cannot modify the workspace folder itself"))
 	}
 	if !withinRoot(root, p) {
-		return "", errors.New("path is outside the workspace")
+		return "", errors.New(a.t("path is outside the workspace"))
 	}
 	return p, nil
 }
@@ -833,18 +833,18 @@ func (a *App) checkedWorkspacePath(path string) (string, error) {
 func (a *App) ensureWorkspaceDir(dir string) (string, error) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
-		return "", errors.New("open a folder first")
+		return "", errors.New(a.t("open a folder first"))
 	}
 	dir = normalizePath(dir)
 	if dir == "" || !withinRoot(root, dir) {
-		return "", errors.New("target folder is outside the workspace")
+		return "", errors.New(a.t("target folder is outside the workspace"))
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		return "", err
 	}
 	if !info.IsDir() {
-		return "", errors.New("target is not a folder")
+		return "", errors.New(a.t("target is not a folder"))
 	}
 	return dir, nil
 }
@@ -878,9 +878,9 @@ func (a *App) promptView(backdrop, panel ui.Element) {
 	backdrop.Style(s.Of(s.Background(s.RGBA(0, 0, 0, 0.35))))
 	panel.Style(promptPanel)
 	panel.Children(func() {
-		label, placeholder := "Name", "Name"
+		label, placeholder := a.t("Name"), a.t("Name")
 		if a.promptMode == promptMove {
-			label, placeholder = "Folder", "Folder path relative to workspace"
+			label, placeholder = a.t("Folder"), a.t("Folder path relative to workspace")
 		}
 		ui.Text(func() string { return a.promptTitle.Get() }).Style(promptHeading)
 		ui.TextInput(a.promptValue).
@@ -899,7 +899,7 @@ func (a *App) promptView(backdrop, panel ui.Element) {
 			ui.Text(func() string { return a.promptError.Get() }).Style(promptError)
 		})
 		ui.Row().Style(promptRow).Children(func() {
-			ui.Button("Cancel").OnClick(a.cancelPrompt)
+			ui.Button(a.t("Cancel")).OnClick(a.cancelPrompt)
 			ui.Button(func() string { return a.promptConfirm.Get() }).OnClick(a.confirmPrompt)
 		})
 	})
@@ -910,8 +910,8 @@ func (a *App) promptFail(op string, err error) {
 		return
 	}
 	log.Printf("paper: %s failed: %v", op, err)
-	a.promptError.Set(err.Error())
-	a.SetStatus(op + " failed: " + err.Error())
+	a.promptError.Set(a.t(err.Error()))
+	a.SetStatus(a.tf("%s failed: %s", a.t(op), a.t(err.Error())))
 }
 
 // NewFile opens the in-window New File prompt for the selected tree entry's
@@ -964,15 +964,15 @@ func (a *App) promptNewFile() { a.promptNewFileIn(a.selectedDirectory()) }
 func (a *App) promptNewFileIn(dir string) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
-		a.SetStatus("Open a folder first")
+		a.SetStatus(a.t("Open a folder first"))
 		return
 	}
 	dir = normalizePath(dir)
 	if dir == "" || !withinRoot(root, dir) {
-		a.SetStatus("New File: target folder is outside the workspace")
+		a.SetStatus(a.t("New File: target folder is outside the workspace"))
 		return
 	}
-	a.openPrompt(promptNewFile, "New File", "Create", "", dir)
+	a.openPrompt(promptNewFile, a.t("New File"), a.t("Create"), "", dir)
 }
 
 func (a *App) promptNewFolder() { a.promptNewFolderIn(a.selectedDirectory()) }
@@ -980,29 +980,29 @@ func (a *App) promptNewFolder() { a.promptNewFolderIn(a.selectedDirectory()) }
 func (a *App) promptNewFolderIn(dir string) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
-		a.SetStatus("Open a folder first")
+		a.SetStatus(a.t("Open a folder first"))
 		return
 	}
 	dir = normalizePath(dir)
 	if dir == "" || !withinRoot(root, dir) {
-		a.SetStatus("New Folder: target folder is outside the workspace")
+		a.SetStatus(a.t("New Folder: target folder is outside the workspace"))
 		return
 	}
-	a.openPrompt(promptNewFolder, "New Folder", "Create", "", dir)
+	a.openPrompt(promptNewFolder, a.t("New Folder"), a.t("Create"), "", dir)
 }
 
 func (a *App) promptRename() { a.promptRenameEntry(a.selectedEntry()) }
 
 func (a *App) promptRenameEntry(entry *work.Entry) {
 	if entry == nil {
-		a.SetStatus("Select a file or folder to rename")
+		a.SetStatus(a.t("Select a file or folder to rename"))
 		return
 	}
 	if _, err := a.checkedWorkspacePath(entry.Path); err != nil {
-		a.SetStatus("Rename: " + err.Error())
+		a.SetStatus(a.tf("Rename: %s", a.t(err.Error())))
 		return
 	}
-	a.openPrompt(promptRename, "Rename", "Rename", entry.Name, normalizePath(entry.Path))
+	a.openPrompt(promptRename, a.t("Rename"), a.t("Rename"), entry.Name, normalizePath(entry.Path))
 }
 
 func (a *App) promptDelete() { a.promptDeleteEntry(a.selectedEntry()) }
@@ -1010,14 +1010,14 @@ func (a *App) promptDelete() { a.promptDeleteEntry(a.selectedEntry()) }
 func (a *App) promptDeleteEntry(entry *work.Entry) {
 	if entry == nil {
 		if a.workspaceRoot.Peek() == "" {
-			a.SetStatus("Open a folder first")
+			a.SetStatus(a.t("Open a folder first"))
 		} else {
-			a.SetStatus("Select a file or folder to delete")
+			a.SetStatus(a.t("Select a file or folder to delete"))
 		}
 		return
 	}
 	if err := a.deleteEntry(entry.Path, entry.Name); err != nil {
-		a.SetStatus("Delete failed: " + err.Error())
+		a.SetStatus(a.tf("Delete failed: %s", a.t(err.Error())))
 	}
 }
 
@@ -1026,14 +1026,14 @@ func (a *App) promptMove() { a.promptMoveEntry(a.selectedEntry()) }
 func (a *App) promptMoveEntry(entry *work.Entry) {
 	if entry == nil {
 		if a.workspaceRoot.Peek() == "" {
-			a.SetStatus("Open a folder first")
+			a.SetStatus(a.t("Open a folder first"))
 		} else {
-			a.SetStatus("Select a file or folder to move")
+			a.SetStatus(a.t("Select a file or folder to move"))
 		}
 		return
 	}
 	if _, err := a.checkedWorkspacePath(entry.Path); err != nil {
-		a.SetStatus("Move: " + err.Error())
+		a.SetStatus(a.tf("Move: %s", a.t(err.Error())))
 		return
 	}
 	root := normalizePath(a.workspaceRoot.Peek())
@@ -1041,7 +1041,7 @@ func (a *App) promptMoveEntry(entry *work.Entry) {
 	if rel, err := filepath.Rel(root, filepath.Dir(normalizePath(entry.Path))); err == nil && rel != "" && rel != "." && !strings.HasPrefix(rel, "..") {
 		initial = filepath.ToSlash(rel)
 	}
-	a.openPrompt(promptMove, "Move to Folder", "Move", initial, normalizePath(entry.Path))
+	a.openPrompt(promptMove, a.t("Move to Folder"), a.t("Move"), initial, normalizePath(entry.Path))
 }
 
 // confirmMovePrompt resolves the Move to Folder prompt's workspace-relative
@@ -1049,7 +1049,7 @@ func (a *App) promptMoveEntry(entry *work.Entry) {
 func (a *App) confirmMovePrompt() {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
-		a.promptFail("Move", errors.New("open a folder first"))
+		a.promptFail("Move", errors.New(a.t("open a folder first")))
 		return
 	}
 	rel := strings.TrimSpace(a.promptValue.Get())
@@ -1057,12 +1057,12 @@ func (a *App) confirmMovePrompt() {
 		rel = "."
 	}
 	if filepath.IsAbs(rel) {
-		a.promptFail("Move", errors.New("enter a folder relative to the workspace"))
+		a.promptFail("Move", errors.New(a.t("enter a folder relative to the workspace")))
 		return
 	}
 	target := normalizePath(filepath.Join(root, filepath.FromSlash(rel)))
 	if !withinRoot(root, target) {
-		a.promptFail("Move", errors.New("target folder is outside the workspace"))
+		a.promptFail("Move", errors.New(a.t("target folder is outside the workspace")))
 		return
 	}
 	if _, err := a.ensureWorkspaceDir(target); err != nil {
@@ -1101,7 +1101,7 @@ func (a *App) confirmPrompt() {
 		a.expandAncestors(path)
 		a.loadWorkspace()
 		a.treeChosen.Set(normalizePath(path))
-		a.SetStatus("Created " + filepath.Base(path))
+		a.SetStatus(a.tf("Created %s", filepath.Base(path)))
 		a.workspaceEdited()
 		if a.workspaceHost != nil {
 			a.workspaceHost.OpenFile(normalizePath(path))
@@ -1120,7 +1120,7 @@ func (a *App) confirmPrompt() {
 		a.expandAncestors(path)
 		a.loadWorkspace()
 		a.treeChosen.Set(normalizePath(path))
-		a.SetStatus("Created folder " + name)
+		a.SetStatus(a.tf("Created folder %s", name))
 		a.workspaceEdited()
 	case promptRename:
 		if err := a.renameEntry(a.promptTarget, name); err != nil {
@@ -1154,7 +1154,7 @@ func (a *App) renameEntry(oldPath, newName string) error {
 		case filepath.Ext(newName) == "":
 			newName += ".md"
 		case !work.MarkdownExt(newName):
-			return errors.New("Markdown file names must use .md or .markdown")
+			return errors.New(a.t("Markdown file names must use .md or .markdown"))
 		}
 	}
 	newPath, err := work.Rename(old, newName)
@@ -1169,7 +1169,7 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	}
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
-	a.SetStatus("Renamed to " + filepath.Base(newPath))
+	a.SetStatus(a.tf("Renamed to %s", filepath.Base(newPath)))
 	if a.onWorkspaceRename != nil {
 		a.onWorkspaceRename(old, newPath)
 	}
@@ -1225,7 +1225,7 @@ func (a *App) moveEntry(path, targetDir string) error {
 	}
 	newPath = normalizePath(newPath)
 	if newPath == old {
-		a.SetStatus("Already in " + filepath.Base(target))
+		a.SetStatus(a.tf("Already in %s", filepath.Base(target)))
 		return nil
 	}
 	if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" {
@@ -1235,7 +1235,7 @@ func (a *App) moveEntry(path, targetDir string) error {
 	}
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
-	a.SetStatus("Moved to " + a.workspaceRelative(newPath))
+	a.SetStatus(a.tf("Moved to %s", a.workspaceRelative(newPath)))
 	if a.onWorkspaceRename != nil {
 		a.onWorkspaceRename(old, newPath)
 	}
@@ -1249,18 +1249,18 @@ func (a *App) deleteEntry(path, name string) error {
 		return err
 	}
 	if a.workspaceHost == nil {
-		return errors.New("delete is unavailable")
+		return errors.New(a.t("delete is unavailable"))
 	}
 	info, err := os.Lstat(p)
 	if err != nil {
 		return err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("refusing to delete a symbolic link")
+		return errors.New(a.t("refusing to delete a symbolic link"))
 	}
 	trasher, ok := a.workspaceHost.(WorkspaceTrasher)
 	if !ok {
-		return errors.New("move to trash is unavailable")
+		return errors.New(a.t("move to trash is unavailable"))
 	}
 	if !a.workspaceHost.ConfirmDelete(p, name) {
 		return nil
@@ -1273,7 +1273,7 @@ func (a *App) deleteEntry(path, name string) error {
 	}
 	a.treeExpanded.Delete(p)
 	a.loadWorkspace()
-	a.SetStatus("Moved to Trash: " + name)
+	a.SetStatus(a.tf("Moved to Trash: %s", name))
 	a.workspaceEdited()
 	return nil
 }

@@ -22,7 +22,7 @@ func (a *App) newTableSelection(table int, anchor, focus tableCursor) *tableSele
 		trackEditor: true,
 		editorSel:   a.st.Selection(),
 	}
-	a.status.Set(tableSelectionHint)
+	a.status.Set(a.t(tableSelectionHint))
 	return sel
 }
 

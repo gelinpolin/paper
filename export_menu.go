@@ -24,10 +24,10 @@ const (
 func exportDialogOptions(parent *mygo.Window, snap shell.ExportData, documentsDir string) mygo.SaveDialogOptions {
 	return mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       exportDialogTitle,
+		Title:       tr(exportDialogTitle),
 		DefaultPath: exportDefaultPath(snap.Path, documentsDir),
 		Filters: []mygo.FileFilter{{
-			Name:       "HTML",
+			Name:       tr("HTML"),
 			Extensions: []string{"html", "htm"},
 		}},
 	}
@@ -85,7 +85,7 @@ func runExportAction(a exportAction) string {
 	if err != nil {
 		log.Printf("paper: export html: %v", err)
 		if a.setStatus != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 		}
 		return ""
 	}
@@ -96,12 +96,12 @@ func runExportAction(a exportAction) string {
 	if err != nil {
 		log.Printf("paper: export html: %v", err)
 		if a.setStatus != nil {
-			a.setStatus("Export failed: " + err.Error())
+			a.setStatus(trf("Export failed: %s", err.Error()))
 		}
 		return ""
 	}
 	if a.setStatus != nil {
-		a.setStatus("Exported to " + filepath.Base(written))
+		a.setStatus(trf("Exported to %s", filepath.Base(written)))
 	}
 	return written
 }

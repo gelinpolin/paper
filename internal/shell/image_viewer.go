@@ -26,10 +26,10 @@ type imageViewerState struct {
 }
 
 // imageViewerLabel is the accessible name for the image and dialog title.
-func imageViewerLabel(alt string) string {
+func (a *App) imageViewerLabel(alt string) string {
 	alt = strings.TrimSpace(alt)
 	if alt == "" {
-		return "Image"
+		return a.t("Image")
 	}
 	return alt
 }
@@ -51,8 +51,8 @@ func (a *App) imageViewerControl(docPath, src, alt, title string, media imageMed
 	if !media.ready() || displayW < tinyImageViewerHideSide || displayH < tinyImageViewerHideSide {
 		return
 	}
-	alt = imageViewerLabel(alt)
-	name := "Open image viewer: " + alt
+	alt = a.imageViewerLabel(alt)
+	name := a.tf("Open image viewer: %s", alt)
 	ui.Box().Style(s.Of(imageViewerBlockButtonStyle, s.Position(s.Absolute), s.Right(0), s.Top(0))).
 		Role(ui.RoleButton).Label(name).Tooltip(name).KeepFocus().
 		OnClick(func() {
@@ -72,7 +72,7 @@ func (a *App) openImageViewer(docPath, src, alt, title string, media imageMedia)
 	*st = imageViewerState{
 		docPath: docPath,
 		src:     src,
-		alt:     imageViewerLabel(alt),
+		alt:     a.imageViewerLabel(alt),
 		title:   title,
 		media:   media,
 		epoch:   ui.NewSignal[uint64](0),
@@ -276,10 +276,10 @@ func (a *App) drawImageViewer(backdrop, panel ui.Element) {
 	m := &st.motion
 	m.clamp()
 	backdrop.Style(imageViewerBackdrop)
-	panel.Label("Image viewer").Style(imageViewerPanel)
+	panel.Label(a.t("Image viewer")).Style(imageViewerPanel)
 	panel.Children(func() {
 		ui.Row().Style(imageViewerHeader).Children(func() {
-			ui.Text(imageViewerLabel(st.alt)).Style(imageViewerTitle)
+			ui.Text(a.imageViewerLabel(st.alt)).Style(imageViewerTitle)
 			if title := strings.TrimSpace(st.title); title != "" {
 				ui.Text(title).Style(imageViewerSubtitle)
 			}
@@ -288,16 +288,16 @@ func (a *App) drawImageViewer(backdrop, panel ui.Element) {
 				st.epoch.Get()
 				return zoomPercent(m.zoom)
 			}).Style(imageViewerStatus)
-			imageViewerControlButton("Zoom out image", "−", func() {
+			a.imageViewerControlButton(a.t("Zoom out image"), "−", func() {
 				a.imageViewerZoom(m, 1/diagramZoomStep)
 			})
-			imageViewerControlButton("Zoom in image", "+", func() {
+			a.imageViewerControlButton(a.t("Zoom in image"), "+", func() {
 				a.imageViewerZoom(m, diagramZoomStep)
 			})
-			imageViewerControlButton("Reset image zoom to fit", "Fit", func() {
+			a.imageViewerControlButton(a.t("Reset image zoom to fit"), a.t("Fit"), func() {
 				a.imageViewerReset(m)
 			})
-			imageViewerControlButton("Close image viewer", "Close", func() {
+			a.imageViewerControlButton(a.t("Close image viewer"), a.t("Close"), func() {
 				a.imageViewerOpen.Set(false)
 			})
 		})
@@ -310,7 +310,7 @@ func (a *App) drawImageViewer(backdrop, panel ui.Element) {
 	})
 }
 
-func imageViewerControlButton(name, text string, fn func()) {
+func (a *App) imageViewerControlButton(name, text string, fn func()) {
 	ui.Box().Style(imageViewerButtonStyle).Role(ui.RoleButton).Label(name).
 		Tooltip(name).Focusable().KeepFocus().OnClick(fn).Children(func() {
 		ui.Text(text).Style(imageViewerControlText)

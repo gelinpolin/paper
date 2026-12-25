@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 func TestLoadMissingReturnsDefaults(t *testing.T) {
@@ -22,7 +24,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	in := Values{FontSize: 20.5, Theme: ThemeDark, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
+	in := Values{FontSize: 20.5, Theme: ThemeDark, Language: i18n.System, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
 	if err := Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}

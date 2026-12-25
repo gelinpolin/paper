@@ -1,13 +1,14 @@
 package shell
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/gelinpolin/paper/internal/i18n"
 )
 
 // SettingsValues is the snapshot the Settings dialog shows and reports back.
@@ -16,6 +17,7 @@ import (
 type SettingsValues struct {
 	FontSize       float32
 	Theme          string
+	Language       string
 	Zoom           float32
 	SidebarVisible bool
 	SidebarTab     string
@@ -71,6 +73,7 @@ func (w *Window) SettingsVisible() bool {
 func (w *Window) loadSettings(v SettingsValues) {
 	v.FontSize = clampFontSize(v.FontSize)
 	v.Theme = normalizeTheme(v.Theme)
+	v.Language = normalizeLanguage(v.Language)
 	v.Zoom = clampZoom(v.Zoom)
 	v.SidebarTab = normalizeSidebarTab(v.SidebarTab)
 	w.settingsSnapshot = v
@@ -81,6 +84,7 @@ func (w *Window) loadSettings(v SettingsValues) {
 	w.settingsZoomText.Set(formatSettingNumber(float64(v.Zoom)))
 	w.settingsZoomErr.Set("")
 	w.settingsTheme.Set(v.Theme)
+	w.settingsLanguage.Set(v.Language)
 	w.settingsSidebar.Set(v.SidebarVisible)
 	w.settingsWorkspace.Set(v.Workspace)
 	w.settingsSession.Set(v.Session)
@@ -101,6 +105,7 @@ func (w *Window) settingsCurrent() SettingsValues {
 	v := w.settingsSnapshot
 	v.FontSize = clampFontSize(float32(w.settingsFont.Peek()))
 	v.Theme = normalizeTheme(w.settingsTheme.Peek())
+	v.Language = normalizeLanguage(w.settingsLanguage.Peek())
 	v.Zoom = clampZoom(float32(w.settingsZoom.Peek()))
 	v.SidebarVisible = w.settingsSidebar.Peek()
 	return v
@@ -132,7 +137,7 @@ func (w *Window) setFontValue(v float64) {
 func (w *Window) fontTextChanged(text string) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < float64(minBodyFontSize) || v > float64(maxBodyFontSize) {
-		w.settingsFontErr.Set(fmt.Sprintf("Enter a number from %g to %g.", minBodyFontSize, maxBodyFontSize))
+		w.settingsFontErr.Set(w.tf("Enter a number from %g to %g.", minBodyFontSize, maxBodyFontSize))
 		return
 	}
 	w.settingsFontErr.Set("")
@@ -158,7 +163,7 @@ func (w *Window) setZoomValue(v float64) {
 func (w *Window) zoomTextChanged(text string) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < float64(zoomMin) || v > float64(zoomMax) {
-		w.settingsZoomErr.Set(fmt.Sprintf("Enter a number from %g to %g.", zoomMin, zoomMax))
+		w.settingsZoomErr.Set(w.tf("Enter a number from %g to %g.", zoomMin, zoomMax))
 		return
 	}
 	w.settingsZoomErr.Set("")
@@ -194,65 +199,92 @@ func settingsThemeName(theme string) string {
 	}
 }
 
+func (w *Window) settingsThemeName(theme string) string {
+	switch normalizeTheme(theme) {
+	case ThemeLight:
+		return w.t("Light")
+	case ThemeDark:
+		return w.t("Dark")
+	default:
+		return w.t("System")
+	}
+}
+
 // showSettings mounts the modal Settings dialog. ui.Dialog supplies the modal
 // backdrop, dialog role, keyboard focus trap, Tab cycling, Escape/backdrop
 // dismissal and focus restoration; the controls edit preferences only and
 // never touch document buffers.
 func (w *Window) showSettings() {
 	ui.Dialog(w.settingsOpen, func(panel ui.Element) {
-		panel.Label("Settings").Style(settingsPanel)
-		ui.Text("Settings").Style(settingsTitle)
-		// The form scrolls while the title and Close footer stay pinned, so
-		// every control remains reachable at 2x/3x zoom and in short windows.
-		ui.ScrollView().Style(settingsScroll).Children(func() {
-			ui.Form(func() {
-				ui.Field("Appearance", func() {
-					ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, settingsThemeName).
-						Label("Appearance")
-				}).Description("Follow the desktop, or force light or dark.")
+		panel.Label(func() string { return w.t("Settings") }).Style(settingsPanel)
+		// The form is rebuilt when the interface language changes so every
+		// label and description follows immediately; the signals keep the
+		// edited values across the rebuild.
+		ui.DynamicOn(func() uint64 { return w.langRev.Get() }, func(_ uint64) {
+			ui.Text(w.t("Settings")).Style(settingsTitle)
+			// The form scrolls while the title and Close footer stay pinned, so
+			// every control remains reachable at 2x/3x zoom and in short windows.
+			ui.ScrollView().Style(settingsScroll).Children(func() {
+				ui.Form(func() {
+					ui.Field(w.t("Appearance"), func() {
+						ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, w.settingsThemeName).
+							Label(w.t("Appearance"))
+					}).Description(w.t("Follow the desktop, or force light or dark."))
 
-				ui.Field("Body font size", func() {
-					ui.Row().Style(settingsRow).Children(func() {
-						ui.TextInput(w.settingsFontText).Label("Body font size").Style(settingsInput)
-						ui.Button("−").Label("Decrease body font size").OnClick(func() { w.stepFont(-1) })
-						ui.Button("+").Label("Increase body font size").OnClick(func() { w.stepFont(1) })
+					ui.Field(w.t("Body font size"), func() {
+						ui.Row().Style(settingsRow).Children(func() {
+							ui.TextInput(w.settingsFontText).Label(w.t("Body font size")).Style(settingsInput)
+							ui.Button("−").Label(w.t("Decrease body font size")).OnClick(func() { w.stepFont(-1) })
+							ui.Button("+").Label(w.t("Increase body font size")).OnClick(func() { w.stepFont(1) })
+						})
+					}).Description(w.t("10 to 32 DIPs. Headings, inline faces, code, tables, math and images scale with it.")).
+						Error(w.settingsFontErr)
+
+					ui.Field(w.t("Zoom"), func() {
+						ui.Row().Style(settingsRow).Children(func() {
+							ui.TextInput(w.settingsZoomText).Label(w.t("Zoom")).Style(settingsInput)
+							ui.Button("−").Label(w.t("Decrease zoom")).OnClick(func() { w.stepZoom(-0.05) })
+							ui.Button("+").Label(w.t("Increase zoom")).OnClick(func() { w.stepZoom(0.05) })
+						})
+					}).Description(w.t("0.5 to 3.0; 1 is actual size.")).Error(w.settingsZoomErr)
+
+					ui.Field(w.t("Sidebar"), func() {
+						ui.Switch(w.settingsSidebar, w.t("Show sidebar"))
+					}).Description(w.t("Show or hide the Outline and Files sidebar."))
+
+					ui.Field(w.t("Workspace"), func() {
+						ui.Text(func() string {
+							if p := strings.TrimSpace(w.settingsWorkspace.Get()); p != "" {
+								return p
+							}
+							return w.t("No workspace folder")
+						}).Style(settingsRead)
 					})
-				}).Description("10 to 32 DIPs. Headings, inline faces, code, tables, math and images scale with it.").
-					Error(w.settingsFontErr)
 
-				ui.Field("Zoom", func() {
-					ui.Row().Style(settingsRow).Children(func() {
-						ui.TextInput(w.settingsZoomText).Label("Zoom").Style(settingsInput)
-						ui.Button("−").Label("Decrease zoom").OnClick(func() { w.stepZoom(-0.05) })
-						ui.Button("+").Label("Increase zoom").OnClick(func() { w.stepZoom(0.05) })
+					ui.Field(w.t("Session"), func() {
+						ui.Text(func() string {
+							if s := strings.TrimSpace(w.settingsSession.Get()); s != "" {
+								return s
+							}
+							return w.t("No session information")
+						}).Style(settingsRead)
 					})
-				}).Description("0.5 to 3.0; 1 is actual size.").Error(w.settingsZoomErr)
 
-				ui.Field("Sidebar", func() {
-					ui.Switch(w.settingsSidebar, "Show sidebar")
-				}).Description("Show or hide the Outline and Files sidebar.")
-
-				ui.Field("Workspace", func() {
-					ui.Text(func() string {
-						if p := strings.TrimSpace(w.settingsWorkspace.Get()); p != "" {
-							return p
-						}
-						return "No workspace folder"
-					}).Style(settingsRead)
-				})
-
-				ui.Field("Session", func() {
-					ui.Text(func() string {
-						if s := strings.TrimSpace(w.settingsSession.Get()); s != "" {
-							return s
-						}
-						return "No session information"
-					}).Style(settingsRead)
-				})
-			}).Style(settingsForm)
-		})
-		ui.Row().Style(settingsFoot).Children(func() {
-			ui.Button("Close").OnClick(func() { w.settingsOpen.Set(false) })
+					var langSelect ui.Element
+					ui.Field(w.t("Language"), func() {
+						langSelect = ui.SelectNamed(w.settingsLanguage, []string{i18n.System, i18n.English, i18n.Chinese},
+							func(v string) string { return i18n.ChoiceLabel(w.lang, v) }).
+							Label(w.t("Language"))
+					}).Description(w.t("Follow the desktop language, or choose one."))
+					if w.settingsFocusLang {
+						w.settingsFocusLang = false
+						langSelect.Focus()
+					}
+				}).Style(settingsForm)
+			})
+			ui.Row().Style(settingsFoot).Children(func() {
+				ui.Button(w.t("Close")).OnClick(func() { w.settingsOpen.Set(false) })
+			})
 		})
 
 		ui.Watch(w.settingsFontText.Get, func(text, _ string) { w.fontTextChanged(text) })
@@ -265,5 +297,12 @@ func (w *Window) showSettings() {
 			w.commitSettings()
 		})
 		ui.Watch(w.settingsSidebar.Get, func(_, _ bool) { w.commitSettings() })
+		ui.Watch(w.settingsLanguage.Get, func(lang, _ string) {
+			if normalizeLanguage(lang) != w.settingsLanguage.Peek() {
+				w.settingsLanguage.Set(normalizeLanguage(lang))
+				return
+			}
+			w.commitSettings()
+		})
 	})
 }

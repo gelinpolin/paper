@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -145,7 +144,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 		ui.Column().Style(tableWrap).Children(func() {
 			a.drawTableToolbar(t, index, active)
 			drawGrid := func() {
-				ui.Column().Style(s.Of(tableGrid, s.Width(gridWidth))).Role(ui.RoleTable).Label("Table").Children(func() {
+				ui.Column().Style(s.Of(tableGrid, s.Width(gridWidth))).Role(ui.RoleTable).Label(a.t("Table")).Children(func() {
 					for r, cells := range t.Rows {
 						lineStyle := tableRow
 						if r == 0 && t.Header {
@@ -203,7 +202,7 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								}
 								label := display
 								if label == "" {
-									label = "Empty cell"
+									label = a.t("Empty cell")
 								}
 								if a.cellInSelection(index, row, col) {
 									style = s.Of(style, s.Background(s.Palette.SurfacePressed))
@@ -390,8 +389,8 @@ func (a *App) bumpTableLayout() {
 func (a *App) drawTableRowHandle(tableIndex, row int) {
 	cur := tableCursor{table: tableIndex, row: row}
 	ui.Box().Style(tableRowGrip).Role(ui.RoleButton).
-		Label(fmt.Sprintf("Move row %d", row+1)).
-		Tooltip(fmt.Sprintf("Drag to move row %d", row+1)).
+		Label(a.tf("Move row %d", row+1)).
+		Tooltip(a.tf("Drag to move row %d", row+1)).
 		OnHover(func(in bool) { a.cellHover(cur, in) }).
 		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragRow, tableIndex, row) }).
 		Children(func() { ui.Text("⋮").Style(tableGripText) })
@@ -401,8 +400,8 @@ func (a *App) drawTableRowHandle(tableIndex, row int) {
 func (a *App) drawTableColumnGrip(tableIndex, col int) {
 	cur := tableCursor{table: tableIndex, row: 0, col: col}
 	ui.Box().Style(tableColumnGrip).Role(ui.RoleButton).
-		Label(fmt.Sprintf("Move column %d", col+1)).
-		Tooltip(fmt.Sprintf("Drag to move column %d", col+1)).
+		Label(a.tf("Move column %d", col+1)).
+		Tooltip(a.tf("Drag to move column %d", col+1)).
 		OnHover(func(in bool) { a.cellHover(cur, in) }).
 		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragColumn, tableIndex, col) }).
 		Children(func() { ui.Text("⋮").Style(tableGripText) })
@@ -413,8 +412,8 @@ func (a *App) drawTableColumnGrip(tableIndex, col int) {
 func (a *App) drawTableColumnResize(tableIndex, col int) {
 	cur := tableCursor{table: tableIndex, row: 0, col: col}
 	ui.Box().Style(tableColumnResize).Role(ui.RoleButton).
-		Label(fmt.Sprintf("Resize column %d", col+1)).
-		Tooltip(fmt.Sprintf("Drag to resize column %d", col+1)).
+		Label(a.tf("Resize column %d", col+1)).
+		Tooltip(a.tf("Drag to resize column %d", col+1)).
 		OnHover(func(in bool) { a.cellHover(cur, in) }).
 		OnPointer(func(ev ui.PointerEvent) { a.tableDragPointer(ev, tableDragResize, tableIndex, col) })
 }
@@ -1098,24 +1097,24 @@ func (a *App) drawTableToolbar(t markdown.Table, index int, active *tableCursor)
 		if hasCell {
 			target = *active
 		}
-		tableToolButton(ui.Box(), "Add row", "+ Row", true, func() {
+		tableToolButton(ui.Box(), a.t("Add row"), a.t("+ Row"), true, func() {
 			a.tableOp(target, opAddRowBelow)
 		})
-		tableToolButton(ui.Box(), "Add column", "+ Column", true, func() {
+		tableToolButton(ui.Box(), a.t("Add column"), a.t("+ Column"), true, func() {
 			a.tableOp(target, opAddColumnRight)
 		})
-		tableToolButton(ui.Box(), "Delete row", "Delete row", canDeleteRow, func() {
+		tableToolButton(ui.Box(), a.t("Delete row"), a.t("Delete row"), canDeleteRow, func() {
 			a.tableOp(target, opDeleteRow)
 		})
-		tableToolButton(ui.Box(), "Delete column", "Delete column", canDeleteCol, func() {
+		tableToolButton(ui.Box(), a.t("Delete column"), a.t("Delete column"), canDeleteCol, func() {
 			a.tableOp(target, opDeleteColumn)
 		})
 		if a.tableExpandedAt(t.First) {
-			tableToolButton(ui.Box(), "Collapse table", "Collapse", true, func() {
+			tableToolButton(ui.Box(), a.t("Collapse table"), a.t("Collapse"), true, func() {
 				a.toggleTableExpanded(t.First)
 			})
 		} else {
-			tableToolButton(ui.Box(), "Expand table", "Expand", true, func() {
+			tableToolButton(ui.Box(), a.t("Expand table"), a.t("Expand"), true, func() {
 				a.toggleTableExpanded(t.First)
 			})
 		}
@@ -1332,16 +1331,16 @@ func (a *App) dropStaleTableSelection() bool {
 // status and leaves the clipboard and selection alone.
 func (a *App) copyTableSelectionText() bool {
 	if a.ctx == nil {
-		a.status.Set("Copy failed: clipboard unavailable")
+		a.status.Set(a.t("Copy failed: clipboard unavailable"))
 		return false
 	}
 	text, ok := a.tableSelectionTSV()
 	if !ok {
-		a.status.Set("Copy failed")
+		a.status.Set(a.t("Copy failed"))
 		return false
 	}
 	a.ctx.Clipboard().SetText(text)
-	a.status.Set("Copied")
+	a.status.Set(a.t("Copied"))
 	return true
 }
 
@@ -1387,7 +1386,7 @@ func (a *App) pasteTableSelection() bool {
 	}
 	s := a.tableSel
 	if a.ctx == nil {
-		a.status.Set("Paste failed: clipboard unavailable")
+		a.status.Set(a.t("Paste failed: clipboard unavailable"))
 		return true
 	}
 	rows := parseTableClipboard(a.ctx.Clipboard().Text())
@@ -1598,14 +1597,14 @@ func (a *App) editorContextMenu(m *ui.Menu) {
 // once; the table commands target the active cell.
 func (a *App) cellContextMenu(m *ui.Menu) {
 	_, has := a.cellSelectedText()
-	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(!has).OnClick(func() { a.cutCell() })
-	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyCell() })
-	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteCell() })
+	m.Item(a.t("Cut")).Shortcut(ui.Cmd, ui.KeyX).Disabled(!has).OnClick(func() { a.cutCell() })
+	m.Item(a.t("Copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyCell() })
+	m.Item(a.t("Paste")).Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteCell() })
 	m.Separator()
-	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
+	m.Item(a.t("Select All")).Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
 	m.Separator()
 	strikeMods, strikeKey := typoraStrikeShortcut()
-	m.Item("Strikethrough").Shortcut(strikeMods, strikeKey).OnClick(func() { a.toggleCellStrikethrough() })
+	m.Item(a.t("Strikethrough")).Shortcut(strikeMods, strikeKey).OnClick(func() { a.toggleCellStrikethrough() })
 	m.Separator()
 	a.tableMenu(m, *a.cell)
 }
@@ -1615,9 +1614,9 @@ func (a *App) cellContextMenu(m *ui.Menu) {
 // can take over; the normal items keep acting on the document editor.
 func (a *App) mainEditorContextMenu(m *ui.Menu) {
 	if a.tableSelectionValid() {
-		m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).OnClick(func() { a.cutTableSelection() })
-		m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyTableSelection() })
-		m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteTableSelection() })
+		m.Item(a.t("Cut")).Shortcut(ui.Cmd, ui.KeyX).OnClick(func() { a.cutTableSelection() })
+		m.Item(a.t("Copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() { a.copyTableSelection() })
+		m.Item(a.t("Paste")).Shortcut(ui.Cmd, ui.KeyV).OnClick(func() { a.pasteTableSelection() })
 		return
 	}
 	st := a.st
@@ -1639,32 +1638,32 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 		}
 	}
 	if st.OnDefinition != nil {
-		m.Item("Go to Definition").Shortcut(0, ui.KeyF12).OnClick(run(editor.GoToDefinition))
+		m.Item(a.t("Go to Definition")).Shortcut(0, ui.KeyF12).OnClick(run(editor.GoToDefinition))
 		m.Separator()
 	}
-	m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Disabled(ro).OnClick(run(editor.Cut))
-	m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
-	m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(run(editor.Paste))
+	m.Item(a.t("Cut")).Shortcut(ui.Cmd, ui.KeyX).Disabled(ro).OnClick(run(editor.Cut))
+	m.Item(a.t("Copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(run(editor.Copy))
+	m.Item(a.t("Paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(ro).OnClick(run(editor.Paste))
 	m.Separator()
-	m.Item("Select All").Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
+	m.Item(a.t("Select All")).Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
 	if !ro {
 		strikeMods, strikeKey := typoraStrikeShortcut()
-		m.Item("Strikethrough").Shortcut(strikeMods, strikeKey).OnClick(func() {
+		m.Item(a.t("Strikethrough")).Shortcut(strikeMods, strikeKey).OnClick(func() {
 			a.ToggleStrikethrough()
 			if a.mounted {
 				a.editor.Relayout()
 			}
 		})
-		m.Item("Toggle Comment").OnClick(run(editor.ToggleComment))
+		m.Item(a.t("Toggle Comment")).OnClick(run(editor.ToggleComment))
 	}
-	m.Submenu("Selection", func(m *ui.Menu) {
-		m.Item("Select Next Occurrence").OnClick(run(editor.SelectNext))
-		m.Item("Select All Occurrences").OnClick(run(editor.SelectAllMatches))
-		m.Item("Expand Selection").OnClick(run(editor.SelectLarger))
-		m.Item("Split Into Lines").Disabled(!has).OnClick(run(editor.SplitSelectionIntoLines))
+	m.Submenu(a.t("Selection"), func(m *ui.Menu) {
+		m.Item(a.t("Select Next Occurrence")).OnClick(run(editor.SelectNext))
+		m.Item(a.t("Select All Occurrences")).OnClick(run(editor.SelectAllMatches))
+		m.Item(a.t("Expand Selection")).OnClick(run(editor.SelectLarger))
+		m.Item(a.t("Split Into Lines")).Disabled(!has).OnClick(run(editor.SplitSelectionIntoLines))
 	})
 	if !ro {
-		m.Submenu("Transform", func(m *ui.Menu) {
+		m.Submenu(a.t("Transform"), func(m *ui.Menu) {
 			for _, it := range []struct {
 				label string
 				cmd   editor.Command
@@ -1674,7 +1673,7 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 				{"Kebab Case", editor.KebabCase}, {"Camel Case", editor.CamelCase},
 				{"Pascal Case", editor.PascalCase},
 			} {
-				m.Item(it.label).OnClick(run(it.cmd))
+				m.Item(a.t(it.label)).OnClick(run(it.cmd))
 			}
 			m.Separator()
 			for _, it := range []struct {
@@ -1685,16 +1684,16 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 				{"Unique Lines", editor.UniqueLines}, {"Join Lines", editor.JoinLines},
 				{"Trim Trailing Whitespace", editor.TrimTrailingWhitespace},
 			} {
-				m.Item(it.label).OnClick(run(it.cmd))
+				m.Item(a.t(it.label)).OnClick(run(it.cmd))
 			}
 		})
 	}
 	if !st.NoFolding {
-		m.Submenu("Folding", func(m *ui.Menu) {
-			m.Item("Fold").OnClick(run(editor.Fold))
-			m.Item("Unfold").OnClick(run(editor.Unfold))
-			m.Item("Fold All").OnClick(run(editor.FoldAll))
-			m.Item("Unfold All").OnClick(run(editor.UnfoldAll))
+		m.Submenu(a.t("Folding"), func(m *ui.Menu) {
+			m.Item(a.t("Fold")).OnClick(run(editor.Fold))
+			m.Item(a.t("Unfold")).OnClick(run(editor.Unfold))
+			m.Item(a.t("Fold All")).OnClick(run(editor.FoldAll))
+			m.Item(a.t("Unfold All")).OnClick(run(editor.UnfoldAll))
 		})
 	}
 }
@@ -1757,7 +1756,7 @@ func (a *App) activateCursor(cur tableCursor) {
 		FitContent:   true,
 		NoScrollbars: true,
 		NoFolding:    true,
-		Label:        fmt.Sprintf("Row %d, column %d", cur.row+1, cur.col+1),
+		Label:        a.tf("Row %d, column %d", cur.row+1, cur.col+1),
 		Theme:        editorTheme(),
 	}
 	st.Buffer.SetLanguage(&editor.Language{
@@ -1938,7 +1937,7 @@ func (a *App) renderedTableAt(off int) (tableCursor, int, bool) {
 		}
 		shown := false
 		for _, b := range blocks {
-			if b.Line == t.First && b.Label == "Table" {
+			if b.Line == t.First && b.Label == a.t("Table") {
 				shown = true
 				break
 			}
@@ -2310,40 +2309,40 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	t := tables[cur.table]
 	rowOK := cur.row >= 0 && cur.row < len(t.Rows)
 	colOK := cur.col >= 0 && cur.col < t.Columns()
-	m.Item("Insert row above").Disabled(!rowOK || cur.row == 0).OnClick(func() {
+	m.Item(a.t("Insert row above")).Disabled(!rowOK || cur.row == 0).OnClick(func() {
 		a.tableOp(cur, opAddRowAbove)
 	})
-	m.Item("Insert row below").Shortcut(ui.Cmd, ui.KeyEnter).Disabled(!rowOK).OnClick(func() {
+	m.Item(a.t("Insert row below")).Shortcut(ui.Cmd, ui.KeyEnter).Disabled(!rowOK).OnClick(func() {
 		a.tableOp(cur, opAddRowBelow)
 	})
-	m.Item("Insert column left").Disabled(!colOK).OnClick(func() {
+	m.Item(a.t("Insert column left")).Disabled(!colOK).OnClick(func() {
 		a.tableOp(cur, opAddColumnLeft)
 	})
-	m.Item("Insert column right").Disabled(!colOK).OnClick(func() {
+	m.Item(a.t("Insert column right")).Disabled(!colOK).OnClick(func() {
 		a.tableOp(cur, opAddColumnRight)
 	})
 	m.Separator()
-	m.Item("Delete row").Shortcut(ui.Cmd|ui.Shift, ui.KeyBackspace).
+	m.Item(a.t("Delete row")).Shortcut(ui.Cmd|ui.Shift, ui.KeyBackspace).
 		Disabled(cur.row <= 0 || len(t.Rows) <= 2).OnClick(func() {
 		a.tableOp(cur, opDeleteRow)
 	})
-	m.Item("Delete column").Disabled(t.Columns() <= 1 || !colOK).OnClick(func() {
+	m.Item(a.t("Delete column")).Disabled(t.Columns() <= 1 || !colOK).OnClick(func() {
 		a.tableOp(cur, opDeleteColumn)
 	})
-	m.Submenu("Move", func(sub *ui.Menu) {
-		sub.Item("Row up").Disabled(cur.row <= 1).OnClick(func() { a.tableOp(cur, opMoveRowUp) })
-		sub.Item("Row down").Disabled(cur.row < 1 || cur.row >= len(t.Rows)-1).OnClick(func() { a.tableOp(cur, opMoveRowDown) })
-		sub.Item("Column left").Disabled(cur.col <= 0).OnClick(func() { a.tableOp(cur, opMoveColumnLeft) })
-		sub.Item("Column right").Disabled(cur.col < 0 || cur.col >= t.Columns()-1).OnClick(func() { a.tableOp(cur, opMoveColumnRight) })
+	m.Submenu(a.t("Move"), func(sub *ui.Menu) {
+		sub.Item(a.t("Row up")).Disabled(cur.row <= 1).OnClick(func() { a.tableOp(cur, opMoveRowUp) })
+		sub.Item(a.t("Row down")).Disabled(cur.row < 1 || cur.row >= len(t.Rows)-1).OnClick(func() { a.tableOp(cur, opMoveRowDown) })
+		sub.Item(a.t("Column left")).Disabled(cur.col <= 0).OnClick(func() { a.tableOp(cur, opMoveColumnLeft) })
+		sub.Item(a.t("Column right")).Disabled(cur.col < 0 || cur.col >= t.Columns()-1).OnClick(func() { a.tableOp(cur, opMoveColumnRight) })
 	})
 	m.Separator()
-	m.Submenu("Alignment", func(sub *ui.Menu) {
+	m.Submenu(a.t("Alignment"), func(sub *ui.Menu) {
 		if !colOK {
 			return
 		}
 		align := t.Align[cur.col]
 		add := func(label string, want markdown.Align, op uint8) {
-			sub.Item(label).Radio(align == want).OnClick(func() { a.tableOp(cur, op) })
+			sub.Item(a.t(label)).Radio(align == want).OnClick(func() { a.tableOp(cur, op) })
 		}
 		add("Default", markdown.AlignNone, opAlignNone)
 		add("Left", markdown.AlignLeft, opAlignLeft)
@@ -2352,16 +2351,16 @@ func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	})
 	m.Separator()
 	if a.tableExpandedAt(t.First) {
-		m.Item("Collapse table").OnClick(func() {
+		m.Item(a.t("Collapse table")).OnClick(func() {
 			a.toggleTableExpanded(t.First)
 		})
 	} else {
-		m.Item("Expand table").OnClick(func() {
+		m.Item(a.t("Expand table")).OnClick(func() {
 			a.toggleTableExpanded(t.First)
 		})
 	}
 	m.Separator()
-	m.Item("Delete table").OnClick(func() {
+	m.Item(a.t("Delete table")).OnClick(func() {
 		a.tableOp(cur, opDeleteTable)
 	})
 }
