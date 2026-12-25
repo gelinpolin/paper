@@ -23,6 +23,7 @@ const (
 	accelReopenClosed  = "CmdOrCtrl+Shift+T"
 	accelNextTab       = "Ctrl+Tab"
 	accelPreviousTab   = "Ctrl+Shift+Tab"
+	accelSettings      = "CmdOrCtrl+,"
 )
 
 // Menu item IDs for the sidebar and workspace controls.
@@ -43,6 +44,7 @@ const (
 	menuMoveID          = "workspace.move"
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
+	menuSettingsID      = "file.settings"
 	menuOpenLogID       = "view.open-log-folder"
 	menuCopyDiagID      = "view.copy-diagnostics"
 )
@@ -80,6 +82,7 @@ type menuActions struct {
 	resetZoom        func(*mygo.Window)
 	exportHTML       func(*mygo.Window)
 	exportPDF        func(*mygo.Window)
+	settings         func(*mygo.Window)
 	openLogFolder    func(*mygo.Window)
 	copyDiagnostics  func(*mygo.Window)
 }
@@ -207,6 +210,8 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
 		&mygo.MenuItem{ID: menuReopenClosedID, Label: "Reopen Closed Tab", Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
 		mygo.Separator(),
+		&mygo.MenuItem{ID: menuSettingsID, Label: "Settings…", Accelerator: accelSettings, Click: click(actions.settings)},
+		mygo.Separator(),
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
 	return items
@@ -314,6 +319,9 @@ func makeMenuActions() menuActions {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportPDFWindow(win, a)
 			})
+		},
+		settings: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenSettings() })
 		},
 		openLogFolder: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })

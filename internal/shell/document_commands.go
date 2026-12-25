@@ -8,6 +8,7 @@ type DocumentCommands struct {
 	NextTab         func()
 	PreviousTab     func()
 	ReopenClosedTab func()
+	OpenSettings    func()
 }
 
 // QuickOpenItem is one selectable row of the Quick Open palette. ID must be

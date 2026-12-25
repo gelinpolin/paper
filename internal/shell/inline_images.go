@@ -32,11 +32,37 @@ const (
 // font-scaled row, or the editor default. It mirrors MyGo view.setStyle's
 // round(font.Size*LineHeight) so an inline image never exceeds its row.
 func inlineRowHeight(headingLevel int) float32 {
-	size := float32(documentFontSize)
+	return inlineRowHeightFor(documentFontSize, headingLevel)
+}
+
+// inlineRowHeightFor is inlineRowHeight for a document body size body.
+func inlineRowHeightFor(body float32, headingLevel int) float32 {
+	size := body
+	if size <= 0 {
+		size = documentFontSize
+	}
 	if headingLevel > 0 {
-		size = headingSize(headingLevel)
+		size = headingSizeFor(size, headingLevel)
 	}
 	return float32(stdmath.Round(float64(size * editorLineHeight)))
+}
+
+func (a *App) inlineRowHeight(headingLevel int) float32 {
+	return inlineRowHeightFor(a.bodyFontSize(), headingLevel)
+}
+
+// inlineImageChipFontSizeFor scales the alt chip's text with the body size.
+func inlineImageChipFontSizeFor(body float32) float32 {
+	if body <= 0 {
+		body = documentFontSize
+	}
+	return max(body-2, 8)
+}
+
+// inlineImageChipHeightFor keeps the alt chip at least a comfortable target
+// row high and tall enough for its text as the body size grows.
+func inlineImageChipHeightFor(body float32) float32 {
+	return max(inlineImageChipHeight, inlineImageChipFontSizeFor(body)+6)
 }
 
 // inlineImageDisplaySize fits a natural picture inside rowH and base (the
@@ -75,9 +101,10 @@ func (a *App) inlineImagePlaceholderWidth(alt string) float32 {
 	if a.ctx != nil {
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
 	}
-	width := scriptTextWidth(alt, family, inlineImageChipFontSize) + 2*inlineImageChipPadX + 4
-	if width < inlineImageRowHeight {
-		width = inlineImageRowHeight
+	body := a.bodyFontSize()
+	width := scriptTextWidth(alt, family, inlineImageChipFontSizeFor(body)) + 2*inlineImageChipPadX + 4
+	if rowH := a.inlineRowHeight(0); width < rowH {
+		width = rowH
 	}
 	limit := a.imageMaxColumn()
 	if limit <= 0 || limit > inlineImageChipMaxWidth {
@@ -143,10 +170,12 @@ func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) ed
 			}
 		}
 	}
+	body := a.bodyFontSize()
+	chipFont := inlineImageChipFontSizeFor(body)
 	chipWidth := a.inlineImagePlaceholderWidth(alt)
-	chipHeight := min(rowH-2, inlineImageChipHeight)
+	chipHeight := min(rowH-2, inlineImageChipHeightFor(body))
 	if chipHeight <= 0 {
-		chipHeight = inlineImageChipHeight
+		chipHeight = inlineImageChipHeightFor(body)
 	}
 	return editor.Replacement{
 		Start: ii.Start, End: ii.End, Width: chipWidth, Label: alt, Interactive: interactive,
@@ -162,7 +191,7 @@ func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) ed
 					chip = chip.OnClick(func() { a.openURL(link) })
 				}
 				chip.Children(func() {
-					ui.Text(alt).Style(inlineImageChipTextStyle)
+					ui.Text(alt).Style(s.Of(inlineImageChipTextStyle, s.FontSize(chipFont)))
 				})
 			})
 		},

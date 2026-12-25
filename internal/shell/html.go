@@ -30,7 +30,7 @@ func (a *App) htmlBlock(hb projection.HTMLBlock, width float32, imgs htmlImageSe
 	return editor.Block{
 		Line:   hb.Line,
 		Above:  true,
-		Height: htmlBlockHeight(root, width, imgs),
+		Height: htmlBlockHeightFor(root, width, imgs, a.bodyFontSize()),
 		Label:  "HTML",
 		Content: func(e ui.Element, _ editor.Block) {
 			// The block wrapper is named "HTML" by the editor as an image-like
@@ -438,7 +438,7 @@ func isBlockLevel(n *htmlcss.Node) bool {
 
 func (a *App) emitHTMLChildren(children []*htmlcss.Node, width float32, parentStyle htmlcss.Style, flex, pre bool, imgs htmlImageSet) {
 	if flex {
-		widths := htmlFlexRowWidths(children, width, parentStyle, imgs)
+		widths := htmlFlexRowWidthsFor(children, width, parentStyle, imgs, a.bodyFontSize())
 		for i, ch := range children {
 			if ch == nil {
 				continue
@@ -532,13 +532,20 @@ func (a *App) emitHTMLBox(n *htmlcss.Node, width float32, inFlex bool, allocated
 }
 
 func htmlTextWidth(n *htmlcss.Node) float32 {
+	return htmlTextWidthFor(n, documentFontSize)
+}
+
+func htmlTextWidthFor(n *htmlcss.Node, baseFontSize float32) float32 {
 	if n == nil {
 		return 0
+	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
 	}
 	if n.IsText() {
 		size := n.Style.FontSize.Value
 		if size <= 0 {
-			size = htmlcss.DefaultFontSize
+			size = baseFontSize
 		}
 		var w float32
 		for _, r := range n.Text {
@@ -552,7 +559,7 @@ func htmlTextWidth(n *htmlcss.Node) float32 {
 	}
 	var w float32
 	for _, c := range n.Children {
-		w += htmlTextWidth(c)
+		w += htmlTextWidthFor(c, baseFontSize)
 	}
 	return w
 }
@@ -655,8 +662,15 @@ func htmlFlexChildVisible(ch *htmlcss.Node) bool {
 // separately), so painted boxes and measured heights agree and never exceed
 // the row.
 func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, container htmlcss.Style, imgs htmlImageSet) []float32 {
+	return htmlFlexRowWidthsFor(children, contentWidth, container, imgs, documentFontSize)
+}
+
+func htmlFlexRowWidthsFor(children []*htmlcss.Node, contentWidth float32, container htmlcss.Style, imgs htmlImageSet, baseFontSize float32) []float32 {
 	if contentWidth <= 0 {
 		contentWidth = 600
+	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
 	}
 	widths := make([]float32, len(children))
 	visible := 0
@@ -691,7 +705,7 @@ func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, container
 			continue
 		}
 		if ch.IsText() {
-			w := htmlTextWidth(ch)
+			w := htmlTextWidthFor(ch, baseFontSize)
 			items[i].base = w
 			widths[i] = w
 			textSum += w
@@ -749,10 +763,21 @@ func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, container
 }
 
 func htmlNodeHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
-	return htmlNodeHeightAllocated(n, width, 0, false, imgs)
+	return htmlNodeHeightFor(n, width, imgs, documentFontSize)
+}
+
+func htmlNodeHeightFor(n *htmlcss.Node, width float32, imgs htmlImageSet, baseFontSize float32) float32 {
+	return htmlNodeHeightAllocatedBase(n, width, 0, false, imgs, baseFontSize)
 }
 
 func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAllocated bool, imgs htmlImageSet) float32 {
+	return htmlNodeHeightAllocatedBase(n, width, allocated, hasAllocated, imgs, documentFontSize)
+}
+
+func htmlNodeHeightAllocatedBase(n *htmlcss.Node, width, allocated float32, hasAllocated bool, imgs htmlImageSet, baseFontSize float32) float32 {
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	if n == nil || htmlcss.IsSkippedTag(n.Tag) || n.Style.Display == htmlcss.DisplayNone {
 		return 0
 	}
@@ -798,17 +823,17 @@ func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAlloc
 	}
 	var content float32
 	if n.Style.Display == htmlcss.DisplayFlex && (n.Style.FlexDirection == 0 || n.Style.FlexDirection == htmlcss.FlexRow || n.Style.FlexDirection == htmlcss.FlexRowReverse) {
-		widths := htmlFlexRowWidths(n.Children, contentWidth, n.Style, imgs)
+		widths := htmlFlexRowWidthsFor(n.Children, contentWidth, n.Style, imgs, baseFontSize)
 		for i, c := range n.Children {
 			if c == nil || c.IsText() {
 				continue
 			}
-			if h := htmlNodeHeightAllocated(c, contentWidth, widths[i], true, imgs); h > content {
+			if h := htmlNodeHeightAllocatedBase(c, contentWidth, widths[i], true, imgs, baseFontSize); h > content {
 				content = h
 			}
 		}
 		if content == 0 {
-			content = htmlTextHeight(n, contentWidth, imgs)
+			content = htmlTextHeightBase(n, contentWidth, imgs, baseFontSize)
 		}
 	} else if htmlHasBlockChild(n) {
 		for _, c := range n.Children {
@@ -816,12 +841,12 @@ func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAlloc
 				continue
 			}
 			if isBlockLevel(c) || htmlHasBlockChild(c) {
-				content += htmlNodeHeightAllocated(c, contentWidth, 0, false, imgs)
+				content += htmlNodeHeightAllocatedBase(c, contentWidth, 0, false, imgs, baseFontSize)
 			}
 		}
-		content += htmlInlineContentHeight(n, contentWidth, imgs)
+		content += htmlInlineContentHeightBase(n, contentWidth, imgs, baseFontSize)
 	} else {
-		content = htmlTextHeight(n, contentWidth, imgs)
+		content = htmlTextHeightBase(n, contentWidth, imgs, baseFontSize)
 	}
 	if n.Style.Height.IsSet() && !n.Style.Height.IsAuto() {
 		if h, ok := htmlcss.ResolvePx(n.Style.Height, baseWidth); ok && h > 0 {
@@ -829,7 +854,7 @@ func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAlloc
 		}
 	}
 	if content <= 0 {
-		content = 16
+		content = baseFontSize
 	}
 	return content + extra
 }
@@ -838,16 +863,23 @@ func htmlNodeHeightAllocated(n *htmlcss.Node, width, allocated float32, hasAlloc
 // skipping block children whose heights are already added separately. This
 // avoids double-counting a block's text through its parent.
 func htmlInlineContentHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
+	return htmlInlineContentHeightBase(n, width, imgs, documentFontSize)
+}
+
+func htmlInlineContentHeightBase(n *htmlcss.Node, width float32, imgs htmlImageSet, baseFontSize float32) float32 {
 	if n == nil {
 		return 0
 	}
 	if width <= 0 {
 		width = 600
 	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	var textW float32
 	maxSize := n.Style.FontSize.Value
 	if maxSize <= 0 {
-		maxSize = htmlcss.DefaultFontSize
+		maxSize = baseFontSize
 	}
 	var maxImgH float32
 	hasText := false
@@ -861,7 +893,7 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) 
 				return
 			}
 			hasText = true
-			textW += htmlTextWidth(c)
+			textW += htmlTextWidthFor(c, baseFontSize)
 			if c.Style.FontSize.Value > maxSize {
 				maxSize = c.Style.FontSize.Value
 			}
@@ -913,14 +945,21 @@ func htmlInlineContentHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) 
 }
 
 func htmlTextHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
+	return htmlTextHeightBase(n, width, imgs, documentFontSize)
+}
+
+func htmlTextHeightBase(n *htmlcss.Node, width float32, imgs htmlImageSet, baseFontSize float32) float32 {
 	if n == nil {
 		return 0
 	}
 	if width <= 0 {
 		width = 600
 	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	var textW float32
-	maxSize := float32(htmlcss.DefaultFontSize)
+	maxSize := baseFontSize
 	var maxImgH float32
 	hasText := false
 	var walk func(*htmlcss.Node)
@@ -932,7 +971,7 @@ func htmlTextHeight(n *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
 			if strings.TrimSpace(x.Text) != "" {
 				hasText = true
 			}
-			textW += htmlTextWidth(x)
+			textW += htmlTextWidthFor(x, baseFontSize)
 			if x.Style.FontSize.Value > maxSize {
 				maxSize = x.Style.FontSize.Value
 			}
@@ -1021,9 +1060,16 @@ func htmlInlineWidth(n *htmlcss.Node, family string, widthBase, baseSize float32
 }
 
 func htmlInlineBase(hi projection.HTMLInline) (attrs []s.Attr, fontSize float32) {
-	fontSize = documentFontSize
+	return htmlInlineBaseSize(hi, documentFontSize)
+}
+
+func htmlInlineBaseSize(hi projection.HTMLInline, body float32) (attrs []s.Attr, fontSize float32) {
+	if body <= 0 {
+		body = documentFontSize
+	}
+	fontSize = body
 	if hi.HeadingLevel > 0 {
-		fontSize = headingSize(hi.HeadingLevel)
+		fontSize = headingSizeFor(body, hi.HeadingLevel)
 		attrs = append(attrs, s.FontSize(fontSize))
 	}
 	if hi.Context&projection.Bold != 0 {
@@ -1056,7 +1102,7 @@ func htmlInlineRoot(root *htmlcss.Node) *htmlcss.Node {
 
 func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement {
 	widthBase := a.htmlContentWidth()
-	baseAttrs, baseSize := htmlInlineBase(hi)
+	baseAttrs, baseSize := htmlInlineBaseSize(hi, a.bodyFontSize())
 	var spans []ui.Span
 	for _, c := range hi.Root.Children {
 		collectSpans(c, widthBase, nil, baseAttrs, false, &spans)
@@ -1104,16 +1150,23 @@ func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement
 }
 
 func htmlBlockHeight(root *htmlcss.Node, width float32, imgs htmlImageSet) float32 {
+	return htmlBlockHeightFor(root, width, imgs, documentFontSize)
+}
+
+func htmlBlockHeightFor(root *htmlcss.Node, width float32, imgs htmlImageSet, baseFontSize float32) float32 {
 	if root == nil {
 		return 20
 	}
 	if width <= 0 {
 		width = 600
 	}
-	h := htmlNodeHeight(root, width, imgs)
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
+	h := htmlNodeHeightFor(root, width, imgs, baseFontSize)
 	if h <= 0 {
 		for _, c := range root.Children {
-			h += htmlNodeHeight(c, width, imgs)
+			h += htmlNodeHeightFor(c, width, imgs, baseFontSize)
 		}
 	}
 	if h < 20 {

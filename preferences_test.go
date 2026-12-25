@@ -94,6 +94,112 @@ func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
 	}
 }
 
+func TestPartialStorePreservesTypographyWhileFullShellSnapshotDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatalf("loadPreferences: %v", err)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{
+		Workspace: "/ws", FontSize: 22, Theme: shell.ThemeDark, Zoom: 1.25,
+	}); err != nil {
+		t.Fatalf("initial save: %v", err)
+	}
+	// Partial older callers carrying zero/empty typography preserve stored values.
+	if err := store.ApplyShellPreferences(shell.Preferences{Workspace: "/ws", Zoom: 1.5}); err != nil {
+		t.Fatalf("partial apply: %v", err)
+	}
+	if got := store.Snapshot(); got.FontSize != 22 || got.Theme != settings.ThemeDark || got.Zoom != 1.5 {
+		t.Fatalf("partial apply changed typography: %+v", got)
+	}
+	// Negative font sizes clamp to the settings minimum consistently.
+	if err := store.ApplyShellPreferences(shell.Preferences{FontSize: -4}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Snapshot().FontSize; got != 10 {
+		t.Fatalf("negative font stored as %v, want 10", got)
+	}
+	// A full shell Preferences snapshot normalizes zero/empty to defaults.
+	app := shell.New(document.New("t.md", "body\n"))
+	app.SetPreferences(shell.Preferences{})
+	if got := app.Preferences(); got.FontSize != settings.DefaultFontSize || got.Theme != shell.ThemeSystem {
+		t.Fatalf("full zero shell snapshot = %+v, want default font and system theme", got)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{FontSize: 22, Theme: shell.ThemeDark}); err != nil {
+		t.Fatal(err)
+	}
+	app.SetPreferences(shell.Preferences{FontSize: 22, Theme: shell.ThemeDark})
+	if got := app.Preferences(); got.FontSize != 22 || got.Theme != shell.ThemeDark {
+		t.Fatalf("explicit shell snapshot = %+v", got)
+	}
+}
+
+func TestPreferencesStorePersistsFontSizeAndTheme(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"fontSize":18,"workspace":"/old","sessionTabs":["/old/a.md"],"sessionActive":0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatalf("loadPreferences: %v", err)
+	}
+	if got := store.Snapshot(); got.FontSize != 18 || got.Theme != settings.ThemeSystem {
+		t.Fatalf("loaded typography/theme = %+v", got)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{
+		Workspace: "/old", FontSize: 24, Theme: shell.ThemeDark, Zoom: 1.5,
+	}); err != nil {
+		t.Fatalf("ApplyShellPreferences: %v", err)
+	}
+	saved, err := settings.Load(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if saved.FontSize != 24 || saved.Theme != settings.ThemeDark || saved.Zoom != 1.5 ||
+		saved.Workspace != "/old" || len(saved.SessionTabs) != 1 || saved.SessionTabs[0] != "/old/a.md" {
+		t.Fatalf("saved settings = %+v", saved)
+	}
+	// A caller carrying only older view fields leaves font size and theme as
+	// they are.
+	if err := store.ApplyShellPreferences(shell.Preferences{Workspace: "/old", Zoom: 1.25}); err != nil {
+		t.Fatalf("ApplyShellPreferences partial: %v", err)
+	}
+	saved, err = settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.FontSize != 24 || saved.Theme != settings.ThemeDark || saved.Zoom != 1.25 {
+		t.Fatalf("partial update changed typography/theme: %+v", saved)
+	}
+	// Invalid values clamp/normalize through the store.
+	if err := store.ApplyShellPreferences(shell.Preferences{FontSize: 99, Theme: "sepia"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Snapshot(); got.FontSize != 32 || got.Theme != settings.ThemeSystem {
+		t.Fatalf("clamped store = %+v", got)
+	}
+	prefs := shellPreferencesFromSettings(store.Snapshot())
+	if prefs.FontSize != 32 || prefs.Theme != shell.ThemeSystem {
+		t.Fatalf("shellPreferencesFromSettings = %+v", prefs)
+	}
+}
+
+func TestPreferencesApplyToShellAppFontAndThemeHeadless(t *testing.T) {
+	values := settings.Values{
+		FontSize: 22, Theme: settings.ThemeDark, Zoom: 1,
+		Workspace: "", SidebarVisible: false, SidebarTab: settings.SidebarTabOutline,
+	}
+	prefs := shellPreferencesFromSettings(values)
+	app := shell.New(document.New("note.md", "# Title\n\nBody\n"))
+	app.SetPreferences(prefs)
+	if got := app.Preferences(); got.FontSize != 22 || got.Theme != shell.ThemeDark {
+		t.Fatalf("shell prefs = %+v", got)
+	}
+	if got := app.State().Font.Size; got != 22 {
+		t.Fatalf("editor font size before mount = %v, want 22", got)
+	}
+}
+
 func TestLoadPreferencesCorruptAndMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	store, err := loadPreferences(missing)

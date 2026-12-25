@@ -28,6 +28,30 @@ func viewItem(t *testing.T, items []*mygo.MenuItem, id string) *mygo.MenuItem {
 	return nil
 }
 
+func TestAppMenuAcceleratorsUniqueIncludingSettings(t *testing.T) {
+	items := appMenuTemplate(makeMenuActions())
+	seen := map[string]string{}
+	var walk func(items []*mygo.MenuItem)
+	walk = func(items []*mygo.MenuItem) {
+		for _, it := range items {
+			if it == nil {
+				continue
+			}
+			if it.Accelerator != "" {
+				if prev, dup := seen[it.Accelerator]; dup {
+					t.Errorf("accelerator %q used by %q and %q", it.Accelerator, prev, it.Label)
+				}
+				seen[it.Accelerator] = it.Label
+			}
+			walk(it.Submenu)
+		}
+	}
+	walk(items)
+	if _, ok := seen[accelSettings]; !ok {
+		t.Fatalf("Settings accelerator %q missing from menu", accelSettings)
+	}
+}
+
 func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 	items := appMenuTemplate(makeMenuActions())
 	roles := map[mygo.MenuRole]int{}
@@ -191,6 +215,7 @@ func TestFileMenuCustomItemsRecentAndDispatch(t *testing.T) {
 		closeTab:    mark("closeTab"),
 		exportHTML:  mark("exportHTML"),
 		exportPDF:   mark("exportPDF"),
+		settings:    mark("settings"),
 	})
 	file, ok := fileMenuOf(t, items)
 	if !ok {
@@ -217,6 +242,10 @@ func TestFileMenuCustomItemsRecentAndDispatch(t *testing.T) {
 	check(exportMenuItemID, exportMenuItemLabel, "")
 	check(exportPDFMenuItemID, exportPDFMenuItemLabel, "")
 	check("file.close", "Close Tab", "CmdOrCtrl+W")
+	check(menuSettingsID, "Settings…", accelSettings)
+	if accelSettings != "CmdOrCtrl+," {
+		t.Fatalf("settings accelerator = %q, want CmdOrCtrl+,", accelSettings)
+	}
 
 	recent := viewItem(t, file.Submenu, "file.open-recent")
 	if recent.Label != "Open Recent" || len(recent.Submenu) != 4 {
@@ -230,14 +259,14 @@ func TestFileMenuCustomItemsRecentAndDispatch(t *testing.T) {
 	}
 
 	window := &mygo.Window{}
-	for _, id := range []string{"file.new", "file.open", saveMenuItemID, "file.save-as", "file.revert", "file.close"} {
+	for _, id := range []string{"file.new", "file.open", saveMenuItemID, "file.save-as", "file.revert", "file.close", menuSettingsID} {
 		it := viewItem(t, file.Submenu, id)
 		it.Click(it, window)
 		if gotWin != window {
 			t.Errorf("%s click got window %v", id, gotWin)
 		}
 	}
-	if calls["new"] != 1 || calls["open"] != 1 || calls["save"] != 1 || calls["saveAs"] != 1 || calls["revert"] != 1 || calls["closeTab"] != 1 {
+	if calls["new"] != 1 || calls["open"] != 1 || calls["save"] != 1 || calls["saveAs"] != 1 || calls["revert"] != 1 || calls["closeTab"] != 1 || calls["settings"] != 1 {
 		t.Fatalf("dispatches = %+v", calls)
 	}
 	recent.Submenu[0].Click(recent.Submenu[0], window)

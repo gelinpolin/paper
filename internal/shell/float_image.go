@@ -103,8 +103,9 @@ func (a *App) floatTextHeight(text string, width float32) float32 {
 	if a.ctx != nil {
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
 	}
-	w := scriptTextWidth(strings.ReplaceAll(text, "\n", " "), family, documentFontSize)
-	lineH := documentFontSize * editorLineHeight
+	body := a.bodyFontSize()
+	w := scriptTextWidth(strings.ReplaceAll(text, "\n", " "), family, body)
+	lineH := body * editorLineHeight
 	lines := int(math.Ceil(float64(w / width)))
 	if lines < 1 {
 		lines = 1

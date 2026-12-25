@@ -381,9 +381,10 @@ func (a *App) linkUnderlineRects(label markdown.Range) []ui.Rect {
 			if okNext && nxt.Y == cur.Y {
 				x1 = nxt.X
 			} else {
-				w := scriptTextWidth(src[pos:pos+size], family, documentFontSize)
+				body := a.bodyFontSize()
+				w := scriptTextWidth(src[pos:pos+size], family, body)
 				if w <= 0 {
-					w = documentFontSize / 2
+					w = body / 2
 				}
 				x1 = cur.X + w
 			}
