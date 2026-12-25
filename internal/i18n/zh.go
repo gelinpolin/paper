@@ -212,6 +212,7 @@ var zh = map[string]string{
 	"Reopened %s":                          "已重新打开 %s",
 	"Reset %s zoom":                        "重置 %s 缩放",
 	"Reset image zoom to fit":              "重置图片缩放以适应窗口",
+	"Resize sidebar":                       "调整侧边栏宽度",
 	"Resize column %d":                     "调整第 %d 列宽度",
 	"Reveal failed: %s":                    "显示失败：%s",
 	"Reveal in File Manager":               "在文件管理器中显示",

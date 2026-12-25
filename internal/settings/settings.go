@@ -21,6 +21,11 @@ import (
 // not choose one. It matches the shell's historical default.
 const DefaultFontSize float32 = 16
 
+// DefaultSidebarWidth is the sidebar width in DIPs when the settings file does
+// not choose one. It matches the shell default; Normalize clamps the width to
+// minSidebarWidth..maxSidebarWidth.
+const DefaultSidebarWidth float32 = 220
+
 // DefaultZoom is the window content zoom when the settings file does not
 // choose one. One shows the view at its native size.
 const DefaultZoom float32 = 1
@@ -41,10 +46,12 @@ const (
 )
 
 const (
-	minFontSize float32 = 10
-	maxFontSize float32 = 32
-	minZoom     float32 = 0.5
-	maxZoom     float32 = 3
+	minFontSize     float32 = 10
+	maxFontSize     float32 = 32
+	minSidebarWidth float32 = 140
+	maxSidebarWidth float32 = 480
+	minZoom         float32 = 0.5
+	maxZoom         float32 = 3
 )
 
 // Values is the persisted user preference set. The zero values are normalized
@@ -63,6 +70,9 @@ type Values struct {
 	SidebarVisible bool `json:"sidebarVisible,omitempty"`
 	// SidebarTab remembers the open sidebar tab ("outline" or "files").
 	SidebarTab string `json:"sidebarTab,omitempty"`
+	// SidebarWidth is the sidebar width in DIPs, or 0 for
+	// DefaultSidebarWidth; Normalize clamps it to 140..480.
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
 	// OutlineVisible and FileTreeVisible are the pre-tab visibility flags. They
 	// are read by Normalize to migrate old files into SidebarVisible/SidebarTab
 	// and are cleared, so new saves write only the tabbed fields.
@@ -90,7 +100,7 @@ type Values struct {
 
 // Default returns the built-in preferences.
 func Default() Values {
-	return Values{FontSize: DefaultFontSize, Theme: ThemeSystem, Language: i18n.System, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
+	return Values{FontSize: DefaultFontSize, Theme: ThemeSystem, Language: i18n.System, SidebarTab: SidebarTabOutline, SidebarWidth: DefaultSidebarWidth, Zoom: DefaultZoom}
 }
 
 // Normalize clamps and fills a loaded value so callers never see zero or
@@ -122,6 +132,15 @@ func Normalize(v Values) Values {
 		v.Theme = ThemeSystem
 	}
 	v.Language = i18n.NormalizeChoice(v.Language)
+	if math.IsNaN(float64(v.SidebarWidth)) || math.IsInf(float64(v.SidebarWidth), 0) || v.SidebarWidth == 0 {
+		v.SidebarWidth = DefaultSidebarWidth
+	}
+	if v.SidebarWidth < minSidebarWidth {
+		v.SidebarWidth = minSidebarWidth
+	}
+	if v.SidebarWidth > maxSidebarWidth {
+		v.SidebarWidth = maxSidebarWidth
+	}
 	switch v.SidebarTab {
 	case SidebarTabFiles:
 	case SidebarTabOutline:

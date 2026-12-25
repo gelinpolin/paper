@@ -78,6 +78,9 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 		if p.Language != "" {
 			v.Language = p.Language
 		}
+		if p.SidebarWidth != 0 {
+			v.SidebarWidth = p.SidebarWidth
+		}
 	})
 }
 
@@ -100,6 +103,7 @@ func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 		Workspace:      v.Workspace,
 		SidebarVisible: v.SidebarVisible,
 		SidebarTab:     v.SidebarTab,
+		SidebarWidth:   v.SidebarWidth,
 		Zoom:           v.Zoom,
 		FontSize:       v.FontSize,
 		Theme:          v.Theme,

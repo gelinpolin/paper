@@ -45,6 +45,9 @@ type Preferences struct {
 	SidebarVisible bool
 	// SidebarTab names the open tab: SidebarTabOutline or SidebarTabFiles.
 	SidebarTab string
+	// SidebarWidth is the sidebar pane width in DIPs, clamped to 140..480;
+	// zero is the default 220 when applied as a full Preferences snapshot.
+	SidebarWidth float32
 	// Zoom is the window content zoom, 1 for actual size, clamped to 0.5..3.
 	Zoom float32
 	// FontSize is the document body size in DIPs, clamped to 10..32; 0 is the
@@ -198,6 +201,7 @@ func (a *App) SetPreferences(p Preferences) {
 	a.sidebarTab.Set(index)
 	a.sidebarTabNotified = index
 	a.sidebarVisible.Set(p.SidebarVisible)
+	a.sidebarWidth.Set(normalizeSidebarWidth(p.SidebarWidth))
 	if !(p.SidebarVisible && tab == SidebarTabOutline) {
 		a.outlineChosen.Set("")
 		a.outlinePressed = ""
@@ -229,6 +233,7 @@ func (a *App) Preferences() Preferences {
 		Workspace:      a.workspaceRoot.Peek(),
 		SidebarVisible: a.sidebarVisible.Peek(),
 		SidebarTab:     sidebarTabName(a.sidebarTab.Peek()),
+		SidebarWidth:   a.SidebarWidth(),
 		Zoom:           a.Zoom(),
 		FontSize:       a.bodyFontSize(),
 		Theme:          a.themePreference(),

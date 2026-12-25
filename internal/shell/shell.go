@@ -9,6 +9,7 @@ package shell
 import (
 	"errors"
 	"log"
+	stdmath "math"
 	"net/url"
 	"runtime"
 	"slices"
@@ -34,7 +35,7 @@ var (
 	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Direction(s.Vertical))
 	// workspace is the outline and the editor side by side; the status row
 	// sits under the editor alone, so it always spans the editing column.
-	workspace = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Horizontal))
+	workspace = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Horizontal), s.Position(s.Relative))
 	editorCol = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Direction(s.Vertical))
 	fill      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	statusRow = s.Of(s.Direction(s.Horizontal), s.Gap(16), s.Padding(4, 12), s.NoShrink(true),
@@ -44,11 +45,22 @@ var (
 	small = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	grow  = s.Grow(1)
 
-	// sidebarPane is the single 220 DIP surface beside the editor, its right
-	// edge separating the two. It holds the Outline/Files tab row and the
-	// chosen panel; the panel's own look supplies padding and scrolling.
-	sidebarPane = s.Of(s.Width(outlineWidth), s.Height(s.Fill), s.MinHeight(0), s.NoShrink(true),
+	// sidebarPane is the sidebar surface beside the editor, its right edge
+	// separating the two. Its width is the app's resizable sidebarWidth
+	// signal (default 220 DIP); sidebarView adds the reactive Width. It holds
+	// the Outline/Files tab row and the chosen panel; the panel's own look
+	// supplies padding and scrolling.
+	sidebarPane = s.Of(s.Height(s.Fill), s.MinHeight(0), s.NoShrink(true),
 		s.Direction(s.Vertical), s.Background(s.Palette.Surface),
+		ui.Animate(controlTransition),
+		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
+	// sidebarResizeHandle is the invisible 6 DIP hit target straddling the
+	// sidebar's right edge. It follows the width signal; its centered accent
+	// line shows on hover/drag. It is absolutely positioned in workspace so
+	// the 220 DIP pane and the editor's starting edge stay exact.
+	sidebarResizeHandleStyle = s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0),
+		s.Width(sidebarResizeGrip), s.ZIndex(1), s.Cursor(s.CursorResizeEW),
+		s.Hover(s.Background(s.Palette.Accent)),
 		ui.Animate(controlTransition),
 		s.Enter(s.Opacity(0), s.X(-8)), s.Exit(s.Opacity(0), s.X(-8)))
 	// sidebarTabs is the MyGo Tabs row along the bottom of the sidebar. Its
@@ -80,8 +92,16 @@ var (
 )
 
 const (
-	// outlineWidth is the outline's width, about Typora's 220 DIP pane.
-	outlineWidth = 220
+	// outlineWidth is the default sidebar width, about Typora's 220 DIP pane.
+	outlineWidth float32 = 220
+	// Sidebar resizing bounds and step in DIPs; the default is outlineWidth.
+	// The effective width also leaves sidebarMinEditorWidth for the editor in
+	// narrow windows, while the stored width stays within the static range.
+	sidebarMinWidth       float32 = 140
+	sidebarMaxWidth       float32 = 480
+	sidebarMinEditorWidth float32 = 160
+	sidebarResizeStep     float32 = 10
+	sidebarResizeGrip     float32 = 6
 	// outlineIndentStep is how much deeper each heading level starts.
 	outlineIndentStep = 12
 	// documentFontSize is the default body text size in DIPs shared by the
@@ -183,6 +203,14 @@ type App struct {
 	sidebarVisible     *ui.Signal[bool]
 	sidebarTab         *ui.Signal[int]
 	sidebarTabNotified int
+	// sidebarWidth is the resizable sidebar width in DIPs (default
+	// outlineWidth, clamped sidebarMinWidth..sidebarMaxWidth). sidebarDrag
+	// holds the pointer gesture while the divider handle is dragged; only
+	// its release reports a preference change, so dragging never writes
+	// settings.json on every motion event.
+	sidebarWidth   *ui.Signal[float32]
+	workspaceWidth *ui.Signal[float32]
+	sidebarDrag    sidebarResizeDrag
 
 	// onWorkspaceEdit runs when this app creates, renames, moves, deletes or
 	// refreshes a workspace entry, so sibling document tabs can reload their
@@ -383,6 +411,8 @@ func New(doc *document.Document) *App {
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
 		sidebarVisible: ui.NewSignal(false),
 		sidebarTab:     ui.NewSignal(sidebarTabOutlineIndex),
+		sidebarWidth:   ui.NewSignal(outlineWidth),
+		workspaceWidth: ui.NewSignal[float32](0),
 		outlineChosen:  ui.NewSignal(""),
 		workspaceRoot:  ui.NewSignal(""),
 		workspaceError: ui.NewSignal(""),
@@ -452,6 +482,7 @@ func (a *App) clearView() {
 	a.tableScroll = make(map[int]*ui.ScrollState)
 	a.outlinePressed = ""
 	a.scrollActive = false
+	a.sidebarDrag = sidebarResizeDrag{}
 	if a.scrollAnim != nil {
 		a.scrollAnim.Stop()
 	}
@@ -715,11 +746,16 @@ func (a *App) Mount() {
 	})
 
 	ui.Column().Style(page).Children(func() {
-		ui.Row().Style(workspace).Children(func() {
+		ws := ui.Row().Style(workspace)
+		ws.Children(func() {
 			// One sidebar slot holds the Outline/Files tabs; showing it
 			// lets the editor keep the remaining width with the status bar
-			// under the editor column.
+			// under the editor column. The absolute divider handle straddles
+			// the sidebar's right edge without shifting either layout edge;
+			// it precedes the editor in tree order so Tab from the sidebar
+			// reaches it, and z-index keeps its grip above the editor edge.
 			ui.Show(a.sidebarVisible, a.sidebarView)
+			ui.Show(a.sidebarVisible, a.sidebarResizeHandle)
 			ui.Column().Style(editorCol).Children(func() {
 				a.editor = editor.View(a.st).Style(fill)
 				a.editor.OnPointerMove(a.trackLinkPointer)
@@ -730,6 +766,13 @@ func (a *App) Mount() {
 				a.mounted = true
 				a.statusBar()
 			})
+		})
+		// Track the room the workspace shares so a stored width wider than a
+		// shrunk window is clamped for layout and its grip stays reachable.
+		ui.Watch(func() float32 { return ws.Size().Get().Width }, func(w, _ float32) {
+			if w != a.workspaceWidth.Peek() {
+				a.workspaceWidth.Set(w)
+			}
 		})
 	})
 
@@ -892,7 +935,9 @@ func (a *App) Mount() {
 // tab list, checked state and keyboard Left/Right/Home/End moves; both
 // panels are derived state and never edit the document source.
 func (a *App) sidebarView() {
-	ui.Column().Style(sidebarPane).Children(func() {
+	ui.Column().Style(s.Of(sidebarPane, s.Width(func() float32 {
+		return a.layoutSidebarWidth()
+	}))).Children(func() {
 		ui.TabPanels(a.sidebarTab, a.outlineView, a.fileTreeView)
 		tabs := ui.Tabs(a.sidebarTab, a.t("Outline"), a.t("Files"))
 		tabs.Label(a.t("Sidebar"))
@@ -901,6 +946,231 @@ func (a *App) sidebarView() {
 			tabs.Choice(i).Style(s.Of(s.Width(0), s.Grow(1), s.Justify(s.Center)))
 		}
 	})
+}
+
+// sidebarResizeDrag is one pointer gesture on the sidebar divider. The
+// width updates live while dragging and is reported once on release; cancel
+// restores the stored width it started from. startWidth is the effective
+// (layout) width at press, startStore the stored preference width, which can
+// differ when a narrow window clamps the layout.
+type sidebarResizeDrag struct {
+	active     bool
+	changed    bool
+	startX     float32
+	startWidth float32
+	startStore float32
+}
+
+// clampSidebarWidth clamps a finite width to the supported static DIP range.
+// Unlike normalizeSidebarWidth, zero and negative values clamp to the minimum:
+// the drag path naturally reaches zero at the window's left edge.
+func clampSidebarWidth(w float32) float32 {
+	f := float64(w)
+	if stdmath.IsNaN(f) {
+		return outlineWidth
+	}
+	if f < float64(sidebarMinWidth) {
+		return sidebarMinWidth
+	}
+	if f > float64(sidebarMaxWidth) {
+		return sidebarMaxWidth
+	}
+	return float32(stdmath.Round(f))
+}
+
+// normalizeSidebarWidth turns a preference value into a stored width: zero,
+// NaN and infinities mean the default outlineWidth, and other values clamp to
+// the static range (matching settings.Normalize).
+func normalizeSidebarWidth(w float32) float32 {
+	f := float64(w)
+	if stdmath.IsNaN(f) || stdmath.IsInf(f, 0) || w == 0 {
+		return outlineWidth
+	}
+	return clampSidebarWidth(w)
+}
+
+// sidebarMaxForRoom is the widest sidebar a workspace of room DIPs allows
+// while leaving sidebarMinEditorWidth for the editor. An unmeasured room (0)
+// leaves the static range unconstrained.
+func sidebarMaxForRoom(room float32) float32 {
+	if room <= 0 {
+		return sidebarMaxWidth
+	}
+	limit := room - sidebarMinEditorWidth
+	if limit < sidebarMinWidth {
+		limit = sidebarMinWidth
+	}
+	if limit > room {
+		limit = room
+	}
+	return min(limit, sidebarMaxWidth)
+}
+
+// effectiveSidebarWidth is the width shown in a workspace of room DIPs: the
+// stored width clamped so the editor keeps sidebarMinEditorWidth and the
+// divider grip stays reachable. The stored preference is not rewritten by a
+// narrow window, so widening it again restores the selected width.
+func effectiveSidebarWidthValue(w, room float32) float32 {
+	if maxW := sidebarMaxForRoom(room); w > maxW {
+		w = maxW
+	}
+	if w < 0 {
+		w = 0
+	}
+	return float32(stdmath.Round(float64(w)))
+}
+
+func (a *App) effectiveSidebarWidth(room float32) float32 {
+	return effectiveSidebarWidthValue(a.SidebarWidth(), room)
+}
+
+// layoutSidebarWidth is effectiveSidebarWidth for reactive layout bindings,
+// reading both the stored width and workspace room signals so the panes and
+// grip re-layout when either changes.
+func (a *App) layoutSidebarWidth() float32 {
+	if a.sidebarWidth == nil || a.workspaceWidth == nil {
+		return outlineWidth
+	}
+	return effectiveSidebarWidthValue(normalizeSidebarWidth(a.sidebarWidth.Get()), a.workspaceWidth.Get())
+}
+
+// clampSidebarDragWidth bounds a drag result for the current workspace room:
+// the static 140..480 range narrowed by the editor's minimum width.
+func clampSidebarDragWidth(w, room float32) float32 {
+	maxW := sidebarMaxForRoom(room)
+	minW := sidebarMinWidth
+	if maxW < minW {
+		minW = maxW
+	}
+	f := float64(w)
+	if stdmath.IsNaN(f) {
+		return minW
+	}
+	if f < float64(minW) {
+		return float32(minW)
+	}
+	if f > float64(maxW) {
+		return float32(maxW)
+	}
+	return float32(stdmath.Round(f))
+}
+
+// SidebarWidth returns the sidebar's stored width in DIPs (the preference
+// value, before narrow-window layout clamping).
+func (a *App) SidebarWidth() float32 {
+	if a.sidebarWidth == nil {
+		return outlineWidth
+	}
+	return normalizeSidebarWidth(a.sidebarWidth.Peek())
+}
+
+// SetSidebarWidth normalizes w, updates the sidebar width and reports the
+// preference change to the host. Zero or non-finite values reset to the
+// default 220 DIP; finite values clamp to 140..480.
+func (a *App) SetSidebarWidth(w float32) {
+	w = normalizeSidebarWidth(w)
+	if w == a.SidebarWidth() {
+		return
+	}
+	a.sidebarWidth.Set(w)
+	a.notifyPreferences()
+}
+
+// adjustSidebarWidth moves the visible sidebar width by delta DIPs, for
+// keyboard resizing on the divider handle, within the current room limits.
+func (a *App) adjustSidebarWidth(delta float32) {
+	room := a.workspaceWidth.Peek()
+	cur := a.effectiveSidebarWidth(room)
+	w := clampSidebarDragWidth(cur+delta, room)
+	if w == cur {
+		return
+	}
+	a.SetSidebarWidth(w)
+}
+
+// sidebarResizeHandle draws the accessible divider straddling the sidebar's
+// right edge. Dragging resizes live; double-click resets to the default;
+// Left/Right move by sidebarResizeStep and Home/End jump to the bounds.
+func (a *App) sidebarResizeHandle() {
+	var handle ui.Element
+	handle = ui.Box().Style(s.Of(sidebarResizeHandleStyle,
+		s.Left(func() float32 {
+			return a.layoutSidebarWidth() - sidebarResizeGrip/2
+		}))).
+		Role(ui.RoleSplitter).
+		Label(a.t("Resize sidebar")).
+		Range(float64(sidebarMinWidth), float64(sidebarMaxWidth), func() float64 {
+			return float64(a.layoutSidebarWidth())
+		}).
+		Step(float64(sidebarResizeStep)).
+		Focusable().
+		OnKey(a.sidebarResizeKey).
+		OnPointer(func(ev ui.PointerEvent) { a.sidebarResizePointer(handle, ev) })
+}
+
+func (a *App) sidebarResizePointer(handle ui.Element, ev ui.PointerEvent) {
+	if ev.Button != 0 && ev.Kind != ui.PointerRelease && ev.Kind != ui.PointerCancel {
+		return
+	}
+	switch ev.Kind {
+	case ui.PointerPress:
+		handle.Focus()
+		if ev.Clicks == 2 {
+			a.SetSidebarWidth(outlineWidth)
+			return
+		}
+		room := a.workspaceWidth.Peek()
+		a.sidebarDrag = sidebarResizeDrag{
+			active:     true,
+			startX:     ev.Window.X,
+			startWidth: a.effectiveSidebarWidth(room),
+			startStore: a.SidebarWidth(),
+		}
+	case ui.PointerMove:
+		d := &a.sidebarDrag
+		if !d.active {
+			return
+		}
+		room := a.workspaceWidth.Peek()
+		w := clampSidebarDragWidth(d.startWidth+ev.Window.X-d.startX, room)
+		if w != a.effectiveSidebarWidth(room) {
+			a.sidebarWidth.Set(w)
+			d.changed = true
+		}
+	case ui.PointerRelease:
+		d := a.sidebarDrag
+		a.sidebarDrag = sidebarResizeDrag{}
+		if d.active && d.changed && a.SidebarWidth() != d.startStore {
+			a.notifyPreferences()
+		}
+	case ui.PointerCancel:
+		d := a.sidebarDrag
+		a.sidebarDrag = sidebarResizeDrag{}
+		if d.active && d.changed {
+			a.sidebarWidth.Set(d.startStore)
+		}
+	}
+}
+
+func (a *App) sidebarResizeKey(ev ui.KeyEvent) bool {
+	if ev.Mods != 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyLeft:
+		a.adjustSidebarWidth(-sidebarResizeStep)
+	case ui.KeyRight:
+		a.adjustSidebarWidth(sidebarResizeStep)
+	case ui.KeyHome:
+		room := a.workspaceWidth.Peek()
+		a.SetSidebarWidth(clampSidebarDragWidth(sidebarMinWidth, room))
+	case ui.KeyEnd:
+		room := a.workspaceWidth.Peek()
+		a.SetSidebarWidth(clampSidebarDragWidth(sidebarMaxWidth, room))
+	default:
+		return false
+	}
+	return true
 }
 
 // outlineView builds the sidebar's Outline panel: one row per heading, its

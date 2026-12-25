@@ -395,10 +395,17 @@ func (wb *appWorkbench) settingsValues() shell.SettingsValues {
 // applySettingsValues persists a Settings dialog change and applies it to
 // every open tab. Source buffers, selections and undo history are untouched.
 func (wb *appWorkbench) applySettingsValues(v shell.SettingsValues) {
+	sidebarWidth := wb.preferences().SidebarWidth
+	if wb.prefs == nil {
+		if active := wb.ActiveApp(); active != nil {
+			sidebarWidth = active.SidebarWidth()
+		}
+	}
 	p := shell.Preferences{
 		Workspace:      v.Workspace,
 		SidebarVisible: v.SidebarVisible,
 		SidebarTab:     v.SidebarTab,
+		SidebarWidth:   sidebarWidth,
 		Zoom:           v.Zoom,
 		FontSize:       v.FontSize,
 		Theme:          v.Theme,

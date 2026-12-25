@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,7 +25,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	in := Values{FontSize: 20.5, Theme: ThemeDark, Language: i18n.System, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
+	in := Values{FontSize: 20.5, Theme: ThemeDark, Language: i18n.System, SidebarVisible: true, SidebarTab: SidebarTabFiles, SidebarWidth: 300, Workspace: "/tmp/notes", Zoom: 1.25}
 	if err := Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -164,6 +165,40 @@ func TestSaveWritesTabbedSidebarFieldsOnly(t *testing.T) {
 		if strings.Contains(text, gone) {
 			t.Errorf("saved settings kept legacy key %s: %s", gone, text)
 		}
+	}
+}
+
+func TestSidebarWidthNormalizeAndLegacyDefault(t *testing.T) {
+	cases := []struct {
+		in   float32
+		want float32
+	}{
+		{0, DefaultSidebarWidth},
+		{-4, minSidebarWidth},
+		{20, minSidebarWidth},
+		{300, 300},
+		{9999, maxSidebarWidth},
+	}
+	for _, tc := range cases {
+		if got := Normalize(Values{SidebarWidth: tc.in}).SidebarWidth; got != tc.want {
+			t.Errorf("Normalize(SidebarWidth=%v).SidebarWidth = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		if got := Normalize(Values{SidebarWidth: bad}).SidebarWidth; got != DefaultSidebarWidth {
+			t.Errorf("Normalize(SidebarWidth=%v).SidebarWidth = %v, want default %v", bad, got, DefaultSidebarWidth)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"fontSize":18,"workspace":"/old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load legacy: %v", err)
+	}
+	if v.SidebarWidth != DefaultSidebarWidth {
+		t.Fatalf("legacy sidebar width = %v, want default %v", v.SidebarWidth, DefaultSidebarWidth)
 	}
 }
 
