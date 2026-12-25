@@ -66,6 +66,9 @@ jobs:
         run: |
           out="$(gofmt -l .)"
           test -z "$out" || { echo "$out"; exit 1; }
+      - name: mod tidy
+        shell: bash
+        run: go mod tidy -diff
       - name: build
         run: go build ./...
       - name: vet
@@ -74,3 +77,31 @@ jobs:
         run: env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
       - name: race
         run: env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
+
+  perf-smoke:
+    name: benchmark smoke (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: benchmark smoke
+        shell: bash
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test -run '^$' -bench . -benchtime=1x -benchmem ./...
+
+  fuzz-smoke:
+    name: fuzz smoke (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: fuzz smoke
+        shell: bash
+        run: |
+          env -u DISPLAY -u WAYLAND_DISPLAY go test ./internal/markdown -run '^$' -fuzz FuzzParse -fuzztime=10s
+          env -u DISPLAY -u WAYLAND_DISPLAY go test ./internal/projection -run '^$' -fuzz FuzzProjection -fuzztime=10s

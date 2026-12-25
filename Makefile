@@ -11,7 +11,7 @@ TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windo
 
 LDFLAGS := -s -w -X main.version=$(VERSION) -X github.com/egoist/mygo.production=1
 
-.PHONY: all build test fmt fmt-check vet race install uninstall dist clean
+.PHONY: all build test fmt fmt-check tidy-check vet race bench-smoke fuzz-smoke install uninstall dist clean
 
 all: build
 
@@ -27,11 +27,21 @@ fmt:
 fmt-check:
 	@out="$$(gofmt -l .)"; test -z "$$out" || { echo "$$out"; exit 1; }
 
+tidy-check:
+	$(GO) mod tidy -diff
+
 vet:
 	$(GO) vet ./...
 
 race:
 	$(GO) test -race -count=1 ./...
+
+bench-smoke:
+	env -u DISPLAY -u WAYLAND_DISPLAY $(GO) test -run '^$$' -bench . -benchtime=1x ./...
+
+fuzz-smoke:
+	env -u DISPLAY -u WAYLAND_DISPLAY $(GO) test ./internal/markdown -run '^$$' -fuzz FuzzParse -fuzztime=10s
+	env -u DISPLAY -u WAYLAND_DISPLAY $(GO) test ./internal/projection -run '^$$' -fuzz FuzzProjection -fuzztime=10s
 
 install: build
 	install -d "$(DESTDIR)$(BINDIR)"

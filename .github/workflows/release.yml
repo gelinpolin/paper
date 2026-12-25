@@ -29,13 +29,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Check formatting, module tidiness, vet and run tests
+      - name: Check formatting, module tidiness, build, vet, tests and race
         run: |
           out="$(gofmt -l .)"
           test -z "$out" || { echo "$out"; exit 1; }
           go mod tidy -diff
+          env -u DISPLAY -u WAYLAND_DISPLAY go build ./...
           env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...
           env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
+          env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
       - name: Resolve release tag
         id: version
         env:
