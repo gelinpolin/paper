@@ -1783,7 +1783,7 @@ func (a *App) PastePlain() {
 }
 
 // Save writes the document back: through the bound host when there is one
-// (MyGo's Document handles untitled Save As, read-only and conflict prompts),
+// (the workbench host handles untitled Save As, read-only and conflict prompts),
 // otherwise directly through the standalone document and its CanSave guard.
 func (a *App) Save() {
 	// The cell field commits through a UI effect; a save must see the text

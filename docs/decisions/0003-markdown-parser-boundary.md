@@ -1,6 +1,6 @@
 # ADR 0003: Markdown Parsing Uses MyGo's Source-Preserving Parser Behind a Local Boundary
 
-- Status: Proposed (accept after the M0 spike confirms reveal and IME behaviour)
+- Status: Accepted (M0 confirmed reveal/IME behaviour; implemented as the `internal/markdown` wrapper)
 - Date: 2026-12-12
 - Supersedes: nothing. Clarifies the parser strategy left open in `docs/ARCHITECTURE.md` §5.
 

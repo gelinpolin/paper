@@ -29,7 +29,9 @@ widgets and the existing close/recovery lifecycle.
     `sessionTabs` of the active tab.
 - Only paths are stored. **Unsaved buffer text is never written to settings or
   a session file**, and untitled tabs are omitted because they have no stable
-  path; crash recovery remains the separate per-file sidecar copy.
+  path; edited untitled drafts are protected separately by the P0-3
+  untitled recovery sidecar (`untitled-<16 hex>`, ≤1 MiB; see the ADR 0042
+  amendment), not by the session.
 - `settings.Normalize` drops empty and duplicate path strings, copies the
   slice, clamps `sessionActive` to `0..len-1` (0 for an empty list) and leaves
   older files without either field at an empty session. The file is still
@@ -76,8 +78,10 @@ widgets and the existing close/recovery lifecycle.
      and the final `persistSession` writes the cleaned session. If every
      session entry was unavailable (or startup failed) the session becomes empty
      rather than leaving stale paths behind.
-- Recovery sidecars still use their existing per-file stamp validation and
-  close/save/discard clearing; the session stores no draft text.
+- File-backed recovery sidecars still use their existing per-file stamp
+  validation and close/save/discard clearing; the session stores no draft text.
+  Edited untitled drafts use the separate P0-3 untitled sidecar (≤1 MiB) and
+  are not represented in `sessionTabs`.
 
 ### 3. Quick Open palette
 
@@ -157,10 +161,11 @@ widgets and the existing close/recovery lifecycle.
   when all fail or `No closed tab to reopen` when the stack is empty.
 - **Untitled tabs are never recorded** and cannot be reopened: their text has
   no second content store and unsaved buffer text is deliberately not written to
-  settings/session. Closing an untitled tab while others remain shows
-  `Closed untitled tab (cannot be reopened)`. Reopened file-backed tabs load
-  the current file bytes; edits discarded when closing are not recovered from
-  the reopen stack.
+  settings/session; edited untitled drafts are protected only by the separate
+  P0-3 recovery sidecar (≤1 MiB). Closing an untitled tab while others remain
+  shows `Closed untitled tab (cannot be reopened)`. Reopened file-backed tabs
+  load the current file bytes; edits discarded when closing are not recovered
+  from the reopen stack.
 
 ### 7. Save As and Files-panel rename follow session
 
@@ -190,8 +195,10 @@ widgets and the existing close/recovery lifecycle.
 
 - Session restore covers file-backed tabs only. Untitled tabs are skipped when
   saving and cannot be reopened; unsaved buffer text never appears in
-  `settings.json`. A dirty file-backed tab is restored from disk, with its
-  recovery draft merged only when the sidecar still matches the file stamp.
+  `settings.json`. Edited untitled drafts still crash-recover separately through
+  the P0-3 untitled recovery sidecar (≤1 MiB), not through the session. A dirty
+  file-backed tab is restored from disk, with its recovery draft merged only
+  when the sidecar still matches the file stamp.
 - CLI file arguments override session restore; opening only CLI files replaces
   the saved session. Invalid/missing session entries are skipped and removed
   from the saved session, with a status count and log lines rather than a dialog.
