@@ -114,6 +114,62 @@ func sortEntries(entries []Entry) {
 	})
 }
 
+// MarkdownFiles lists up to limit Markdown files under root for bounded
+// lookups such as Quick Open. Entries are visited in sorted directory order
+// and the returned paths are sorted lexicographically. Hidden names, .git,
+// node_modules and symlinked entries are skipped; unreadable subdirectories
+// are skipped rather than failing the whole listing. truncated reports that
+// another Markdown file exists past limit. A missing or unreadable root
+// returns its error.
+func MarkdownFiles(root string, limit int) (files []string, truncated bool, err error) {
+	if limit <= 0 {
+		return nil, false, errors.New("limit must be positive")
+	}
+	stop := errors.New("stop")
+	var walk func(dir string, root bool) error
+	walk = func(dir string, isRoot bool) error {
+		items, err := os.ReadDir(dir)
+		if err != nil {
+			if isRoot {
+				return err
+			}
+			return nil
+		}
+		for _, item := range items {
+			name := item.Name()
+			if strings.HasPrefix(name, ".") || item.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			if item.IsDir() {
+				base := strings.ToLower(name)
+				if base == ".git" || base == "node_modules" {
+					continue
+				}
+				if err := walk(path, false); err != nil {
+					return err
+				}
+				continue
+			}
+			info, err := item.Info()
+			if err != nil || !info.Mode().IsRegular() || !MarkdownExt(name) {
+				continue
+			}
+			if len(files) >= limit {
+				truncated = true
+				return stop
+			}
+			files = append(files, path)
+		}
+		return nil
+	}
+	if err := walk(root, true); err != nil && !errors.Is(err, stop) {
+		return nil, false, err
+	}
+	sort.Strings(files)
+	return files, truncated, nil
+}
+
 // ValidateName checks a single new file or folder name. It rejects empty
 // names, path separators, NUL and the special "." / ".." entries; it does not
 // reject names the platform itself would (the OS error is returned by the

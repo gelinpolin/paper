@@ -8,6 +8,7 @@ package recovery
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,13 +18,27 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Entry is what a copy remembers of the file it was made from.
+// untitledKeyPrefix distinguishes sidecars for untitled (no-path) drafts from
+// the hex keys of file-backed documents in the same store directory.
+const untitledKeyPrefix = "untitled-"
+
+// MaxUntitledBytes caps an untitled draft sidecar. Untitled drafts have no
+// file on disk to compare against, so they are bounded to keep the recovery
+// store small and reject oversized or accidental binary content safely.
+// Larger drafts need an explicit Save As to be protected.
+const MaxUntitledBytes = 1 << 20
+
+// Entry is what a copy remembers of the file it was made from. For an
+// untitled draft Path is empty, Name is its display name, and Size/Mod are
+// zero; older sidecars simply leave Name empty, which decodes compatibly.
 type Entry struct {
 	Path    string `json:"path"`
+	Name    string `json:"name,omitempty"`
 	Size    int64  `json:"size"`
 	Mod     int64  `json:"mod"`     // UnixNano
 	SavedAt int64  `json:"savedAt"` // UnixNano
@@ -53,6 +68,39 @@ func Key(path string) string {
 	}
 	sum := sha256.Sum256([]byte(path))
 	return hex.EncodeToString(sum[:8])
+}
+
+// NewUntitledKey returns a fresh, stable key for an untitled draft. The key is
+// kept by the tab and sidecar across updates and restarts so it never collides
+// with file-backed keys or with another untitled draft.
+func NewUntitledKey() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return untitledKeyPrefix + hex.EncodeToString(b[:]), nil
+}
+
+// IsUntitledKey reports whether key is a well-formed untitled draft key.
+func IsUntitledKey(key string) bool {
+	if !strings.HasPrefix(key, untitledKeyPrefix) {
+		return false
+	}
+	rest := key[len(untitledKeyPrefix):]
+	if len(rest) != 16 {
+		return false
+	}
+	_, err := hex.DecodeString(rest)
+	return err == nil
+}
+
+// ValidUntitledDraft reports whether text may be stored or restored as an
+// untitled draft: non-empty, bounded, valid UTF-8 and free of NUL bytes.
+func ValidUntitledDraft(text []byte) bool {
+	if len(text) == 0 || len(text) > MaxUntitledBytes {
+		return false
+	}
+	return utf8.Valid(text) && bytes.IndexByte(text, 0) < 0
 }
 
 // Stamp is a file's size and modification time.
@@ -185,10 +233,12 @@ type copyStore interface {
 
 // Keeper writes a copy while the buffer holds unsaved edits.
 type Keeper struct {
-	store copyStore
-	key   string
-	buf   *editor.Buffer
-	path  string
+	store    copyStore
+	key      string
+	buf      *editor.Buffer
+	path     string
+	name     string
+	untitled bool
 
 	tick, quiet, maxWait time.Duration
 	onError              func(error)
@@ -212,6 +262,16 @@ type Keeper struct {
 // NewKeeper writes a copy of buf, whose file is path, into store under key.
 func NewKeeper(store *Store, key string, buf *editor.Buffer, path string) *Keeper {
 	return newKeeper(store, key, buf, path)
+}
+
+// NewUntitledKeeper writes a copy of an untitled draft buffer into store under
+// key, remembering its display name. Unlike a file-backed keeper it needs no
+// file on disk, but it only stores valid, bounded drafts.
+func NewUntitledKeeper(store *Store, key, name string, buf *editor.Buffer) *Keeper {
+	k := newKeeper(store, key, buf, "")
+	k.untitled = true
+	k.name = name
+	return k
 }
 
 // newKeeper is NewKeeper with only the store operations the keeper uses, so a
@@ -261,6 +321,16 @@ func (k *Keeper) Stop() {
 		k.doneOnce.Do(func() { close(k.done) })
 	}
 	<-k.done
+}
+
+// NoteExistingCopy tells the keeper that a copy already exists in the store,
+// as it does for a restored draft. The keeper then clears that copy when the
+// buffer returns to its saved baseline, even if this keeper has not written
+// one itself yet.
+func (k *Keeper) NoteExistingCopy() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.wrote = true
 }
 
 // Discard deletes the copy, as a successful save does. It waits for an
@@ -319,6 +389,9 @@ func (k *Keeper) updateCopy(now time.Time, lastChange time.Time, lastWrite *time
 	if v == k.writtenVersion {
 		return nil
 	}
+	if k.untitled {
+		return k.updateUntitled(now, lastChange, lastWrite, v)
+	}
 	if now.Sub(lastChange) < k.quiet && now.Sub(*lastWrite) < k.maxWait {
 		return nil
 	}
@@ -338,6 +411,47 @@ func (k *Keeper) updateCopy(now time.Time, lastChange time.Time, lastWrite *time
 	// Record the version of the text actually written, in case an edit
 	// landed between the checks above and the snapshot.
 	k.writtenVersion, k.wrote, *lastWrite = snap.Version(), true, now
+	return nil
+}
+
+// updateUntitled writes an untitled draft's copy, or removes any existing copy
+// on the next tick when the live draft becomes unstorable, so a crash/restart
+// after that tick cannot restore stale earlier content (a crash during the
+// ≤200 ms tick window may still restore the previous copy). Removal is not
+// debounced; valid writes keep the usual quiet/maxWait debounce.
+func (k *Keeper) updateUntitled(now time.Time, lastChange time.Time, lastWrite *time.Time, v uint64) error {
+	if k.buf.Len() > MaxUntitledBytes {
+		// Normalized length never exceeds raw bytes, so this is certainly
+		// over the cap; skip snapshotting a huge buffer just to reject it.
+		return k.clearUntitled(v)
+	}
+	snap := k.buf.Snapshot()
+	var b bytes.Buffer
+	if _, err := snap.WriteTo(&b); err != nil {
+		return err
+	}
+	if !ValidUntitledDraft(b.Bytes()) {
+		return k.clearUntitled(snap.Version())
+	}
+	if now.Sub(lastChange) < k.quiet && now.Sub(*lastWrite) < k.maxWait {
+		return nil
+	}
+	entry := Entry{Name: k.name, SavedAt: now.UnixNano()}
+	if err := k.store.Save(k.key, b.Bytes(), entry); err != nil {
+		return err
+	}
+	k.writtenVersion, k.wrote, *lastWrite = snap.Version(), true, now
+	return nil
+}
+
+// clearUntitled removes any untitled sidecar and records version so an
+// unchanged unstorable buffer is not re-read (or removed) on every tick.
+func (k *Keeper) clearUntitled(version uint64) error {
+	if err := k.store.Remove(k.key); err != nil {
+		return err
+	}
+	k.wrote = false
+	k.writtenVersion = version
 	return nil
 }
 

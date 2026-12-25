@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"log"
 	"math"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,7 @@ func runPDFExportAction(a pdfExportAction) string {
 	snap := a.source()
 	dest, err := a.save(exportPDFDialogOptions(a.parent, snap, a.documentsDir))
 	if err != nil {
+		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
 			a.setStatus("Export failed: " + err.Error())
 		}
@@ -70,6 +72,7 @@ func runPDFExportAction(a pdfExportAction) string {
 	}
 	written, err := a.write(dest, snap)
 	if err != nil {
+		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
 			a.setStatus("Export failed: " + err.Error())
 		}
@@ -126,6 +129,7 @@ func startPDFExportAction(a pdfExportAction, launch func(func())) {
 	snap := a.source()
 	dest, err := a.save(exportPDFDialogOptions(a.parent, snap, a.documentsDir))
 	if err != nil {
+		log.Printf("paper: export pdf: %v", err)
 		if a.setStatus != nil {
 			a.setStatus("Export failed: " + err.Error())
 		}
@@ -136,6 +140,9 @@ func startPDFExportAction(a pdfExportAction, launch func(func())) {
 	}
 	work := func() {
 		written, err := a.write(dest, snap)
+		if err != nil {
+			log.Printf("paper: export pdf: %v", err)
+		}
 		if a.setStatus == nil {
 			return
 		}

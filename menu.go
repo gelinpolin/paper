@@ -19,6 +19,10 @@ const (
 	accelZoomIn        = "CmdOrCtrl+Shift+="
 	accelZoomOut       = "CmdOrCtrl+Shift+-"
 	accelActualSize    = "CmdOrCtrl+Shift+0"
+	accelQuickOpen     = "CmdOrCtrl+P"
+	accelReopenClosed  = "CmdOrCtrl+Shift+T"
+	accelNextTab       = "Ctrl+Tab"
+	accelPreviousTab   = "Ctrl+Shift+Tab"
 )
 
 // Menu item IDs for the sidebar and workspace controls.
@@ -26,12 +30,20 @@ const (
 	menuSidebarID       = "view.sidebar"
 	menuToggleOutlineID = "view.outline"
 	menuToggleFilesID   = "view.files"
+	menuNextTabID       = "view.next-tab"
+	menuPreviousTabID   = "view.previous-tab"
+	menuMoveTabLeftID   = "view.move-tab-left"
+	menuMoveTabRightID  = "view.move-tab-right"
+	menuQuickOpenID     = "file.quick-open"
+	menuReopenClosedID  = "file.reopen-closed"
 	menuOpenFolderID    = "workspace.open-folder"
 	menuNewFileID       = "workspace.new-file"
 	menuNewFolderID     = "workspace.new-folder"
 	menuRenameID        = "workspace.rename"
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
+	menuOpenLogID       = "view.open-log-folder"
+	menuCopyDiagID      = "view.copy-diagnostics"
 )
 
 // menuActions are the menu actions resolved against the window whose menu
@@ -46,6 +58,12 @@ type menuActions struct {
 	saveAs           func(*mygo.Window)
 	revert           func(*mygo.Window)
 	closeTab         func(*mygo.Window)
+	quickOpen        func(*mygo.Window)
+	reopenClosed     func(*mygo.Window)
+	nextTab          func(*mygo.Window)
+	previousTab      func(*mygo.Window)
+	moveTabLeft      func(*mygo.Window)
+	moveTabRight     func(*mygo.Window)
 	toggleSidebar    func(*mygo.Window)
 	toggleFileTree   func(*mygo.Window)
 	toggleOutline    func(*mygo.Window)
@@ -60,6 +78,8 @@ type menuActions struct {
 	resetZoom        func(*mygo.Window)
 	exportHTML       func(*mygo.Window)
 	exportPDF        func(*mygo.Window)
+	openLogFolder    func(*mygo.Window)
+	copyDiagnostics  func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. The File menu is Paper's
@@ -91,6 +111,11 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 		{Label: "File", Submenu: fileMenuItems(actions, exportItem, exportPDFItem)},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{ID: menuNextTabID, Label: "Next Tab", Accelerator: accelNextTab, Click: click(actions.nextTab)},
+			{ID: menuPreviousTabID, Label: "Previous Tab", Accelerator: accelPreviousTab, Click: click(actions.previousTab)},
+			{ID: menuMoveTabLeftID, Label: "Move Tab Left", Click: click(actions.moveTabLeft)},
+			{ID: menuMoveTabRightID, Label: "Move Tab Right", Click: click(actions.moveTabRight)},
+			mygo.Separator(),
 			{ID: menuSidebarID, Label: "Toggle Sidebar", Click: click(actions.toggleSidebar)},
 			{ID: menuToggleOutlineID, Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
 			{ID: menuToggleFilesID, Label: "Toggle Files", Accelerator: accelToggleFiles, Click: click(actions.toggleFileTree)},
@@ -100,6 +125,9 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			{ID: "view.actual-size", Label: "Actual Size", Accelerator: accelActualSize, Click: click(actions.resetZoom)},
 			mygo.Separator(),
 			{ID: "view.fullscreen", Label: "Toggle Full Screen", Role: mygo.RoleToggleFullScreen},
+			mygo.Separator(),
+			{ID: menuOpenLogID, Label: "Open Log Folder", Click: click(actions.openLogFolder)},
+			{ID: menuCopyDiagID, Label: "Copy Diagnostics", Click: click(actions.copyDiagnostics)},
 		}},
 		// The Files sidebar's former buttons live here: workspace folder and
 		// file operations act on the Files tab without adding controls to the
@@ -163,6 +191,7 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 		items = append(items, &mygo.MenuItem{ID: "file.open-recent", Label: "Open Recent", Submenu: sub})
 	}
 	items = append(items,
+		&mygo.MenuItem{ID: menuQuickOpenID, Label: "Quick Open…", Accelerator: accelQuickOpen, Click: click(actions.quickOpen)},
 		mygo.Separator(),
 		&mygo.MenuItem{ID: saveMenuItemID, Label: "Save", Accelerator: "CmdOrCtrl+S", Click: click(actions.save)},
 		&mygo.MenuItem{ID: "file.save-as", Label: "Save As…", Accelerator: "CmdOrCtrl+Shift+S", Click: click(actions.saveAs)},
@@ -173,6 +202,7 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
+		&mygo.MenuItem{ID: menuReopenClosedID, Label: "Reopen Closed Tab", Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
 		mygo.Separator(),
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
@@ -214,6 +244,24 @@ func makeMenuActions() menuActions {
 		},
 		closeTab: func(win *mygo.Window) {
 			withWindowWorkbench(win, func(wb *appWorkbench) { wb.CloseActiveTab() })
+		},
+		quickOpen: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenQuickOpen() })
+		},
+		reopenClosed: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.ReopenClosedTab() })
+		},
+		nextTab: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.NextTab() })
+		},
+		previousTab: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.PreviousTab() })
+		},
+		moveTabLeft: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.MoveActiveTab(-1) })
+		},
+		moveTabRight: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.MoveActiveTab(1) })
 		},
 		toggleSidebar: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.ToggleSidebar() })
@@ -260,6 +308,12 @@ func makeMenuActions() menuActions {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportPDFWindow(win, a)
 			})
+		},
+		openLogFolder: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })
+		},
+		copyDiagnostics: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.CopyDiagnostics(a.SetStatus) })
 		},
 	}
 }

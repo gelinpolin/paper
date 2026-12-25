@@ -62,7 +62,6 @@ func (h *desktopWorkspaceHost) OpenFile(path string) {
 	}
 	h.wb.post(func() {
 		if err := h.wb.OpenFile(abs); err != nil {
-			log.Printf("paper: open %s: %v", abs, err)
 			mygo.Dialog.Error("Could not open "+filepath.Base(abs), err.Error())
 		}
 	})

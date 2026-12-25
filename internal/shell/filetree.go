@@ -2,6 +2,7 @@ package shell
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,13 @@ func (a *App) SetWorkspaceHost(h WorkspaceHost) { a.workspaceHost = h }
 // (new file/folder, rename, delete or refresh), so other tabs sharing the
 // workspace can reload their own trees.
 func (a *App) SetOnWorkspaceEdit(fn func()) { a.onWorkspaceEdit = fn }
+
+// SetOnWorkspaceRename sets what runs after a successful Files-panel rename,
+// with the old and new absolute paths, so open documents and their session
+// entries follow the renamed file or folder.
+func (a *App) SetOnWorkspaceRename(fn func(oldPath, newPath string)) {
+	a.onWorkspaceRename = fn
+}
 
 func (a *App) workspaceEdited() {
 	if a.onWorkspaceEdit != nil {
@@ -460,6 +468,7 @@ func (a *App) loadWorkspace() {
 	}
 	if errMsg != "" {
 		a.treeExpanded.Clear()
+		log.Printf("paper: workspace %s: %s", root, errMsg)
 	}
 	if root != "" && errMsg == "" {
 		// The synthetic root row is open by default so the workspace
@@ -500,6 +509,7 @@ func (a *App) openFolderDialog() {
 	}
 	dir, err := a.workspaceHost.ChooseFolder()
 	if err != nil {
+		log.Printf("paper: open folder: %v", err)
 		a.SetStatus("Open folder failed: " + err.Error())
 		return
 	}
@@ -621,6 +631,7 @@ func (a *App) promptFail(op string, err error) {
 	if err == nil {
 		return
 	}
+	log.Printf("paper: %s failed: %v", op, err)
 	a.promptError.Set(err.Error())
 	a.SetStatus(op + " failed: " + err.Error())
 }
@@ -762,9 +773,24 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	if err != nil {
 		return err
 	}
+	info, err := os.Stat(old)
+	if err != nil {
+		return err
+	}
 	newName = strings.TrimSpace(newName)
 	if err := work.ValidateName(newName); err != nil {
 		return err
+	}
+	if !info.IsDir() {
+		// Files-panel files are Markdown documents; keep that true so an open
+		// tab's session path is restored on the next launch. Extensionless
+		// names get .md like New File; other extensions are rejected clearly.
+		switch {
+		case filepath.Ext(newName) == "":
+			newName += ".md"
+		case !work.MarkdownExt(newName):
+			return errors.New("Markdown file names must use .md or .markdown")
+		}
 	}
 	newPath, err := work.Rename(old, newName)
 	if err != nil {
@@ -777,6 +803,9 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
 	a.SetStatus("Renamed to " + filepath.Base(newPath))
+	if a.onWorkspaceRename != nil {
+		a.onWorkspaceRename(old, newPath)
+	}
 	a.workspaceEdited()
 	return nil
 }
