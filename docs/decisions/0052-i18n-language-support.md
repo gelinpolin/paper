@@ -164,3 +164,27 @@ stay independent of UI toolkit code.
 - Real-window manual checks for Chinese/English switching (native menu,
   dialog controls, MyGo built-in labels, IME and assistive technology) remain
   pending in `docs/TESTING.md`.
+
+## Amendment (2026-12-25): live-switch remount state and review fixes (#24, #25)
+
+- A live language change that remounts an already-mounted `shell.App` first
+  flushes any pending active table-cell text into the source as an ordinary
+  undoable edit (matching the OpenSettings/Save/Export cell boundary), then
+  clears view-scoped state via shared `clearView()` without closing reusable
+  loaders, and rebuilds the editor/blocks in the new language. Without an
+  active cell, language switches still leave source, selection, version and
+  undo history untouched.
+- Transient localized presentation state does not persist across a switch:
+  status messages/table hints and prompt errors clear; prompt titles and
+  confirm labels derive from `promptMode` at render time; workspace load
+  errors store structured kind/detail and re-localize in place;
+  image-viewer default alt is stored raw and localized at render. The status
+  bar localizes `Untitled`/`Untitled N` only for pathless tabs, never real
+  filenames such as `Untitled Report.md`.
+- Chinese alert accessible labels use `"%s（提醒）"` (no duplicated words),
+  `Caution` is `小心`; Quick Open `Open tab — %s`/`Open untitled tab`
+  wording is unified; the `Alert` fallback key is literal and pinned in
+  catalog/dynamic-key tests.
+- Independent verifier review: APPROVE (no Critical/Major). Headless full and
+  race suites pass on commit `3036150`; real-window manual checks remain
+  pending.

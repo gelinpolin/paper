@@ -3,44 +3,44 @@
 ## Session
 
 - Date/time: 2026-12-25 (Asia/Shanghai)
-- Agent role: root architect/developer session
+- Agent role: reviewer/orchestrator session (review of the ADR 0052 i18n feature; architect-style plan, worker implementation, independent verifier review)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (base `60ee624`; i18n changes committed in this session)
-- Related ADR: 0052 (Interface language support); related ADRs 0042/0044/0048
-- Issues: no GitHub Issue created for this natural-language request
+- Branch: main (base `bcaf4e2`; fix commit `3036150` in this session)
+- Related ADRs: 0052 (Interface language support, amendment added), 0001, 0042, 0044, 0048
+- Issues: #24 (https://github.com/gelinpolin/paper/issues/24) and #25 (https://github.com/gelinpolin/paper/issues/25) created and remain open pending owner review/closing; manual real-window rows pending
 
 ## Task
 
-Owner asked: "增加i18n支持，先实现中文、English" (add i18n support, Chinese and English first).
+Owner asked (Chinese): review the newly added feature for problems; if found, create issues and have the architect role dispatch a team to fix them; user is away so complete autonomously.
 
 ## Outcome
 
-Implemented English/Simplified Chinese interface localization with persisted language choice, Settings selector, live switching, MyGo native locale integration, regression tests and documentation (ADR 0052).
+Reviewed i18n commit `bcaf4e2` (ADR 0052), reproduced five concrete defects with temporary probe tests, filed issues #24/#25 with evidence and acceptance criteria, dispatched a worker implementation and independent verifier (the configured harness had no custom "architect" agent, so the root session followed `agents/architect.md` to plan/dispatch), fixed all findings, verified, and committed locally on `main` (`3036150`). No push/merge/issue-close was performed.
 
-- **Catalog/settings:** new pure-Go `internal/i18n` (English text as key, `zh` map, `System`/`English`/`Chinese`, `NormalizeChoice`, `MatchPreferred`, `SetSystemPreferred`, `Resolve`, `T/F`, `ChoiceLabel`); `settings.Values.Language` (`language,omitempty`, default `system`); `shell.Preferences.Language`; `SettingsValues.Language`; `preferencesStore.ApplyShellPreferences` copies non-empty language. Old settings files default to `system`.
-- **Settings/MyGo:** Settings dialog Language selector after Session (Follow System / English / 简体中文); form rebuilds on `langRev` and refocuses Language; closing restores editor focus. `main.go` registers `mygo.App.SetLanguages("en","zh-Hans")`, imports `locales/zh-Hans`, applies `SetLocale` when MyGo is ready and follows `OnLocaleChanged` for `system`. Headless tests never touch MyGo app state.
-- **Live switching:** root `appWorkbench.applyLanguage` updates `shell.Window`/`langRev`, menus, tabs, Settings context and MyGo locale; `Window` remounts active view via `DynamicOn({id, langRev})`, rebuilds Quick Open palette and Settings form on `langRev`, localizes window/tab/sidebar/status controls. Fixed two issues found by tests: `App.Mount` generation guard (`mountSeq`) so a stale same-App `suspendView` cleanup cannot clear the freshly remounted view; `overlayRefocus` restores editor focus after Settings/Quick Open close when a language change invalidated the focus target.
-- **Localized scope:** root menus/dialogs/prompts/status/export/PDF/print/diagnostics/media/workspace hosts; shell tab strip/sidebar/outline/status/Settings/file tree/workspace actions/tables/image viewer/math/HTML/Mermaid labels; Quick Open. Untitled display names localize (`未命名`/`未命名 N`) while internal/session/recovery identity stays `Untitled`. Not localized: CLI usage/errors, logs, exported document content/titles/footnotes/metadata, some lower-level OS/workspace/asset error detail strings, `cellPiecesDisplayText` "Image" fallback. Only English/简体中文 (`zh-Hans`); Chinese variants normalize to Simplified; other preferred languages fall back to English.
-- **Tests/docs:** `internal/i18n/i18n_test.go` (normalization/preferred resolution/T/F/choice labels/format-verb parity), extended `catalog_test.go` (menu local `t(...)` coverage), `internal/shell/i18n_internal_test.go` (Chinese window/shell/Settings/Quick Open labels, live switch preserving source/version/selection/undo, Settings Language selector apply/relabel/focus, Quick Open relabel/focus), `i18n_workbench_test.go` (Chinese persistence/menu/Quick Open/untitled title/Settings/restart, Settings selector end-to-end system→Chinese→English). ADR 0052 added; README, USER_MANUAL, TESTING, ARCHITECTURE, CHANGELOG, all-features, PROJECT_STATE, ROADMAP and WORK_LOCK updated.
+- **#24 live-switch defects fixed:** `App.Mount` now detects a same-App remount while already mounted, flushes pending active table-cell text into the source, clears view-scoped state via shared `clearView()` (reusable loaders stay alive, document/undo/signals retained), refreshes language text, and lets the new mount rebuild blocks/labels in the new language. Transient `status`/table hints and prompt errors clear on language change; prompt titles/confirm labels derive from `promptMode` at render (unused `openPrompt` label params removed); workspace load errors store structured kind/detail and re-localize in place; image-viewer default alt stays raw in state and localizes at render (raw alt passed through block/float callers); status bar localizes `Untitled`/`Untitled N` only when `st.Path == ""` (real `Untitled Report.md` keeps its exact name).
+- **#25 Chinese wording/accessibility fixed:** alert accessible label Chinese format is `"%s（提醒）"` (no `提示提示`-style duplication), `Caution` is `小心`, fallback `"Alert"` uses literal `a.t("Alert")` and is pinned in `TestDynamicKeys`; Quick Open `Open tab — %s`/`Open untitled tab` wording unified (`打开的标签 — %s` / `打开的未命名标签`) and workbench test expectations updated.
+- **Tests added:** `internal/shell/i18n_live_fixes_internal_test.go` (active-cell flush/remount/re-edit both directions, stale status/table-hint clearing, prompt relabel/error clear both directions, workspace error re-localization incl. detail, image-viewer default alt across switches with document invariants, pathless-only Untitled status localization with real filename cases, five Chinese alert titles/accessible labels), `internal/i18n/copy_test.go` (alert/Quick Open copy, Caution, Alert key). Independent verifier probe suite in a temp worktree passed (both directions, all prompt modes, workspace error kinds/details, empty/non-empty alt, in-flight reusable image decode across remount, tab switching/Quick Open with active cell).
+- **Verifier verdict:** APPROVE — no Critical/Major findings; minor notes: docs updates (completed by root), optional `openPrompt` dead params (cleaned by root), worker tests only one direction for two cases (verifier independent probes covered both), English unknown-alert fallback label improved from `Alert alert` to `Alert`.
+- **Docs:** ADR 0052 amendment (remount active-cell flush/clearView behavior, transient-state handling, pathless-only Untitled localization, alert wording); `docs/TESTING.md` focused command + latest run + manual matrix row updated; `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/USER_MANUAL.md`, `CHANGELOG.md`, `docs/WORK_LOCK.md` updated/released.
 
-## Verification (root, headless, before commit)
+## Verification (root, headless, final code state)
 
-- `gofmt -l .` — no output.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
-- `git diff --check` — exit 0.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 16.500s, export 5.458s, i18n 0.093s, settings 0.008s, shell 4.848s).
-- `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 25.089s, export 43.549s, i18n 1.454s, settings 1.020s, shell 30.344s).
-- Targeted: `go test -count=1 ./internal/i18n -v` passed; `go test -count=1 ./internal/shell -run 'TestChinese|TestSettingsLanguageSelector|TestQuickOpenLanguageChange' -v` passed; `go test -count=1 . -run 'TestWorkbenchChinese|TestWorkbenchSettingsLanguageSelector' -v` passed.
+- `gofmt -l .` — no output; `git diff --check` — clean.
+- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0; `go vet ./...` — exit 0.
+- Targeted `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/i18n ./internal/shell .` — passed (before/after tiny cleanup; focused "-run" tests passed after cleanup).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 17.243s, export 6.848s, shell 6.204s, i18n 0.134s).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 27.360s, export 53.421s, shell 36.482s, i18n 1.630s).
+- Independent verifier also ran the same headless checks (all pass) plus temp-worktree probes; temporary probe worktree `/tmp/paper-review` was removed after verification; state-doc commit follows.
 
 ## Not verified / remaining
 
-- **Real-window manual checks NOT YET MANUALLY RUN** for Chinese/English switching: native menus/accelerators, MyGo built-in control/menu/dialog localization, Chinese glyph rendering, focus restoration, IME/AT, restart on Linux/macOS/Windows; rows added to `docs/TESTING.md`.
-- Not localized by design/current scope: CLI usage/errors, internal log lines, exported HTML/PDF document content/titles/footnotes/metadata, some lower-level OS/workspace/asset error detail strings; English and Simplified Chinese only (no RTL/pluralization/regional formatting).
-- Many old merged local worktrees/branches remain on disk (`/home/nikki/Documents/go/paper-wt/*`); cleanup requires owner approval. No push/merge was performed without owner request; commit is local on `main`.
+- **Real-window manual checks NOT YET RUN** for live language switching involving active table-cell remount/OS locale change, status/prompt/workspace error updates, Chinese alert screen-reader speech, native menus/dialogs/MyGo builtin labels, IME/focus/restart on Linux/macOS/Windows; rows updated in `docs/TESTING.md`.
+- Issues #24/#25 remain open (per project GitHub discipline do not close without owner approval); add fix/verification comments and let owner review/close after manual checks.
+- No push/merge performed; commits are local on `main` (`3036150` plus state-doc commit).
+- Known remaining non-scope: CLI/logs/exported document content and some lower-level OS/workspace/asset error details remain English; only English/Simplified Chinese.
 
 ## Next Action
 
-1. Run the real-window interface-language manual rows in `docs/TESTING.md` (Settings Language selector, Chinese/English live switching of menus/dialogs/window/Quick Open, MyGo built-in locale, focus restoration, IME/AT, restart) on Linux first, then macOS/Windows; record evidence and update testing/state docs.
-2. Add further languages or export-content localization only if requested; keep `internal/i18n/zh.go` entries in sync (catalog coverage test guards missing keys).
-3. With owner approval, push `main` / prune merged local worktrees and branches after verifying clean state.
+1. Owner review of issues #24/#25 and commit(s) on `main`; push/merge only with owner approval.
+2. Run the real-window interface-language manual rows in `docs/TESTING.md` on Linux first, then macOS/Windows (including active table cell + system locale change, prompt/workspace error/status updates across languages, alert labels with screen reader), record evidence, then close #24/#25 if acceptable.
+3. Clean up old merged worktrees/branches after owner approval (the temporary review probe worktree was already removed).
