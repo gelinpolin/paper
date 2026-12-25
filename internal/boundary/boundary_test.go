@@ -51,20 +51,27 @@ func TestShellOnlyImportsUI(t *testing.T) {
 }
 
 // The Markdown package may use MyGo's parser and nothing else from MyGo; the
-// projection must not import MyGo at all.
+// projection and math must not import MyGo. The standalone HTML exporter may
+// additionally use MyGo's pure-Go syntax lexer (ui/syntax, which imports only
+// regexp and does not depend on package ui) to share the editor's fenced-code
+// tokenization without pulling in the UI stack (ADR 0047).
 func TestParserBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		dir  string
-		want string
+		want []string
 	}{
-		{"../markdown", "github.com/egoist/mygo/ui/markdown/parser"},
-		{"../projection", ""},
-		{"../math", ""},
-		{"../export", ""},
+		{"../markdown", []string{"github.com/egoist/mygo/ui/markdown/parser"}},
+		{"../projection", nil},
+		{"../math", nil},
+		{"../export", []string{"github.com/egoist/mygo/ui/syntax"}},
 	} {
 		files, err := filepath.Glob(filepath.Join(tc.dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		allowed := make(map[string]bool, len(tc.want))
+		for _, w := range tc.want {
+			allowed[w] = true
 		}
 		for _, path := range files {
 			if strings.HasSuffix(path, "_test.go") {
@@ -79,8 +86,8 @@ func TestParserBoundary(t *testing.T) {
 				if !strings.HasPrefix(p, "github.com/egoist/mygo") {
 					continue
 				}
-				if p != tc.want {
-					t.Errorf("%s imports %s, want %q", path, p, tc.want)
+				if !allowed[p] {
+					t.Errorf("%s imports %s, want one of %v", path, p, tc.want)
 				}
 			}
 		}
