@@ -87,6 +87,12 @@ func Seeds() []Seed {
 		{Name: "emphasis", Src: "**bold *nested* bold** _it_ ***both*** ****x**** a_b * * *\n\n**unclosed\n"},
 		{Name: "deep-nesting", Src: strings.Repeat(">", 40) + " deep\n\n" + strings.Repeat("- ", 20) + "x\n"},
 		{Name: "long-line", Src: strings.Repeat("word **bold** 中文 [link](https://x)  \n", 200)},
+		{Name: "footnote-empty", Src: "x[^a]\n\n[^a]:\n\n> y[^b]\n\n[^b]:   \n"},
+		{Name: "footnote-tabs", Src: "x[^a]\n\n[^a]: line\n\tcont\n  \tcont2\n\t\tmore\n"},
+		{Name: "footnote-nested", Src: "x[^a]\n\n[^a]: see[^b]\n\n[^b]: B\n"},
+		{Name: "alert-lone", Src: "> [!NOTE]\n\n> [!NOTE]\n>\n\n>     [!NOTE]\n> body\n"},
+		{Name: "frontmatter-ext", Src: "---\ntitle: \"Foo\" # c\n---\n\n# H\n"},
+		{Name: "toc-ext", Src: "[TOC]\n\n# Title[^a]\n\n[^a]: note\n"},
 	}
 }
 

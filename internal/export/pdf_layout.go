@@ -45,8 +45,10 @@ type pdfDiagramResult struct {
 // pdfCtx is the horizontal layout context of a block (list/quote nesting).
 // bars holds absolute x positions of quote bars to paint beside each line.
 type pdfCtx struct {
-	indent float64
-	bars   []float64
+	indent      float64
+	bars        []float64
+	barColor    pdfColor
+	hasBarColor bool
 }
 
 func (c pdfCtx) withIndent(d float64) pdfCtx {
@@ -58,6 +60,14 @@ func (c pdfCtx) withBar(x float64) pdfCtx {
 	bars := make([]float64, len(c.bars), len(c.bars)+1)
 	copy(bars, c.bars)
 	c.bars = append(bars, x)
+	return c
+}
+
+// withBarColor colours the bars this context paints, as an alert callout's
+// accent bar; a regular quote keeps the neutral quote colour.
+func (c pdfCtx) withBarColor(col pdfColor) pdfCtx {
+	c.barColor = col
+	c.hasBarColor = true
 	return c
 }
 
@@ -89,7 +99,11 @@ func (p *pdfEngine) drawBars(ctx pdfCtx, y, h float64) {
 	if len(ctx.bars) == 0 || h <= 0 {
 		return
 	}
-	p.f.SetDrawColor(pdfColorQuote.r, pdfColorQuote.g, pdfColorQuote.b)
+	col := pdfColorQuote
+	if ctx.hasBarColor {
+		col = ctx.barColor
+	}
+	p.f.SetDrawColor(col.r, col.g, col.b)
 	p.f.SetLineWidth(0.8)
 	for _, x := range ctx.bars {
 		p.f.Line(x, y, x, y+h)

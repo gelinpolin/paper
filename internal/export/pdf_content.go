@@ -18,6 +18,18 @@ func (p *pdfEngine) renderBlocks(r *renderer, ctx pdfCtx) {
 			i++
 			continue
 		}
+		if n, ok := r.frontmatterByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
+		if n, ok := r.tocByLine[i]; ok {
+			i = p.renderTOC(r, n, ctx)
+			continue
+		}
+		if n, ok := r.footnoteByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
 		if _, ok := r.rulesByLine[i]; ok || isThematicBreakLine(text) {
 			p.renderRule(ctx)
 			i++
@@ -181,7 +193,9 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.gap(2.4)
 		}
 		p.ensureSpace(pdfLineHeight(pt)*1.8 + 2)
-		p.addHeadingAnchor(headingLabel, level, p.y)
+		if !r.inFootnote {
+			p.addHeadingAnchor(headingLabel, level, p.y)
+		}
 		p.renderRuns(runs, ctx, pt, "L", pdfColorBody, true)
 		if level <= 2 {
 			p.ensureSpace(1.5)
@@ -192,7 +206,7 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.y += 1.1
 		}
 		p.gap(2.2)
-	} else {
+	} else if !r.inFootnote {
 		p.addHeadingAnchor(headingLabel, level, p.y)
 	}
 	last := r.nodeLastLine(n)
@@ -463,9 +477,30 @@ func (p *pdfEngine) renderQuote(r *renderer, i int, ctx pdfCtx) int {
 	if len(lines) == 0 {
 		return j
 	}
+	kind, markerIndex := r.alertInLines(i, j)
+	if markerIndex >= 0 {
+		lines = append(lines[:markerIndex], lines[markerIndex+1:]...)
+	}
 	left0 := p.left(ctx)
-	child := newRenderer(strings.Join(lines, "\n"), r.slugs)
+	childSrc := strings.Join(lines, "\n")
+	child := r.childRenderer(childSrc)
 	ctx2 := ctx.withIndent(4.5).withBar(left0 + 0.9)
+	if kind != "" {
+		accent := pdfAlertColor(kind)
+		ctx2 = ctx2.withBarColor(accent)
+		if p.y > p.marginTop+0.01 {
+			p.gap(1.0)
+		}
+		title := markdown.AlertTitle(kind)
+		p.renderRuns([]pdfRun{{Text: title, Style: styleBold}}, ctx2, pdfBodyPt, "L", accent, true)
+		if strings.TrimSpace(childSrc) != "" {
+			p.renderBlocks(child, ctx2)
+		}
+		if p.y > p.marginTop+0.01 {
+			p.gap(1.0)
+		}
+		return j
+	}
 	if p.y > p.marginTop+0.01 {
 		p.gap(1.0)
 	}
@@ -590,7 +625,7 @@ func (p *pdfEngine) renderList(r *renderer, i int, ctx pdfCtx) int {
 		p.drawBars(ctx, p.y, lineH)
 		p.drawRun(markerX, p.y, lineH, pdfRun{Text: marker, Style: styleBold}, pdfBodyPt, pdfColorBody, true)
 		bodyText := strings.Join(lines, "\n")
-		child := newRenderer(bodyText, r.slugs)
+		child := r.childRenderer(bodyText)
 		if strings.TrimSpace(bodyText) == "" {
 			p.y += lineH
 		} else {

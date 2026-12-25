@@ -1,3 +1,8 @@
+---
+title: "Markdown 特性演示 / 回归自检"
+author: Paper
+---
+
 # Markdown 特性演示 / 回归自检
 
 这份文档同时是**使用说明**和**渲染链路自检表**，对应当前本地 `main` 的 Source-First
@@ -703,7 +708,8 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 
 | 写法或功能 | 当前行为 | 原因 / 说明 |
 | --- | --- | --- |
-| 脚注、告警 `[!NOTE]`、提及、issue 引用 | 没有专属预览/交互 | 解析器扩展不自动等于渲染特性，按普通文本或源码显示 |
+| 提及 `@user`、issue 引用 `#123` | 没有专属预览/交互 | 解析器扩展不自动等于渲染特性，按普通文本或源码显示；脚注、GitHub 提示块、front matter 与 `[TOC]` 见第 18 节与 ADR 0050 |
+| 脚注/提示块/front matter/TOC 限制 | 见第 18 节 | 脚注标签不能含空白、重复定义取首条、未引用定义不导出、PDF 脚注引用不可点击/无回链；front matter 仅解析单行顶层 `title`、编辑器最多显示 20 行元数据；`[TOC]` 仅顶层独立段落且 HTML 为扁平列表；表格单元格内脚注引用保持源码 |
 | 原始 HTML 块（`details` / `div` / `pre` 等） | 原生渲染 + 基础 CSS；编辑时只显示源码 | 支持简单选择器与基础属性；无完整 HTML/CSS 引擎，`details` 不折叠、无 JS/事件处理器；HTML 导出复用同一子集但只输出白名单标签/属性与计算后内联样式（不输出用户 `<style>` 文本，不支持/活动标签回退转义源码，`mark`/`sup`/`sub`/`u`/`ins` 不应用计算样式，Mermaid 固定浅色主题并经严格 SVG 白名单清洗，数学可恢复诊断显示错误/占位字形，空显示公式输出空 `code` 的 `math-error` 回退，未闭合/末尾无换行显示公式保持转义源码，`data:` URL 仍拒绝） |
 | HTML 内联/块 CSS | 原生渲染 + CSS 子集 | 支持标签/类/ID/复合/后代/子/兄弟/逗号、属性选择器（可选 i）、结构伪类与受限 :not()、!important 级联、首字体族继承、行内根边框/圆角；不支持 :hover 等状态伪类、伪元素、媒体查询、外部 CSS、完整 grid/flex、行内 width/height/flex 或换行、嵌套行内边框与属性 s 标志 |
 | 行内 `br` / `hr` / `input` / 媒体 / `svg` 等（`<img>` 例外，见下一行） | 保持源码并可能延续子树的源码上下文 | 可见效果无法用当前原生预览正确绘制 |
@@ -782,7 +788,7 @@ $$
 - **HTML/CSS**：块级与带样式行内 HTML 原生渲染，光标进入显示源码；支持属性选择器（`[attr]`、`=`、`~=`、`|=`、`^=`、`$=`、`*=`，可选 `i`）、结构伪类（`:first-child/:last-child/:only-child/:nth-child(an+b)`、受限 `:not()`）、`+`/`~` 兄弟组合器、`!important` 级联顺序、首字体族继承与行内根边框/圆角；仍不支持 `:hover`/伪元素/媒体查询/外部 CSS/完整 grid/flex/行内宽高 flex/换行/嵌套行内边框/属性 `s` 标志。
 - **导出 HTML**：File > Export to HTML…（无快捷键）经原生 Save 对话框，默认 `<文档名>.html` 同目录或 `Untitled.html`；原子写入，成功 `Exported to <文件名>`、失败 `Export failed: <错误>`；输出独立离线 HTML（内嵌 CSS、无 JS、`<html lang>` 默认 `en`，API 可用 `Options.Lang` 指定 BCP 47 标签），源文件不被修改（ADR 0047）。**原始 HTML/CSS**：复用 `internal/htmlcss` 按文档顺序收集全部 `<style>` 规则（保留重复样式表以维持与编辑器一致的级联顺序）并计算样式，块级 HTML 输出白名单标签/属性与计算后内联 `style`（不输出用户 `<style>` 文本；事件处理器/`class`/原始 `style` 丢弃；仅含 `<style>` 的块静默消费，仅含 `<script>`/元数据或不支持/活动标签的块回退转义 `pre.raw-html`）；成对行内 HTML 带样式/命中规则时输出包装元素（内层 Markdown 继续渲染），但 `mark`/`sup`/`sub`/`u`/`ins` 与编辑器投影一致不应用计算样式；无样式语义标签输出语义元素，其余隐藏标记；未配对/source-only 标签保持转义文本；行内 raw `<img>` 走同一安全 URL 策略与计算样式，显式 `align` 映射为有效块对齐（`display:block` + auto margins）；HTML 注释丢弃。**数学**：行内/显示公式经 `internal/math` 输出静态无脚本内联 SVG（`role="img"`、`aria-label`、`<title>`，语义颜色跟随明暗 CSS 变量），可恢复诊断显示错误/占位字形，引擎/排版失败回退转义 TeX（`math-error`）；未闭合或末尾无换行的显示公式保持转义源码（空公式输出空 `code` 回退）。**Mermaid**：闭合、非空且闭围栏后带换行的围栏经 `internal/mermaid` 输出静态内联 SVG（`div.mermaid-diagram` + `<title>`/`aria-label`，固定浅色主题），失败/不支持/超时/超限/末尾无换行（含引用/列表内）回退转义 `language-mermaid` 围栏源码。**代码高亮**：围栏代码用 MyGo 纯 Go `ui/syntax` 分词器输出 `hl-*` 类（明暗配色与编辑器默认色一致），未知语言纯转义文本。**安全**：URL 仅允许相对与 http/https/mailto/tel/ftp（`javascript:`/`vbscript:`/`data:` 等去掉 href/src）；Mermaid SVG 经严格 XML 解析后按 SVG 元素/属性白名单重建（拒绝脚本/嵌入/HTML/MathML 集成元素、非 SVG 命名空间、`href` 非本地 `#id`、`on*`/`srcset`/`action`/`ping`/`content` 等属性、外部/相对 URL、CSS 转义/控制字符、非本地 `url()`/`expression()`/`@import` 等不安全样式；注释/PI 丢弃，CDATA/doctype 拒绝，默认 `xmlns` 剥离）；数学 SVG 只含数字坐标路径与转义文本；不加载外部 CSS/字体/图片；没有原生打印/图片导出。
 - **图片渲染与查看器**：本地 PNG/JPEG/GIF/WebP 与 SVG（MyGo 原生矢量解析；仅 UTF-8，拒绝 script/foreignObject/事件属性/尾随内容并递归校验嵌套 SVG data URL，URL 检查仅限 style/URL/绘制引用属性且允许普通 `url(foo)` 文本与 `id="data:x"`，不支持特性回退 alt，SVG ≤ 4 MiB）经共享异步 loader 在块级、行内、非活动表格单元格与 HTML 块内绘制；就绪块级与右浮动块图片在图片自身右上角有紧凑 `⤢` 查看器按钮（随对齐移动；仅指针/AT press 激活，无专用快捷键，Tab/Enter 仍属编辑器；<20 DIP 极小图片隐藏按钮，不改变图片点击揭示源码/打开链接），原生模态查看器支持缩放（0.5–4×）/Fit/拖拽平移/滚轮/捏合/双击/键盘，窗口缩放时 Fit 自动重新适配，Esc/Close/背景关闭并恢复正文焦点，查看操作不改源码/选区/撤销历史。
-- **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，页脚 `<标题> · <页> / <总页>`；保存后渲染与写盘在后台 goroutine 执行，完成后经 UI 线程更新状态栏，不阻塞窗口。内嵌字体回退栈：Droid Sans 常规/粗体与 Fallback（拉丁/CJK）、Liberation Mono（代码）、DejaVu Sans、Noto Sans Symbols 与 Symbols 2、Noto Emoji（单色矢量）、Thai/Devanagari/Hebrew/Armenian/Georgian/Tamil/Ethiopic 与 NanumGothic（韩文）；非 BMP 码点经 BMP 私用区重映射绕开 fpdf 限制，未覆盖字符（如大部分 CJK 扩展 B 区）才替换 `?`，零宽/变体选择符丢弃；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写且从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示），重映射字符复制/抽取为 PUA。**PDF 大纲与跳转**：每个 Markdown 标题生成 PDF 书签/大纲条目（按级别嵌套，含引用/列表内标题，空标题显示 `(empty heading)`，标题目标记录所在页与顶部位置）；`#标题` 链接（Markdown、行内/块级 HTML `<a href>`、表格单元格；支持 CJK、百分号编码、大小写与重名 `-1` 后缀）生成可点击的内部跳转注释并跳到同一书签目的地，缺失锚点不产生注释；外部 http/https/mailto/ftp 链接保持 URI 注释。**HTML/CSS 排版**复用 `internal/htmlcss`：块级 HTML 按计算样式布局（背景/透明度、padding/margin/auto 居中、宽高、solid/dashed 边框、圆角、flex 行列/reverse/justify/align/gap、文本样式与对齐、`pre` 保白并忽略首换行、`br`/`hr`、`img`、`display:none` 跳过、style-only 跳过、不可渲染块回退代码面板，长盒按页切片分页）；行内 HTML 配对隐藏无样式标签、按样式/类/语义标签渲染为行内原子盒（含内层 Markdown 粗体/斜体/代码/链接/图片转换），不支持的标签保持源码；行内 Markdown 图片与 HTML `<img>`（本地/`data:`，CSS/属性宽高、等比适配）嵌入并计入 Markdown/表格行高，缺失回退 `[image: alt]`。表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排（含行内原子盒行高）；Mermaid 经 Pele + MyGo SVG 8× 栅格化（每边≤3600 px，307+ DPI）后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF/WebP（GIF 首帧与 WebP 解码后转 PNG，≤64 MiB，统一先检查单边 ≤16384 px/总像素 ≤64M）与 base64 `data:image/png|jpeg|gif|webp` 完整缩放嵌入，SVG 不嵌入、缺失/远程/畸形/超限回退 `[image: alt]`；标题/段落/真实拉丁粗体与 12° 剪切斜体（非拉丁粗体描边）/删除线/下划线/链接注释/行内代码/引用/列表/任务/围栏代码（等宽 + MyGo 分词器语法高亮，自动折行分页）/缩进代码/向量数学（Untie display list 绘制块级与行内，失败回退代码）。不联网、不嵌入远程图片。
+- **导出 PDF**：紧邻 HTML 项的 File > Export to PDF…（无快捷键）经原生 Save 对话框，默认 `<文档名>.pdf` 同目录或 `Untitled.pdf`；fpdf 生成 A4 多页 PDF，页脚 `<标题> · <页> / <总页>`；保存后渲染与写盘在后台 goroutine 执行，完成后经 UI 线程更新状态栏，不阻塞窗口。内嵌字体回退栈：Droid Sans 常规/粗体与 Fallback（拉丁/CJK）、Liberation Mono（代码）、DejaVu Sans、Noto Sans Symbols 与 Symbols 2、Noto Emoji（单色矢量）、Thai/Devanagari/Hebrew/Armenian/Georgian/Tamil/Ethiopic 与 NanumGothic（韩文）；非 BMP 码点经 BMP 私用区重映射绕开 fpdf 限制，未覆盖字符（如大部分 CJK 扩展 B 区）才替换 `?`，零宽/变体选择符丢弃；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写且从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示），重映射字符复制/抽取为 PUA。**PDF 大纲与跳转**：每个 Markdown 标题生成 PDF 书签/大纲条目（按级别嵌套，含引用/列表内标题，空标题显示 `(empty heading)`，标题目标记录所在页与顶部位置；脚注定义内标题不进入大纲/TOC/PDF 书签）；`#标题` 链接（Markdown、行内/块级 HTML `<a href>`、表格单元格；支持 CJK、百分号编码、大小写与重名 `-1` 后缀）生成可点击的内部跳转注释并跳到同一书签目的地，缺失锚点不产生注释；外部 http/https/mailto/ftp 链接保持 URI 注释。**HTML/CSS 排版**复用 `internal/htmlcss`：块级 HTML 按计算样式布局（背景/透明度、padding/margin/auto 居中、宽高、solid/dashed 边框、圆角、flex 行列/reverse/justify/align/gap、文本样式与对齐、`pre` 保白并忽略首换行、`br`/`hr`、`img`、`display:none` 跳过、style-only 跳过、不可渲染块回退代码面板，长盒按页切片分页）；行内 HTML 配对隐藏无样式标签、按样式/类/语义标签渲染为行内原子盒（含内层 Markdown 粗体/斜体/代码/链接/图片转换），不支持的标签保持源码；行内 Markdown 图片与 HTML `<img>`（本地/`data:`，CSS/属性宽高、等比适配）嵌入并计入 Markdown/表格行高，缺失回退 `[image: alt]`。表格不受编辑器折叠限制，全部行列与多行 `<br>` 完整排版并自动分页、每页重复表头，超高行跨页续排（含行内原子盒行高）；Mermaid 经 Pele + MyGo SVG 8× 栅格化（每边≤3600 px，307+ DPI）后按页面可用宽高整图缩放居中（不裁剪），渲染失败回退代码块；相对路径本地 PNG/JPEG/GIF/WebP（GIF 首帧与 WebP 解码后转 PNG，≤64 MiB，统一先检查单边 ≤16384 px/总像素 ≤64M）与 base64 `data:image/png|jpeg|gif|webp` 完整缩放嵌入，SVG 不嵌入、缺失/远程/畸形/超限回退 `[image: alt]`；标题/段落/真实拉丁粗体与 12° 剪切斜体（非拉丁粗体描边）/删除线/下划线/链接注释/行内代码/引用/列表/任务/围栏代码（等宽 + MyGo 分词器语法高亮，自动折行分页）/缩进代码/向量数学（Untie display list 绘制块级与行内，失败回退代码）。不联网、不嵌入远程图片。
 - **编辑器视图模式**：View > Focus Mode（`F8`）与 View > Typewriter Mode（`F9`）为勾选项，默认关闭，写入 `settings.json` 的 `focusMode`/`typewriter`，重启恢复并广播到所有标签；键盘切换同步更新菜单勾选状态。**Focus Mode** 只通过 MyGo `SemanticTokens` 弱化当前选区/光标所在叶块扩展到整行之外的**编辑器文本**（复用 `TokenDeleted` 槽，Focus 主题中为 `Palette.Text` 的 38% 不透明度，随明暗主题解析）：活动块内链接保持链接蓝色，块外链接语义色被弱化覆盖；链接引用定义行（含多行 title/destination 续行、仅定义文档）与脚注正文按整行保持活动；空行取最近候选（同距取前一个）；多光标保留各自块；跨块选区保留所有触及块；Source Code Mode 只输出弱化补集；标题/引用/列表项/围栏代码/数学/图片行都按整行活动。不改源码、选区、版本、撤销、复制/查找或 IME。**限制**：只改变编辑器字形——表格与原生 HTML 块由 `editor.Blocks` 绘制，和图片、Mermaid/数学块、任务框等嵌入控件一样保持完整对比度、不压暗（像素探针锁定）；活动块内 fenced diff 删除行共用 `TokenDeleted` 槽而变弱；固定透明度，无句子级聚焦。**Typewriter Mode** 在移动/输入/粘贴/撤销/重做/IME 提交后把光标行平滑（或减少动态效果时立即）居中；resize 立即居中；活动表格单元格/网格选区、IME 组合中、Mermaid 全屏/图片查看器/设置/窗口提示弹窗与 Quick Open 打开时暂停；结束单元格、清除网格选区或关闭这些弹窗/Quick Open/设置后通过唤醒信号在下一帧自动恢复居中（无需下一次输入/选区变化）；关闭模式停止居中动画并恢复普通最小揭示滚动；不改源码/选区/撤销。限制：受滚动边界夹取，光标在文档首尾可能无法居中。
 - **打印预览回退（File > Print (PDF Preview)…，`Cmd/Ctrl+Shift+P`）**：MyGo beta.14 只有 WebView 的 `Page.Print`，原生编辑器没有打印 API/原生打印对话框，因此该菜单项在后台用现有纯 Go A4 PDF 管线把当前源快照写入 `os.TempDir()/paper-print-*/preview.pdf`（`0700` 临时目录）后经 `mygo.Shell.OpenPath` 在系统 PDF 查看器打开，用户在查看器里打印——**不是原生打印对话框**，无应用内预览窗格/纸张/方向/份数选项，输出继承 PDF 导出全部限制。快照用 `ExportSource` 在 UI 线程读取：无活动单元格时只读（不改源码/版本/脏标记/撤销）；有带挂起文本的活动表格单元格时先把该单元格文本提交为一个普通可撤销编辑（与 Save/PDF 导出相同，缓冲区/版本/撤销条目随之变化，主选区不变），快照包含提交后的文本。渲染/写盘/打开在后台执行并通过 `Window.Update` 更新状态：成功 `Print preview PDF opened: preview.pdf (print from the system PDF viewer)`，失败 `Print preview failed: <错误>`。失败（含空路径/opener 不可用）立即删除临时目录；成功文件保留供查看器读取，之后成功打印按 24 小时/最多 8 份清理 `paper-print-*` 且不触碰其他临时目录。无网络/WebView/JS。
 - **Mermaid EOF 限制**：闭合围栏位于文件最后字节且无尾随换行时，解析器识别为闭合 `CodeBlock`，但 MyGo beta.14 编辑器 `replacedLines` 无法隐藏未终止最后一行，投影回退为普通源码并保留回归测试（`internal/markdown`、`internal/projection`、`internal/shell`）；加一个末尾换行即可启用预览，应用不会自动改写源。全屏左栏在无末尾换行时可能留下一个空白底行，隐藏文本不被默认键位、空窗口守卫或守卫后的上下文菜单编辑（直接 `State.Run`/自定义绑定仍绕过 OnInput）；左栏可访问 `Value` 只含可见窗口、`SelStart`/`SelEnd` 为相对 Value 的 rune 偏移，但 `LineBoxes` 不提供且 `TextForRange` 仍读全缓冲区。
@@ -790,4 +796,70 @@ $$
 
 ---
 
-*该文件由当前实现同步维护（2026-12-25，含 ADR 0051）；与 `docs/USER_MANUAL.md`、`docs/TESTING.md` 及各 ADR 一起作为回归语料与人工自检清单。*
+## 18. Markdown 扩展：脚注、GitHub 提示块、Front Matter 与目录
+
+本节是 P1 扩展语法的回归夹具（实现与限制见 ADR 0050）。文档开头的 `---` 块是 YAML front matter：
+它保持可编辑源码，Live Preview 显示为独立元数据卡片，导出 HTML/PDF 时用于文档标题（不进入正文；标题解析仅支持单行顶层 `title`，忽略尾随注释，三引号/块标量/未闭合引号不解析）。
+
+### 脚注
+
+正文引用[^note]与[^中文]以及再次引用[^note]；未定义引用[^missing]保持源码。
+
+[^note]: 第一条脚注，支持 **粗体** 与 `code`。
+    缩进续行仍属于同一条脚注。
+
+[^中文]: 中文脚注，支持 CJK 标签与 **粗体**。
+
+**该看到**：引用显示为可点击的上标数字链接（编号与导出渲染顺序一致：先按源码顺序编号正文引用，再按已编号标签顺序处理其首个定义内容中的引用并动态追加新标签；重复引用同号；未引用/重复定义及其内部引用保持未编号，编辑器显示 `*`/`•`，导出省略），点击后光标跳到定义行并露出源码；
+定义行有独立背景与编号徽标，光标/选区进入定义行时徽标隐藏并显示精确的 `[^label]: ` 源码。
+未定义引用、代码围栏/行内代码中的 `[^x]` 保持普通文本；表格单元格中的引用保持源码。
+复制渲染文本时引用变为 `[n]`、定义前缀变为 `n. `（未引用/重复定义为 `• `，未编号引用变为 `*`）；复制源码保持逐字节一致。
+导出 HTML 生成 `section.footnotes` 列表、编号链接与回链；PDF 生成上标编号并在文末列出脚注（可跨页，无回链/点击跳转）。
+缩进续行支持空格/Tab（按 4 列制表位剥离，超出 4 列保留）；空定义 `[^empty]:` 仍解析引用并生成空脚注项；脚注内容中的嵌套引用会继续编号并渲染（循环引用复用编号）；标题内脚注引用以编号进入大纲/TOC/标题，脚注定义内标题不进入大纲/TOC/PDF 书签；多级容器（引用/列表/脚注内容内嵌套）标题的编号/slug 与根编号一致。
+限制：标签不能含空白（MyGo 解析器规则）；重复定义只渲染第一条；未引用定义不进入导出脚注列表；PDF 脚注引用不可点击。
+
+### GitHub 提示块
+
+> [!NOTE]
+> 提示块正文支持 **粗体**、`code` 与 [链接](https://example.com)。
+
+> [!TIP]
+> 小技巧。
+
+> [!IMPORTANT]
+> 重要信息。
+
+> [!WARNING]
+> 警告内容。
+
+> [!CAUTION]
+> 危险操作。
+
+> [!UNKNOWN]
+> 未知标记保持普通引用块。
+
+**该看到**：五种提示块显示彩色左边框、图标与标题（Note/Tip/Important/Warning/Caution），正文继续按 Markdown 渲染；
+光标/选区进入引用块时恢复精确的 `> [!KIND]` 源码与普通引用前缀。未知标记、嵌套引用、列表内引用、仅标记无正文（`> [!NOTE]`）、缩进代码标记（`>     [!NOTE]`）与代码围栏内标记保持普通引用/源码。
+复制渲染文本时标记行变为 `│ Note` 等标题；复制源码保持原样。HTML 导出为 `div.markdown-alert.markdown-alert-<kind>` 与标题段落；PDF 绘制同色左边框与标题。
+
+### 目录
+
+[TOC]
+
+**该看到**：独立成段的 `[TOC]`/`[toc]` 在 Live Preview 中就地显示由当前标题派生的目录（按级别缩进，空标题显示 `(empty heading)`，无标题显示 `No headings`）；
+点击条目只滚动到对应标题，不移动选区、不改源码；标题变化后下一次投影自动更新；光标/选区进入该行时露出 `[TOC]` 源码。
+代码围栏、引用块、列表项内的 `[TOC]` 不解析。复制渲染文本保留 `[TOC]` 源码。
+标题内脚注引用以编号显示在目录标签中；脚注定义内标题不进入目录；重名标题与脚注内标题的 slug 顺序与渲染顺序一致。HTML 导出为 `nav.table-of-contents` 内部 `#anchor` 链接（与标题 id 及重名 `-1` 后缀一致）；PDF 导出为可点击的内部跳转条目（空标题锚点不可解析，仅显示文本）。
+
+### 代码围栏内不解析
+
+```markdown
+> [!NOTE]
+> 围栏内不是提示块。
+[^note]: 围栏内不是脚注定义。
+[TOC]
+```
+
+---
+
+*该文件由当前实现同步维护（2026-12-25，含 ADR 0050/0051）；与 `docs/USER_MANUAL.md`、`docs/TESTING.md` 及各 ADR 一起作为回归语料与人工自检清单。*

@@ -108,7 +108,7 @@ func cellImageRefsBase(text, defs string, baseFontSize float32) []cellImageRef {
 	if defs != "" {
 		parseSrc += "\n\n" + defs
 	}
-	doc := markdown.Parse(parseSrc)
+	doc := markdown.ParseFragment(parseSrc)
 	var refs []cellImageRef
 	var sourceOnly []string
 	for _, n := range doc.Nodes() {

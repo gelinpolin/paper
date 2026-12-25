@@ -1,6 +1,10 @@
 package markdown
 
-import "github.com/egoist/mygo/ui/markdown/parser"
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
 
 // quoteBlock is one quote of the parse while its line prefixes are scanned.
 // node is its index in Doc.nodes, which is filled after every block is known.
@@ -22,15 +26,101 @@ func (d *Doc) quote(p *parser.Document, i int, b *parser.Block) {
 		}
 	}
 	index := len(d.nodes)
-	d.nodes = append(d.nodes, Node{
+	n := Node{
 		Kind:       Quote,
 		Start:      b.Start,
 		End:        b.End,
 		Line:       d.LineOf(b.Start),
 		BlockStart: b.Start,
 		BlockEnd:   b.End,
-	})
+	}
+	if b.Alert != parser.NoAlert {
+		n.Alert = alertKind(b.Alert)
+		d.alertMarker(&n, b)
+	}
+	d.nodes = append(d.nodes, n)
 	d.quotes = append(d.quotes, quoteBlock{node: index, start: b.Start, end: b.End, depth: depth})
+}
+
+// alertKind names a parser alert kind in lowercase, the spelling the
+// projection and export use for classes and theme choices.
+func alertKind(a parser.Alert) string {
+	switch a {
+	case parser.AlertNote:
+		return "note"
+	case parser.AlertTip:
+		return "tip"
+	case parser.AlertImportant:
+		return "important"
+	case parser.AlertWarning:
+		return "warning"
+	case parser.AlertCaution:
+		return "caution"
+	}
+	return ""
+}
+
+// AlertTitle returns the GitHub title for an alert kind, as its callout shows
+// it: Note, Tip, Important, Warning or Caution.
+func AlertTitle(kind string) string {
+	switch kind {
+	case "note":
+		return "Note"
+	case "tip":
+		return "Tip"
+	case "important":
+		return "Important"
+	case "warning":
+		return "Warning"
+	case "caution":
+		return "Caution"
+	}
+	return ""
+}
+
+// alertMarker locates the line holding an alert's "[!KIND]" marker. The marker
+// can follow blank quote lines, so the whole quote range is scanned for the
+// first line whose content, after its quote prefixes, is the marker alone.
+func (d *Doc) alertMarker(n *Node, b *parser.Block) {
+	if b.Start < 0 || b.End > len(d.src) || b.Start >= b.End {
+		return
+	}
+	first := d.LineOf(b.Start)
+	last := d.LineOf(max(b.Start, b.End-1))
+	want := b.Alert.String()
+	for line := first; line <= last && line < len(d.lines); line++ {
+		lineStart, textEnd := d.LineStart(line), d.LineTextEnd(line)
+		if lineStart < 0 || textEnd > len(d.src) || lineStart > textEnd {
+			continue
+		}
+		text := d.src[lineStart:textEnd]
+		at := 0
+		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
+			at = prefixes[len(prefixes)-1].End
+		}
+		for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
+			at++
+		}
+		if at >= len(text) || text[at] != '[' {
+			continue
+		}
+		end := at
+		for end < len(text) && text[end] != ']' {
+			end++
+		}
+		if end >= len(text) {
+			continue
+		}
+		token := text[at : end+1]
+		if !strings.EqualFold(token, "[!"+want+"]") {
+			continue
+		}
+		n.AlertLine = line
+		n.AlertTextStart, n.AlertTextEnd = lineStart+at, lineStart+end+1
+		n.AlertStart = lineStart
+		n.AlertEnd = min(d.LineEnd(line)+1, len(d.src))
+		return
+	}
 }
 
 // quoteMarkers fills each quote's markers. A line another node hides whole,

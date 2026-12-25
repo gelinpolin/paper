@@ -177,15 +177,7 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	}
 	root := newRenderer(src, make(map[string]bool))
 	outline := root.doc.Outline()
-	title := strings.TrimSpace(opts.Title)
-	if title == "" {
-		if len(outline) > 0 {
-			title = strings.TrimSpace(outline[0].Text)
-		}
-	}
-	if title == "" {
-		title = "Untitled"
-	}
+	title := docTitle(root.doc, opts.Title)
 	p := &pdfEngine{
 		f:            fpdf.New("P", "mm", "A4", ""),
 		cov:          cov,
@@ -231,7 +223,9 @@ func PDF(src string, opts PDFOptions) ([]byte, error) {
 	})
 	f.AddPage()
 	p.y = p.marginTop
-	p.renderBlocks(root, pdfCtx{})
+	ctx := pdfCtx{}
+	p.renderBlocks(root, ctx)
+	p.renderFootnotes(root, ctx)
 	p.finishInternalLinks()
 	if err := f.Error(); err != nil {
 		return nil, fmt.Errorf("export: PDF: %w", err)

@@ -97,7 +97,7 @@ func checkDoc(t testing.TB, src string, d *markdown.Doc) {
 	}
 
 	for i, n := range d.Nodes() {
-		if n.Kind < markdown.Heading || n.Kind > markdown.Math {
+		if n.Kind < markdown.Heading || n.Kind > markdown.TOC {
 			t.Fatalf("node %d has unknown kind %d", i, n.Kind)
 		}
 		if n.Start < 0 || n.End > len(src) || n.Start > n.End {
@@ -132,6 +132,32 @@ func checkDoc(t testing.TB, src string, d *markdown.Doc) {
 			case ' ', 'x', 'X':
 			default:
 				t.Fatalf("node %d task box is %q", i, src[n.BoxStart:n.BoxEnd])
+			}
+		}
+		switch n.Kind {
+		case markdown.FootnoteRef:
+			// Index 0 marks a reference inside an unreferenced or duplicate
+			// definition (unnumbered in the editor and omitted by export).
+			if n.Label == "" || n.Index < 0 {
+				t.Fatalf("node %d footnote ref label=%q index=%d", i, n.Label, n.Index)
+			}
+		case markdown.FootnoteDefinition:
+			if n.Label == "" || n.MarkerStart < n.Start || n.MarkerEnd > n.End || n.MarkerStart > n.MarkerEnd {
+				t.Fatalf("node %d footnote definition label=%q marker=%d..%d node=%d..%d",
+					i, n.Label, n.MarkerStart, n.MarkerEnd, n.Start, n.End)
+			}
+		case markdown.Frontmatter:
+			if n.Format != "yaml" && n.Format != "toml" {
+				t.Fatalf("node %d front matter format=%q", i, n.Format)
+			}
+		case markdown.Quote:
+			if n.Alert != "" {
+				if n.AlertLine < 0 || n.AlertLine > last ||
+					n.AlertStart < 0 || n.AlertEnd > len(src) || n.AlertStart > n.AlertTextStart ||
+					n.AlertTextStart >= n.AlertTextEnd || n.AlertTextEnd > n.AlertEnd {
+					t.Fatalf("node %d alert %q has bad marker ranges %d..%d text %d..%d line %d",
+						i, n.Alert, n.AlertStart, n.AlertEnd, n.AlertTextStart, n.AlertTextEnd, n.AlertLine)
+				}
 			}
 		}
 		if n.LinkEnd > n.LinkStart {
