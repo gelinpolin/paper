@@ -308,6 +308,17 @@ type App struct {
 	// Source Code Mode, Ctrl/Cmd+/). It is derived UI state; the buffer is
 	// unchanged and toggling it off rebuilds the same projection.
 	sourceMode bool
+
+	// typewriterMode keeps the newest caret's line at the viewport center and
+	// focusMode dims blocks other than the active one (and the paragraph
+	// around it). Both are derived view state persisted through Preferences;
+	// neither edits the source. typewriterW/typewriterH remember the viewport
+	// size the typewriter effect last centered for, so a resize recenters
+	// immediately while caret moves and edits keep the glide.
+	typewriterMode bool
+	focusMode      bool
+	typewriterW    float32
+	typewriterH    float32
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -538,6 +549,10 @@ func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, a.ZoomIn)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, a.ZoomOut)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, a.ResetZoom)
+	// View modes: Typora's F8 Focus Mode and F9 Typewriter Mode; the View
+	// menu carries the same accelerators when the window has the app menu.
+	ui.Shortcut(0, ui.KeyF8, a.ToggleFocusMode)
+	ui.Shortcut(0, ui.KeyF9, a.ToggleTypewriter)
 	// Editing helpers from Typora's table.
 	ui.Shortcut(ui.Cmd, ui.KeyD, a.SelectWord)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, a.DeleteWord)
@@ -751,6 +766,31 @@ func (a *App) Mount() {
 			a.editor.Relayout()
 			return struct{}{}
 		})
+	})
+	// Typewriter Mode: once the width/height effects have applied and laid the
+	// editor out, keep the newest caret's line at the viewport center. The
+	// first effect follows source/selection changes and glides; the second
+	// follows viewport size changes and jumps immediately. Their bodies run
+	// untracked because ScrollY and layout size are reactive readers that a
+	// glide itself changes; reading them inside the effect would retrigger the
+	// glide every frame. Both store no document state and yield to an active
+	// table cell or grid selection, IME composition, modals and Quick Open.
+	ui.Effect(func() {
+		a.st.Version()
+		a.st.Selections()
+		// Closing a modal resumes centering; while it is open the guard below
+		// keeps the viewport still.
+		if a.diagramFullOpen != nil {
+			a.diagramFullOpen.Get()
+		}
+		if a.promptOpen != nil {
+			a.promptOpen.Get()
+		}
+		ui.Untrack(func() struct{} { a.typewriterTick(); return struct{}{} })
+	})
+	ui.Effect(func() {
+		size := a.editor.Size().Get()
+		ui.Untrack(func() struct{} { a.typewriterResize(size.Width, size.Height); return struct{}{} })
 	})
 }
 
@@ -1065,14 +1105,17 @@ func (a *App) Apply() {
 	if a.tableSel != nil && !a.tableSelectionValid() {
 		a.tableSel = nil
 	}
+	sels := a.st.Selections()
 	if a.sourceMode {
 		// Source Code Mode: no markers hidden, no blocks, no faces or syntax
-		// colours. The parsed outline and definitions stay current so leaving
-		// the mode restores the live preview without another parse contract.
+		// colours. Focus Mode still mutes every block but the active one
+		// through SemanticTokens; otherwise the parsed outline and
+		// definitions stay current so leaving the mode restores the live
+		// preview without another parse contract.
 		a.runs = nil
 		a.codeTokens = nil
 		a.linkLabels = nil
-		a.st.SemanticTokens = nil
+		a.st.SemanticTokens = a.modeSemanticTokens(doc, sels, nil)
 		a.st.SetReplacements(nil)
 		a.st.SetBlocks(nil)
 		a.st.SetLineStyles(nil)
@@ -1081,7 +1124,6 @@ func (a *App) Apply() {
 		a.st.Refresh()
 		return
 	}
-	sels := a.st.Selections()
 	selections := make([]projection.Selection, 0, len(sels))
 	for _, sel := range sels {
 		selections = append(selections, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
@@ -1358,7 +1400,8 @@ func (a *App) Apply() {
 	}
 	a.st.LineBackgrounds = lineBgs
 	a.runs = lineRuns(doc, res.Runs)
-	a.st.SemanticTokens = linkSemanticTokens(res.Runs)
+	linkTokens := linkSemanticTokens(res.Runs)
+	a.st.SemanticTokens = a.modeSemanticTokens(doc, sels, linkTokens)
 	a.linkLabels = a.linkLabels[:0]
 	for _, r := range res.Runs {
 		if r.Style&projection.Link != 0 && r.End > r.Start {

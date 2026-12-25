@@ -23,6 +23,11 @@ const (
 	accelReopenClosed  = "CmdOrCtrl+Shift+T"
 	accelNextTab       = "Ctrl+Tab"
 	accelPreviousTab   = "Ctrl+Shift+Tab"
+	// Typora's Focus Mode and Typewriter Mode chords.
+	accelFocusMode  = "F8"
+	accelTypewriter = "F9"
+	// Quick Open already owns CmdOrCtrl+P, so Print uses Shift+P.
+	accelPrintPreview = "CmdOrCtrl+Shift+P"
 )
 
 // Menu item IDs for the sidebar and workspace controls.
@@ -45,6 +50,9 @@ const (
 	menuRefreshID       = "workspace.refresh"
 	menuOpenLogID       = "view.open-log-folder"
 	menuCopyDiagID      = "view.copy-diagnostics"
+	menuFocusModeID     = "view.focus-mode"
+	menuTypewriterID    = "view.typewriter"
+	menuPrintID         = "file.print-preview"
 )
 
 // menuActions are the menu actions resolved against the window whose menu
@@ -78,15 +86,23 @@ type menuActions struct {
 	zoomIn           func(*mygo.Window)
 	zoomOut          func(*mygo.Window)
 	resetZoom        func(*mygo.Window)
-	exportHTML       func(*mygo.Window)
-	exportPDF        func(*mygo.Window)
-	openLogFolder    func(*mygo.Window)
-	copyDiagnostics  func(*mygo.Window)
+	toggleFocusMode  func(*mygo.Window)
+	toggleTypewriter func(*mygo.Window)
+	// focusModeOn and typewriterOn report the current checked state when the
+	// menu is built; checkbox items toggle themselves natively on click and
+	// syncModeMenuChecks updates them after keyboard toggles.
+	focusModeOn     func() bool
+	typewriterOn    func() bool
+	exportHTML      func(*mygo.Window)
+	exportPDF       func(*mygo.Window)
+	printPreview    func(*mygo.Window)
+	openLogFolder   func(*mygo.Window)
+	copyDiagnostics func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. The File menu is Paper's
 // own tabbed-workbench menu (New, Open, Open Recent, Save, Save As, Revert,
-// exports, Close Tab, Quit), not MyGo's Documents controller menu;
+// exports, Print PDF preview, Close Tab, Quit), not MyGo's Documents controller menu;
 // RoleAppMenu and RoleWindowMenu are hidden automatically off macOS by MyGo.
 func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 	click := func(fn func(*mygo.Window)) func(*mygo.MenuItem, *mygo.Window) {
@@ -96,6 +112,7 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			}
 		}
 	}
+	checked := func(fn func() bool) bool { return fn != nil && fn() }
 	exportItem := &mygo.MenuItem{
 		ID:    exportMenuItemID,
 		Label: exportMenuItemLabel,
@@ -117,6 +134,9 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			{ID: menuPreviousTabID, Label: "Previous Tab", Accelerator: accelPreviousTab, Click: click(actions.previousTab)},
 			{ID: menuMoveTabLeftID, Label: "Move Tab Left", Click: click(actions.moveTabLeft)},
 			{ID: menuMoveTabRightID, Label: "Move Tab Right", Click: click(actions.moveTabRight)},
+			mygo.Separator(),
+			{ID: menuFocusModeID, Type: mygo.MenuItemCheckbox, Label: "Focus Mode", Accelerator: accelFocusMode, Checked: checked(actions.focusModeOn), Click: click(actions.toggleFocusMode)},
+			{ID: menuTypewriterID, Type: mygo.MenuItemCheckbox, Label: "Typewriter Mode", Accelerator: accelTypewriter, Checked: checked(actions.typewriterOn), Click: click(actions.toggleTypewriter)},
 			mygo.Separator(),
 			{ID: menuSidebarID, Label: "Toggle Sidebar", Click: click(actions.toggleSidebar)},
 			{ID: menuToggleOutlineID, Label: "Toggle Outline", Accelerator: accelToggleOutline, Click: click(actions.toggleOutline)},
@@ -203,6 +223,9 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 	)
 	items = append(items, exportItems...)
 	items = append(items,
+		&mygo.MenuItem{ID: menuPrintID, Label: menuPrintLabel, Accelerator: accelPrintPreview,
+			ToolTip: "Generate a temporary A4 PDF and open it in the system PDF viewer; print from there",
+			Click:   click(actions.printPreview)},
 		mygo.Separator(),
 		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
 		&mygo.MenuItem{ID: menuReopenClosedID, Label: "Reopen Closed Tab", Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
@@ -314,6 +337,29 @@ func makeMenuActions() menuActions {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportPDFWindow(win, a)
 			})
+		},
+		printPreview: func(win *mygo.Window) {
+			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
+				runPrintPreviewWindow(win, a)
+			})
+		},
+		toggleFocusMode: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ToggleFocusMode() })
+		},
+		toggleTypewriter: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.ToggleTypewriter() })
+		},
+		focusModeOn: func() bool {
+			if workbench == nil {
+				return false
+			}
+			return workbench.preferences().FocusMode
+		},
+		typewriterOn: func() bool {
+			if workbench == nil {
+				return false
+			}
+			return workbench.preferences().Typewriter
 		},
 		openLogFolder: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })

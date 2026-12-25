@@ -54,6 +54,12 @@ type Values struct {
 	Workspace string `json:"workspace,omitempty"`
 	// Zoom is the window content zoom, or 0 for DefaultZoom.
 	Zoom float32 `json:"zoom,omitempty"`
+	// Typewriter keeps the caret's line at a vertical anchor (the viewport
+	// center) as it moves or the text is edited. It is off by default.
+	Typewriter bool `json:"typewriter,omitempty"`
+	// FocusMode dims every block except the one holding the caret, so the
+	// active paragraph stands out. It is off by default.
+	FocusMode bool `json:"focusMode,omitempty"`
 	// SessionTabs are the file-backed document tabs to reopen at startup, in
 	// tab order. Untitled drafts and unsaved buffer text are never stored
 	// here; crash recovery keeps its own sidecar copies.

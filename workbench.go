@@ -233,6 +233,9 @@ func (wb *appWorkbench) documentCommands() shell.DocumentCommands {
 		NextTab:         wb.NextTab,
 		PreviousTab:     wb.PreviousTab,
 		ReopenClosedTab: wb.ReopenClosedTab,
+		OverlayOpen: func() bool {
+			return wb.shellWin != nil && wb.shellWin.QuickOpenVisible()
+		},
 	}
 }
 
@@ -305,6 +308,7 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 	}
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
+	wb.syncModeMenuChecks()
 	wb.syncWorkspaceWatch()
 }
 
@@ -1189,6 +1193,30 @@ func (wb *appWorkbench) refreshMenu() {
 		return
 	}
 	installAppMenu(makeMenuActions())
+}
+
+// syncModeMenuChecks updates the View menu's Focus Mode and Typewriter Mode
+// checkbox state after a keyboard shortcut toggles them. Rebuilding the whole
+// menu is avoided so a native menu click that is still unwinding is untouched.
+func (wb *appWorkbench) syncModeMenuChecks() {
+	if !mygo.App.IsReady() {
+		return
+	}
+	syncModeChecks(mygo.App.Menu(), wb.preferences())
+}
+
+// syncModeChecks reflects Focus Mode and Typewriter Mode in an existing menu's
+// checkbox items, without rebuilding the menu while a click may be unwinding.
+func syncModeChecks(menu *mygo.Menu, p shell.Preferences) {
+	if menu == nil {
+		return
+	}
+	if it := menu.ItemByID(menuFocusModeID); it != nil && it.IsChecked() != p.FocusMode {
+		it.SetChecked(p.FocusMode)
+	}
+	if it := menu.ItemByID(menuTypewriterID); it != nil && it.IsChecked() != p.Typewriter {
+		it.SetChecked(p.Typewriter)
+	}
 }
 
 func (wb *appWorkbench) setStatus(msg string) {

@@ -8,6 +8,9 @@ type DocumentCommands struct {
 	NextTab         func()
 	PreviousTab     func()
 	ReopenClosedTab func()
+	// OverlayOpen reports whether a window-level overlay such as Quick Open
+	// is showing, so editor modes can leave the viewport and caret alone.
+	OverlayOpen func() bool
 }
 
 // QuickOpenItem is one selectable row of the Quick Open palette. ID must be

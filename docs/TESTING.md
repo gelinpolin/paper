@@ -51,6 +51,8 @@ PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreens
 go test -race ./internal/shell ./internal/projection ./internal/mermaid ./internal/math
 ```
 
+Latest recorded run (2026-12-25, worktree `p1-editor-modes` on branch `feat/editor-modes` base `989c045`, editor modes + print preview + ADR 0051): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `go vet ./...` and `go mod tidy -diff` (no diff) exit 0; `git diff --check` clean; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 16.414s, export 2.665s, shell 4.282s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 24.582s, export 21.587s, shell 27.329s). New tests: `internal/settings/modes_test.go` (legacy defaults, independent/round-trip/omitted-off, Normalize preservation, corrupt type), `internal/markdown/blocks_test.go` (`LeafBlocks` coverage of headings, paragraphs, nested list items, quotes, code, table cells, math, raw HTML), `internal/shell/modes_internal_test.go` (Typewriter centers across move/type/undo/redo/CJK IME with source/version/undo invariants; guards for prompt/Mermaid/cell/grid/Quick Open overlay; resize immediate recenter, reduced-motion jump, toggle-off glide cancel and normal reveal; Focus semantic tokens around whole-line blocks, link overlay retention/filtering, blank-line nearest fallback, multi-caret/cross-block selection, Source Mode, block kinds, light/dark rendered pixel contrast, theme restore, F8/F9 shortcut toggles and silent SetPreferences), `internal/shell/shell.go` mount effects (selection/version glide tracked separately from editor size; scroll reads untracked), `print_preview_test.go` (menu/accelerator uniqueness, F8/F9/print checkbox dispatch and sync, async snapshot, real A4 PDF via `writePDFForDocument`, temp cleanup on render/write/open failures, 24 h/newest-8 pruning preserving unrelated dirs, ExportSource source/version/dirty/undo invariants), `editor_modes_workbench_test.go` (prefs store broadcast across tabs, persisted settings preserving workspace/sidebar/zoom, menu checked state, restart restore and Focus theme), extended `preferences_test.go` and menu uniqueness/checked sync. All new shell/UI tests are headless `ui.Tester` pixel/logic checks; real-window native menu check marks, OS PDF viewer opening/printing, IME candidate placement and pointer scrolling remain in the manual matrix above. No new dependencies (go.mod/go.sum unchanged).
+
 Latest recorded run (2026-12-25, worktree `feat/filetree-upgrades` on merged main `be3e74f` (merge commit `6abc289`; verifier fixes commit `68cd025`), file-tree watcher + context menus + guarded moves + native-trash delete + conflict/deleted/retarget/watcher fixes, ADR 0049): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` exit 0; `go mod tidy -diff` no diff; `git diff --check` clean; conflict-marker scan (`^(<<<<<<< |>>>>>>> |=======$)`) clean; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 16.908s, export 3.459s, shell 5.510s, workspace 0.016s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 27.241s, export 27.158s, shell 32.579s, workspace 1.027s). Targeted runs: workspace `TestMoveInto` ok (0.004s), shell `TestFileTree|TestRefreshWorkspaceTree|TestDeleteEntryRefuses` ok (0.208s), root `TestRetarget` ok (0.009s), root `TestWorkspaceWatch|TestWorkspaceWatcher|TestWorkbenchMoveRetargets|TestWorkbenchFolderRename` ok (7.712s). New/updated tests: `internal/workspace` MoveInto moves/collisions/traversal/symlink/read-only guards; `internal/shell` context menus/disabled states/keyboard Move to Folder/drag-drop moves/trash delete/restore/RefreshWorkspaceTree plus `filetree_internal_test.go` symlink delete refusal and failed-trash preservation; root `filetree_retarget_test.go` `TestRetargetPreservesConflictAndPromptsOverwrite` (pre-move Conflict flag and stamp baseline kept; Save Cancel leaves external disk content, Overwrite writes draft after confirmation), `TestRetargetPreservesDeletedStateAndPromptsSave` (Deleted flag and existence baseline kept; Cancel leaves new path absent, Overwrite recreates and clears), `TestRetargetRecoverySaveFailureKeepsOldSidecar` (blocked new sidecar path keeps old draft sidecar and restarts keeper); root `workspace_watch_test.go` `TestWorkspaceWatchIgnoreNodeModulesEntryAndCase`, node_modules directory-row create/remove refresh (lower- and mixed-case, no tree descent, child changes ignored) in `TestWorkspaceWatcherFiltersAndSymlinkContainment`, `TestWorkspaceWatcherRootDeleteLogsAndResyncsAfterRefresh` (runtime Next error logged, stopped watcher replaced on same-root manual Refresh), debounced create/rename/modify/delete, state preservation, ignored hidden/.git/non-Markdown/symlink changes, workspace switch/clear stop checks, watch-failure manual Refresh fallback, UI move retargeting tabs/recovery/keepers/session/reopen; `menu_test.go` Move to…; header menu Delete danger marker. Real-window native context menus/tooltips, OS Trash/Recycle Bin restore, file-manager reveal, clipboard Copy Path, pointer drag/drop and external OS drop coexistence remain pending per platform.
 
 Latest recorded run (2026-12-25, repo root, session/tab restore + Quick Open + tab overflow/drag/reopen, ADR 0044): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `go vet ./...` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.883s, export 1.842s, shell 3.823s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 7.593s, export 14.822s, shell 25.529s); `go mod tidy -diff` no diff; `git diff --check` clean. New/updated tests: `internal/settings` session round-trip/normalization/legacy/corrupt defaults, `internal/workspace` `MarkdownFiles` sorting/filtering/200-file cap/symlink skip, root `session_workbench_test.go` (restore order/active/missing-invalid skip/status, all-unavailable clearing, CLI precedence, recovery merge, open/activate/reorder/close/Save As/rename session updates, Save As non-Markdown rejection and extensionless `.md` append, duplicate-open-path collision status/rejection, folder rename remap of tabs/session/recovery sidecars/reopen stack, window-close preservation vs explicit-last-close clearing/cancel reset and closeTab hook wiring, reopen LIFO/dedupe, untitled limit/missing path/20-entry bound), root `document_tabs_ui_test.go` (Quick Open filters open tabs and workspace files, dirty ` •` marker, untitled-only/no-workspace palette, CJK query, Up/Down/Enter/Escape, focus restoration/editor typing after Escape or choose, accessibility/no source-selection-undo-dirty mutation, outside-editor shortcut, bounded candidates + disabled notice, Ctrl+Tab/Ctrl+Shift+Tab wrapping, drag reorder of inactive and active tabs + MoveActiveTab, 25-tab overflow All Tabs menu + active visibility, reopen shortcut), root `preferences_test.go` `ApplySession` preservation and `menu_test.go` new items/accelerators/dispatch, shell `document_commands_test.go` shortcut callbacks/no mutation and filetree rename callback/extension enforcement. Real-window checks remain pending.
@@ -464,7 +466,45 @@ The shell tests use MyGo's headless `ui.Tester`; they exercise the real editor,
 projection and image loader without a window. A caught fuzz crasher is replayed
 by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
 
-## What CI covers
+## Editor modes and print preview (ADR 0051)
+
+Typewriter Mode, Focus Mode and the File > Print (PDF Preview) fallback are
+headless-tested against the real editor and settings/workbench paths:
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/settings -run TestEditorModes -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/markdown -run TestLeafBlocks -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestTypewriter|TestFocus|TestEditorMode|TestSetPreferencesAppliesModes' -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'TestPrintPreview|TestStartPrintPreview|TestWorkbenchEditorModes|TestPreferencesStore' -v
+```
+
+Coverage: settings legacy/partial/round-trip/omitted-off/corrupt modes;
+markdown leaf blocks for headings, paragraphs, lists, quotes, code, tables,
+math and raw HTML; Typewriter centering across moves, typing, undo/redo and
+CJK IME commits with always-on source/selection/undo invariants; Typewriter
+pauses for modal prompts, Mermaid full screen, active table cells, grid
+selections and the Quick Open overlay callback; resize immediate recenter,
+reduced-motion jump, toggle-off glide cancellation and normal reveal scrolling;
+Focus semantic tokens around active whole-line blocks, nearest-block fallback
+on blank lines, multi-caret/cross-block selections, Source Mode, light/dark
+rendered pixel contrast and theme restoration; F8/F9 dispatch and preference
+reporting; menu checkbox state, nil actions and unique accelerators
+(F8/F9/CmdOrCtrl+Shift+P vs Quick Open's CmdOrCtrl+P); workbench broadcast,
+persistence and restart; print snapshot taken synchronously while render/open
+runs asynchronously, real A4 PDF output, open/render failure cleanup, bounded
+pruning (24 h / newest 8) that leaves unrelated temp directories alone, and
+source/version/dirty/undo invariants.
+
+### Editor modes and print preview manual matrix (2026-12-25, ADR 0051) — NOT YET MANUALLY RUN
+
+| Area | Check |
+|---|---|
+| Focus Mode (F8 / View > Focus Mode) | Open a multi-paragraph Markdown file with headings, a quote, list, fenced code, table, math block, Mermaid diagram and image in both light and dark themes. Press F8: only the caret's block keeps normal contrast while other text mutes (~38% text alpha); the View menu checkbox checks; moving the caret between paragraphs moves the active block; a list bullet/quote marker on the active line stays normal; a caret on a blank line keeps the nearest (earlier on tie) block active; a selection across paragraphs keeps all touched blocks readable. Verify images/Mermaid/math widgets are not dimmed (documented limit), active-block code comments stay normal while a diff-fence deletion line mutes, and Source Code Mode still dims outside the active block. With an IME composition, find bar, copy, undo/redo and typing, verify source bytes, selection and undo are ordinary; F8 off restores all contrast and unchecks the menu. |
+| Typewriter Mode (F9 / View > Typewriter Mode) | Open a long document; press F9 (menu checks). Move the caret with keyboard/mouse, type, paste, undo/redo and commit a CJK IME composition: the caret row glides to the viewport center (180 ms; with system Reduce Motion it jumps); the caret remains visible and centered near the top/bottom only as far as scroll clamps allow. While composing IME, the candidate window and marked text must not be pulled by centering; open New File/Rename prompt, Mermaid full-screen viewer and Quick Open: the viewport should not recenter; active table cell editing and a table grid selection should suppress centering until they end. Resize the window: the caret recenters immediately without a glide. Scroll with the wheel/pointer: the user's position wins. Press F9 off mid-glide: the glide stops, later caret moves use normal minimal reveal scrolling, and the menu unchecks. Source, selection and undo are unchanged; restart restores the checked mode. |
+| Print (PDF Preview)… | File > Print (PDF Preview)… shows accelerator Cmd/Ctrl+Shift+P (not Cmd/Ctrl+P, which is Quick Open) and a tooltip stating it generates a temporary A4 PDF and opens the system PDF viewer. Invoke it: status shows `Print preview PDF opened: preview.pdf (print from the system PDF viewer)`, the OS PDF viewer opens the generated PDF showing the current source snapshot (active table-cell text included, unsaved edits included), and the Markdown document/source/selection/undo/dirty state is unchanged. Print from the viewer's own dialog to confirm the file is usable. Verify a following print keeps the newest snapshot and, with old `paper-print-*` dirs in the temp root, removes snapshots older than 24 h or beyond 8 while leaving unrelated temp directories alone. Failure cases (read-only/full temp dir, missing system opener): status shows `Print preview failed: …`, the log records it, no `paper-print-*` temp dir is left behind, and no in-app crash/WebView/network activity occurs. Confirm continuously that this is a PDF preview/open fallback, not an OS-native print dialog. |
+| Settings persistence | Toggle Focus/Typewriter from the View menu and F8/F9 with one and then two file tabs: both checkboxes and all tabs reflect the same state; `settings.json` contains `focusMode`/`typewriter` only when on and keeps workspace/sidebar/zoom/session fields; restart restores modes and menu checks; an older settings file without the fields starts both off. |
+
+## Known product limits
 
 `.github/workflows/ci.yml` has a pure-package job on Ubuntu, macOS and Windows that runs
 gofmt (Linux), `go mod tidy -diff` (Linux), `go build ./...`, `go vet` and
@@ -554,6 +594,26 @@ platform with a display before marking them complete.
 
 ## Known product limits
 
+- Editor modes and printing (ADR 0051): Focus Mode and Typewriter Mode are
+  view-only and persisted in `settings.json` (`focusMode`, `typewriter`).
+  Focus Mode only changes glyph colours through `SemanticTokens` with a fixed
+  38% text alpha (no sentence-level focus, theme or strength setting); embedded
+  images, Mermaid/math blocks and task widgets are not dimmed, and a fenced
+  diff code block's deletion lines share the `TokenDeleted` muted slot inside
+  the active block. Typewriter Mode anchors the caret row through MyGo's
+  `ScrollCursorCenter` (glide or instant with reduced motion), is clamped by
+  scroll bounds, pauses in active table cells/grid selections, during IME
+  composition, and while the Mermaid full-screen dialog, in-window prompt or
+  Quick Open is open, and stops its glide when toggled off. MyGo beta.14 has
+  no native print/print-dialog API for `ui/editor` (`Page.Print` is
+  WebView-only), so File > Print (PDF Preview)… renders a temporary A4 PDF
+  with the existing `internal/export` pipeline and opens it via
+  `mygo.Shell.OpenPath`; it is not an OS print dialog, has no in-app preview
+  pane or paper options, inherits every PDF export limit, removes temp
+  directories on failure, keeps successful snapshots for the external viewer
+  and prunes `paper-print-*` snapshots older than 24 h or beyond the newest 8
+  on later successful prints. General split view remains deferred (the Mermaid
+  full-screen viewer is the only split source/preview; see ADR 0051).
 - Math previews natively through `internal/math` (Untie v0.5.1, embedded unmodified STIX Two
   Math SIL OFL 1.1; ADR 0028). Display blocks and measured inline formulas draw from Untie's
   display list through MyGo `Painter`/`Path`; selection reveal, failure fallback to source,

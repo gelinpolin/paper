@@ -26,12 +26,13 @@ func TestPreferencesStoreLoadsOldFileAndPersistsShellPrefs(t *testing.T) {
 	got := store.Snapshot()
 	if got.FontSize != 18 || got.Zoom != settings.DefaultZoom || got.Workspace != "/old" ||
 		!got.SidebarVisible || got.SidebarTab != settings.SidebarTabOutline ||
-		got.OutlineVisible || got.FileTreeVisible {
+		got.OutlineVisible || got.FileTreeVisible || got.Typewriter || got.FocusMode {
 		t.Fatalf("loaded old settings = %+v", got)
 	}
 
 	if err := store.ApplyShellPreferences(shell.Preferences{
 		Workspace: "/notes", SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1.75,
+		Typewriter: true, FocusMode: true,
 	}); err != nil {
 		t.Fatalf("ApplyShellPreferences: %v", err)
 	}
@@ -41,7 +42,7 @@ func TestPreferencesStoreLoadsOldFileAndPersistsShellPrefs(t *testing.T) {
 	}
 	if saved.FontSize != 18 || saved.Workspace != "/notes" || !saved.SidebarVisible ||
 		saved.SidebarTab != settings.SidebarTabFiles || saved.OutlineVisible || saved.FileTreeVisible ||
-		saved.Zoom != 1.75 {
+		saved.Zoom != 1.75 || !saved.Typewriter || !saved.FocusMode {
 		t.Fatalf("saved settings = %+v", saved)
 	}
 
@@ -65,6 +66,8 @@ func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
 		v.SidebarVisible = true
 		v.SidebarTab = settings.SidebarTabFiles
 		v.Zoom = 1.25
+		v.Typewriter = true
+		v.FocusMode = true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +81,8 @@ func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
 	if len(saved.SessionTabs) != 2 || saved.SessionTabs[0] != "/notes/b.md" || saved.SessionTabs[1] != "/notes/a.md" || saved.SessionActive != 1 {
 		t.Fatalf("session = %v active %d", saved.SessionTabs, saved.SessionActive)
 	}
-	if saved.FontSize != 19 || saved.Workspace != "/notes" || !saved.SidebarVisible || saved.SidebarTab != settings.SidebarTabFiles || saved.Zoom != 1.25 {
+	if saved.FontSize != 19 || saved.Workspace != "/notes" || !saved.SidebarVisible || saved.SidebarTab != settings.SidebarTabFiles || saved.Zoom != 1.25 ||
+		!saved.Typewriter || !saved.FocusMode {
 		t.Fatalf("session update lost other preferences: %+v", saved)
 	}
 	// Clearing the session keeps the other fields.
@@ -89,8 +93,64 @@ func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cleared.SessionTabs) != 0 || cleared.SessionActive != 0 || cleared.Workspace != "/notes" || cleared.FontSize != 19 {
+	if len(cleared.SessionTabs) != 0 || cleared.SessionActive != 0 || cleared.Workspace != "/notes" || cleared.FontSize != 19 ||
+		!cleared.Typewriter || !cleared.FocusMode {
 		t.Fatalf("cleared session = %+v", cleared)
+	}
+}
+
+// Editor modes map between shell.Preferences and settings.json, survive a
+// simulated restart, and survive unrelated session updates.
+func TestPreferencesStoreEditorModesPersistAndRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{Typewriter: true, FocusMode: true, Zoom: 1}); err != nil {
+		t.Fatalf("ApplyShellPreferences: %v", err)
+	}
+	saved, err := settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Typewriter || !saved.FocusMode || saved.Zoom != 1 {
+		t.Fatalf("saved modes = %+v", saved)
+	}
+	p := shellPreferencesFromSettings(saved)
+	if !p.Typewriter || !p.FocusMode {
+		t.Fatalf("shell preferences from settings = %+v", p)
+	}
+
+	// Restart: a fresh store loads what was saved.
+	restarted, err := loadPreferences(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := shellPreferencesFromSettings(restarted.Snapshot())
+	if !rp.Typewriter || !rp.FocusMode {
+		t.Fatalf("restarted shell preferences = %+v", rp)
+	}
+	app := shell.New(document.New("restart.md", "# Hi\n"))
+	app.SetPreferences(rp)
+	if !app.Typewriter() || !app.FocusMode() || !app.Preferences().Typewriter || !app.Preferences().FocusMode {
+		t.Fatalf("restarted app modes = %+v", app.Preferences())
+	}
+
+	// Independent updates: Focus off, Typewriter stays on; session writes
+	// preserve both.
+	if err := store.ApplyShellPreferences(shell.Preferences{Typewriter: true, FocusMode: false, Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplySession([]string{"/notes/a.md"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Typewriter || saved.FocusMode || len(saved.SessionTabs) != 1 {
+		t.Fatalf("saved modes/session = %+v", saved)
 	}
 }
 

@@ -62,6 +62,8 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 		v.SidebarVisible = p.SidebarVisible
 		v.SidebarTab = p.SidebarTab
 		v.Zoom = p.Zoom
+		v.Typewriter = p.Typewriter
+		v.FocusMode = p.FocusMode
 	})
 }
 
@@ -85,5 +87,7 @@ func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 		SidebarVisible: v.SidebarVisible,
 		SidebarTab:     v.SidebarTab,
 		Zoom:           v.Zoom,
+		Typewriter:     v.Typewriter,
+		FocusMode:      v.FocusMode,
 	}
 }

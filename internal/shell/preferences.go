@@ -31,6 +31,12 @@ type Preferences struct {
 	SidebarTab string
 	// Zoom is the window content zoom, 1 for actual size, clamped to 0.5..3.
 	Zoom float32
+	// Typewriter keeps the caret's line at the viewport center as it moves
+	// or the document is edited. It never edits the source.
+	Typewriter bool
+	// FocusMode dims every block except the one holding the caret, so the
+	// active paragraph stands out. It never edits the source.
+	FocusMode bool
 }
 
 const (
@@ -106,6 +112,8 @@ func (a *App) SetPreferences(p Preferences) {
 		a.outlinePressed = ""
 	}
 	a.storeZoom(clampZoom(p.Zoom))
+	a.setTypewriterMode(p.Typewriter)
+	a.setFocusMode(p.FocusMode)
 }
 
 // Preferences returns the shell's current view preferences.
@@ -115,6 +123,8 @@ func (a *App) Preferences() Preferences {
 		SidebarVisible: a.sidebarVisible.Peek(),
 		SidebarTab:     sidebarTabName(a.sidebarTab.Peek()),
 		Zoom:           a.Zoom(),
+		Typewriter:     a.typewriterMode,
+		FocusMode:      a.focusMode,
 	}
 }
 

@@ -453,6 +453,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0045 | 本地诊断日志（<userData>/logs/paper.log，轮转/上限、stderr 镜像、隐私）与 View 菜单 Open Log Folder / Copy Diagnostics |
 | 0047 | 独立 HTML 导出渲染一致性：复用 htmlcss 的安全 raw HTML/CSS 子集、数学/Mermaid 静态 SVG（严格 SVG 白名单清洗）、MyGo 纯 Go 分词器代码高亮、`Options.Lang` |
 | 0049 | 文件树工作区监听（防抖/过滤/生命周期）、行/面板上下文菜单与禁用态、受保护树内移动（拖动与 Move to… 提示）以及 Delete 移入系统回收站（MyGo `Shell.TrashItem`，无应用内回收站） |
+| 0051 | 编辑器视图模式（Focus Mode F8 语义色弱化、Typewriter Mode F9 光标行居中）与打印预览回退（File > Print (PDF Preview)…，临时 A4 PDF + 系统查看器）；通用分屏延期评估 |
 
 ---
 ## 4. 编辑基础操作
@@ -1416,16 +1417,20 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 ### 12.5 视图偏好、缩放、全屏与 settings.json
 
 - **菜单**（`menu.go` 的自定义原生菜单）：
-  - **View**：`Next Tab`（`Ctrl+Tab`）、`Previous Tab`（`Ctrl+Shift+Tab`）、`Move Tab Left` / `Move Tab Right`（无快捷键）、分隔线后 `Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）、再分隔线后 `Open Log Folder` 与 `Copy Diagnostics`（均无快捷键；本地诊断日志见 16.3）。
+  - **View**：`Next Tab`（`Ctrl+Tab`）、`Previous Tab`（`Ctrl+Shift+Tab`）、`Move Tab Left` / `Move Tab Right`（无快捷键）、分隔线后 `Focus Mode`（勾选项，`F8`）、`Typewriter Mode`（勾选项，`F9`）、`Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）、再分隔线后 `Open Log Folder` 与 `Copy Diagnostics`（均无快捷键；本地诊断日志见 16.3）。
   - **Workspace**：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Move to…`、`Delete…`、`Refresh`（均无快捷键，带分隔线；经窗口注册表在 UI 线程调用 shell 动作；Delete… 确认后移入系统回收站）。
   - 侧栏/大纲/文件树与缩放快捷键同时注册为 `ui.Shortcut` 并在 `handleShortcutKey` 处理，保证未绑定/独立窗口同样可用；均为 Shift 组合，不与 `Cmd/Ctrl+0`（段落）、`Cmd/Ctrl+=`/`-`（标题级别）或 `Ctrl+Shift+1`/macOS `Cmd+Ctrl+1`（Outline）冲突。
 - **缩放**：`ui.Context.SetZoom` / `Zoom` 作用于窗口内容（矢量布局缩放，不是位图缩放）。`Zoom In`/`Zoom Out` 在档位 **0.5、0.67、0.75、0.8、0.9、1、1.1、1.25、1.5、1.75、2、2.5、3** 间步进；`Actual Size` 回到 1；范围夹在 **0.5–3**；当前缩放持久化并在窗口挂载前应用。
+- **Focus Mode（`F8` / View > Focus Mode）**：默认关闭。View 菜单项为勾选项；键盘快捷键与菜单切换都写入 `focusMode` 并广播到其它标签。只有当前选区/光标所在（或触及）的 Markdown 叶块（段落、标题、引用、列表项、围栏代码、表格、数学/HTML 块等）扩展到整行后保持正常对比度，其余文本通过 MyGo `SemanticTokens` 叠加复用 `TokenDeleted` 槽的弱化 token（专用 Focus 主题中为 `Palette.Text` 的 38% 不透明度，随明暗主题解析）。光标在空行时取最近叶块（距离相同取前一个）；多光标保留每个选区触及的块；跨块选区保留所有触及块。Source Code Mode 下同样生效（只输出活动块补集的弱化 token）。不改源码、选区、版本、撤销/复制/查找/IME；活动块内链接保持链接蓝色，块外链接语义色被弱化 token 取代。**限制**：只改变字形颜色——图片、Mermaid/数学块、任务复选框等嵌入控件不弱化；活动块内 fenced diff 代码的删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；固定 38% 透明度，无句子级聚焦、无主题/强度设置。
+- **Typewriter Mode（`F9` / View > Typewriter Mode）**：默认关闭，路由/持久化同上（`typewriter`）。挂载后两个 effect 分别跟踪源码版本/选区（移动、输入、粘贴、撤销/重做、IME 提交后通过共享 `motionScroll` 动画居中）与编辑器布局尺寸（resize 立即居中并取消旧动画）；减少动态效果时直接跳到居中位置。活动表格单元格或表格网格选区、IME 组合中、Mermaid 全屏弹窗、窗口内提示弹窗（New File/Rename 等）或 Quick Open 打开时不移动视口；组合结束/提交后恢复正常。关闭模式会停止当前居中动画并恢复 MyGo 普通的最小揭示滚动。不改源码、选区或撤销历史。**限制**：居中受滚动边界夹取（文档首尾可能无法居中）；空格/指针拖动滚动不会强制回中；活动表格单元格/网格选区结束后才恢复。实现见 ADR 0051。
 - **持久化文件**：`settings.json` 位于 MyGo 用户数据目录（`mygo.App.Path(mygo.PathUserData)/settings.json`）。字段：
   - `workspace`：文件树工作区绝对路径（空为未选择）；
   - `sidebarVisible`：侧栏是否显示；
   - `sidebarTab`：当前侧栏标签（`outline` 默认 / `files`）；
   - 旧字段 `outlineVisible`、`fileTreeVisible` 仅在加载时兼容读取：未指定 `sidebarTab` 且任一为 true 时设置 `sidebarVisible=true` 并迁移到对应标签（两者同时为 true 时 files 优先，否则 outline），随后清除旧字段且不再写入；
   - `zoom`：窗口内容缩放，默认 1，夹在 0.5–3；
+  - `typewriter`：Typewriter Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
+  - `focusMode`：Focus Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
   - `fontSize`：历史正文字号字段（默认 16，允许 10–32），仅保留兼容并在保存其它偏好时保持不被覆盖；当前没有字号设置 UI。
 - **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`。侧栏/缩放/工作区变化通过 `OnPreferencesChanged` 立即保存，并同步到其它标签；应用偏好时用静默 `SetPreferences` 避免回环。
 - 没有独立偏好设置窗口、主题选择器、字体大小控件或快捷键自定义；视图偏好通过 View/Workspace 菜单、状态栏 Sidebar 按钮与侧栏标签修改。
@@ -1551,6 +1556,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | 文件 | 退出 | `Cmd+Q` | Linux `Ctrl+Q`；Windows 菜单 Exit |
 | 文件 | File > Export to HTML… | 菜单（无快捷键） | 菜单（无快捷键） |
 | 文件 | File > Export to PDF… | 菜单（无快捷键） | 菜单（无快捷键） |
+| 文件 | File > Print (PDF Preview)…（后台生成临时 A4 PDF 并用系统 PDF 查看器打开打印；不是原生打印对话框） | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | 文件 | Workspace > Open Folder… / New File… / New Folder… / Rename… / Move to… / Delete… / Refresh | 菜单（无快捷键） | 菜单（无快捷键） |
 | 文件 | 关闭/退出保存提示 | Paper workbench：对每个已编辑标签弹保存/放弃/取消；仅显式 Save 写盘 | 同 |
 | 格式 | 粗体 Strong | `Cmd+B` | `Ctrl+B` |
@@ -1588,6 +1594,8 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 | 编辑 | 替换 | `Cmd+H`（另 `Cmd+Alt+F` / `Option+Cmd+F` / `Cmd+Shift+H`） | `Ctrl+H`（另 `Ctrl+Alt+F`） |
 | 视图 | Next Tab / Previous Tab（首尾循环） | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | 视图 | Move Tab Left / Move Tab Right（拖动重排的键盘替代） | 菜单（无快捷键） | 菜单（无快捷键） |
+| 视图 | Focus Mode（勾选项） | `F8` | `F8` |
+| 视图 | Typewriter Mode（勾选项） | `F9` | `F9` |
 | 视图 | Toggle Sidebar（侧栏开关，保留当前标签） | 菜单 / 状态栏 `Sidebar` 按钮 | 同 |
 | 视图 | Toggle Outline（Outline 标签；已显示则隐藏侧栏） | `Cmd+Shift+L` / `Cmd+Ctrl+1` | `Ctrl+Shift+L` / `Ctrl+Shift+1` |
 | 视图 | Toggle Files（Files 标签；已显示则隐藏侧栏） | `Cmd+Shift+E` | `Ctrl+Shift+E` |
@@ -1605,8 +1613,8 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 #### 未实现的 Typora 快捷键 / 功能（本应用无对应功能）
 
-- **File**：Quick Open（`Ctrl/Cmd+P`）以 Paper 的 `File > Quick Open…` 实现（过滤打开标签与最多 200 个工作区 Markdown 文件）；Reopen Closed Tab（`Ctrl/Cmd+Shift+T`）已实现（20 条会话内栈，仅文件型标签）；Preference（`Ctrl/Cmd+,`）、Print 等仍未实现；没有单独的 New Window；`New`（`Ctrl/Cmd+N`）在单窗口内创建新的 Untitled 标签；`Open…`、`Open Recent`、`Save`、`Save As…`、`Revert`、`Close Tab`（`Ctrl/Cmd+W`）、`Quit` 与 HTML/PDF 导出由 Paper 自定义 File 菜单提供。
-- **View**：Switch Between Opened Documents 由 Paper 的 `Ctrl+Tab` / `Ctrl+Shift+Tab`（以及 View > Next Tab / Previous Tab、Move Tab Left/Right）实现，不是 Typora 的 macOS `Cmd+反引号`；Articles 面板（`Ctrl+Shift+2` / macOS `Cmd+Ctrl+2`）、Focus Mode（`F8`）、Typewriter Mode（`F9`）、Toggle DevTools（`Shift+F12`）仍未实现。本应用没有 Articles 面板、专注/打字机模式或 DevTools 集成。File Tree 已实现，但使用 `Ctrl/Cmd+Shift+E` 与 View 菜单（不是 Typora 的 `Ctrl+Shift+3`）。
+- **File**：Quick Open（`Ctrl/Cmd+P`）以 Paper 的 `File > Quick Open…` 实现（过滤打开标签与最多 200 个工作区 Markdown 文件）；Reopen Closed Tab（`Ctrl/Cmd+Shift+T`）已实现（20 条会话内栈，仅文件型标签）；Preference（`Ctrl/Cmd+,`）仍未实现；Print 以 `File > Print (PDF Preview)…`（`CmdOrCtrl+Shift+P`）回退实现——后台生成临时 A4 PDF 后用系统查看器打开打印，不是 OS 原生打印对话框（见 15.9 与 ADR 0051）；没有单独的 New Window；`New`（`Ctrl/Cmd+N`）在单窗口内创建新的 Untitled 标签；`Open…`、`Open Recent`、`Save`、`Save As…`、`Revert`、`Close Tab`（`Ctrl/Cmd+W`）、`Quit` 与 HTML/PDF 导出由 Paper 自定义 File 菜单提供。
+- **View**：Switch Between Opened Documents 由 Paper 的 `Ctrl+Tab` / `Ctrl+Shift+Tab`（以及 View > Next Tab / Previous Tab、Move Tab Left/Right）实现，不是 Typora 的 macOS `Cmd+反引号`；Focus Mode（`F8`）与 Typewriter Mode（`F9`）已按 Typora 键位实现（见 12.5 与 ADR 0051）；Articles 面板（`Ctrl+Shift+2` / macOS `Cmd+Ctrl+2`）、Toggle DevTools（`Shift+F12`）仍未实现。本应用没有 Articles 面板或 DevTools 集成。File Tree 已实现，但使用 `Ctrl/Cmd+Shift+E` 与 View 菜单（不是 Typora 的 `Ctrl+Shift+3`）。
 - 这些未实现项没有注册空快捷键，也没有用同名近似的空动作假装支持；没有快捷键自定义 UI，需要时直接在源码中编辑 Markdown。
 
 实现说明：由于 MyGo 编辑器默认键位在 `ui.Shortcut` 之前处理冲突按键，应用在 `App.handleShortcutKey`（主编辑器 `onInput` 与活动单元格 `cellInput` 的最前面）统一拦截 Typora 键位并消费事件；`ui.Shortcut` 仍注册同名键位以便编辑器外获得焦点时也能工作。测试见 `internal/shell/shortcuts_test.go`。
@@ -1710,6 +1718,16 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - **标签栏溢出与拖动**：标签行在水平 `ScrollView` 中滚动，活动标签变化/切换/重排后自动 `ScrollIntoView` 居中保持可见；右侧固定的 `All Tabs` 菜单列出全部标签（活动项选中）以到达任何被裁剪标签，`New Tab` 按钮保持可见。在标签标题上用指针按下并移动超过 4 DIP 后可拖动重排，释放时以最近的标签行中心确定目标索引；活动标签 id、源码、选区、撤销历史和脏状态不变，结果仅写入会话顺序。没有拖影或落点线；View > Move Tab Left/Right 提供键盘/菜单替代并在两端钳制。
 - **状态消息**：`Skipped N unavailable tab(s) from last session`、`Reopened <basename>`、`Reopen failed: <错误>`、`No closed tab to reopen`、`Closed untitled tab (cannot be reopened)`。
 
+### 15.9 打印预览回退（File > Print (PDF Preview)…）
+
+> MyGo v1.0.0-beta.14 只提供 WebView 的 `Page.Print()`，原生 `ui/editor` 没有打印 API/打印对话框；Paper 不引入 WebView，因此以现有纯 Go A4 PDF 导出管线实现安全的临时 PDF 预览/打开回退（ADR 0051）。该菜单项**不是 OS 原生打印对话框**，真正的打印发生在系统 PDF 查看器自己的打印对话框中。
+
+- **入口与快捷键**：File 菜单 `Print (PDF Preview)…`，快捷键 `CmdOrCtrl+Shift+P`（`CmdOrCtrl+P` 已被 Quick Open 占用，避免冲突）；菜单项 tooltip 明确写明生成临时 A4 PDF 并用系统查看器打开。没有应用内打印预览窗格、页面设置、份数/纸张/方向选项或批量打印。
+- **快照与异步**：点击时在 UI 线程通过 `App.ExportSource()` 读取当前源（先刷出活动表格单元格，与 Save/PDF 导出一致；只读，不改缓冲区、版本、选区、撤销历史或脏标记）。随后在后台 goroutine 调用现有 `writePDFForDocument`（`export.PDF` + 字体/Mermaid/代码高亮管线）把 PDF 写入 `os.TempDir()/paper-print-*/preview.pdf`（每次新建 `0700` 临时目录），完成后调用 `mygo.Shell.OpenPath` 交给系统默认 PDF 查看器打开；状态消息经 `Window.Update` 回到 UI 线程。
+- **状态消息**：成功 `Print preview PDF opened: preview.pdf (print from the system PDF viewer)`；渲染/写盘/打开失败 `Print preview failed: <错误>`（同时写入本地诊断日志）。
+- **失败/清理/保留**：没有可取消的对话框；渲染、写入（包括返回空路径）或系统打开器失败时立即删除本次临时目录，不留下半成品。成功后文件保留供外部 PDF 查看器读取；之后每次成功打印会清理 `paper-print-*` 临时目录中超过 24 小时或超过最新 8 份（含当前份）的旧快照，不触碰无关临时目录。若外部查看器在保留窗口之后仍未读取文件则不保证仍可打开。
+- **输出限制**：完全继承 15.7 的 A4 PDF 导出限制（仅 A4 纵向；HTML/CSS 子集；本地 PNG/JPEG/GIF 与 base64 `data:` 图片，无远程图片；无 GSUB/GPOS/bidi；未覆盖字形 `?`；Mermaid 8× 栅格；大纲仅 Markdown 标题等）。系统打开器不可用（如无桌面会话）时报告失败并清理；不会回退到网络、WebView 或 JavaScript。
+
 ---
 
 ## 16. 状态消息与故障排查
@@ -1750,6 +1768,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | `Open a folder first` / `Select a file or folder to rename` / `Select a file or folder to delete` / `Select a file or folder to move` | 状态栏 | 文件树操作缺少前置条件 |
 | `New File failed: <错误>` / `New Folder failed: <错误>` / `Rename failed: <错误>` / `Move failed: <错误>` / `Delete failed: <错误>` / `Rename: <错误>` / `Move: <错误>` / `Name failed: <错误>` / `Copy path failed: <错误>` / `Reveal failed: <错误>` / `Copy path is unavailable` / `Reveal is unavailable` | 状态栏（Move 面板错误同时内联显示） | 文件树操作/名称/路径校验/回收站/剪贴板/文件管理器失败；文件重命名非 Markdown 扩展显示 `Rename failed: Markdown file names must use .md or .markdown`；回收站不可用/失败保持原状 |
 | `Exported to <文件名>` / `Export failed: <错误>` | 状态栏（File > Export to HTML… / Export to PDF…） | 独立 HTML / PDF 导出成功/失败 |
+| `Print preview PDF opened: <文件名> (print from the system PDF viewer)` / `Print preview failed: <错误>` | 状态栏（File > Print (PDF Preview)…） | 临时 A4 PDF 已交给系统 PDF 查看器/生成、写入或打开失败（失败清理临时目录，见 15.9） |
 | `Opened log folder` / `Open log folder failed: <错误>` | 状态栏（View > Open Log Folder） | 打开本地日志目录成功/失败（目录不存在/宿主不可用/系统 opener 错误） |
 | `Diagnostics copied` / `Copy diagnostics failed: <错误>` | 状态栏（View > Copy Diagnostics） | 复制诊断摘要到剪贴板成功/失败 |
 | 链接目标 URL | 状态栏（悬停时替换消息） | 鼠标所在链接的目标；移开后恢复 |
@@ -1817,11 +1836,13 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 ### 17.1 应用、文件与桌面集成
 
 - 单窗口文档标签页已实现（顶部标签栏横向滚动 + `All Tabs` 溢出菜单、拖动重排与 View > Move Tab Left/Right、关闭 `×` 与新建 `+` 固定居中按钮）；会话仅保存文件型标签路径与活动索引（不保存未保存缓冲区文本），Untitled 标签不进入会话、不可重开（编辑中的 Untitled 草稿由 `internal/recovery` 崩溃恢复，≤1 MiB）；CLI 文件参数优先并覆盖旧会话；Quick Open 每次最多扫描 200 个工作区 Markdown 文件且不监视目录；重开栈最多 20 条且不跨启动保留；拖动没有拖影/落点线；Save As 与文件树文件重命名强制 Markdown 扩展名并拒绝重复打开路径。没有分屏、跨窗口标签或标签拖出成新窗口；侧栏的 Outline/Files 标签是侧栏面板而非文档标签。
-- 没有专注模式、打字机模式；没有自定义主题/配色选择器；没有字号设置 UI（只有窗口内容缩放 0.5–3 与 `settings.json` 中兼容保留的 `fontSize`）；没有快捷键自定义；没有独立偏好设置窗口（只有 View/Workspace 菜单、状态栏 Sidebar 按钮、侧栏标签与 `settings.json`）。
+- 没有通用分屏（Mermaid 全屏查看器的左右源码/预览分栏是唯一分屏；双窗格协调、活动窗格路由、会话/恢复身份与各交互子系统适配属于较大的架构改动，ADR 0051 记录其延期评估）。
+- **Focus Mode / Typewriter Mode 限制**（已实现，`F8`/`F9`，持久化 `focusMode`/`typewriter`，旧文件默认关闭）：Focus Mode 只通过 `SemanticTokens` 改变字形颜色（固定 38% 不透明度，无句子级聚焦/强度设置）；图片、Mermaid/数学块、任务复选框等嵌入控件不弱化；活动块内 fenced diff 删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；Source Code Mode 只输出弱化补集、没有语法着色；链接语义色只保留在活动块内。Typewriter Mode 受滚动边界夹取（文档首尾可能无法居中），在活动表格单元格/网格选区、IME 组合期间、Mermaid 全屏弹窗、窗口内提示弹窗与 Quick Open 打开时暂停居中；滚动/指针拖动不会强制回中；关闭时停止当前居中动画并恢复普通最小揭示滚动；两种模式都不修改源码、选区、撤销、复制/查找或 IME 文本。
+- 没有自定义主题/配色选择器；没有字号设置 UI（只有窗口内容缩放 0.5–3 与 `settings.json` 中兼容保留的 `fontSize`）；没有快捷键自定义；没有独立偏好设置窗口（只有 View/Workspace 菜单、状态栏 Sidebar 按钮、侧栏标签与 `settings.json`）。
 - 没有应用内回收站/文件系统撤销：Workspace/上下文菜单的 Delete… 经原生确认（Move to Trash）后调用 MyGo `Shell.TrashItem` 移入系统回收站/废纸篓，恢复需使用系统回收站；宿主不支持或回收站失败时保持原状并报告 `Delete failed: ...`，不会回退到永久删除。文件树是递归快照（深度上限 32、无懒加载），工作区监听只在视图挂载且配置工作区时运行（150 ms 防抖，忽略隐藏项/.git/node_modules 子项/非 Markdown，符号链接不跟随，但 node_modules 目录行本身仍被监听且大小写不敏感），超大目录或监听失败时仍需手动 Refresh；工作区根被删除后监听结束并记录日志，重建根后需通过手动 Refresh/同根偏好更新/新标签/重新挂载重启监听；移动/重命名保留未解决的 Conflict/Deleted 状态与保存基线（Save 仍弹覆盖确认），恢复副本迁移失败时保留旧 sidecar；不支持多选/批量移动或删除、应用内回收站列表或跨文件系统移动；树内拖动仅指针拖动（无自定义拖影/落点动画，只有目标文件夹行高亮），键盘替代为 Move to… 提示；原生 Workspace 菜单无动态禁用态（缺少工作区/选中条目时在状态栏报告），右键/面板上下文菜单提供禁用态与说明。
-- 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出、原生打印或应用内打印预览。
+- 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出或 OS 原生打印对话框。File > Print (PDF Preview)…（`CmdOrCtrl+Shift+P`）是打印预览回退（15.9）：后台生成临时 A4 PDF 后交给系统 PDF 查看器打开打印，不是原生打印对话框；没有应用内预览窗格/纸张/方向/份数/批量打印选项，输出继承 15.7/17.1 的全部 PDF 限制；失败删除临时目录，成功保留供查看器读取，之后成功打印按 24 小时/最多 8 份清理 `paper-print-*` 临时目录（不触碰其他目录）；系统 opener 不可用时失败并清理，且不会改用网络/WebView/JS。
 - HTML 导出限制：复用 `internal/htmlcss` 子集但只输出白名单标签/属性与计算后内联样式（不输出用户 `<style>` 文本；不支持/活动标签回退转义源码；跨独立行内 HTML span 的后代选择器不匹配；行内块级标签带样式时映射为 `span`；默认 `display:block/inline` 省略以保留列表/表格浏览器布局；`mark`/`sup`/`sub`/`u`/`ins` 不应用计算样式）；`data:` 图片 URL 仍被拒绝，raw HTML 图片不内嵌；数学可恢复诊断显示为错误/占位字形而非回退 TeX，空显示公式输出空 `code` 的 `math-error` 回退，未闭合/末尾无换行的显示公式保持转义源码，无 MathML；Mermaid 为固定浅色主题静态 SVG（不随暗色模式切换），经严格 SVG 白名单清洗，失败/不支持/超时/超限/末尾无换行（含引用/列表内）回退转义围栏源码；代码高亮仅覆盖 MyGo 分词器已知语言；`lang` 默认 `en` 不自动检测（API 可用 `Options.Lang`）；不包含原生打印/图片导出、模板/主题选项或批量导出。
-- PDF 导出限制：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
+- PDF 导出限制（Print (PDF Preview)… 复用同一 A4 管线，同样受这些限制）：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（无后台自动保存；`workbench` 对每个已编辑标签逐个弹保存/放弃/取消）、冲突/只读/删除提示与恢复副本由单窗口 `workbench` 与 `internal/recovery` 管理（ADR 0042/0044）；MyGo `Documents` 多窗口控制器不再使用；恢复副本覆盖文件型标签与已编辑 Untitled 草稿（Untitled 上限 1 MiB，空/未修改/非法草稿不存，变为不可存储时下一次 keeper tick（≤200 ms）清除旧副本）；`internal/recovery` 同时负责旧版恢复副本的启动一次性导入。
 - 本地诊断日志为纯文本（标准 `log` 时间戳），只保留当前文件与一个 `paper.log.1` 备份，无应用内日志查看器、日志级别、按日轮转或额外保留策略；日志写入失败时回退为仅 stderr，不阻塞启动。日志只写本机（无网络/遥测），不包含文档内容、剪贴板内容或密钥，但会包含文件路径与错误文本；分享日志前请自行检查路径等本地信息。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
@@ -2082,12 +2103,12 @@ go build -o paper . && ./paper all-features.md
 
 ### 19.4 ADR 索引
 
-全部 45 篇已接受 ADR 位于 `docs/decisions/0001…0045`，主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
+全部 48 篇已接受 ADR 位于 `docs/decisions/0001…0051`（编号并非连续），主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
 
 ### 19.5 文档可信度与已知过期内容
 
 - **权威顺序**：源码 + 测试 > `docs/decisions/` ADR > `docs/PROJECT_STATE.md` / `docs/ROADMAP.md` / `docs/TESTING.md` > 根目录演示/历史文档。
-- 本手册已按 2026-12-25 工作树更新：覆盖文件型标签会话恢复、Quick Open、Ctrl+Tab 文档切换与标签溢出/拖动/重开（ADR 0044，含 ADR 0042/0036/0041 修正），以及本地诊断日志与 View 菜单 Open Log Folder / Copy Diagnostics（ADR 0045）、Mermaid 全屏左右分栏源码编辑/实时预览（ADR 0024/0034 修正案）、单窗口文档标签（ADR 0042）、本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与标签图标对齐（ADR 0043），并保留既有 PDF/HTML 导出、工作区文件树与持久化偏好、图片渲染、HTML/CSS、表格选区、数学与 Mermaid 限制。
+- 本手册已按 2026-12-25 工作树更新：覆盖 Focus Mode（F8）/Typewriter Mode（F9）与打印预览回退 File > Print (PDF Preview)…（ADR 0051）、文件型标签会话恢复、Quick Open、Ctrl+Tab 文档切换与标签溢出/拖动/重开（ADR 0044，含 ADR 0042/0036/0041 修正），以及本地诊断日志与 View 菜单 Open Log Folder / Copy Diagnostics（ADR 0045）、Mermaid 全屏左右分栏源码编辑/实时预览（ADR 0024/0034 修正案）、单窗口文档标签（ADR 0042）、本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与标签图标对齐（ADR 0043），并保留既有 PDF/HTML 导出、工作区文件树与持久化偏好、图片渲染、HTML/CSS、表格选区、数学与 Mermaid 限制。
 - `all-features.md` 同步更新为当前实现的特性演示与回归语料（新增桌面集成/交互自检，修正 Mermaid EOF、HTML/CSS、表格键盘与图片/文件能力描述）；用 `./paper all-features.md` 或 File > Open… 打开。它与 `docs/TESTING.md` 的人工矩阵配合使用。
 - 历史 ADR 中仍保留的旧语料片段（例如 GPUI 链接示例、旧 Mermaid EOF 简述）只反映当时讨论，不代表当前实现；以 ADR 修正案/新 ADR 和源码为准。`docs/TESTING.md` 若仍含旧版单窗口/无 Ctrl+O 条目，以本手册、源码与 ADR 0035/0036/0037/0032/0030/0018 修正案为准（该文件由另一文档维护任务负责）。
 - `docs/TESTING.md`、`docs/PROJECT_STATE.md` 中的基准数字带有机型条件，不是跨机器性能承诺。第 18.1 节的历史验证记录仅代表当时批次，当前包数/测试数应以实际命令输出为准。
@@ -2096,4 +2117,4 @@ go build -o paper . && ./paper all-features.md
 
 ---
 
-*文档版本：2026-12-25 · 对应本地 `main`（ADR 0044 会话/标签恢复、Quick Open 与标签溢出/拖动/重开 + ADR 0045 本地诊断日志 + ADR 0042 单窗口文档标签 + ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片 + ADR 0024/0034 修正案 Mermaid 全屏左右分栏源码编辑/实时预览）· 维护角色：Architect*
+*文档版本：2026-12-25 · 对应工作树（ADR 0051 编辑模式与打印预览回退 + ADR 0044 会话/标签恢复、Quick Open 与标签溢出/拖动/重开 + ADR 0045 本地诊断日志 + ADR 0042 单窗口文档标签 + ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片 + ADR 0024/0034 修正案 Mermaid 全屏左右分栏源码编辑/实时预览）· 维护角色：Architect*

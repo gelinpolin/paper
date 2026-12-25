@@ -220,6 +220,12 @@ func (d *Doc) Src() string { return d.src }
 // Nodes returns the constructs in document order.
 func (d *Doc) Nodes() []Node { return d.nodes }
 
+// LeafBlocks returns the source ranges of every leaf block in document order:
+// paragraphs, headings, code blocks, tables, math and raw HTML blocks, and
+// thematic breaks, including blocks nested in lists and quotes. Each range is
+// bytes into Src, so a caller may keep or rebuild it after any edit.
+func (d *Doc) LeafBlocks() []Range { return d.blocks }
+
 // LineOf returns the line holding the byte offset.
 func (d *Doc) LineOf(offset int) int {
 	if offset < 0 {
