@@ -290,7 +290,7 @@ func TestInsertImagePickerFailuresLeaveSourceUnchanged(t *testing.T) {
 				}
 				host.path = p
 			},
-			want: "not a supported PNG/JPEG/GIF image",
+			want: "not a supported PNG/JPEG/GIF/WebP/SVG image",
 		},
 		{
 			name: "oversized",

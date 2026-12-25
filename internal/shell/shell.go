@@ -233,6 +233,10 @@ type App struct {
 	diagramStates   map[string]*diagramMotion
 	diagramFullOpen *ui.Signal[bool]
 	diagramFull     diagramFullState
+	// imageViewerOpen and imageViewer hold the modal block-image viewer's
+	// derived zoom/pan state; view operations never edit source or selection.
+	imageViewerOpen *ui.Signal[bool]
+	imageViewer     imageViewerState
 	// hoverDiagram is the inline Mermaid diagram under the pointer, so the
 	// editor's scroll events can scale it on Ctrl/Cmd + wheel.
 	hoverDiagram *diagramMotion
@@ -325,6 +329,7 @@ func New(doc *document.Document) *App {
 		diagramEpoch:       ui.NewSignal[uint64](0),
 		diagramStates:      make(map[string]*diagramMotion),
 		diagramFullOpen:    ui.NewSignal(false),
+		imageViewerOpen:    ui.NewSignal(false),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
 		tableViews:         make(map[int]ui.Element),
@@ -634,6 +639,9 @@ func (a *App) Mount() {
 	// time it opens from the last ready diagram, with its own zoom/pan state.
 	ui.DialogBase(a.diagramFullOpen, func(backdrop, panel ui.Element) {
 		a.drawDiagramFullscreen(backdrop, panel)
+	})
+	ui.DialogBase(a.imageViewerOpen, func(backdrop, panel ui.Element) {
+		a.drawImageViewer(backdrop, panel)
 	})
 	ui.DialogBase(a.promptOpen, func(backdrop, panel ui.Element) {
 		a.promptView(backdrop, panel)

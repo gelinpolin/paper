@@ -706,10 +706,10 @@ func htmlFlexRowWidths(children []*htmlcss.Node, contentWidth float32, container
 			}
 		}
 		if ch.Tag == "img" {
-			if e, ok := imgs[ch]; ok && e.status == imageReady && e.bitmap != nil {
-				if bw, _ := e.bitmap.Size(); bw > 0 {
-					items[i].base = float32(bw)
-					fixedSum += float32(bw)
+			if e, ok := imgs[ch]; ok && e.status == imageReady && e.media.ready() {
+				if bw, _ := e.media.size(); bw > 0 {
+					items[i].base = bw
+					fixedSum += bw
 					continue
 				}
 			}

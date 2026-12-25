@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/go-pdf/fpdf"
+	_ "golang.org/x/image/webp"
 
 	"github.com/gelinpolin/paper/internal/markdown"
 )
@@ -57,9 +58,10 @@ func (p *pdfEngine) resolveLocalImage(dest string) (string, error) {
 	return filepath.Join(p.opts.BaseDir, filepath.FromSlash(rel)), nil
 }
 
-// decodeDataImageURL decodes a base64 data: URL carrying PNG, JPEG or GIF
-// bytes. The bool reports whether dest is a data URL at all (even a malformed
-// or unsupported one), so callers can distinguish it from local paths.
+// decodeDataImageURL decodes a base64 data: URL carrying PNG, JPEG, GIF or
+// WebP bytes. The bool reports whether dest is a data URL at all (even a
+// malformed or unsupported one), so callers can distinguish it from local
+// paths.
 func decodeDataImageURL(dest string) ([]byte, bool, error) {
 	if len(dest) < 5 || !strings.EqualFold(dest[:5], "data:") {
 		return nil, false, nil
@@ -73,7 +75,7 @@ func decodeDataImageURL(dest string) ([]byte, bool, error) {
 	parts := strings.Split(meta, ";")
 	mime := strings.ToLower(strings.TrimSpace(parts[0]))
 	switch mime {
-	case "image/png", "image/jpeg", "image/jpg", "image/gif":
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
 	default:
 		return nil, true, fmt.Errorf("unsupported image data type %q", mime)
 	}
@@ -179,8 +181,10 @@ func (p *pdfEngine) loadHTMLImage(src string) ([]byte, int, int) {
 	return data, cfg.Width, cfg.Height
 }
 
-// registerImageData registers PNG/JPEG/GIF bytes (GIF converted to its first
-// frame as PNG) with fpdf and returns the registered image name.
+// registerImageData registers PNG/JPEG bytes with fpdf. GIF (its first
+// frame) and WebP are decoded by Go and re-encoded as PNG because fpdf embeds
+// only PNG/JPEG directly. SVG is not embedded in PDF export; callers fall back
+// to the alt placeholder.
 func (p *pdfEngine) registerImageData(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("empty image")
@@ -189,7 +193,7 @@ func (p *pdfEngine) registerImageData(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if format == "gif" {
+	if format == "gif" || format == "webp" {
 		img, _, derr := image.Decode(bytes.NewReader(data))
 		if derr != nil {
 			return "", derr

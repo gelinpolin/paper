@@ -109,7 +109,7 @@ var (
 // image is interactive and opens its destination; a plain image lets presses
 // fall through to the text and caret.
 func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) editor.Replacement {
-	bitmap, status := a.images.bitmap(a.doc.Path(), ii.Src)
+	media, status := a.images.media(a.doc.Path(), ii.Src)
 	alt := strings.TrimSpace(ii.Alt)
 	if alt == "" {
 		alt = "Image"
@@ -117,9 +117,9 @@ func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) ed
 	title := strings.TrimSpace(ii.Title)
 	link := strings.TrimSpace(ii.Link)
 	interactive := link != ""
-	if status == imageReady && bitmap != nil {
-		if bw, bh := bitmap.Size(); bw > 0 && bh > 0 {
-			w, h := inlineImageDisplaySize(float32(bw), float32(bh),
+	if status == imageReady && media.ready() {
+		if bw, bh := media.size(); bw > 0 && bh > 0 {
+			w, h := inlineImageDisplaySize(bw, bh,
 				ii.Width, ii.Height, ii.MaxWidth, a.imageMaxColumn(), rowH)
 			if w > 0 && h > 0 {
 				return editor.Replacement{
@@ -135,7 +135,7 @@ func (a *App) imageInlineReplacement(ii projection.ImageInline, rowH float32) ed
 								box = box.OnClick(func() { a.openURL(link) })
 							}
 							box.Children(func() {
-								ui.Image(bitmap).Fit(ui.FillBox).Style(s.Of(s.Width(w), s.Height(h)))
+								media.element().Fit(ui.FillBox).Style(s.Of(s.Width(w), s.Height(h)))
 							})
 						})
 					},

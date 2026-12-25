@@ -587,15 +587,15 @@ func (h cellImageHint) resolve(maxWidth float32) (float32, bool) {
 // the native bitmap when the loader has it, or an alt placeholder while it
 // loads or when it cannot be shown. The loader does every file read/decode.
 func (a *App) drawCellImage(ref cellImageRef, maxWidth func() float32) ui.Element {
-	bitmap, status := a.images.bitmap(a.doc.Path(), ref.Src)
+	media, status := a.images.media(a.doc.Path(), ref.Src)
 	alt := strings.TrimSpace(ref.Alt)
 	if alt == "" {
 		alt = "Image"
 	}
-	if status == imageReady && bitmap != nil {
-		if bw, bh := bitmap.Size(); bw > 0 && bh > 0 {
+	if status == imageReady && media.ready() {
+		if bw, bh := media.size(); bw > 0 && bh > 0 {
 			sized := func() (w, h float32) {
-				w, h, ok := cellImageDisplaySize(ref, bw, bh, maxWidth())
+				w, h, ok := cellImageDisplaySize(ref, int(bw+0.5), int(bh+0.5), maxWidth())
 				if !ok {
 					return 1, 1
 				}
@@ -612,7 +612,7 @@ func (a *App) drawCellImage(ref cellImageRef, maxWidth func() float32) ui.Elemen
 				el = el.OnClick(func() { a.openURL(link) })
 			}
 			return el.Children(func() {
-				ui.Image(bitmap).Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(wf), s.Height(hf)))
+				media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(wf), s.Height(hf)))
 			})
 		}
 	}

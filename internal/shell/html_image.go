@@ -67,7 +67,7 @@ func imageDisplaySize(naturalW, naturalH float32, width, height, maxWidth htmlcs
 // htmlImageEntry is the loader's answer for one <img> inside an HTML block,
 // captured while Apply builds the block so content and height agree.
 type htmlImageEntry struct {
-	bitmap *ui.Bitmap
+	media  imageMedia
 	status imageStatus
 }
 
@@ -91,8 +91,8 @@ func (a *App) htmlImages(root *htmlcss.Node) htmlImageSet {
 			return
 		}
 		if n.Tag == "img" {
-			bitmap, status := a.images.bitmap(a.doc.Path(), n.Attr("src"))
-			set[n] = htmlImageEntry{bitmap: bitmap, status: status}
+			media, status := a.images.media(a.doc.Path(), n.Attr("src"))
+			set[n] = htmlImageEntry{media: media, status: status}
 			return
 		}
 		for _, c := range n.Children {
@@ -116,9 +116,9 @@ func htmlImageDims(n *htmlcss.Node, entry htmlImageEntry, width float32) (w, h f
 	if base <= 0 {
 		base = 600
 	}
-	if entry.status == imageReady && entry.bitmap != nil {
-		if nw, nh := entry.bitmap.Size(); nw > 0 && nh > 0 {
-			if dw, dh := imageDisplaySize(float32(nw), float32(nh), n.Style.Width, n.Style.Height, n.Style.MaxWidth, base, 0); dw > 0 && dh > 0 {
+	if entry.status == imageReady && entry.media.ready() {
+		if nw, nh := entry.media.size(); nw > 0 && nh > 0 {
+			if dw, dh := imageDisplaySize(nw, nh, n.Style.Width, n.Style.Height, n.Style.MaxWidth, base, 0); dw > 0 && dh > 0 {
 				return dw, dh, true
 			}
 		}
@@ -163,7 +163,7 @@ func imageRowStyle(align htmlcss.TextAlign) s.Attr {
 	case htmlcss.TextAlignRight:
 		justify = s.End
 	}
-	return s.Of(s.Width(s.Fill), s.Direction(s.Horizontal),
+	return s.Of(s.Width(s.Fill), s.Direction(s.Horizontal), s.Position(s.Relative),
 		s.Padding(imagePadY, 0), s.Align(s.Center), s.Justify(justify))
 }
 
@@ -180,13 +180,13 @@ func (a *App) emitHTMLImage(n *htmlcss.Node, width float32, imgs htmlImageSet) {
 	if alt == "" {
 		alt = "Image"
 	}
-	if ready && entry.bitmap != nil {
+	if ready && entry.media.ready() {
 		box := ui.Box().Style(s.Of(s.Width(w), s.Height(h)))
 		if title := strings.TrimSpace(n.Attr("title")); title != "" {
 			box = box.Tooltip(title)
 		}
 		box.Children(func() {
-			ui.Image(entry.bitmap).Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(w), s.Height(h)))
+			entry.media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(w), s.Height(h)))
 		})
 		return
 	}

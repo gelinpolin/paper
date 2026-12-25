@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,9 +19,44 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	_ "golang.org/x/image/webp"
 
+	"github.com/gelinpolin/paper/internal/assets"
 	"github.com/gelinpolin/paper/internal/projection"
 )
+
+// imageMedia is a ready picture's decoded source: a raster bitmap or a parsed
+// SVG document. Both are drawn by ui.Image; only their natural sizes differ.
+type imageMedia struct {
+	bitmap *ui.Bitmap
+	svg    *ui.SVG
+}
+
+// ready reports whether the media holds a drawable picture.
+func (m imageMedia) ready() bool { return m.bitmap != nil || m.svg != nil }
+
+// size returns the picture's natural size in DIPs (pixels for bitmaps).
+func (m imageMedia) size() (float32, float32) {
+	if m.bitmap != nil {
+		w, h := m.bitmap.Size()
+		return float32(w), float32(h)
+	}
+	if m.svg != nil {
+		return m.svg.Size()
+	}
+	return 0, 0
+}
+
+// element returns the MyGo image element for the media, or nil when empty.
+func (m imageMedia) element() *ui.ImageElement {
+	switch {
+	case m.bitmap != nil:
+		return ui.Image(m.bitmap)
+	case m.svg != nil:
+		return ui.Image(m.svg)
+	}
+	return nil
+}
 
 // imageStatus is how far a block image's source has got in the loader.
 type imageStatus uint8
@@ -62,6 +99,7 @@ func statFile(path string) fileStamp {
 type imageEntry struct {
 	state     imageStatus
 	bitmap    *ui.Bitmap
+	svg       *ui.SVG
 	stamp     fileStamp
 	digest    [32]byte
 	hasDigest bool
@@ -97,6 +135,7 @@ type imageJob struct {
 type imageJobResult struct {
 	status    imageStatus
 	bitmap    *ui.Bitmap
+	svg       *ui.SVG
 	stamp     fileStamp
 	digest    [32]byte
 	hasDigest bool
@@ -134,10 +173,12 @@ type imageLoader struct {
 	closed   bool
 	posting  bool   // a refresh is posted and has not run yet
 	post     func() // set by the App once the window is mounted
-	// decode turns an image's bytes into a bitmap: ui.DecodeBitmap in the
-	// app, and a test's own function to count or hold decodes.
+	// decode turns a raster image's bytes into a bitmap: ui.DecodeBitmapScaled
+	// in the app, and a test's own function to count or hold decodes.
 	decode func([]byte) (*ui.Bitmap, error)
-	gen    uint64 // the last generation handed to an entry or job
+	// parseSVG turns SVG bytes into a parsed vector image.
+	parseSVG func([]byte) (*ui.SVG, error)
+	gen      uint64 // the last generation handed to an entry or job
 	// recheckEvery is how often a ready file image's bytes are re-read and
 	// hashed even when size and mtime did not change (default 2s). now is
 	// injectable so tests can advance the validation clock without sleeping.
@@ -157,6 +198,9 @@ func newImageLoader() *imageLoader {
 		decode: func(data []byte) (*ui.Bitmap, error) {
 			return ui.DecodeBitmapScaled(data, imageDecodeMaxSide)
 		},
+		parseSVG: func(data []byte) (*ui.SVG, error) {
+			return ui.ParseSVG(data)
+		},
 		recheckEvery: 2 * time.Second,
 		now:          time.Now,
 		stat:         statFile,
@@ -173,21 +217,29 @@ func (l *imageLoader) setPost(fn func()) {
 	l.mu.Unlock()
 }
 
-// bitmap returns the cache's answer for a destination, asking for it the first
+// bitmap returns the cache's raster bitmap for a destination, or nil for an
+// SVG, a loading or failed entry. Existing callers and tests that deal only
+// in raster pictures keep this narrower view; new renderers use media.
+func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
+	m, status := l.media(docPath, dest)
+	return m.bitmap, status
+}
+
+// media returns the cache's answer for a destination, asking for it the first
 // time. The request never blocks and never touches the filesystem: a frame
 // reading a loading image draws the placeholder, and an existing entry returns
 // its cached picture while a background recheck validates the file. The
 // worker's post brings a changed picture back on the next frame.
-func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
+func (l *imageLoader) media(docPath, dest string) (imageMedia, imageStatus) {
 	dest = strings.TrimSpace(dest)
 	target := l.target(docPath, dest)
 	if !target.ok {
-		return nil, imageUnsupported
+		return imageMedia{}, imageUnsupported
 	}
 	key, read := target.key, target.read
 	l.mu.Lock()
 	if e, ok := l.entries[key]; ok {
-		bitmap, state := e.bitmap, e.state
+		media, state := imageMedia{bitmap: e.bitmap, svg: e.svg}, e.state
 		enqueue := false
 		if e.state != imageLoading && !e.checking && !l.closed && strings.HasPrefix(key, "file:") {
 			now := l.now()
@@ -219,11 +271,11 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 			default:
 			}
 		}
-		return bitmap, state
+		return media, state
 	}
 	if l.closed {
 		l.mu.Unlock()
-		return nil, imageFailed
+		return imageMedia{}, imageFailed
 	}
 	l.gen++
 	l.entries[key] = &imageEntry{state: imageLoading, gen: l.gen}
@@ -238,7 +290,7 @@ func (l *imageLoader) bitmap(docPath, dest string) (*ui.Bitmap, imageStatus) {
 	case l.wake <- struct{}{}:
 	default:
 	}
-	return nil, imageLoading
+	return imageMedia{}, imageLoading
 }
 
 // target resolves a destination once and remembers how, so a frame costs a map
@@ -316,14 +368,14 @@ func (l *imageLoader) run() {
 						e.hashedAt = l.now()
 					}
 				} else {
-					oldState, oldBitmap := e.state, e.bitmap
-					e.state, e.bitmap = res.status, res.bitmap
+					oldState, oldBitmap, oldSVG := e.state, e.bitmap, e.svg
+					e.state, e.bitmap, e.svg = res.status, res.bitmap, res.svg
 					e.stamp = res.stamp
 					e.digest, e.hasDigest = res.digest, res.hasDigest
 					if res.hashed {
 						e.hashedAt = l.now()
 					}
-					changed = oldState != e.state || oldBitmap != e.bitmap
+					changed = oldState != e.state || oldBitmap != e.bitmap || oldSVG != e.svg
 				}
 			}
 			l.mu.Unlock()
@@ -365,30 +417,86 @@ func (l *imageLoader) processJob(job imageJob) imageJobResult {
 		if job.recheck && job.hasDigest && digest == job.oldDigest {
 			return imageJobResult{status: imageReady, stamp: stamp, digest: digest, hasDigest: true, hashed: true, keep: true}
 		}
-		bitmap, err := decodeImageData(l.decode, data)
+		bitmap, svg, err := decodeImageAsset(l.decode, l.parseSVG, data)
 		if err != nil {
 			return imageJobResult{status: imageFailed, stamp: stamp, digest: digest, hasDigest: true, hashed: true}
 		}
-		return imageJobResult{status: imageReady, bitmap: bitmap, stamp: stamp, digest: digest, hasDigest: true, hashed: true}
+		return imageJobResult{status: imageReady, bitmap: bitmap, svg: svg, stamp: stamp, digest: digest, hasDigest: true, hashed: true}
 	}
 	data, err := job.read()
 	if err != nil {
 		return imageJobResult{status: imageFailed}
 	}
-	bitmap, err := decodeImageData(l.decode, data)
+	bitmap, svg, err := decodeImageAsset(l.decode, l.parseSVG, data)
 	if err != nil {
 		return imageJobResult{status: imageFailed}
 	}
-	return imageJobResult{status: imageReady, bitmap: bitmap}
+	return imageJobResult{status: imageReady, bitmap: bitmap, svg: svg}
 }
 
-// decodeImageData checks the source header against the size limits before the
-// configured decoder turns the bytes into a bitmap.
-func decodeImageData(decode func([]byte) (*ui.Bitmap, error), data []byte) (*ui.Bitmap, error) {
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && !imageSourceSizeAllowed(cfg.Width, cfg.Height) {
-		return nil, errors.New("image source dimensions exceed limits")
+// decodeImageAsset turns image bytes into a bitmap or a parsed SVG. Raster
+// headers are checked against the source size limits before the configured
+// decoder runs; SVG documents are parsed by MyGo and refused when they use
+// features MyGo cannot draw or have no usable size.
+func decodeImageAsset(decode func([]byte) (*ui.Bitmap, error), parseSVG func([]byte) (*ui.SVG, error), data []byte) (*ui.Bitmap, *ui.SVG, error) {
+	if isSVGData(data) {
+		svg, err := parseSVGData(parseSVG, data)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, svg, nil
 	}
-	return decode(data)
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && !imageSourceSizeAllowed(cfg.Width, cfg.Height) {
+		return nil, nil, errors.New("image source dimensions exceed limits")
+	}
+	bitmap, err := decode(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bitmap, nil, nil
+}
+
+// isSVGData reports whether image bytes begin with markup carrying an SVG
+// root, after an optional UTF-8 BOM and whitespace. SVG parsing itself decides
+// whether the document is valid.
+func isSVGData(data []byte) bool {
+	d := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	d = bytes.TrimSpace(d)
+	if len(d) == 0 || d[0] != '<' {
+		return false
+	}
+	limit := len(d)
+	if limit > 64<<10 {
+		limit = 64 << 10
+	}
+	return bytes.Contains(bytes.ToLower(d[:limit]), []byte("<svg"))
+}
+
+// parseSVGData parses an SVG document and accepts it only when MyGo can draw
+// all of it and its natural size fits the renderer's limits.
+func parseSVGData(parse func([]byte) (*ui.SVG, error), data []byte) (*ui.SVG, error) {
+	if err := assets.ValidateSVG(data); err != nil {
+		return nil, err
+	}
+	svg, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if svg == nil {
+		return nil, errors.New("empty SVG")
+	}
+	if missing := svg.Unsupported(); len(missing) > 0 {
+		return nil, fmt.Errorf("SVG uses unsupported features: %s", strings.Join(missing, ", "))
+	}
+	w, h := svg.Size()
+	if !(w > 0) || !(h > 0) {
+		return nil, errors.New("SVG has no size")
+	}
+	if w > float32(imageMaxSourceSide)+0.5 || h > float32(imageMaxSourceSide)+0.5 ||
+		float64(w)*float64(h) > float64(imageMaxSourcePixels) {
+		return nil, errors.New("SVG dimensions exceed limits")
+	}
+	return svg, nil
 }
 
 // wait blocks until every image asked for so far has landed, successfully or
@@ -569,17 +677,18 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 	if img.Float && img.TextEnd > img.TextStart {
 		return a.floatImageBlock(img)
 	}
-	bitmap, status := a.images.bitmap(a.doc.Path(), img.Src)
+	docPath := a.doc.Path()
+	media, status := a.images.media(docPath, img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
 		alt = "Image"
 	}
-	if status == imageReady && bitmap != nil {
-		if w, h := bitmap.Size(); w > 0 && h > 0 {
-			dw, dh := imageDisplaySize(float32(w), float32(h),
+	if status == imageReady && media.ready() {
+		if w, h := media.size(); w > 0 && h > 0 {
+			dw, dh := imageDisplaySize(w, h,
 				img.Width, img.Height, img.MaxWidth, a.imageMaxColumn(), imageMaxWidth)
 			if dw <= 0 || dh <= 0 {
-				dw, dh = imageFitTo(w, h, a.imageColumnWidth())
+				dw, dh = imageFitTo(int(math.Round(float64(w))), int(math.Round(float64(h))), a.imageColumnWidth())
 			}
 			if dw > 0 && dh > 0 {
 				link := strings.TrimSpace(img.Link)
@@ -591,6 +700,9 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 					Label:       alt,
 					Interactive: link != "",
 					Content: func(e ui.Element, _ editor.Block) {
+						// A named group keeps the viewer button reachable to
+						// assistive technology; the labeled image exposes alt.
+						e.Role(ui.RoleGroup).Label(alt)
 						e.Style(rowStyle).Children(func() {
 							boxStyle := s.Of(s.Width(dw), s.Height(dh))
 							if link != "" {
@@ -604,8 +716,9 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 								box = box.OnClick(func() { a.openURL(link) })
 							}
 							box.Children(func() {
-								ui.Image(bitmap).Fit(ui.FillBox).Style(s.Of(s.Width(dw), s.Height(dh)))
+								media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
 							})
+							a.imageViewerControl(docPath, img.Src, alt, title, media)
 						})
 					},
 				}

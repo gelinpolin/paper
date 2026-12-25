@@ -5,6 +5,7 @@
 - Related: ADR 0001 (source is authoritative), ADR 0003 (parser boundary), ADR 0004
   (live preview reveal), ADR 0014 (inline HTML comments/breaks), ADR 0027 (inline HTML script
   safety), owner request: extend existing HTML inline/block support with basic CSS.
+- Amended by: ADR 0044 (HTML `<img>` accepts local WebP/SVG through the shared loader)
 
 ## Context
 

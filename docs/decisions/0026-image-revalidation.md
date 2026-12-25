@@ -4,6 +4,7 @@
 - Date: 2026-12-19
 - Related: ADR 0013 (block images), ADR 0022/0023 (image kernel completion and deferred
   cleanup), `docs/issues/0012-image-revalidation.md`
+- Amended by: ADR 0044 (bitmap/SVG media cache identity, WebP decoding)
 
 ## Context
 

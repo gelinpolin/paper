@@ -119,7 +119,7 @@ func (a *App) floatTextHeight(text string, width float32) float32 {
 // shows an alt placeholder while the paragraph remains readable; the loader
 // refresh re-runs Apply so the natural ratio and height settle.
 func (a *App) floatImageBlock(img projection.Image) editor.Block {
-	bitmap, status := a.images.bitmap(a.doc.Path(), img.Src)
+	media, status := a.images.media(a.doc.Path(), img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
 		alt = "Image"
@@ -129,14 +129,14 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 	if column <= 0 {
 		column = imageMaxWidth
 	}
-	ready := status == imageReady && bitmap != nil
+	ready := status == imageReady && media.ready()
 	var dw, dh float32
 	if ready {
-		if bw, bh := bitmap.Size(); bw > 0 && bh > 0 {
-			dw, dh = imageDisplaySize(float32(bw), float32(bh),
+		if bw, bh := media.size(); bw > 0 && bh > 0 {
+			dw, dh = imageDisplaySize(bw, bh,
 				img.Width, img.Height, img.MaxWidth, column, imageMaxWidth)
 			if dw <= 0 || dh <= 0 {
-				dw, dh = imageFitTo(bw, bh, column)
+				dw, dh = imageFitTo(int(bw), int(bh), column)
 			}
 		}
 	}
@@ -186,7 +186,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 				}
 				box.Children(func() {
 					if ready {
-						ui.Image(bitmap).Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
+						media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
 					} else {
 						ui.Box().Style(s.Of(floatImagePlaceholder, s.Width(dw), s.Height(dh))).Children(func() {
 							ui.Text(alt).Style(imagePlaceholderText)
