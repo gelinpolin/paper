@@ -75,7 +75,7 @@ Latest recorded run (2026-12-24, repo root on `main` at `4a5e105`, link hand poi
 
 Latest recorded run (2026-12-24, repo root on `main` at `d93f216`, whole-link underline follow-up): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`, `go mod tidy -diff` (no diff) and `git diff --check` clean; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.755s, export 1.784s, shell 3.555s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 7.331s, export 14.659s, shell 23.514s). New tests: `TestCtrlHoverUnderlinesWholeLink` (multi-word label underline spans the second word at the painted pixel row; segment geometry and source fidelity) and `TestLinkUnderlineRectsWholeLabelForms` (formatted label merging adjacent Link runs, raw HTML anchor, CJK label). Real-window underline visuals remain pending.
 
-Latest recorded run (2026-12-25, worktree `feat/local-diagnostics` on base `9ed18a0`, ADR 0044 local diagnostics): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./... -run 'Log|Diag|Menu|Workbench'`, targeted `./internal/diag . ./internal/shell` runs exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 0.739s, diag 0.009s, export 1.797s, shell 3.583s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 7.705s, diag 1.043s, export 14.855s, shell 25.472s); `go mod tidy -diff` no diff; `git diff --check` clean. New tests: `internal/diag` rotation/cap (`TestRotationAndCapDeterministic`), oversized truncation (`TestOversizedEntryTruncatedToCap`), portable modes (`TestPermissionsWhenPortable`), open/write failure stderr fallback (`TestOpenAndWriteFailureFallsBackToStderr`), concurrent stderr mirroring (`TestConcurrentWritesAndStderrMirror`), nil/close safety (`TestNilLoggerAndCloseSafety`); root `TestInitLoggingTempDataDirStartupAndShutdown`, `TestInitLoggingUnwritableFallsBackWithoutBlocking`, `TestWorkbenchFailuresLoggedWithoutDocumentContent`, `TestDiagnosticsMenuActions`, `TestViewMenuDiagnosticsItemsAndDispatch`. Real-window Open Log Folder/Clipboard/Windows GUI checks remain pending.
+Latest recorded run (2026-12-25, worktree `feat/local-diagnostics` on base `9ed18a0`, ADR 0044 local diagnostics + verifier follow-up): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` exit 0; targeted `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . ./internal/diag ./internal/shell -run 'Log|Diag|Menu|Workbench|Panic|Initial'` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 0.762s, diag 0.009s, export 1.780s, shell 3.700s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 7.635s, diag 1.036s, export 14.968s, shell 25.703s); `go mod tidy -diff` no diff; `git diff --check` clean. New tests: `internal/diag` rotation/cap (`TestRotationAndCapDeterministic`), oversized truncation (`TestOversizedEntryTruncatedToCap`), portable modes (`TestPermissionsWhenPortable`), open/write failure stderr fallback (`TestOpenAndWriteFailureFallsBackToStderr`), concurrent stderr mirroring (`TestConcurrentWritesAndStderrMirror`), nil/close safety (`TestNilLoggerAndCloseSafety`); root `TestInitLoggingTempDataDirStartupAndShutdown`, `TestInitLoggingUnwritableFallsBackWithoutBlocking`, `TestPanicLoggedBeforeLogFileCloses` (panic + stack written to `paper.log` before LIFO close, then re-raised), `TestOpenLogFolderRequiresUsableDirectory` (recorded open error, missing dir, file blocking dir, usable dir), `TestWorkbenchFailuresLoggedWithoutDocumentContent`, `TestDiagnosticsMenuActions`, `TestViewMenuDiagnosticsItemsAndDispatch`. Real-window Open Log Folder/Clipboard/Windows GUI checks remain pending.
 
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
 Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
@@ -299,15 +299,19 @@ PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
   (race-safe), and nil/close safety. Root tests cover `initLogging` with a temporary user-data
   directory (path `<temp>/logs/paper.log`, startup version/OS/data/log line, exit line, file/
   dir modes), an unwritable `logs` path falling back to stderr without blocking startup and
-  reporting `log status: unavailable` in diagnostics summary, workbench save/open/export
+  reporting `log status: unavailable` in diagnostics summary, panic logging through
+  `runWithLogging` asserting `paper: panic` and the stack trace are written into
+  `paper.log` before the sink closes and the panic is re-raised, workbench save/open/export
   failures logged to the file **without** a sentinel document body/export source, and the View
   menu's injected `OpenLogFolder`/`CopyDiagnostics` status messages on success and failure
-  (missing log folder, opener error, clipboard error) plus the copied summary fields. Menu tests
+  (missing/blocked log folder, recorded open failure, opener error, clipboard error) plus the
+  copied summary fields. Menu tests
   pin the two View items (IDs, labels, no accelerators/roles, click dispatch, inert nil actions)
   and `makeMenuActions` wiring. Existing shell failure tests now also emit failure lines
   through the standard logger.
-- **Manual checks (pending on Linux/macOS/Windows real windows):** open a document, trigger a
-  failure (e.g. save to a read-only path, export to a unwritable path, insert an unsupported
+- **Manual checks (pending on Linux/macOS/Windows real windows):** trigger a main-goroutine
+  panic after startup (or inspect the regression test) and confirm `paper: panic` + stack land
+  in `paper.log`; open a document, trigger a failure (e.g. save to a read-only path, export to a unwritable path, insert an unsupported
   image) and confirm `<userData>/logs/paper.log` contains the error and timestamp while stderr
   (when attached) mirrors it; launch with `-H=windowsgui` or equivalent release build and
   confirm the file still appears; create >1 MiB of log entries and confirm rotation restores a
@@ -321,8 +325,9 @@ PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
 - **Limits:** local plain-text log only; one `.1` backup, no daily rotation, log levels, in-app
   viewer or retention UI; best-effort writes can lose entries on abnormal termination; logs
   include error text and paths (inspect before sharing); rotation/file-open failures degrade to
-  stderr-only; top-level panic logging covers the main goroutine only (runtime panics in other
-  goroutines still print to stderr, hidden under `-H=windowsgui`).
+  stderr-only; panic-to-file logging covers the main goroutine after `initLogging` only —
+  panics before logging initialization (CLI validation/path resolution), non-main goroutine
+  panics, and runtime fatal errors still print to stderr (hidden under `-H=windowsgui`).
 
 ## Production-readiness batch coverage (2026-12-22)
 

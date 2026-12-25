@@ -46,9 +46,13 @@ or secrets, and never block startup when the filesystem is unavailable.
 - Standard-library `log` is redirected to this logger, so all existing and new
   `log.Printf`/`log.Fatal` calls persist. Startup logs one line with build
   `version`, OS/architecture, data directory and log path; normal exit logs
-  `paper: exit`. A top-level deferred handler logs `paper: panic` plus the
-  stack trace before re-panicking so panics reach the file when stderr is
-  hidden.
+  `paper: exit`. Main's post-init body runs inside `runWithLogging`, which
+  registers the sink-close defer before the recover defer. LIFO order therefore
+  logs `paper: panic` plus the stack trace while `paper.log` is still open,
+  then closes the sink before re-panicking (so the stack reaches the file when
+  stderr is hidden). Panics before `initLogging` (CLI validation and path
+  resolution) and panics in non-main goroutines remain stderr-only and are not
+  captured in the file.
 
 ### What is logged
 
@@ -60,8 +64,11 @@ are not):
   ignored recovery-copy removal failures, and watcher setup/reload failures;
 - save/save-as failures (read-only, atomic write, save dialogs) at the shell
   and workbench boundaries;
-- open/read failures (CLI, file menu, recent documents, drag/drop open and
-  local-link resolution);
+- open/read failures (file menu, recent documents, drag/drop open, workspace
+  file-tree open/read and local-link resolution). CLI argument validation
+  (`checkFiles` for missing/directory/unsupported paths) runs before
+  `initLogging` and stays stderr-only; post-launch `OpenFile` read errors are
+  logged;
 - HTML and PDF export dialog/write/render failures;
 - image/asset import, file picker and clipboard-PNG paste failures;
 - settings load and save failures;
@@ -78,10 +85,13 @@ log their errors without a sentinel document body.
   Diagnostics**. They dispatch through the existing window registry to the
   active shell app's status bar, matching the Workspace/View action wiring, so
   they work across platforms without modal UI or accelerator conflicts.
-- `Open Log Folder` opens the log directory through `mygo.Shell.OpenPath`
-  (injectable in tests). Success shows `Opened log folder`; missing directory,
-  missing opener or host errors show `Open log folder failed: <reason>` and
-  log the failure.
+- `Open Log Folder` verifies that logging opened without error, that the log
+  directory exists as a directory (not a regular file blocking the path) and
+  that an opener is installed, then opens it through `mygo.Shell.OpenPath`
+  (injectable in tests). Success shows `Opened log folder`; an unavailable
+  directory shows `Open log folder failed: log folder unavailable`, while
+  opener/host errors show `Open log folder failed: <reason>` and log the
+  failure.
 - `Copy Diagnostics` copies a short plain-text summary containing only build
   version, OS, architecture, Go version, log file path and log status
   (active/unavailable) through `mygo.Clipboard.Write` (`transfer.TextData`).
@@ -109,8 +119,9 @@ log their errors without a sentinel document body.
   only update status remain status-only unless listed above.
 - Headless tests cover deterministic rotation/cap, permissions (where
   portable), open/write-failure fallback, concurrent multi-writer/stderr
-  mirroring, startup/exit entries, workbench save/open/export logging without
-  document content, and menu action status with injected opener/clipboard
-  hooks. Real-window menu clicks, OS file-manager opening, system clipboard
-  copy and Windows `-H=windowsgui` log-file visibility remain manual matrix
-  items.
+  mirroring, startup/exit entries, panic stack written to `paper.log` before
+  the sink closes, workbench save/open/export logging without document content,
+  and menu action status with injected opener/clipboard hooks including
+  unavailable/missing/blocked log directories. Real-window menu clicks, OS
+  file-manager opening, system clipboard copy and Windows `-H=windowsgui`
+  log-file visibility remain manual matrix items.

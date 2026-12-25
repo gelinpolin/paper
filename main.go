@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"unicode/utf8"
 
@@ -111,14 +110,6 @@ func checkFiles(files []string) error {
 }
 
 func main() {
-	// Log any unrecovered panic before re-panicking so the stack reaches the
-	// local diagnostics file even when Windows hides stderr.
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("paper: panic: %v\n%s", r, debug.Stack())
-			panic(r)
-		}
-	}()
 	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "paper: %v\n", err)
@@ -153,100 +144,104 @@ func main() {
 	} else {
 		userDataDir = dir
 	}
-	logSink, logErr := initLogging(userDataDir)
-	defer logSink.Close()
-	if userDataErr != nil {
-		log.Printf("paper: settings directory: %v", userDataErr)
-	}
-	if logErr != nil {
-		log.Printf("paper: diagnostics: %v", logErr)
-	}
-	logStartup(version, userDataDir, logSink.Path())
-	// Load persistent view preferences before MyGo's document controller
-	// starts, so the first window mounts with the saved workspace, sidebar
-	// and zoom. A bad file logs and falls back to defaults.
-	settingsPath := ""
-	if userDataDir != "" {
-		settingsPath = filepath.Join(userDataDir, "settings.json")
-	}
-	prefs, err := loadPreferences(settingsPath)
-	if err != nil {
-		log.Printf("paper: settings: %v (using defaults)", err)
-	}
-	var recStore *recovery.Store
-	if userDataDir != "" {
-		if s, err := recovery.New(filepath.Join(userDataDir, "recovery")); err != nil {
-			log.Printf("paper: recovery: %v", err)
-		} else {
-			recStore = s
+	// Local diagnostics are installed around the app body so a main-goroutine
+	// panic is logged while paper.log is still open. Panics before logging is
+	// initialized (CLI validation/path resolution) and panics in other
+	// goroutines remain stderr-only.
+	runWithLogging(userDataDir, func(logPath string, logErr error) {
+		if userDataErr != nil {
+			log.Printf("paper: settings directory: %v", userDataErr)
 		}
-	}
-	if recStore != nil {
-		if n, err := importLegacyRecovery(userDataDir, recStore); err != nil {
-			log.Printf("paper: recovery import: %v", err)
-		} else if n > 0 {
-			log.Printf("paper: imported %d recovery copies", n)
+		if logErr != nil {
+			log.Printf("paper: diagnostics: %v", logErr)
 		}
-	}
-
-	// One window holds every open document as a tab. Pending table-cell text
-	// is flushed into each tab's snapshot before the quit/close prompts decide
-	// what to save.
-	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { workbench.flushAll() })
-	workbench = newWorkbench(prefs, recStore)
-	// The custom File menu is built by Paper itself; document tabs are
-	// workbench state rather than MyGo's one-window-per-document controller.
-	installAppMenu(makeMenuActions())
-	mygo.App.OnOpenFile(func(path string) {
-		mygo.App.WhenReady(func() {
-			win := workbench.win
-			if win == nil {
-				return
+		logStartup(version, userDataDir, logPath)
+		// Load persistent view preferences before MyGo's document controller
+		// starts, so the first window mounts with the saved workspace, sidebar
+		// and zoom. A bad file logs and falls back to defaults.
+		settingsPath := ""
+		if userDataDir != "" {
+			settingsPath = filepath.Join(userDataDir, "settings.json")
+		}
+		prefs, err := loadPreferences(settingsPath)
+		if err != nil {
+			log.Printf("paper: settings: %v (using defaults)", err)
+		}
+		var recStore *recovery.Store
+		if userDataDir != "" {
+			if s, err := recovery.New(filepath.Join(userDataDir, "recovery")); err != nil {
+				log.Printf("paper: recovery: %v", err)
+			} else {
+				recStore = s
 			}
-			win.Update(func() {
-				_ = workbench.OpenFile(path)
+		}
+		if recStore != nil {
+			if n, err := importLegacyRecovery(userDataDir, recStore); err != nil {
+				log.Printf("paper: recovery import: %v", err)
+			} else if n > 0 {
+				log.Printf("paper: imported %d recovery copies", n)
+			}
+		}
+
+		// One window holds every open document as a tab. Pending table-cell text
+		// is flushed into each tab's snapshot before the quit/close prompts decide
+		// what to save.
+		mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { workbench.flushAll() })
+		workbench = newWorkbench(prefs, recStore)
+		// The custom File menu is built by Paper itself; document tabs are
+		// workbench state rather than MyGo's one-window-per-document controller.
+		installAppMenu(makeMenuActions())
+		mygo.App.OnOpenFile(func(path string) {
+			mygo.App.WhenReady(func() {
+				win := workbench.win
+				if win == nil {
+					return
+				}
+				win.Update(func() {
+					_ = workbench.OpenFile(path)
+				})
 			})
 		})
-	})
-	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Width:    900,
-			Height:   700,
-			StateKey: "main",
-			Content:  ui.View(workbench.Mount),
-		})
-		workbench.win = win
-		win.OnClose(func(e *mygo.CloseEvent) {
-			workbench.flushAll()
-			if !workbench.closeAll() {
-				e.PreventDefault()
+		mygo.App.WhenReady(func() {
+			win := mygo.NewWindow(mygo.WindowOptions{
+				Width:    900,
+				Height:   700,
+				StateKey: "main",
+				Content:  ui.View(workbench.Mount),
+			})
+			workbench.win = win
+			win.OnClose(func(e *mygo.CloseEvent) {
+				workbench.flushAll()
+				if !workbench.closeAll() {
+					e.PreventDefault()
+				}
+			})
+			win.OnClosed(func() { unregisterWindowApp(win) })
+			win.OnFocus(func() {
+				win.Update(func() { workbench.refreshFileStates() })
+			})
+			win.OnFileDrop(func(e *mygo.FileDropEvent) {
+				handleFileDrop(win, workbench, e.Paths)
+			})
+			workbench.restoreRecovery()
+			for _, f := range opts.files {
+				_ = workbench.OpenFile(f)
 			}
-		})
-		win.OnClosed(func() { unregisterWindowApp(win) })
-		win.OnFocus(func() {
-			win.Update(func() { workbench.refreshFileStates() })
-		})
-		win.OnFileDrop(func(e *mygo.FileDropEvent) {
-			handleFileDrop(win, workbench, e.Paths)
-		})
-		workbench.restoreRecovery()
-		for _, f := range opts.files {
-			_ = workbench.OpenFile(f)
-		}
-		if len(workbench.tabs) == 0 {
-			workbench.NewDocument()
-		}
-		for _, tab := range workbench.tabs {
-			if tab.path != "" {
-				_ = mygo.App.AddRecentDocument(tab.path)
+			if len(workbench.tabs) == 0 {
+				workbench.NewDocument()
 			}
+			for _, tab := range workbench.tabs {
+				if tab.path != "" {
+					_ = mygo.App.AddRecentDocument(tab.path)
+				}
+			}
+			workbench.refreshMenu()
+		})
+		if err := mygo.App.Run(); err != nil {
+			log.Fatal(err)
 		}
-		workbench.refreshMenu()
+		logShutdown()
 	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
-	}
-	logShutdown()
 }
 
 // readSnapshot saves the exact bytes of the file: per-line endings and all

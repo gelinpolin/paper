@@ -141,6 +141,116 @@ func TestInitLoggingUnwritableFallsBackWithoutBlocking(t *testing.T) {
 	}
 }
 
+func TestPanicLoggedBeforeLogFileCloses(t *testing.T) {
+	prevOut := log.Writer()
+	prevDiag := appDiagnostics
+	appDiagnostics = newDiagnosticsState()
+	defer func() {
+		log.SetOutput(prevOut)
+		appDiagnostics = prevDiag
+	}()
+
+	dataDir := t.TempDir()
+	var openErr error
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		runWithLogging(dataDir, func(logPath string, logErr error) {
+			openErr = logErr
+			panic("diagnostic-panic-sentinel")
+		})
+	}()
+	if openErr != nil {
+		t.Fatalf("runWithLogging open error: %v", openErr)
+	}
+	if recovered == nil {
+		t.Fatal("panic was not re-raised after logging")
+	}
+	logPath := filepath.Join(dataDir, "logs", "paper.log")
+	got := readLog(t, logPath)
+	for _, want := range []string{
+		"paper: panic: diagnostic-panic-sentinel",
+		"goroutine ",
+		"diagnostics_test.go",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("paper.log missing panic detail %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestOpenLogFolderRequiresUsableDirectory(t *testing.T) {
+	prevDiag := appDiagnostics
+	appDiagnostics = newDiagnosticsState()
+	defer func() { appDiagnostics = prevDiag }()
+	d := appDiagnostics
+
+	app := shell.New(document.NewFromSnapshot("", editor.NewBuffer("").Snapshot()))
+	defer app.Close()
+
+	var opened []string
+	d.mu.Lock()
+	d.openPath = func(path string) error {
+		opened = append(opened, path)
+		return nil
+	}
+	d.mu.Unlock()
+
+	existing := t.TempDir()
+	cases := []struct {
+		name    string
+		dir     string
+		logErr  error
+		wantErr string
+	}{
+		{
+			name:   "open failure recorded",
+			dir:    existing,
+			logErr: errors.New("diag: open failed"),
+		},
+		{
+			name: "missing directory",
+			dir:  filepath.Join(t.TempDir(), "missing"),
+		},
+		{
+			name: "regular file blocks directory",
+			dir: func() string {
+				path := filepath.Join(t.TempDir(), "logs")
+				if err := os.WriteFile(path, []byte("blocked"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}(),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opened = nil
+			d.SetLog(tc.dir, filepath.Join(tc.dir, "paper.log"), tc.logErr)
+			app.SetStatus("")
+			d.OpenLogFolder(app.SetStatus)
+			if len(opened) != 0 {
+				t.Fatalf("opener called with %v, want no call", opened)
+			}
+			if got := app.Status(); got != "Open log folder failed: log folder unavailable" {
+				t.Fatalf("status = %q, want unavailable", got)
+			}
+		})
+	}
+
+	// A usable existing directory still opens normally.
+	opened = nil
+	d.SetLog(existing, filepath.Join(existing, "paper.log"), nil)
+	app.SetStatus("")
+	d.OpenLogFolder(app.SetStatus)
+	if len(opened) != 1 || opened[0] != existing {
+		t.Fatalf("opened = %v, want [%s]", opened, existing)
+	}
+	if got := app.Status(); got != "Opened log folder" {
+		t.Fatalf("status = %q, want Opened log folder", got)
+	}
+}
+
 func TestWorkbenchFailuresLoggedWithoutDocumentContent(t *testing.T) {
 	dataDir, logPath, cleanup := setupTestLogging(t)
 	defer cleanup()

@@ -87,7 +87,8 @@ func Open(opts Options) (*Logger, error) {
 	return l, nil
 }
 
-// Dir returns the log directory, or "" when file logging is disabled.
+// Dir returns the planned log directory, or "" when no log directory was
+// configured. It stays set if opening the log file failed.
 func (l *Logger) Dir() string {
 	if l == nil {
 		return ""
@@ -97,7 +98,8 @@ func (l *Logger) Dir() string {
 	return l.dir
 }
 
-// Path returns the active log file path, or "" when file logging is disabled.
+// Path returns the planned or active log file path, or "" when no log
+// directory was configured. It stays set if opening the log file failed.
 func (l *Logger) Path() string {
 	if l == nil {
 		return ""

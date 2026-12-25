@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -82,6 +83,23 @@ func initLogging(userDataDir string) (*diag.Logger, error) {
 	return sink, err
 }
 
+// runWithLogging installs local diagnostics for main's post-init body. The
+// close defer is registered before the recover defer, so LIFO order logs a
+// main-goroutine panic while the log file is still open, then closes the sink
+// before re-panicking. Panics before initLogging (CLI validation/path
+// resolution) and panics in other goroutines remain stderr-only.
+func runWithLogging(userDataDir string, body func(logPath string, logErr error)) {
+	sink, err := initLogging(userDataDir)
+	defer sink.Close()
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("paper: panic: %v\n%s", r, debug.Stack())
+			panic(r)
+		}
+	}()
+	body(sink.Path(), err)
+}
+
 // logStartup records the build, platform and data/log locations. It never logs
 // document content, workspace paths or secrets.
 func logStartup(buildVersion, userDataDir, logPath string) {
@@ -119,20 +137,27 @@ func (d *diagnosticsState) Summary() string {
 // OpenLogFolder opens the local log directory in the system file manager and
 // reports success or failure in the status bar.
 func (d *diagnosticsState) OpenLogFolder(setStatus func(string)) {
-	dir, _, _ := d.logInfo()
+	dir, _, logErr := d.logInfo()
 	d.mu.RLock()
 	open := d.openPath
 	d.mu.RUnlock()
-	if dir == "" {
+	unavailable := func() {
 		if setStatus != nil {
 			setStatus("Open log folder failed: log folder unavailable")
 		}
+	}
+	if dir == "" || logErr != nil {
+		unavailable()
+		return
+	}
+	// Do not hand the system opener a path that is missing or is not a
+	// directory (for example when a regular file blocks the logs path).
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		unavailable()
 		return
 	}
 	if open == nil {
-		if setStatus != nil {
-			setStatus("Open log folder failed: log folder unavailable")
-		}
+		unavailable()
 		return
 	}
 	if err := open(dir); err != nil {
