@@ -79,6 +79,11 @@ type appWorkbench struct {
 	// nil uses the native message dialog. Tests replace it.
 	promptClose func(tab *docTab) closeDecision
 
+	// promptOverwrite asks whether Save may overwrite a file changed on disk
+	// since it was opened or saved; nil uses the native "File changed on disk"
+	// dialog. Tests replace it to exercise conflict/deleted save prompts.
+	promptOverwrite func(tab *docTab, target string) bool
+
 	// chooseSavePath asks where Save As writes; nil uses the native save
 	// dialog. Tests replace it to exercise Save As headlessly.
 	chooseSavePath func(defaultPath string) (string, error)
@@ -494,16 +499,30 @@ func workspaceWatchOptions() mygo.FileWatchOptions {
 
 // workspaceWatchIgnore reports whether the tree watcher may skip rel, a
 // slash-separated path relative to the workspace root. It mirrors file-tree
-// filters: hidden names at any depth, .git, and node_modules subtrees are
-// skipped completely; non-Markdown files are skipped while directories stay
-// watched so new folders and Markdown files still appear.
+// filters: hidden names at any depth and non-Markdown files are skipped while
+// directories stay watched so new folders and Markdown files still appear. A
+// node_modules directory entry itself stays watched so creating/removing the
+// row refreshes the tree (the tree lists the row but never descends into it);
+// everything below node_modules is skipped, and the name matches
+// case-insensitively like workspace.tree's descent filter.
 func workspaceWatchIgnore(rel string, isDir bool) bool {
 	if rel == "" || rel == "." {
 		return false
 	}
-	for _, part := range strings.Split(rel, "/") {
-		if strings.HasPrefix(part, ".") || part == "node_modules" {
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ".") {
 			return true
+		}
+		if strings.EqualFold(part, "node_modules") {
+			if i < len(parts)-1 || !isDir {
+				// A path inside a node_modules subtree, or a plain file
+				// named node_modules: never watched/reported.
+				return true
+			}
+			// The directory row itself is tracked so its creation/removal
+			// reports; its children hit the branch above when listed.
+			return false
 		}
 	}
 	if !isDir && !work.MarkdownExt(rel) {
@@ -525,16 +544,32 @@ func normalizeWatchRoot(p string) string {
 	return filepath.Clean(p)
 }
 
+// stopped reports whether the watch goroutine has exited (its done channel
+// is closed), so a finished watch is never mistaken for a running one.
+func (ww *workspaceWatch) stopped() bool {
+	if ww == nil {
+		return true
+	}
+	select {
+	case <-ww.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // syncWorkspaceWatch starts, keeps or stops the workspace root watcher to
 // match the configured workspace. It runs only while the view is mounted,
 // not closing, and either the window exists (production) or a test injected
-// watchWorkspace; headless tests without an injected watcher stay inert.
+// watchWorkspace; headless tests without an injected watcher stay inert. A
+// watcher whose goroutine already exited (root removed, runtime error, watch
+// limit) is treated as stopped so a same-root resync restarts it.
 func (wb *appWorkbench) syncWorkspaceWatch() {
 	root := ""
 	if wb.mounted && !wb.closing {
 		root = normalizeWatchRoot(wb.currentWorkspace())
 	}
-	if root != "" && wb.workspaceWatch != nil && wb.workspaceWatch.root == root {
+	if root != "" && wb.workspaceWatch != nil && wb.workspaceWatch.root == root && !wb.workspaceWatch.stopped() {
 		return
 	}
 	wb.stopWorkspaceWatch()
@@ -564,6 +599,9 @@ func (wb *appWorkbench) syncWorkspaceWatch() {
 		for {
 			events, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("paper: watch workspace %s: %v", root, err)
+				}
 				return
 			}
 			if len(events) == 0 {
@@ -925,6 +963,10 @@ func (wb *appWorkbench) syncWorkspaceTrees(source *docTab) {
 	}
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
+	// A manual Refresh or tree edit is also a cheap resync point: if the
+	// workspace watcher stopped (for example the root was removed and
+	// recreated), start it again for the current root.
+	wb.syncWorkspaceWatch()
 }
 
 // newUntitledKey picks an untitled draft key not used by an open tab or an
@@ -1316,6 +1358,29 @@ func (wb *appWorkbench) revertActive() {
 	wb.refreshTabs()
 }
 
+// confirmOverwrite asks whether Save may overwrite target after the file
+// changed on disk since it was opened or saved. promptOverwrite is a test
+// seam; production shows MyGo's native Cancel / Overwrite warning dialog.
+func (wb *appWorkbench) confirmOverwrite(tab *docTab, target string) bool {
+	if wb.promptOverwrite != nil {
+		return wb.promptOverwrite(tab, target)
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             wb.win,
+		Type:               mygo.MessageWarning,
+		Title:              "File changed on disk",
+		Message:            fmt.Sprintf("%q changed on disk since it was opened. Overwrite it?", tab.title()),
+		Buttons:            []string{"Cancel", "Overwrite"},
+		DefaultButton:      0,
+		CancelButton:       0,
+		DestructiveButtons: []int{1},
+	})
+	if err != nil {
+		return false
+	}
+	return res.Button == 1
+}
+
 func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	if tab == nil {
 		return errors.New("no document")
@@ -1379,20 +1444,8 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	// or saved, ask before replacing it.
 	if target == tab.path && tab.path != "" {
 		now := stampOf(target)
-		if !now.same(tab.host.stamp) {
-			res, err := mygo.Dialog.Message(mygo.MessageOptions{
-				Parent:             wb.win,
-				Type:               mygo.MessageWarning,
-				Title:              "File changed on disk",
-				Message:            fmt.Sprintf("%q changed on disk since it was opened. Overwrite it?", tab.title()),
-				Buttons:            []string{"Cancel", "Overwrite"},
-				DefaultButton:      0,
-				CancelButton:       0,
-				DestructiveButtons: []int{1},
-			})
-			if err != nil || res.Button != 1 {
-				return shell.ErrSaveCanceled
-			}
+		if !now.same(tab.host.stamp) && !wb.confirmOverwrite(tab, target) {
+			return shell.ErrSaveCanceled
 		}
 	}
 	if err := writeSnapshotAtomic(target, tab.host.snap); err != nil {
@@ -1992,8 +2045,12 @@ func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
 	}
 }
 
-// retargetTab moves a file-backed tab to newPath after a rename, migrating
-// any recovery sidecar and restarting its watcher and keeper on the new path.
+// retargetTab moves a file-backed tab to newPath after a rename or move,
+// migrating any recovery sidecar and restarting its watcher and keeper on the
+// new path. The saved stamp baseline and any Conflict/Deleted flags are
+// preserved: moving a file or its folder must not erase an unresolved external
+// change or deletion, so Save still prompts (and a missing file stays marked
+// deleted). Only a successful save/reload updates the baseline.
 func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
 	if tab == nil || tab.path == "" || filepath.Clean(newPath) == filepath.Clean(tab.path) {
 		return
@@ -2006,25 +2063,29 @@ func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
 	tab.app.FlushPending()
 	wb.stopTab(tab)
 	if wb.store != nil {
-		if text, entry, ok := wb.store.Load(recovery.Key(oldPath)); ok {
+		oldKey := recovery.Key(oldPath)
+		newKey := recovery.Key(newPath)
+		if text, entry, ok := wb.store.Load(oldKey); ok {
 			st := recovery.StampOf(newPath)
 			entry.Path = newPath
 			entry.Size = st.Size
 			entry.Mod = st.Mod
-			if err := wb.store.Save(recovery.Key(newPath), text, entry); err != nil {
-				log.Printf("paper: recovery rename: %v", err)
+			if err := wb.store.Save(newKey, text, entry); err != nil {
+				// Keep the old sidecar: it is the only copy of the draft. A
+				// later save/reload or retry can migrate it.
+				log.Printf("paper: recovery rename: %v (old sidecar kept: %s)", err, oldPath)
+			} else if oldKey != newKey {
+				if err := wb.store.Remove(oldKey); err != nil {
+					log.Printf("paper: recovery rename: remove old sidecar: %v", err)
+				}
 			}
 		}
-		_ = wb.store.Remove(recovery.Key(oldPath))
 	}
 	tab.path = newPath
 	tab.name = filepath.Base(newPath)
 	tab.host.state.Name = tab.name
 	tab.host.state.Path = newPath
-	tab.host.state.Deleted = false
-	tab.host.state.Conflict = false
 	tab.host.state.ReadOnly = isReadOnlyPath(newPath)
-	tab.host.stamp = stampOf(newPath)
 	tab.app.UpdateFileState(tab.host.State())
 	wb.startKeeper(tab)
 	wb.startWatch(tab)

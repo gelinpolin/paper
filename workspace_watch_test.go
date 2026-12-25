@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -127,6 +129,55 @@ func watchClickTreeItem(t *testing.T, tr *ui.Tester, name string) {
 	t.Helper()
 	tr.ClickAt(watchTreeItem(t, tr, name).Bounds.Center())
 	tr.Frame()
+}
+
+type watchLogBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *watchLogBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *watchLogBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func TestWorkspaceWatchIgnoreNodeModulesEntryAndCase(t *testing.T) {
+	cases := []struct {
+		rel   string
+		isDir bool
+		want  bool
+	}{
+		{"node_modules", true, false},
+		{"docs/node_modules", true, false},
+		{"NODE_MODULES", true, false},
+		{"docs/Node_Modules", true, false},
+		{"node_modules", false, true},
+		{"node_modules/pkg", true, true},
+		{"node_modules/pkg/x.md", false, true},
+		{"docs/NODE_MODULES/pkg", true, true},
+		{"docs/Node_Modules/pkg/note.md", false, true},
+		{".hidden", true, true},
+		{".git", true, true},
+		{"docs/.hidden/note.md", false, true},
+		{"notes.txt", false, true},
+		{"notes.txt", true, false},
+		{"note.md", false, false},
+		{"docs", true, false},
+		{"README.MD", false, false},
+		{"", true, false},
+	}
+	for _, tc := range cases {
+		if got := workspaceWatchIgnore(tc.rel, tc.isDir); got != tc.want {
+			t.Errorf("workspaceWatchIgnore(%q, %v) = %v, want %v", tc.rel, tc.isDir, got, tc.want)
+		}
+	}
 }
 
 func TestWorkspaceWatcherRefreshesTreesWithDebounceAndPreservesState(t *testing.T) {
@@ -344,17 +395,59 @@ func TestWorkspaceWatcherFiltersAndSymlinkContainment(t *testing.T) {
 	}
 	h.mount(t)
 
-	// Hidden entries, node_modules/.git subtrees, non-Markdown files and
-	// changes reached through symlinks must not trigger tree refreshes.
+	// Hidden entries, .git subtrees, non-Markdown files and changes reached
+	// through symlinks must not trigger tree refreshes.
 	writeTestDoc(t, filepath.Join(ws, ".hidden.md"), "h")
 	writeTestDoc(t, filepath.Join(ws, ".hidden", "inside.md"), "h")
-	writeTestDoc(t, filepath.Join(ws, "node_modules", "pkg", "x.md"), "nm")
 	writeTestDoc(t, filepath.Join(ws, ".git", "config"), "git")
 	writeTestDoc(t, filepath.Join(ws, "notes.txt"), "txt")
 	writeTestDoc(t, filepath.Join(ws, "image.png"), "png")
 	writeTestDoc(t, filepath.Join(outside, "secret.md"), "changed")
 	writeTestDoc(t, filepath.Join(outside, "added.md"), "added")
 	h.assertNoPost(t, "ignored and symlinked changes", 500*time.Millisecond)
+
+	// The node_modules directory row itself is rendered by the tree, so its
+	// creation/removal refreshes the tree; its children stay ignored and the
+	// tree never descends into them.
+	writeTestDoc(t, filepath.Join(ws, "node_modules", "pkg", "x.md"), "nm")
+	h.drainPosts(t, "node_modules create", 300*time.Millisecond)
+	watchTreeItem(t, h.tr, "node_modules")
+	for _, gone := range []string{"pkg", "x.md"} {
+		if _, ok := h.tr.AccessByRole(ui.RoleTreeItem, gone); ok {
+			t.Fatalf("node_modules child %q appeared in tree: %q", gone, h.tr.Texts())
+		}
+	}
+	// Changes inside (or direct file children of) node_modules do not refresh.
+	writeTestDoc(t, filepath.Join(ws, "node_modules", "pkg", "y.md"), "nm")
+	writeTestDoc(t, filepath.Join(ws, "node_modules", "top.md"), "nm")
+	h.assertNoPost(t, "node_modules child changes", 450*time.Millisecond)
+
+	if err := os.RemoveAll(filepath.Join(ws, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	h.drainPosts(t, "node_modules remove", 300*time.Millisecond)
+	if _, ok := h.tr.AccessByRole(ui.RoleTreeItem, "node_modules"); ok {
+		t.Fatalf("removed node_modules row remained: %q", h.tr.Texts())
+	}
+
+	// The node_modules filter is case-insensitive like workspace.tree: a
+	// mixed-case directory row appears/refreshes while its children are not
+	// watched or descended into.
+	writeTestDoc(t, filepath.Join(ws, "Node_Modules", "Cache.md"), "nm")
+	h.drainPosts(t, "mixed-case node_modules create", 300*time.Millisecond)
+	watchTreeItem(t, h.tr, "Node_Modules")
+	for _, gone := range []string{"Cache.md"} {
+		if _, ok := h.tr.AccessByRole(ui.RoleTreeItem, gone); ok {
+			t.Fatalf("mixed-case node_modules child %q appeared in tree: %q", gone, h.tr.Texts())
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(ws, "Node_Modules")); err != nil {
+		t.Fatal(err)
+	}
+	h.drainPosts(t, "mixed-case node_modules remove", 300*time.Millisecond)
+	if _, ok := h.tr.AccessByRole(ui.RoleTreeItem, "Node_Modules"); ok {
+		t.Fatalf("removed Node_Modules row remained: %q", h.tr.Texts())
+	}
 
 	// A real Markdown file in the workspace still refreshes the tree, while
 	// the filtered entries stay out.
@@ -365,6 +458,78 @@ func TestWorkspaceWatcherFiltersAndSymlinkContainment(t *testing.T) {
 		if _, ok := h.tr.AccessByRole(ui.RoleTreeItem, gone); ok {
 			t.Fatalf("filtered entry %q appeared in tree: %q", gone, h.tr.Texts())
 		}
+	}
+}
+
+func TestWorkspaceWatcherRootDeleteLogsAndResyncsAfterRefresh(t *testing.T) {
+	ws := t.TempDir()
+	active := filepath.Join(ws, "active.md")
+	writeTestDoc(t, active, "active")
+	prefs := testWorkbenchPrefs(t, ws)
+	wb, h := newWatchedWorkbench(t, prefs, nil)
+	if err := wb.OpenFile(active); err != nil {
+		t.Fatal(err)
+	}
+	h.mount(t)
+	oldWW := wb.workspaceWatch
+	if oldWW == nil {
+		t.Fatal("workspace watcher missing before root delete")
+	}
+
+	buf := &watchLogBuffer{}
+	oldWriter, oldFlags := log.Writer(), log.Flags()
+	log.SetOutput(buf)
+	defer func() {
+		log.SetOutput(oldWriter)
+		log.SetFlags(oldFlags)
+	}()
+
+	if err := os.RemoveAll(ws); err != nil {
+		t.Fatal(err)
+	}
+	h.drainPosts(t, "root delete", 300*time.Millisecond)
+	if !h.tr.HasText("Folder not found") {
+		t.Fatalf("deleted root did not show Folder not found: %q", h.tr.Texts())
+	}
+	select {
+	case <-oldWW.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("workspace watcher did not stop after root deletion")
+	}
+	if !oldWW.stopped() {
+		t.Fatal("old watcher still reports running after root deletion")
+	}
+	if got := buf.String(); !strings.Contains(got, "watch workspace") || !strings.Contains(got, ws) {
+		t.Fatalf("runtime watch error was not logged: %q", got)
+	}
+
+	// Recreate the same root and run manual Refresh: syncWorkspaceWatch sees
+	// the stopped watcher (closed done) and restarts a fresh watch on the same
+	// root instead of short-circuiting forever.
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestDoc(t, active, "active again")
+	wb.ActiveApp().RefreshWorkspace()
+	h.waitReady(t)
+	h.tr.Frame()
+	newWW := wb.workspaceWatch
+	if newWW == nil || newWW == oldWW || newWW.root != normalizeWatchRoot(ws) {
+		t.Fatalf("watcher after same-root Refresh = %+v, want new watch rooted at %q", newWW, normalizeWatchRoot(ws))
+	}
+	writeTestDoc(t, filepath.Join(ws, "after-resync.md"), "after")
+	h.drainPosts(t, "after resync create", 300*time.Millisecond)
+	watchTreeItem(t, h.tr, "after-resync.md")
+
+	// Closing unmounts/stops the replacement watch cleanly.
+	h.close()
+	select {
+	case <-newWW.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement watcher did not stop on unmount")
+	}
+	if wb.workspaceWatch != nil {
+		t.Fatalf("workspaceWatch = %+v after unmount", wb.workspaceWatch)
 	}
 }
 

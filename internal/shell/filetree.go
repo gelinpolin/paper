@@ -248,7 +248,7 @@ func (a *App) workspaceMoreButton(label string) ui.Element {
 			m.Separator()
 			m.Item("Rename…").OnClick(a.RenameSelected)
 			m.Item("Move to…").OnClick(a.MoveSelected)
-			m.Item("Delete…").OnClick(a.DeleteSelected)
+			m.Item("Delete…").Danger().OnClick(a.DeleteSelected)
 			m.Separator()
 			m.Item("Refresh").OnClick(a.RefreshWorkspace)
 			m.Item("Open Folder…").OnClick(a.OpenFolder)
