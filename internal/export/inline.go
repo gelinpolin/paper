@@ -227,8 +227,9 @@ func (r *renderer) renderLink(n markdown.Node) string {
 }
 
 // rawHTMLImage reports whether an Image node came from a raw HTML <img> tag
-// rather than Markdown image syntax. Export treats such a tag as raw HTML
-// (escaped in HTML output, parsed by htmlcss in PDF inline HTML fragments).
+// rather than Markdown image syntax. HTML export renders it with the safe URL
+// policy and computed inline style/alignment; PDF parses it through htmlcss
+// inline HTML fragments.
 func (r *renderer) rawHTMLImage(n markdown.Node) bool {
 	if n.Kind != markdown.Image || n.Start < 0 || n.End > len(r.src) || n.End <= n.Start {
 		return false

@@ -264,6 +264,106 @@ func TestCJKAndCRLFWithHighlightHTMLAndMath(t *testing.T) {
 	)
 }
 
+func TestRepeatedStylesheetKeepsCascadeOrder(t *testing.T) {
+	src := "<style>\n.x { color: red; }\n</style>\n\n" +
+		"<div class=\"x\">a</div>\n\n" +
+		"<style>\n.x { color: blue; }\n</style>\n\n" +
+		"<style>\n.x { color: red; }\n</style>\n"
+	bodyHTML := body(t, src)
+	wantAll(t, bodyHTML, "<div style=\"color: #ff0000\">a</div>")
+	wantNone(t, bodyHTML, "#0000ff")
+}
+
+func TestMermaidEOFWithoutNewlineInContainersFallsBack(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"quote", "> " + fence + "mermaid\n> graph TD\n>   A-->B\n> " + fence},
+		{"list", "- item\n\n  " + fence + "mermaid\n  graph TD\n  A-->B\n  " + fence},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bodyHTML := body(t, tc.src)
+			wantNone(t, bodyHTML, "mermaid-diagram", "<svg", "<script")
+			wantAll(t, bodyHTML, "<pre><code class=\"language-mermaid\">graph TD")
+		})
+	}
+}
+
+func TestDisplayMathEmptyOpenAndEOFFallbacks(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"empty", "$$\n\n$$\n", "<pre class=\"math math-display math-error\"><code></code></pre>"},
+		{"open", "$$\nx^2\n", "<pre class=\"math math-display math-error\"><code>$$\nx^2</code></pre>"},
+		{"eof without newline", "$$\nx^2\n$$", "<pre class=\"math math-display math-error\"><code>$$\nx^2\n$$</code></pre>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bodyHTML := body(t, tc.src)
+			wantAll(t, bodyHTML, tc.want)
+			wantNone(t, bodyHTML, "math-svg", "<svg", "var(--danger)", "var(--muted)")
+		})
+	}
+}
+
+func TestRawHTMLImageAlignEffective(t *testing.T) {
+	src := `<img src="a.png" alt="A" align="right">` + "\n\n" +
+		`Inline <img src="b.png" alt="B" align="center"> image.` + "\n\n" +
+		`<img src="c.png" alt="C" align="left">` + "\n\n" +
+		`<div align="center"><img src="d.png" alt="D"></div>` + "\n"
+	bodyHTML := body(t, src)
+	wantAll(t, bodyHTML,
+		`<img src="a.png" alt="A" style="display: block; margin-left: auto; margin-right: 0">`,
+		`<img src="b.png" alt="B" style="display: block; margin-left: auto; margin-right: auto">`,
+		`<img src="c.png" alt="C" style="display: block; margin-left: 0; margin-right: auto">`,
+		`<div style="text-align: center"><img src="d.png" alt="D"></div>`,
+	)
+	// text-align on the image itself is never emitted; alignment is effective.
+	if strings.Contains(bodyHTML, `alt="A" style="text-align`) ||
+		strings.Contains(bodyHTML, `alt="B" style="text-align`) {
+		t.Errorf("image alignment emitted useless text-align:\n%s", bodyHTML)
+	}
+}
+
+func TestInlineStyledExcludedTagsMatchEditor(t *testing.T) {
+	src := `<mark style="color: red">m</mark> <u style="color: red">u</u> <ins style="color: red">i</ins> ` +
+		`<sup style="color: red">2</sup> <sub style="color: red">2</sub> <span style="color: red">s</span>` + "\n\n" +
+		`<sup style="color: red"><em>x</em></sup>` + "\n"
+	bodyHTML := body(t, src)
+	wantAll(t, bodyHTML,
+		"<mark>m</mark>",
+		"<u>u</u>",
+		"<ins>i</ins>",
+		"<sup>2</sup>",
+		"<sub>2</sub>",
+		`<span style="color: #ff0000">s</span>`,
+		"<sup><em>x</em></sup>",
+	)
+	wantNone(t, bodyHTML,
+		`<mark style=`, `<u style=`, `<ins style=`, `<sup style=`, `<sub style=`,
+	)
+}
+
+func TestMermaidSanitizerAcceptsRealDiagramFamilies(t *testing.T) {
+	cases := map[string]string{
+		"sequence": "sequenceDiagram\n  Alice->>Bob: Hello\n  Bob-->>Alice: Hi",
+		"class":    "classDiagram\n  class Animal {\n    +String name\n    +eat()\n  }\n  Animal <|-- Dog",
+		"gantt":    "gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section A\n  Task1 :a1, 2024-01-01, 30d",
+	}
+	for name, diagram := range cases {
+		t.Run(name, func(t *testing.T) {
+			src := fence + "mermaid\n" + diagram + "\n" + fence + "\n"
+			bodyHTML := body(t, src)
+			wantAll(t, bodyHTML, "<div class=\"mermaid-diagram\"><svg", "<title>Mermaid diagram (")
+			wantNone(t, bodyHTML, "<script", "<foreignObject", "<foreignobject", " href=", "http://", "https://")
+		})
+	}
+}
+
 func between(t *testing.T, s, start, end string) string {
 	t.Helper()
 	i := strings.Index(s, start)

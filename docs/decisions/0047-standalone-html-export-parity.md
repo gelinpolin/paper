@@ -1,4 +1,4 @@
-# ADR 0044: Standalone HTML Export Rendering Parity
+# ADR 0047: Standalone HTML Export Rendering Parity
 
 - Status: Accepted (2026-12-25)
 - Date: 2026-12-25
@@ -24,25 +24,33 @@ from ADR 0038.
 1. **Raw HTML/CSS blocks and inline HTML reuse `internal/htmlcss`.**
    `export.HTML` collects `<style>` rules from every raw HTML block in
    document order (the same `StyleTexts`/`ParseStylesheet` path as the
-   editor/PDF), parses each block with `htmlcss.ParseFragment`, computes
-   styles with `htmlcss.Compute`, and serializes only a whitelist of safe
+   editor/PDF, keeping duplicate stylesheets so a repeated identical rule
+   after an intervening rule wins the cascade as in the editor), parses each
+   block with `htmlcss.ParseFragment`, computes styles with
+   `htmlcss.Compute`, and serializes only a whitelist of safe
    structural/text tags with computed styles inline (`style="..."`). Only
    `id`, `title`, safe `href`/`src`, `alt`, and numeric
    `colspan`/`rowspan` attributes are emitted; event handlers, `class`,
    original `style` text and all other attributes are dropped. `<style>`
    blocks are consumed for computed styles and never emitted as content.
-   Style-only blocks disappear; blocks containing unsupported/active tags
-   (`script`, `iframe`, `object`, `embed`, `form`, `input`, `svg`,
-   `audio`, `video`, ...) degrade to escaped raw source in
-   `pre.raw-html`. `<script>`/`<style>`/metadata elements inside a
-   renderable block are skipped like the editor. Paired inline HTML tags with
-   a style attribute or matching CSS rule emit a wrapper with computed inline
-   style; unstyled semantic tags (`strong`, `em`, `mark`, `kbd`,
-   `code`, `del`, `u`, `ins`, `sup`, `sub`, safe `a`, ...) emit
-   their semantic element; other paired tags hide their markers like the
-   editor. Inner Markdown is rendered recursively, so nested emphasis/links/
-   HTML inside a styled span work. Unpaired/source-only tags stay escaped
-   text. Raw inline `<img>` uses the same safe URL policy and computed style.
+   Style-only blocks disappear; blocks containing only `<script>`/metadata
+   or unsupported/active tags (`script`, `iframe`, `object`, `embed`,
+   `form`, `input`, `svg`, `audio`, `video`, ...) degrade to escaped
+   raw source in `pre.raw-html`. `<script>`/`<style>`/metadata elements
+   inside a renderable block are skipped like the editor. Paired inline HTML
+   tags with a style attribute or matching CSS rule emit a wrapper with
+   computed inline style, except the editor-excluded tags `mark`, `sup`,
+   `sub`, `u` and `ins` (matching `projection.excludedInlineTag`), which
+   keep their semantic/underline/script path without computed CSS; unstyled
+   semantic tags (`strong`, `em`, `mark`, `kbd`, `code`, `del`,
+   `u`, `ins`, `sup`, `sub`, safe `a`, ...) emit their semantic
+   element; other paired tags hide their markers like the editor. Inner
+   Markdown is rendered recursively, so nested emphasis/links/HTML inside a
+   styled span work. Unpaired/source-only tags stay escaped text. Raw inline
+   `<img>` uses the same safe URL policy and computed style; an explicit
+   `align` attribute (or explicit `text-align` style) maps to effective
+   block alignment (`display: block` plus auto margins) instead of a useless
+   `text-align` on the image itself.
    The existing URL policy is unchanged: relative/fragment/query URLs and
    `http`/`https`/`mailto`/`tel`/`ftp` are allowed; `javascript:`,
    `vbscript:`, `data:` and other schemes produce no `href`/`src`.
@@ -61,7 +69,11 @@ from ADR 0038.
    are emitted. Recoverable Untie diagnostics render as visible error/
    placeholder glyphs like the editor; engine/layout failure or an empty
    formula falls back to escaped TeX in `code.math-inline.math-error` or
-   `pre.math-display.math-error > code`.
+   `pre.math-display.math-error > code`. Display blocks that are open,
+   empty, or end at EOF without a trailing newline stay ordinary source
+   (escaped in `pre.math-display.math-error`; empty formulas emit an empty
+   code fallback) instead of typesetting recovery glyphs, matching ADR 0028
+   and the editor projection.
 
 3. **Closed Mermaid fences render to static inline SVG.** A Mermaid fence is
    rendered only when it is closed, non-empty and followed by a line ending
@@ -70,16 +82,29 @@ from ADR 0038.
    `internal/mermaid` engine (Pele in goja, default source/edge/output/pixel
    limits and 2 s timeout) renders with a light theme matching the export
    palette; results are cached per export and deterministic. The opaque SVG
-   is validated with `encoding/xml`: only an `<svg>` root is accepted,
-   executable/embedded elements (`script`, `foreignObject`, `image`,
-   `iframe`, `object`, `embed`, `style`, animation/use, ...),
-   `href`/`src`, `on*` handlers, non-SVG namespaces, external URLs and
-   unsafe CSS are rejected; the XML prolog and default `xmlns` are stripped
-   for inline HTML embedding and an escaped `<title>Mermaid diagram
-   (<kind>)</title>` is added when absent. Any engine load error, timeout,
-   syntax error, unsupported diagram, limit failure or unsafe SVG falls back
-   to escaped `pre > code.language-mermaid`. Mermaid inside quotes/list items
-   renders because child renderers now preserve a trailing line ending.
+   is parsed with strict `encoding/xml` and rebuilt from a strict allowlist
+   rather than a blocklist: only an `<svg>` root in the SVG namespace and
+   allowlisted SVG geometry/text/paint/filter elements are accepted; every
+   element has an attribute allowlist (no `on*`, `href`/`xlink:href`
+   except local `#id` references, no `srcset`/`action`/`formaction`/
+   `ping`/`content`/`http-equiv`, no foreign namespaces). Comments and
+   processing instructions (including `xml-stylesheet`) are dropped and
+   never emitted; CDATA, doctypes/directives, foreign/MathML/HTML integration
+   elements (`math`, `mtext`, `annotation-xml`, `foreignObject`, `img`,
+   `meta`, `form`, `input`, `base`, ...), active/embedded elements
+   (`script`, `style`, `iframe`, `object`, `embed`, `image`, ...),
+   relative/external URLs, CSS escape vectors (backslashes/control chars) and
+   unsafe CSS are rejected. `url(...)` is allowed only for local
+   `#fragment` references; `style` attributes reject `url()` non-local,
+   `expression()`, `@import`, backslashes, control chars and unknown CSS
+   functions. The default `xmlns` is stripped for inline HTML embedding and
+   an escaped `<title>Mermaid diagram (<kind>)</title>` plus `aria-label`
+   are added when absent. Any engine load error, timeout, syntax error,
+   unsupported diagram, limit failure or unsafe SVG falls back to escaped
+   `pre > code.language-mermaid`. Mermaid inside quotes/list items renders
+   for normal closed fences; child renderers preserve whether the original
+   final line had a line ending, so an EOF-without-newline fence falls back
+   inside containers too.
 
 4. **Fenced code syntax highlighting uses MyGo's pure-Go lexer.** The
    exporter imports `github.com/egoist/mygo/ui/syntax` (which imports only
@@ -131,27 +156,38 @@ from ADR 0038.
   permits `http`/`https` link and image URLs; the exporter never fetches or
   embeds them, and a browser loads them only if the reader opens the file
   online.
-- Math fallback covers engine/layout failure and empty formulas; Untie's
+- Math fallback covers engine/layout failure, empty formulas, and open or
+  EOF-without-newline display blocks (which stay ordinary source); Untie's
   recoverable parse diagnostics are drawn as visible error/placeholder glyphs
   (matching the editor) rather than replaced by TeX source. No MathML output.
 - Mermaid rendering is bounded by the engine's default limits/timeout; very
   large or slow diagrams fall back to escaped code. Output is static SVG (no
   zoom/pan interaction). Mermaid fences at EOF without a trailing newline
-  remain escaped code by design.
+  remain escaped code by design, including inside quotes and list items.
+  The strict SVG allowlist may reject unusual backend output that uses an
+  element/attribute outside the safe SVG subset, in which case the fence
+  falls back to escaped code.
 - Syntax highlighting covers only languages MyGo's lexer knows; unknown
   languages are plain monospace. No footnotes/HTML lang auto-detection.
 
 ## Tests
 
 - `internal/export/parity_test.go`: raw HTML/CSS computed styles, descendant
-  rules, inline styled HTML with nested Markdown, unsafe script/event/URL and
-  unsupported-tag fallback, flex/image attributes, math SVG inline/display and
-  malicious TeX safety, Mermaid SVG embed/determinism/safety and
-  malformed/unsupported/empty/open/EOF fallbacks, code highlighting and
-  unknown-language fallback, containers (quote/list), `Options.Lang`,
-  self-contained output (no external URLs/scripts), CJK/CRLF fidelity.
+  rules, repeated-stylesheet cascade order, inline styled HTML with nested
+  Markdown, editor-excluded inline tags (`mark`/`sup`/`sub`/`u`/`ins`),
+  unsafe script/event/URL and unsupported-tag fallback, flex/image attributes
+  and raw `<img align>` effective alignment, math SVG inline/display and
+  malicious TeX safety, empty/open/EOF display math fallbacks, Mermaid SVG
+  embed/determinism/safety and malformed/unsupported/empty/open/EOF fallbacks
+  (including quote/list EOF-without-newline), real diagram families, code
+  highlighting and unknown-language fallback, containers (quote/list),
+  `Options.Lang`, self-contained output (no external URLs/scripts), CJK/CRLF
+  fidelity.
 - `internal/export/parity_internal_test.go`: math engine failure fallback,
-  Mermaid timeout and engine-failure fallback, SVG sanitizer rejection cases.
+  Mermaid timeout and engine-failure fallback, strict SVG sanitizer
+  adversarial vectors (relative/external URLs, CSS escapes, MathML/HTML
+  integration elements, CDATA/doctype, unsafe attributes/styles) and safe
+  local-reference cases.
 - Updated `internal/export/export_test.go` expectations for highlighted code,
   rendered raw HTML, math SVG and Mermaid embed while retaining the existing
   safety/escaping/URL/CRLF/atomic-writer tests.

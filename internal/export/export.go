@@ -1,18 +1,23 @@
 // Package export converts Markdown source into a standalone HTML document.
 //
-// The package is pure Go and independent of the UI: it imports only the
-// standard library and internal/markdown, whose parser is the editor's parser,
-// so block constructs such as tables, fences, math, headings and inline
-// markup follow the editor's semantics. The Markdown source is only read; it
-// is never rewritten.
+// The package is pure Go and independent of MyGo's UI stack: it imports the
+// standard library, internal/markdown (the editor's parser, so block
+// constructs follow editor semantics), internal/htmlcss, internal/math,
+// internal/mermaid, and MyGo's pure-Go ui/syntax lexer (which imports only
+// regexp and does not depend on package ui; the boundary test allows this
+// single MyGo exception, documented in ADR 0047). PDF export additionally
+// uses fpdf and x/image/sfnt. The Markdown source is only read; it is never
+// rewritten.
 //
 // Rendering parity: raw HTML/CSS blocks and paired inline HTML reuse the
 // editor's internal/htmlcss parser and cascade and emit a safe whitelist of
-// tags with computed inline styles; math is typeset statically as script-free
-// inline SVG through internal/math; closed Mermaid fences render to static
-// inline SVG through internal/mermaid; fenced code uses MyGo's pure-Go syntax
-// lexer with token CSS classes. Unsupported or unsafe raw HTML/CSS, math or
-// Mermaid failures degrade to escaped source text.
+// tags with computed inline styles (editor-excluded mark/sup/sub/u/ins keep
+// their semantic path without computed CSS); math is typeset statically as
+// script-free inline SVG through internal/math; closed Mermaid fences render
+// to static inline SVG through internal/mermaid after strict SVG
+// element/attribute allowlist sanitization; fenced code uses MyGo's pure-Go
+// syntax lexer with token CSS classes. Unsupported or unsafe raw HTML/CSS,
+// math or Mermaid failures degrade to escaped source text.
 //
 // Safety policy: generated documents contain no JavaScript. Only whitelisted
 // HTML tags and a small set of attributes are emitted; event handlers, <style>
@@ -20,9 +25,11 @@
 // HTML-escaped. HTML comments are dropped like editor metadata. Link, image
 // and SVG URLs are restricted to relative references and a small set of safe
 // schemes; unsafe schemes such as javascript:, vbscript: and data: produce no
-// URL attribute or fall back to escaped text. The standalone CSS is a package
-// constant and does not depend on the input (raw <style> rules only feed the
-// computed styles that are serialized inline).
+// URL attribute or fall back to escaped text. Mermaid SVG is rebuilt from a
+// strict allowlist (no active/embedded/HTML/MathML integration elements,
+// non-local url()/href, CSS escapes or unsafe styles). The standalone CSS is a
+// package constant and does not depend on the input (raw <style> rules only
+// feed the computed styles that are serialized inline).
 package export
 
 import (

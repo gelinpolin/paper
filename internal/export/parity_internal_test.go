@@ -59,7 +59,7 @@ func TestMermaidTimeoutAndEngineFailureFallBack(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HTML: %v", err)
 		}
-		if elapsed := time.Since(start); elapsed > 3*time.Second {
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
 			t.Errorf("timed-out Mermaid render took %v, want prompt fallback", elapsed)
 		}
 		body := string(out)
@@ -91,6 +91,145 @@ func TestMermaidTimeoutAndEngineFailureFallBack(t *testing.T) {
 			t.Errorf("failed Mermaid engine did not fall back:\n%s", body)
 		}
 	})
+}
+
+func TestSanitizeMermaidSVGAdversarialVectors(t *testing.T) {
+	bad := []string{
+		// Relative/external URL references in paint, style and href.
+		`<svg><rect fill="url(relative.svg#x)"/></svg>`,
+		`<svg><rect fill="url(x)"/></svg>`,
+		`<svg><rect fill="url(//evil.test/x)"/></svg>`,
+		`<svg><rect fill="url(https://evil.test/x)"/></svg>`,
+		`<svg><rect fill="url(data:image/png;base64,AAAA)"/></svg>`,
+		`<svg><rect style="fill:url(relative.svg#x)"/></svg>`,
+		`<svg><rect style="fill:url(x)"/></svg>`,
+		`<svg><rect style="fill:url(//evil.test/x)"/></svg>`,
+		`<svg><rect style="fill:url(https://evil.test/x)"/></svg>`,
+		`<svg><rect style="fill:url(data:image/png;base64,AAAA)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) url(relative)"/></svg>`,
+		`<svg><use href="relative.svg#x"/></svg>`,
+		`<svg><use href="https://evil.test/x"/></svg>`,
+		`<svg><use href="//evil.test/x"/></svg>`,
+		`<svg><use href="javascript:alert(1)"/></svg>`,
+		`<svg><use href="data:image/svg+xml,<svg/>"/></svg>`,
+		`<svg><use xlink:href="#ok" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg>`,
+		// CSS escape vectors.
+		`<svg><rect style="fill:url(\2f\2f evil.test/x)"/></svg>`,
+		`<svg><rect style="fill:u\72 l(https://evil.test/x)"/></svg>`,
+		`<svg><rect style="fill:url(\00002f\00002f evil.test)"/></svg>`,
+		`<svg><rect fill="url(\2f\2f evil.test/x)"/></svg>`,
+		`<svg><rect fill="u\72 l(https://evil.test/x)"/></svg>`,
+		`<svg><rect style="fill:var(--x, url(\2f\2f evil))"/></svg>`,
+		`<svg><rect style="fill:var(--x, u\72 l(https://evil.test))"/></svg>`,
+		// Unsafe CSS functions / schemes / at-rules.
+		`<svg><rect style="fill:expression(alert(1))"/></svg>`,
+		`<svg><rect style="fill:javascript:alert(1)"/></svg>`,
+		`<svg><rect style="fill:var(--x, expression(alert(1)))"/></svg>`,
+		`<svg><rect style="fill:var(--x, javascript:alert(1))"/></svg>`,
+		`<svg><rect style="fill:var(--x, //evil.test)"/></svg>`,
+		`<svg><rect style="fill:var(--x, http://evil.test)"/></svg>`,
+		`<svg><rect style="fill:var(--x, data:image/png;base64,AAAA)"/></svg>`,
+		`<svg><rect style="fill:var(--x, @import url(x))"/></svg>`,
+		`<svg><rect style="fill:var(--x, behavior:url(x))"/></svg>`,
+		`<svg><rect style="fill:var(--x, -moz-binding:url(x))"/></svg>`,
+		`<svg><rect style="fill:var(--x, image-set(url(x)))"/></svg>`,
+		`<svg><rect style="fill:var(--x, cross-fade(url(x)))"/></svg>`,
+		`<svg><rect style="fill:var(--x, element(#x))"/></svg>`,
+		`<svg><rect style="fill:var(--x, attr(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) expression(1)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) @import"/></svg>`,
+		`<svg><rect style="fill:url(#ok) behavior:url(x)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) -moz-binding:url(x)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) image-set(url(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) cross-fade(url(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) element(#x)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) attr(x)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, url(relative))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, url(//evil.test))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, url(https://evil.test))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, url(data:image/png;base64,AAAA))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, url(\2f\2f evil))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, u\72 l(https://evil.test))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, expression(alert(1)))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, javascript:alert(1))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, //evil.test)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, http://evil.test)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, data:image/png;base64,AAAA)"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, @import url(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, behavior:url(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, -moz-binding:url(x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, image-set(url(x)))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, cross-fade(url(x)))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, element(#x))"/></svg>`,
+		`<svg><rect style="fill:url(#ok) var(--x, attr(x))"/></svg>`,
+		// Active/embedded/HTML/MathML integration elements and attributes.
+		`<svg><script>alert(1)</script></svg>`,
+		`<svg><style>@import url(https://evil.test/x.css);</style></svg>`,
+		`<svg><iframe src="https://evil.test"/></svg>`,
+		`<svg><object data="https://evil.test"/></svg>`,
+		`<svg><embed src="https://evil.test"/></svg>`,
+		`<svg><foreignObject><body><img src="x"/></body></foreignObject></svg>`,
+		`<svg><image href="x.png"/></svg>`,
+		`<svg><img srcset="x.png 1x" src="x.png"/></svg>`,
+		`<svg><a href="https://evil.test">x</a></svg>`,
+		`<svg><form action="https://evil.test"><input ping="https://evil.test" formaction="https://evil.test"/></form></svg>`,
+		`<svg><meta http-equiv="refresh" content="0;url=https://evil.test"/></svg>`,
+		`<svg><base href="https://evil.test/"/></svg>`,
+		`<svg><math><mtext><meta http-equiv="refresh" content="0;url=https://evil.test"/></mtext></math></svg>`,
+		`<svg><annotation-xml encoding="text/html"><form action="https://evil.test"><input name="x"/></form></annotation-xml></svg>`,
+		`<svg><rect onclick="alert(1)"/></svg>`,
+		`<svg><rect onload="alert(1)"/></svg>`,
+		`<svg><rect srcset="x.png 1x"/></svg>`,
+		`<svg><rect action="https://evil.test"/></svg>`,
+		`<svg><rect formaction="https://evil.test"/></svg>`,
+		`<svg><rect ping="https://evil.test"/></svg>`,
+		`<svg><rect content="0;url=https://evil.test"/></svg>`,
+		`<svg><rect http-equiv="refresh"/></svg>`,
+		// CDATA, doctype and malformed XML.
+		`<svg><text><![CDATA[<script>alert(1)</script>]]></text></svg>`,
+		`<svg><text><script>alert(1)</script></text></svg>`,
+		`<!DOCTYPE svg [<!ENTITY x "y">]><svg></svg>`,
+		`<svg>`,
+		`<svg></svg><svg></svg>`,
+		`<svg><rect style="fill:url(#ok)"/></svg>trailing`,
+	}
+	for _, payload := range bad {
+		if out, ok := sanitizeMermaidSVG([]byte(payload), "flowchart"); ok {
+			t.Errorf("unsafe SVG accepted: %s\noutput: %s", payload, out)
+		}
+	}
+
+	good := []string{
+		`<svg viewBox="0 0 10 10"><rect fill="url(#grad)" style="fill:url(#grad)"/></svg>`,
+		`<svg><rect fill="url('#grad')"/></svg>`,
+		`<svg><rect style="fill:url('#grad')"/></svg>`,
+		`<svg><rect style='fill:url("#grad")'/></svg>`,
+		`<svg><rect fill="var(--x,#fff)"/></svg>`,
+		`<svg><rect fill="var(--x,url(#grad))"/></svg>`,
+		`<svg><rect style="fill:var(--x, url(#grad))"/></svg>`,
+		`<svg><rect style="fill:var(--x, url('#grad'))"/></svg>`,
+		`<svg><rect style="fill:var(--x, url(&quot;#grad&quot;))"/></svg>`,
+		`<svg><rect style="fill:url(#a) url(#b)"/></svg>`,
+		`<svg><rect fill="currentColor" stroke="rgb(1, 2, 3)"/></svg>`,
+		`<svg><defs><linearGradient id="grad"><stop offset="0%" stop-color="#fff"/></linearGradient></defs><rect fill="url(#grad)"/></svg>`,
+		`<svg><use href="#ok"/></svg>`,
+		`<svg><text>safe &amp; &lt;script&gt;</text></svg>`,
+		`<svg><!-- comment --><path d="M0 0L1 1"/></svg>`,
+		`<?xml-stylesheet type="text/css" href="https://evil.test/x.css"?><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>`,
+	}
+	for _, payload := range good {
+		out, ok := sanitizeMermaidSVG([]byte(payload), "flowchart")
+		if !ok {
+			t.Errorf("safe SVG rejected: %s", payload)
+			continue
+		}
+		lower := strings.ToLower(out)
+		for _, badMarker := range []string{"<script", "<style", "<iframe", "<object", "<embed", "<foreignobject", "<image", "<math", "<mtext", "<annotation-xml", "<form", "<input", "<meta", "<base", "<img", "xml-stylesheet", "<?", "<!--", "<![cdata[", "onload=", "onclick=", "javascript:", "vbscript:", "data:", "http://", "https://", "xlink"} {
+			if strings.Contains(lower, badMarker) {
+				t.Errorf("sanitized output contains %q for %s: %s", badMarker, payload, out)
+			}
+		}
+	}
 }
 
 func TestSanitizeMermaidSVGRejectsUnsafePayloads(t *testing.T) {

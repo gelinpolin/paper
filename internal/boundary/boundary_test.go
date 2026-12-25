@@ -54,7 +54,7 @@ func TestShellOnlyImportsUI(t *testing.T) {
 // projection and math must not import MyGo. The standalone HTML exporter may
 // additionally use MyGo's pure-Go syntax lexer (ui/syntax, which imports only
 // regexp and does not depend on package ui) to share the editor's fenced-code
-// tokenization without pulling in the UI stack (ADR 0044).
+// tokenization without pulling in the UI stack (ADR 0047).
 func TestParserBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		dir  string

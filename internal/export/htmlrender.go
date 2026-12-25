@@ -108,17 +108,15 @@ func collectHTMLRules(doc *markdown.Doc) []htmlcss.Rule {
 		return nil
 	}
 	var rules []htmlcss.Rule
-	seen := make(map[string]bool)
 	for _, n := range doc.Nodes() {
 		if n.Kind != markdown.HTMLBlock {
 			continue
 		}
 		root := htmlcss.ParseFragment(n.Text)
 		for _, css := range htmlcss.StyleTexts(root) {
-			if seen[css] {
-				continue
-			}
-			seen[css] = true
+			// Keep document order and duplicates: a repeated identical
+			// stylesheet after an intervening rule must win the cascade just
+			// as it does in the editor/projection.
 			rules = append(rules, htmlcss.ParseStylesheet(css)...)
 		}
 	}
@@ -206,11 +204,23 @@ func isVoidHTMLTag(tag string) bool {
 	return false
 }
 
+// excludedStyledInlineTag mirrors the editor projection's excludedInlineTag
+// list for tags that never become styled inline descriptors: mark, sup, sub,
+// u and ins keep their semantic/underline/script path without computed CSS.
+func excludedStyledInlineTag(name string) bool {
+	switch name {
+	case "mark", "sup", "sub", "u", "ins":
+		return true
+	}
+	return false
+}
+
 // renderHTMLInlinePair renders a paired inline HTML element. A styled element
 // (inline style attribute or a matching document CSS rule) emits a wrapper
-// with the computed style inline; an unstyled semantic tag emits its semantic
-// element; other paired tags hide like the editor's markup. Inner Markdown is
-// still rendered, and all attributes and URLs go through the export allowlist.
+// with the computed style inline, except for the editor-excluded tags above;
+// an unstyled semantic tag emits its semantic element; other paired tags hide
+// like the editor's markup. Inner Markdown is still rendered, and all
+// attributes and URLs go through the export allowlist.
 func (r *renderer) renderHTMLInlinePair(p htmlInlineTagPair) string {
 	name := strings.ToLower(p.name)
 	info := htmlcss.ParseTag(p.openRaw)
@@ -220,8 +230,8 @@ func (r *renderer) renderHTMLInlinePair(p htmlInlineTagPair) string {
 	}
 
 	var st htmlcss.Style
-	styled := strings.TrimSpace(info.Attrs["style"]) != ""
-	if safeInlineHTMLTags[name] || safeBlockHTMLTags[name] {
+	styled := !excludedStyledInlineTag(name) && strings.TrimSpace(info.Attrs["style"]) != ""
+	if !excludedStyledInlineTag(name) && (safeInlineHTMLTags[name] || safeBlockHTMLTags[name]) {
 		root := htmlcss.ParseFragment(p.openRaw + "</" + name + ">")
 		htmlcss.ComputeInline(root, r.htmlRules(), htmlcss.DefaultFontSize)
 		if elem := firstHTMLElement(root); elem != nil {
@@ -308,7 +318,7 @@ func (r *renderer) renderRawHTMLImage(n markdown.Node) string {
 		b.WriteByte('"')
 	}
 	if elem != nil {
-		appendStyleAttr(&b, elem.Style, htmlcss.Style{}, "img")
+		appendImageStyleAttr(&b, elem.Style, htmlcss.Style{}, elem)
 	}
 	b.WriteString(">")
 	return b.String()
@@ -394,7 +404,7 @@ func serializeHTMLNode(out *strings.Builder, n *htmlcss.Node, parentStyle htmlcs
 	case "img":
 		out.WriteString("<img")
 		writeHTMLImageAttrs(out, n)
-		appendStyleAttr(out, n.Style, parentStyle, tag)
+		appendImageStyleAttr(out, n.Style, parentStyle, n)
 		out.WriteString(">")
 		return nil
 	}
@@ -486,6 +496,46 @@ func appendStyleAttr(b *strings.Builder, st, parent htmlcss.Style, tag string) {
 	b.WriteByte('"')
 }
 
+// appendImageStyleAttr serializes an image's computed style and maps an
+// explicit align attribute (or explicit text-align style) to effective block
+// alignment, since text-align on an inline <img> itself does not move it.
+func appendImageStyleAttr(b *strings.Builder, st, parent htmlcss.Style, n *htmlcss.Node) {
+	decls := styleDecls(st, parent, "img")
+	decls = append(decls, imageAlignDecls(n)...)
+	if len(decls) == 0 {
+		return
+	}
+	b.WriteString(" style=\"")
+	b.WriteString(escapeAttr(strings.Join(decls, "; ")))
+	b.WriteByte('"')
+}
+
+func imageAlignDecls(n *htmlcss.Node) []string {
+	if n == nil {
+		return nil
+	}
+	align := strings.ToLower(strings.TrimSpace(n.Attr("align")))
+	if align == "" && strings.Contains(strings.ToLower(n.Attr("style")), "text-align") {
+		switch n.Style.TextAlign {
+		case htmlcss.TextAlignRight:
+			align = "right"
+		case htmlcss.TextAlignCenter:
+			align = "center"
+		case htmlcss.TextAlignLeft, htmlcss.TextAlignJustify:
+			align = "left"
+		}
+	}
+	switch align {
+	case "right":
+		return []string{"display: block", "margin-left: auto", "margin-right: 0"}
+	case "center":
+		return []string{"display: block", "margin-left: auto", "margin-right: auto"}
+	case "left", "justify":
+		return []string{"display: block", "margin-left: 0", "margin-right: auto"}
+	}
+	return nil
+}
+
 func styleDecls(st, parent htmlcss.Style, tag string) []string {
 	var d []string
 	add := func(prop, val string) {
@@ -520,7 +570,7 @@ func styleDecls(st, parent htmlcss.Style, tag string) []string {
 	if st.HasTextDecoration() && st.TextDecoration != 0 && (!parent.HasTextDecoration() || parent.TextDecoration != st.TextDecoration) {
 		add("text-decoration", cssTextDecoration(st.TextDecoration))
 	}
-	if st.HasTextAlign() && st.TextAlign != 0 && (!parent.HasTextAlign() || parent.TextAlign != st.TextAlign) {
+	if tag != "img" && st.HasTextAlign() && st.TextAlign != 0 && (!parent.HasTextAlign() || parent.TextAlign != st.TextAlign) {
 		switch st.TextAlign {
 		case htmlcss.TextAlignLeft:
 			add("text-align", "left")
