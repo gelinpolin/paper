@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -29,9 +30,24 @@ type OutlineEntry struct {
 // called content is kept. A `<` or `_` or `~` that the parser did not mark as
 // syntax therefore stays in the label exactly as written.
 func (d *Doc) Outline() []OutlineEntry {
+	// Headings inside footnote definitions are footnote content, not document
+	// sections: export renders them at the end in the footnote list, so
+	// keeping them out of the outline keeps TOC links, heading ids, PDF
+	// bookmarks and document titles in the same render order.
+	var defs []Range
+	for _, n := range d.nodes {
+		if n.Kind == FootnoteDefinition {
+			defs = append(defs, Range{Start: n.Start, End: n.End})
+		}
+	}
+	sort.Slice(defs, func(i, j int) bool { return defs[i].Start < defs[j].Start })
+	inFootnote := func(off int) bool {
+		i := sort.Search(len(defs), func(i int) bool { return defs[i].Start > off }) - 1
+		return i >= 0 && off < defs[i].End
+	}
 	var out []OutlineEntry
 	for _, n := range d.nodes {
-		if n.Kind != Heading {
+		if n.Kind != Heading || inFootnote(n.Start) {
 			continue
 		}
 		out = append(out, OutlineEntry{
@@ -92,6 +108,15 @@ func (d *Doc) label(start, end int) string {
 			edits = append(edits, edit{n.Start, n.End, n.Alt})
 		case Entity:
 			edits = append(edits, edit{n.Start, n.End, n.Text})
+		case FootnoteRef:
+			// A heading's footnote reference displays as its superscript
+			// number; the outline/TOC/title label uses the same number so
+			// slugs and accessible names match what the heading shows.
+			if n.Index > 0 {
+				edits = append(edits, edit{n.Start, n.End, strconv.Itoa(n.Index)})
+			} else {
+				edits = append(edits, edit{n.Start, n.End, ""})
+			}
 		case InlineHTML, HTMLComment:
 			// A tag or a comment draws nothing of its own; the text
 			// around it stays.

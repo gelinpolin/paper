@@ -355,6 +355,30 @@ func TestProjectionExtensionsLargeDocumentBounded(t *testing.T) {
 	}
 }
 
+func TestProjectionTOCFootnoteHeadingLabels(t *testing.T) {
+	// A footnote reference in a heading contributes its number to the TOC
+	// label, matching the heading display and export slug.
+	_, res := build("[TOC]\n\n# Title[^a]\n\n[^a]: note\n")
+	if len(res.TOCs) != 1 || len(res.TOCs[0].Entries) != 1 {
+		t.Fatalf("TOC = %+v", res.TOCs)
+	}
+	if e := res.TOCs[0].Entries[0]; e.Text != "Title1" || e.Level != 1 || e.Line != 2 {
+		t.Fatalf("TOC entry = %+v, want Title1 at line 2", e)
+	}
+	// A heading inside a footnote definition is footnote content, not a
+	// document TOC entry.
+	_, res = build("[TOC]\n\n[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n")
+	if len(res.TOCs) != 1 || len(res.TOCs[0].Entries) != 1 {
+		t.Fatalf("TOC with footnote heading = %+v", res.TOCs)
+	}
+	if e := res.TOCs[0].Entries[0]; e.Text != "Dup" || e.Line != 7 {
+		t.Fatalf("TOC entry with footnote heading = %+v, want top-level Dup at line 7", e)
+	}
+	if len(res.Footnotes) != 1 {
+		t.Fatalf("footnote definition missing: %+v", res.Footnotes)
+	}
+}
+
 func strconvItoa(n int) string {
 	if n == 0 {
 		return "0"

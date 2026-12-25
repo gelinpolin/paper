@@ -76,6 +76,11 @@ func TestCorpusAllFeatures(t *testing.T) {
 	if alerts < 5 {
 		t.Fatalf("%d alert quotes, want at least 5", alerts)
 	}
+	for _, o := range d.Outline() {
+		if strings.Contains(o.Text, "该文件由当前实现") {
+			t.Fatalf("footer became a heading: %+v", o)
+		}
+	}
 
 	var setext1, setext2, unchecked, checked, section5, section6 bool
 	section6At := strings.Index(src, "## 6. 分隔线")

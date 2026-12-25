@@ -346,3 +346,156 @@ func TestTOCNodeParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestFootnoteContentTabIndentation(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"tab", "[^a]: line\n\tcont tab\n", "line\ncont tab"},
+		{"spaces then tab", "[^a]: line\n  \tcont\n", "line\ncont"},
+		{"one space then tab", "[^a]: line\n \tcont\n", "line\ncont"},
+		{"three spaces then tab", "[^a]: line\n   \tcont\n", "line\ncont"},
+		{"four spaces", "[^a]: line\n    cont\n", "line\ncont"},
+		{"five spaces keeps one", "[^a]: line\n     cont\n", "line\n cont"},
+		{"tab then space keeps space", "[^a]: line\n\t cont\n", "line\n cont"},
+		{"two tabs keep second", "[^a]: line\n\t\tcont\n", "line\n\tcont"},
+		{"spaces tab spaces keep two", "[^a]: line\n  \t  cont\n", "line\n  cont"},
+		{"crlf tab", "[^a]: line\r\n\tcont\r\n", "line\ncont"},
+		{"tab in second paragraph", "[^a]: one\n\n\ttwo\n", "one\n\ntwo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			def, ok := d.FootnoteDef("a")
+			if !ok {
+				t.Fatalf("definition not found in %q", tc.src)
+			}
+			if got := d.FootnoteContent(def); got != tc.want {
+				t.Fatalf("FootnoteContent(%q) = %q, want %q", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEmptyFootnoteDefinitionInvariant(t *testing.T) {
+	for _, src := range []string{
+		"x[^a]\n\n[^a]:\n",
+		"x[^a]\n\n[^a]:   \n",
+		"x[^a]\n\n[^a]:",
+		"x[^a]\n\n[^a]:\t\n",
+		"> x[^a]\n\n[^a]:\n",
+		"- x[^a]\n\n[^a]:\n",
+	} {
+		d := markdown.Parse(src)
+		checkDoc(t, src, d)
+		def, ok := d.FootnoteDef("a")
+		if !ok {
+			t.Fatalf("%q: definition missing", src)
+		}
+		if def.End < def.MarkerEnd || def.MarkerEnd < def.MarkerStart ||
+			def.MarkerStart < def.Start || def.MarkerEnd > len(src) || def.End > len(src) {
+			t.Fatalf("%q: definition ranges start=%d end=%d marker=%d..%d", src, def.Start, def.End, def.MarkerStart, def.MarkerEnd)
+		}
+		if got := d.FootnoteContent(def); got != "" {
+			t.Fatalf("%q: empty definition content = %q", src, got)
+		}
+	}
+}
+
+func TestEmptyFootnoteDefinitionResolvesInContainers(t *testing.T) {
+	for _, src := range []string{
+		"x[^a]\n\n[^a]:\n",
+		"> x[^a]\n\n[^a]:\n",
+		"- x[^a]\n\n[^a]:\n",
+		"| h |\n| - |\n| x[^a] |\n\n[^a]:\n",
+	} {
+		d := markdown.Parse(src)
+		refs := 0
+		for _, n := range d.Nodes() {
+			if n.Kind == markdown.FootnoteRef && n.Label == "a" {
+				refs++
+			}
+		}
+		if refs != 1 {
+			t.Fatalf("%q: %d footnote refs, want 1", src, refs)
+		}
+		text := d.FootnotesText()
+		if !strings.Contains(text, "[^a]:\n") {
+			t.Fatalf("%q: FootnotesText = %q, want empty definition line", src, text)
+		}
+		// A synthetic fragment parse with the emitted definitions resolves the
+		// reference the same way the document does.
+		frag := markdown.ParseFragment("x[^a]\n\n" + text)
+		found := false
+		for _, n := range frag.Nodes() {
+			if n.Kind == markdown.FootnoteRef && n.Label == "a" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q: synthetic parse did not resolve reference with %q", src, text)
+		}
+	}
+}
+
+func TestFrontMatterTitleCommentsAndTripleQuotes(t *testing.T) {
+	cases := []struct {
+		name, src, want string
+	}{
+		{"yaml double comment", "---\ntitle: \"Foo\" # comment\n---\n", "Foo"},
+		{"yaml single comment", "---\ntitle: 'Foo' # comment\n---\n", "Foo"},
+		{"yaml bare comment", "---\ntitle: Foo # comment\n---\n", "Foo"},
+		{"yaml hash without space", "---\ntitle: Foo#bar\n---\n", "Foo#bar"},
+		{"yaml quoted hash without space", "---\ntitle: \"Foo\"#comment\n---\n", ""},
+		{"yaml quoted trailing junk", "---\ntitle: \"Foo\" trailing\n---\n", ""},
+		{"yaml unterminated", "---\ntitle: \"Foo\n---\n", ""},
+		{"yaml triple double", "---\ntitle: \"\"\"Foo\"\"\"\n---\n", ""},
+		{"yaml triple single", "---\ntitle: '''Foo'''\n---\n", ""},
+		{"toml double comment", "+++\ntitle = \"Foo\" # comment\n+++\n", "Foo"},
+		{"toml single comment", "+++\ntitle = 'Foo' # comment\n+++\n", "Foo"},
+		{"toml bare comment", "+++\ntitle = Foo # comment\n+++\n", "Foo"},
+		{"toml comment no space", "+++\ntitle = \"Foo\"#comment\n+++\n", "Foo"},
+		{"toml triple double", "+++\ntitle = \"\"\"Multi\"\"\"\n+++\n", ""},
+		{"toml triple single", "+++\ntitle = '''Multi'''\n+++\n", ""},
+		{"toml multiline start", "+++\ntitle = \"\"\"\nMulti\n\"\"\"\n+++\n", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := markdown.Parse(tc.src)
+			fm, ok := d.FrontMatter()
+			if !ok {
+				t.Fatalf("no front matter for %q", tc.src)
+			}
+			if fm.Title != tc.want {
+				t.Fatalf("Title = %q, want %q (lines %q)", fm.Title, tc.want, fm.Lines)
+			}
+		})
+	}
+}
+
+func TestOutlineFootnoteRefsAndFootnoteHeadings(t *testing.T) {
+	d := markdown.Parse("# Title[^a]\n\n[^a]: note\n")
+	outline := d.Outline()
+	if len(outline) != 1 || outline[0].Text != "Title1" {
+		t.Fatalf("outline = %+v, want Title1", outline)
+	}
+	if line, ok := d.AnchorLine("title1"); !ok || line != 0 {
+		t.Fatalf("AnchorLine(title1) = %d, %v", line, ok)
+	}
+	if line, ok := d.AnchorLine("Title1"); !ok || line != 0 {
+		t.Fatalf("AnchorLine(Title1) = %d, %v", line, ok)
+	}
+	d = markdown.Parse("# [^a]\n\n[^a]: note\n")
+	if outline := d.Outline(); len(outline) != 1 || outline[0].Text != "1" {
+		t.Fatalf("only-footnote heading outline = %+v, want 1", outline)
+	}
+	// Headings inside footnote definitions are footnote content, not document
+	// outline entries; they render later in the footnote list.
+	d = markdown.Parse("[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n")
+	outline = d.Outline()
+	if len(outline) != 1 || outline[0].Text != "Dup" || outline[0].Line != 5 {
+		t.Fatalf("outline with footnote heading = %+v, want only top-level Dup at line 5", outline)
+	}
+}

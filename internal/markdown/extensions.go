@@ -59,10 +59,11 @@ func (d *Doc) frontmatterBlock(p *parser.Document, i int, b *parser.Block) {
 
 // frontMatterTitle reads a top-level title key from front matter with a
 // deliberately small line parser: YAML "title: value" or TOML "title = value",
-// with matching single or double quotes removed from the value. Block scalars,
-// nested mappings, multiline values and escapes beyond a backslash-escaped
-// quote or backslash in a double-quoted string are left to the raw Lines; such
-// a title yields no Title and export falls back to the first heading.
+// with matching single or double quotes removed from the value and a trailing
+// comment ignored. Block scalars, flow collections, triple-quoted strings,
+// unterminated quotes, nested mappings and multiline values yield no Title;
+// export then falls back to the first heading. Escapes beyond a
+// backslash-escaped quote or backslash in a double-quoted string stay literal.
 func frontMatterTitle(format string, lines []string) string {
 	for _, raw := range lines {
 		raw = strings.TrimSuffix(raw, "\r")
@@ -90,23 +91,108 @@ func frontMatterTitle(format string, lines []string) string {
 		if !strings.EqualFold(key, "title") {
 			continue
 		}
-		if value == "" || strings.HasPrefix(value, ">") || strings.HasPrefix(value, "|") ||
-			strings.HasPrefix(value, "[") || strings.HasPrefix(value, "{") {
+		title, ok := parseFrontMatterScalar(format, value)
+		if !ok {
 			return ""
 		}
-		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-			inner := value[1 : len(value)-1]
-			if value[0] == '"' {
-				inner = strings.ReplaceAll(inner, "\\\"", "\"")
-				inner = strings.ReplaceAll(inner, "\\\\", "\\")
-			} else {
-				inner = strings.ReplaceAll(inner, "''", "'")
-			}
-			return inner
-		}
-		return value
+		return title
 	}
 	return ""
+}
+
+// parseFrontMatterScalar reads one single-line scalar value. Block scalars,
+// flow collections, triple-quoted strings and unterminated quotes yield no
+// title; a trailing comment after a quoted or unquoted value is ignored.
+func parseFrontMatterScalar(format, value string) (string, bool) {
+	if value == "" {
+		return "", false
+	}
+	if strings.HasPrefix(value, ">") || strings.HasPrefix(value, "|") ||
+		strings.HasPrefix(value, "[") || strings.HasPrefix(value, "{") ||
+		strings.HasPrefix(value, "\"\"\"") || strings.HasPrefix(value, "'''") {
+		return "", false
+	}
+	switch value[0] {
+	case '"':
+		var b strings.Builder
+		for i := 1; i < len(value); {
+			c := value[i]
+			if c == '\\' && i+1 < len(value) {
+				next := value[i+1]
+				if next == '"' || next == '\\' {
+					b.WriteByte(next)
+					i += 2
+					continue
+				}
+			}
+			if c == '"' {
+				if !trailingCommentOnly(format, value[i+1:]) {
+					return "", false
+				}
+				return b.String(), true
+			}
+			b.WriteByte(c)
+			i++
+		}
+		return "", false
+	case '\'':
+		var b strings.Builder
+		for i := 1; i < len(value); {
+			c := value[i]
+			if c == '\'' {
+				if i+1 < len(value) && value[i+1] == '\'' {
+					b.WriteByte('\'')
+					i += 2
+					continue
+				}
+				if !trailingCommentOnly(format, value[i+1:]) {
+					return "", false
+				}
+				return b.String(), true
+			}
+			b.WriteByte(c)
+			i++
+		}
+		return "", false
+	}
+	if i := commentStart(format, value); i >= 0 {
+		value = strings.TrimSpace(value[:i])
+	}
+	if value == "" {
+		return "", false
+	}
+	return value, true
+}
+
+// trailingCommentOnly reports whether the bytes after a closing quote are
+// empty or only whitespace and a comment. YAML needs whitespace before '#';
+// TOML allows the comment directly after the value.
+func trailingCommentOnly(format, rest string) bool {
+	trimmed := strings.TrimLeft(rest, " \t")
+	if trimmed == "" {
+		return true
+	}
+	if trimmed[0] != '#' {
+		return false
+	}
+	if format != "toml" && len(trimmed) == len(rest) {
+		return false
+	}
+	return true
+}
+
+// commentStart returns the index of a trailing comment marker in an unquoted
+// scalar, or -1. YAML needs whitespace before '#'; TOML starts at '#'.
+func commentStart(format, value string) int {
+	for i := 0; i < len(value); i++ {
+		if value[i] != '#' {
+			continue
+		}
+		if format == "toml" || i == 0 || value[i-1] == ' ' || value[i-1] == '\t' {
+			return i
+		}
+	}
+	return -1
 }
 
 // footnoteDef records a footnote definition block. Its "[^label]: " prefix is
@@ -118,12 +204,20 @@ func (d *Doc) footnoteDef(p *parser.Document, i int, b *parser.Block) {
 	if markerEnd <= b.Start {
 		markerEnd = min(max(b.Start, lineEnd), len(d.src))
 	}
+	// An empty definition ("[^a]:" with nothing after it) can report a parser
+	// End before the marker's trailing spaces; keep the node covering its
+	// marker so marker ranges stay inside the node.
+	end := max(b.End, markerEnd)
+	if end < b.Start {
+		end = b.Start
+	}
+	blockEnd := max(b.End, end)
 	d.nodes = append(d.nodes, Node{
-		Kind: FootnoteDefinition, Start: b.Start, End: b.End,
+		Kind: FootnoteDefinition, Start: b.Start, End: end,
 		Label: b.Label(), Line: line,
 		MarkerStart: b.Start, MarkerEnd: markerEnd,
 		Markers:    []Range{{Start: b.Start, End: markerEnd}},
-		BlockStart: b.Start, BlockEnd: b.End, Open: b.Open,
+		BlockStart: b.Start, BlockEnd: blockEnd, Open: b.Open,
 	})
 }
 
@@ -238,9 +332,10 @@ func (d *Doc) FootnoteDef(label string) (Node, bool) {
 }
 
 // FootnotesText returns the raw source lines of every footnote definition
-// whose label is referenced, in first-reference order, with container quote
-// prefixes stripped, for a synthetic parse that must resolve the same
-// references as the document.
+// (the first definition of each label) in source order, with container quote
+// prefixes stripped and continuation indentation normalized, for a synthetic
+// parse that must resolve the same references as the document. Empty
+// definitions are emitted as "[^label]:" so references to them resolve too.
 func (d *Doc) FootnotesText() string {
 	if len(d.footnoteDefLines) == 0 {
 		return ""
@@ -256,12 +351,15 @@ func (d *Doc) FootnotesText() string {
 			continue
 		}
 		seen[key] = true
+		fmtLabel := "[" + "^" + n.Label + "]:"
 		content := d.FootnoteContent(n)
 		if content == "" {
+			b.WriteString(fmtLabel)
+			b.WriteByte('\n')
 			continue
 		}
-		fmtLabel := "[" + "^" + n.Label + "]: "
 		b.WriteString(fmtLabel)
+		b.WriteByte(' ')
 		b.WriteString(strings.ReplaceAll(strings.TrimSuffix(content, "\n"), "\n", "\n    "))
 		b.WriteByte('\n')
 	}
@@ -270,8 +368,11 @@ func (d *Doc) FootnotesText() string {
 
 // FootnoteContent returns a definition's content as standalone Markdown: the
 // first line after its "[^label]: " prefix, then continuation lines with quote
-// prefixes and up to four spaces of definition indentation removed. Bytes
-// are only sliced, never normalized; extra indentation stays.
+// prefixes and up to four columns of definition indentation removed. Tabs
+// advance to the next multiple of four columns and are consumed only when
+// they fall within those four columns; bytes beyond four columns (including a
+// second tab or extra spaces) stay as content. Bytes are only sliced, never
+// normalized.
 func (d *Doc) FootnoteContent(n Node) string {
 	if n.Kind != FootnoteDefinition || n.Start < 0 || n.End > len(d.src) {
 		return ""
@@ -297,16 +398,33 @@ func (d *Doc) FootnoteContent(n Node) string {
 		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
 			at = prefixes[len(prefixes)-1].End
 		}
-		strip := 0
-		for at+strip < len(text) && strip < 4 && text[at+strip] == ' ' {
-			strip++
-		}
-		if at+strip < len(text) && text[at+strip] == '\t' {
-			strip = min(len(text)-at, 4)
-		}
-		lines = append(lines, text[at+strip:])
+		at = stripFootnoteIndent(text, at)
+		lines = append(lines, text[at:])
 	}
 	return strings.Join(lines, "\n")
+}
+
+// stripFootnoteIndent returns the byte index after up to four columns of
+// leading spaces and tabs from text[at:], expanding a tab to the next
+// multiple of four columns. A tab encountered before four columns always
+// reaches column four and is consumed whole; anything after four columns is
+// left untouched.
+func stripFootnoteIndent(text string, at int) int {
+	cols := 0
+	i := at
+	for i < len(text) && cols < 4 {
+		switch text[i] {
+		case ' ':
+			cols++
+			i++
+		case '\t':
+			cols = (cols/4 + 1) * 4
+			i++
+		default:
+			return i
+		}
+	}
+	return i
 }
 
 // tocNode records a standalone top-level paragraph that is only [TOC] or

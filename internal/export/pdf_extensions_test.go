@@ -145,6 +145,156 @@ func TestPDFExtensionsFootnotePagination(t *testing.T) {
 	}
 }
 
+func TestPDFExtensionsFootnoteTabsAndEmpty(t *testing.T) {
+	const src = "x[^a]\n\n[^a]: line\n\tcont tab\n  \tcont2\n"
+	root := newRenderer(src, make(map[string]bool))
+	def, ok := root.doc.FootnoteDef("a")
+	if !ok || root.doc.FootnoteContent(def) != "line\ncont tab\ncont2" {
+		t.Fatalf("tab continuation content = %q", root.doc.FootnoteContent(def))
+	}
+	p := testPDFEngine(t)
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if root.state.footnotes == nil || len(root.state.footnotes.order) != 1 {
+		t.Fatalf("footnote state = %+v", root.state.footnotes)
+	}
+	if _, err := PDF(src, PDFOptions{}); err != nil {
+		t.Fatalf("PDF tab continuation: %v", err)
+	}
+	for _, s := range []string{
+		"> x[^a]\n\n[^a]:\n",
+		"- x[^a]\n\n[^a]:\n",
+		"| h |\n| - |\n| x[^a] |\n\n[^a]:\n",
+	} {
+		root := newRenderer(s, make(map[string]bool))
+		p := testPDFEngine(t)
+		p.renderBlocks(root, pdfCtx{})
+		p.renderFootnotes(root, pdfCtx{})
+		if root.state.footnotes == nil || len(root.state.footnotes.order) != 1 {
+			t.Errorf("%q: footnote state = %+v", s, root.state.footnotes)
+		}
+		if _, err := PDF(s, PDFOptions{}); err != nil {
+			t.Errorf("%q: PDF: %v", s, err)
+		}
+	}
+}
+
+func TestPDFExtensionsAlertParserClassification(t *testing.T) {
+	for _, s := range []string{
+		"> [!NOTE]",
+		"> [!NOTE]\n",
+		"> [!NOTE]\n>\n",
+		">     [!NOTE]\n> body\n",
+	} {
+		root := newRenderer(s, make(map[string]bool))
+		if len(root.alertByLine) != 0 {
+			t.Errorf("%q classified as alert: %+v", s, root.alertByLine)
+		}
+		p := testPDFEngine(t)
+		p.renderBlocks(root, pdfCtx{})
+		if _, err := PDF(s, PDFOptions{}); err != nil {
+			t.Errorf("%q: PDF: %v", s, err)
+		}
+	}
+	root := newRenderer("> [!NOTE]\n> body\n", make(map[string]bool))
+	if len(root.alertByLine) != 1 || root.alertByLine[0].Alert != "note" {
+		t.Fatalf("valid alert classification = %+v", root.alertByLine)
+	}
+}
+
+func TestPDFExtensionsNestedFootnotes(t *testing.T) {
+	const src = "x[^a]\n\n[^a]: see[^b]\n\n[^b]: B\n"
+	root := newRenderer(src, make(map[string]bool))
+	p := testPDFEngine(t)
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	st := root.state.footnotes
+	if st == nil || len(st.order) != 2 || st.order[0] != "A" || st.order[1] != "B" {
+		t.Fatalf("nested footnote order = %+v", st)
+	}
+	if p.y <= p.marginTop {
+		t.Fatal("nested footnote section drew nothing")
+	}
+	if _, err := PDF(src, PDFOptions{}); err != nil {
+		t.Fatalf("PDF nested footnotes: %v", err)
+	}
+	for _, s := range []string{
+		"x[^a]\n\n[^a]: self[^a]\n",
+		"x[^a]\n\n[^a]: to b[^b]\n\n[^b]: back a[^a]\n",
+	} {
+		root := newRenderer(s, make(map[string]bool))
+		p := testPDFEngine(t)
+		p.renderBlocks(root, pdfCtx{})
+		p.renderFootnotes(root, pdfCtx{})
+		if _, err := PDF(s, PDFOptions{}); err != nil {
+			t.Errorf("%q: PDF: %v", s, err)
+		}
+	}
+}
+
+func TestPDFExtensionsHeadingFootnoteRefsAndTOCSlugs(t *testing.T) {
+	const src = "[TOC]\n\n# Title[^a]\n\n[^a]: note\n"
+	root := newRenderer(src, make(map[string]bool))
+	outline := root.doc.Outline()
+	if len(outline) != 1 || outline[0].Text != "Title1" {
+		t.Fatalf("outline = %+v, want Title1", outline)
+	}
+	p := testPDFEngine(t)
+	p.anchorLabels = []string{outline[0].Text}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if len(p.internalLinks) != 1 || p.internalLinks[0].dest != "#title1" {
+		t.Fatalf("TOC internal links = %+v, want #title1", p.internalLinks)
+	}
+	out, err := PDF(src, PDFOptions{})
+	if err != nil {
+		t.Fatalf("PDF heading footnote ref: %v", err)
+	}
+	if !bytes.Contains(out, pdfUTF16Title("Title1")) {
+		t.Fatal("heading footnote ref title fallback missing")
+	}
+	// Duplicate top-level headings plus a heading inside a footnote
+	// definition: TOC and top-level ids agree; the footnote heading renders
+	// last and takes the next slug.
+	const dup = "[TOC]\n\n[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n\n# Dup\n"
+	root = newRenderer(dup, make(map[string]bool))
+	outline = root.doc.Outline()
+	if len(outline) != 2 {
+		t.Fatalf("outline with footnote heading = %+v, want two top-level headings", outline)
+	}
+	p = testPDFEngine(t)
+	p.anchorLabels = make([]string, len(outline))
+	for i, o := range outline {
+		p.anchorLabels[i] = o.Text
+	}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if len(p.internalLinks) != 2 || p.internalLinks[0].dest != "#dup" || p.internalLinks[1].dest != "#dup-1" {
+		t.Fatalf("duplicate TOC links = %+v", p.internalLinks)
+	}
+	if len(p.headingTargets) != 3 {
+		t.Fatalf("heading targets = %+v, want 3 (two top-level + footnote heading)", p.headingTargets)
+	}
+}
+
+func TestPDFExtensionsFrontMatterTitleComments(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{"---\ntitle: \"Foo\" # comment\n---\n\n# H\n", "Foo"},
+		{"+++\ntitle = \"Foo\" # comment\n+++\n\n# H\n", "Foo"},
+		{"+++\ntitle = \"\"\"Multi\"\"\"\n+++\n\n# H\n", "H"},
+		{"---\ntitle: \"Foo\"#comment\n---\n\n# H\n", "H"},
+	}
+	for _, tc := range cases {
+		out, err := PDF(tc.src, PDFOptions{})
+		if err != nil {
+			t.Fatalf("%q: PDF: %v", tc.src, err)
+		}
+		if !bytes.Contains(out, pdfUTF16Title(tc.want)) {
+			t.Errorf("%q: PDF title not %q", tc.src, tc.want)
+		}
+	}
+}
+
 func strconvItoaSmall(n int) string {
 	if n == 0 {
 		return "0"

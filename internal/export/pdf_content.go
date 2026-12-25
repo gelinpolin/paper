@@ -475,10 +475,7 @@ func (p *pdfEngine) renderQuote(r *renderer, i int, ctx pdfCtx) int {
 	if len(lines) == 0 {
 		return j
 	}
-	kind, markerIndex := "", -1
-	if r.rootDoc {
-		kind, markerIndex = alertMarkerLine(lines)
-	}
+	kind, markerIndex := r.alertInLines(i, j)
 	if markerIndex >= 0 {
 		lines = append(lines[:markerIndex], lines[markerIndex+1:]...)
 	}

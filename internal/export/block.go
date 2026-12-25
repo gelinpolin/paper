@@ -80,6 +80,7 @@ type renderer struct {
 	footnoteByLine    map[int]markdown.Node
 	tocByLine         map[int]markdown.Node
 	frontmatterByLine map[int]markdown.Node
+	alertByLine       map[int]markdown.Node
 	// rootDoc marks the renderer of the whole document; alerts, TOC and
 	// front matter are document-level constructs that child renderers of
 	// quotes, list items and footnote content must not promote.
@@ -123,6 +124,7 @@ func newRendererState(src string, st *renderState, rootDoc bool) *renderer {
 		footnoteByLine:    make(map[int]markdown.Node),
 		tocByLine:         make(map[int]markdown.Node),
 		frontmatterByLine: make(map[int]markdown.Node),
+		alertByLine:       make(map[int]markdown.Node),
 		rootDoc:           rootDoc,
 	}
 	r.buildLines()
@@ -249,6 +251,10 @@ func (r *renderer) indexNodes() {
 		case markdown.Frontmatter:
 			if r.rootDoc {
 				r.frontmatterByLine[r.lineOfDoc(n.Start)] = n
+			}
+		case markdown.Quote:
+			if r.rootDoc && n.Alert != "" && n.AlertLine >= 0 && n.AlertLine < len(r.lines) {
+				r.alertByLine[n.AlertLine] = n
 			}
 		default:
 			if isInlineKind(n.Kind) && (n.Kind != markdown.HTMLComment || !n.Block) {
@@ -712,10 +718,7 @@ func (r *renderer) renderQuote(i int, out *strings.Builder) int {
 		}
 		break
 	}
-	kind, markerIndex := "", -1
-	if r.rootDoc {
-		kind, markerIndex = alertMarkerLine(lines)
-	}
+	kind, markerIndex := r.alertInLines(i, j)
 	if markerIndex >= 0 {
 		lines = append(lines[:markerIndex], lines[markerIndex+1:]...)
 	}

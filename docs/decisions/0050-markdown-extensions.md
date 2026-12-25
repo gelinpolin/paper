@@ -33,7 +33,13 @@ WebView/JS, and no unnecessary external dependencies.
    matching index (0 when unreferenced) and `[^label]: ` marker range.
    `Doc` exposes `FrontMatter()`, `FootnoteLine`, `FootnoteRefLine`,
    `FootnoteRefRange`, `FootnoteDef`, `FootnoteContent` and
-   `FootnotesText`. `ParseFragment` parses table cells, list/quote bodies
+   `FootnotesText`. `FootnoteContent` strips up to four columns of
+   continuation indentation, expanding tabs to four-column stops (a tab
+   before column four is consumed whole; extra spaces/tabs beyond four
+   columns stay content). `FootnotesText` emits every first definition,
+   including empty `[^label]:` lines, so references to empty definitions
+   resolve in synthetic parses. Empty definitions keep `Node.End` at or
+   after their marker range. `ParseFragment` parses table cells, list/quote bodies
    and footnote content without document-only front matter or `[TOC]`
    recognition, so a fragment starting with `---` is never mistaken for
    metadata and a nested `[TOC]` is never promoted. No MyGo type leaves
@@ -43,15 +49,19 @@ WebView/JS, and no unnecessary external dependencies.
    (MyGo's rule; an unclosed leading fence stays CommonMark). `FrontMatter`
    keeps the raw metadata lines unmodified and reads a minimal top-level
    `title` value (YAML `title: value`, TOML `title = value`, matching
-   quotes removed; block scalars, nested mappings and multiline values are
-   left to the raw lines and yield no title). No YAML/TOML dependency is
-   added.
+   quotes removed, trailing comments ignored; block scalars, flow
+   collections, triple-quoted strings, unterminated quotes, nested mappings
+   and multiline values yield no title). No YAML/TOML dependency is added.
 
    `[TOC]`/`[toc]` is recognized only as a standalone top-level paragraph
    (surrounding spaces allowed), never inside a fence, quote, list or
    indented code. Alert markers are recognized by MyGo only for top-level
-   quotes; unknown markers, nested quotes, list-nested quotes and markers
-   with trailing text stay regular quotes.
+   quotes; unknown markers, nested quotes, list-nested quotes, markers with
+   trailing text, a lone marker with no body and an indented-code marker
+   (`>     [!NOTE]`) stay regular quotes. `Doc.Outline` excludes headings
+   inside footnote definitions (they are footnote content rendered at the
+   end) and renders a heading's `FootnoteRef` as its number, so outline,
+   TOC, title and slug labels match the heading display.
 
 2. **Projection (`internal/projection`).** `Result` gains `Alerts`,
    `FootnoteRefs`, `Footnotes`, `Frontmatter` and `TOCs`; `QuoteBar`
@@ -72,8 +82,11 @@ WebView/JS, and no unnecessary external dependencies.
    their own inline/source editing, like inline math and images). TOC
    entries are derived from `Doc.Outline()` on each projection, so heading
    edits update them; empty headings keep an empty text entry and duplicate
-   headings keep their source order/line. Footnote numbering and TOC
-   resolution are linear in document size (no per-node rescan).
+   headings keep their source order/line. Because `Doc.Outline()` excludes
+   footnote-definition headings, outline order equals the order headings
+   render, so TOC slugs and heading ids agree even when a footnote body
+   contains a duplicate heading. Footnote numbering and TOC resolution are
+   linear in document size (no per-node rescan).
 
 3. **Editor shell (`internal/shell`).** New `extensions.go` draws:
    - alert header block (accent left border, kind icon, title) in place of
@@ -109,9 +122,16 @@ WebView/JS, and no unnecessary external dependencies.
      trailing `section.footnotes` ordered list in first-reference order
      with backlinks; only referenced labels render, the first duplicate
      definition wins, unreferenced definitions are omitted, and content is
-     rendered through a child renderer with escaping. Alerts emit
+     rendered through a child renderer with escaping. Footnote bodies are
+     rendered with a dynamic order loop: a reference inside a footnote body
+     appends a new label that is rendered too, cycles reuse the existing
+     number, and backlinks are emitted after all bodies so later references
+     are included. Alerts emit
      `div.markdown-alert.markdown-alert-<kind>` with
-     `p.markdown-alert-title`; unknown markers stay `blockquote`. TOC
+     `p.markdown-alert-title`; export uses the parser's `Quote.Alert`
+     classification (indexed by marker line) rather than re-detecting
+     markers, so lone markers, indented-code markers, unknown markers and
+     nested/list quotes stay `blockquote` exactly as in the editor. TOC
      emits `nav.table-of-contents` with links to the same heading slugs/ids
      (duplicate `-1` suffixes, empty heading `section` id and
      `(empty heading)` label, `No headings` empty state). Front matter is
@@ -123,14 +143,16 @@ WebView/JS, and no unnecessary external dependencies.
      nodes past the fragment source are ignored by indexing. Alerts and TOC
      are recognized only by the root document renderer, matching the
      parser's top-level rules.
-   - PDF: alerts draw an accent-coloured left bar and bold title; TOC draws
-     indented internal link runs resolved through the existing heading
-     bookmark/anchor machinery (empty-heading slugs are not resolvable by
-     `AnchorIndex` and draw as text); footnote references are superscript
-     numbers and referenced footnotes are listed at the end after a
-     separator rule, paginating through the normal layout. Front matter is
-     skipped in the body and supplies the PDF title fallback. PDF footnote
-     references are not clickable and have no backlink annotations.
+   - PDF: alerts draw an accent-coloured left bar and bold title using the
+     same parser `Quote.Alert` classification; TOC draws indented internal
+     link runs resolved through the existing heading bookmark/anchor
+     machinery (empty-heading slugs are not resolvable by `AnchorIndex` and
+     draw as text); footnote references are superscript numbers and
+     referenced footnotes are listed at the end after a separator rule,
+     iterating the dynamic order so nested references are listed too and
+     paginating through the normal layout. Front matter is skipped in the
+     body and supplies the PDF title fallback. PDF footnote references are
+     not clickable and have no backlink annotations.
 
 6. **Fixtures and tests.** `all-features.md` gains real front matter at
    byte 0 and section 18 with footnotes, all alert kinds, an unknown marker,
@@ -141,7 +163,11 @@ WebView/JS, and no unnecessary external dependencies.
    400-footnote bounded-time case, rendered copy, shell replacements/blocks/
    accessibility/navigation/click-scroll, HTML escaping/links/backlinks/
    containers/TOC-anchor parity, and PDF validity/title/internal links/
-   footnote order/pagination.
+   footnote order/pagination. Regression coverage includes tab and
+   spaces+tab footnote continuations, empty definitions in containers,
+   lone/indented-code alert markers, nested/cyclic footnotes, heading
+   footnote references and footnote-definition duplicate slugs, and
+   front-matter title comments/triple quotes.
 
 ## Limits
 
@@ -150,9 +176,11 @@ WebView/JS, and no unnecessary external dependencies.
   footnote lists; PDF footnote references are not clickable and have no
   backlinks.
 - Front matter title parsing is intentionally minimal (single-line top-level
-  `title` only; no YAML/TOML dependency, no block scalars/nested keys).
-  Front matter at EOF without a trailing newline stays source in the editor
-  (still metadata for export titles and still not misparsed as Markdown).
+  `title` only; no YAML/TOML dependency, no block scalars, flow collections,
+  triple-quoted strings, unterminated quotes or nested keys; trailing
+  comments are ignored). Front matter at EOF without a trailing newline stays
+  source in the editor (still metadata for export titles and still not
+  misparsed as Markdown).
 - The editor front matter card shows at most 20 metadata lines plus a
   summary; the caret reveals the full source.
 - TOC is top-level only; entries are flat with level classes/indentation
@@ -160,7 +188,11 @@ WebView/JS, and no unnecessary external dependencies.
   clickable; TOC source is preserved in rendered copies.
 - Footnote references inside table cells stay source in the editor; export
   renders them in cells. Nested footnote references inside footnote content
-  are numbered as encountered but not re-ordered.
+  are numbered as encountered and rendered in the footnote list; cycles
+  reuse the existing number and terminate. Headings inside footnote
+  definitions are excluded from the document outline/TOC/title and render
+  only in the footnote section; a footnote reference in a heading
+  contributes its number to the outline/TOC/title label.
 - Alert colours/icons are fixed GitHub-style accents in light/dark themes;
   no custom callout titles.
 - No incremental parsing; the full parse on edit remains (ADR 0016).

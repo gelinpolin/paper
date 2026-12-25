@@ -71,7 +71,6 @@ func (p *pdfEngine) renderFootnotes(r *renderer, ctx pdfCtx) {
 			defs[key] = n
 		}
 	}
-	order := append([]string(nil), st.order...)
 	p.gap(2.5)
 	p.ensureSpace(4)
 	x0, w := p.left(ctx), p.avail(ctx)
@@ -79,7 +78,11 @@ func (p *pdfEngine) renderFootnotes(r *renderer, ctx pdfCtx) {
 	p.f.SetLineWidth(0.25)
 	p.f.Line(x0, p.y+0.6, x0+w, p.y+0.6)
 	p.y += 2.2
-	for i, key := range order {
+	// Iterate dynamically: rendering a footnote's content may reference a
+	// new footnote, which appends to st.order and must be listed too. Cycles
+	// reuse the existing number and do not grow the order.
+	for i := 0; i < len(st.order); i++ {
+		key := st.order[i]
 		num := i + 1
 		content := ""
 		if def, ok := defs[key]; ok {

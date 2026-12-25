@@ -472,6 +472,35 @@ func TestShellExtensionsTOCEntryClickScrollsWithoutEditing(t *testing.T) {
 	}
 }
 
+func TestShellExtensionsHeadingFootnoteRefs(t *testing.T) {
+	const src = "[TOC]\n\n# Title[^a]\n\n[^a]: note\n"
+	a, tr := extApp(t, src)
+	outline := a.outline.Get()
+	if len(outline) != 1 || outline[0].Text != "Title1" {
+		t.Fatalf("outline = %+v, want Title1", outline)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleLink, "Title1"); !ok {
+		t.Fatal("TOC entry for heading with footnote reference is not accessible as Title1")
+	}
+	if blocks := a.State().Blocks(); len(blocks) != 1 || blocks[0].Label != "Table of contents" {
+		t.Fatalf("TOC block = %+v", blocks)
+	}
+	// A heading inside a footnote definition is not a document outline/TOC
+	// entry.
+	const nested = "[TOC]\n\n[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n"
+	a, tr = extApp(t, nested)
+	outline = a.outline.Get()
+	if len(outline) != 1 || outline[0].Text != "Dup" {
+		t.Fatalf("outline with footnote heading = %+v, want only top-level Dup", outline)
+	}
+	if blocks := a.State().Blocks(); len(blocks) != 1 || blocks[0].Height != float32(16+tocRowHeight) {
+		t.Fatalf("TOC block with footnote heading = %+v", blocks)
+	}
+	if _, ok := tr.AccessByRole(ui.RoleLink, "Dup"); !ok {
+		t.Fatal("top-level Dup TOC entry missing")
+	}
+}
+
 func strconvItoaSmall(n int) string {
 	if n == 0 {
 		return "0"

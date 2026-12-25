@@ -219,3 +219,121 @@ func TestHTMLExtensionsTOC(t *testing.T) {
 	full := render(t, src, export.Options{})
 	wantAll(t, full, ".table-of-contents {", ".toc-level-6 {", ".toc-empty {")
 }
+
+func TestHTMLExtensionsFootnoteTabsAndEmpty(t *testing.T) {
+	const src = "x[^a]\n\n[^a]: line\n\tcont tab\n  \tcont2\n"
+	out := body(t, src)
+	wantAll(t, out, "line\ncont tab\ncont2", "<li id=\"fn-1\">")
+	// Empty definitions resolve in containers and still render a footnote
+	// list entry with a backlink.
+	for _, s := range []string{
+		"> x[^a]\n\n[^a]:\n",
+		"- x[^a]\n\n[^a]:\n",
+		"| h |\n| - |\n| x[^a] |\n\n[^a]:\n",
+	} {
+		out := body(t, s)
+		wantAll(t, out, "href=\"#fn-1\"", "<li id=\"fn-1\">", "footnote-backref")
+		if strings.Contains(out, "fn-2") {
+			t.Errorf("%q rendered an extra footnote:\n%s", s, out)
+		}
+	}
+}
+
+func TestHTMLExtensionsAlertParserClassification(t *testing.T) {
+	for _, s := range []string{
+		"> [!NOTE]",
+		"> [!NOTE]\n",
+		"> [!NOTE]\n>\n",
+		">     [!NOTE]\n> body\n",
+	} {
+		out := body(t, s)
+		if strings.Contains(out, "markdown-alert") {
+			t.Errorf("%q was promoted to an alert:\n%s", s, out)
+		}
+		if !strings.Contains(out, "[!NOTE]") {
+			t.Errorf("%q lost its literal marker:\n%s", s, out)
+		}
+	}
+	out := body(t, ">     [!NOTE]\n> body\n")
+	wantAll(t, out, "body")
+	out = body(t, "> [!NOTE]\n> body\n")
+	wantAll(t, out, "markdown-alert-note", "markdown-alert-title")
+}
+
+func TestHTMLExtensionsNestedFootnotes(t *testing.T) {
+	const src = "x[^a]\n\n[^a]: see[^b]\n\n[^b]: B\n"
+	out := body(t, src)
+	wantAll(t, out,
+		"href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a>",
+		"href=\"#fn-2\" id=\"fnref-2\" data-footnote-ref>2</a>",
+		"<li id=\"fn-1\">", "<li id=\"fn-2\">", "<p>B</p>",
+		"href=\"#fnref-2\" class=\"footnote-backref\">↩</a>",
+	)
+	for _, m := range regexp.MustCompile(`href="#fn-(\d+)"`).FindAllStringSubmatch(out, -1) {
+		if !strings.Contains(out, "<li id=\"fn-"+m[1]+"\">") {
+			t.Errorf("dangling footnote link %s in:\n%s", m[0], out)
+		}
+	}
+	// Self and mutual cycles terminate and render every note once.
+	out = body(t, "x[^a]\n\n[^a]: self[^a]\n")
+	wantAll(t, out, "<li id=\"fn-1\">", "href=\"#fn-1\"")
+	if strings.Count(out, "<li id=\"fn-") != 1 {
+		t.Fatalf("self-reference duplicated footnotes:\n%s", out)
+	}
+	out = body(t, "x[^a]\n\n[^a]: to b[^b]\n\n[^b]: back a[^a]\n")
+	wantAll(t, out, "<li id=\"fn-1\">", "<li id=\"fn-2\">", "back a")
+	if strings.Count(out, "<li id=\"fn-") != 2 {
+		t.Fatalf("mutual reference duplicated footnotes:\n%s", out)
+	}
+}
+
+func TestHTMLExtensionsHeadingFootnoteRefsAndTOCSlugs(t *testing.T) {
+	const src = "[TOC]\n\n# Title[^a]\n\n[^a]: note\n"
+	out := body(t, src)
+	wantAll(t, out,
+		"<h1 id=\"title1\">Title<sup class=\"footnote-ref\">",
+		"<li class=\"toc-item toc-level-1\"><a href=\"#title1\">Title1</a></li>",
+	)
+	full := render(t, src, export.Options{})
+	if !strings.Contains(full, "<title>Title1</title>") {
+		t.Fatalf("heading footnote ref title = \n%s", full)
+	}
+	// A heading inside a footnote definition is rendered in the footnote
+	// section after top-level headings; it is not a TOC entry and does not
+	// steal a slug from the top-level duplicate headings.
+	const dup = "[TOC]\n\n[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n\n# Dup\n"
+	out = body(t, dup)
+	links := htmlTOCLinkRe.FindAllStringSubmatch(out, -1)
+	if len(links) != 2 || links[0][2] != "dup" || links[1][2] != "dup-1" {
+		t.Fatalf("TOC links with footnote heading = %+v:\n%s", links, out)
+	}
+	headings := htmlHeadingRe.FindAllStringSubmatch(out, -1)
+	if len(headings) != 3 || headings[0][2] != "dup" || headings[1][2] != "dup-1" || headings[2][2] != "dup-2" {
+		t.Fatalf("heading ids with footnote heading = %+v:\n%s", headings, out)
+	}
+	// Single top-level heading: TOC #dup matches the top-level id; the
+	// footnote heading gets #dup-1 later.
+	out = body(t, "[TOC]\n\n[^a]:\n    # Dup\n\nx[^a]\n\n# Dup\n")
+	links = htmlTOCLinkRe.FindAllStringSubmatch(out, -1)
+	headings = htmlHeadingRe.FindAllStringSubmatch(out, -1)
+	if len(links) != 1 || links[0][2] != "dup" || len(headings) != 2 || headings[0][2] != "dup" || headings[1][2] != "dup-1" {
+		t.Fatalf("single duplicate TOC/heading ids = links %+v headings %+v:\n%s", links, headings, out)
+	}
+}
+
+func TestHTMLExtensionsFrontMatterTitleComments(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{"---\ntitle: \"Foo\" # comment\n---\n\n# H\n", "Foo"},
+		{"---\ntitle: Foo # comment\n---\n\n# H\n", "Foo"},
+		{"+++\ntitle = \"Foo\" # comment\n+++\n\n# H\n", "Foo"},
+		{"+++\ntitle = \"\"\"Multi\"\"\"\n+++\n\n# H\n", "H"},
+		{"+++\ntitle = '''Multi'''\n+++\n\n# H\n", "H"},
+		{"---\ntitle: \"Foo\"#comment\n---\n\n# H\n", "H"},
+	}
+	for _, tc := range cases {
+		out := render(t, tc.src, export.Options{})
+		if !strings.Contains(out, "<title>"+tc.want+"</title>") {
+			t.Errorf("%q: title not %q:\n%s", tc.src, tc.want, out)
+		}
+	}
+}

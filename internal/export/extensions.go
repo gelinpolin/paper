@@ -55,36 +55,22 @@ func (r *renderer) footnoteRefID(num int) string {
 	return id
 }
 
-// alertMarkerLine finds an alert marker alone on a line of stripped quote
-// content, skipping leading blank lines as GitHub's parser does. It returns
-// the lowercase kind and its index, or -1 when the first non-blank line is
-// not a known marker.
-func alertMarkerLine(lines []string) (string, int) {
-	for i, line := range lines {
-		t := strings.Trim(line, " \t")
-		if t == "" {
-			continue
+// alertInLines reports whether the quote lines first..last (source line
+// indices, last exclusive) belong to a GitHub alert the parser classified as
+// one. It returns the lowercase kind and the marker line's index relative to
+// first, or "", -1. Using the parser's Quote.Alert keeps lone markers,
+// indented-code markers and nested/list quotes as regular quotes exactly as
+// the editor does.
+func (r *renderer) alertInLines(first, last int) (string, int) {
+	if !r.rootDoc {
+		return "", -1
+	}
+	for line := first; line < last; line++ {
+		if n, ok := r.alertByLine[line]; ok {
+			return n.Alert, line - first
 		}
-		kind := alertKindToken(t)
-		if kind == "" {
-			return "", -1
-		}
-		return kind, i
 	}
 	return "", -1
-}
-
-func alertKindToken(t string) string {
-	if len(t) < 6 || !strings.HasPrefix(t, "[!") || !strings.HasSuffix(t, "]") {
-		return ""
-	}
-	name := t[2 : len(t)-1]
-	for _, kind := range []string{"note", "tip", "important", "warning", "caution"} {
-		if strings.EqualFold(name, kind) {
-			return kind
-		}
-	}
-	return ""
 }
 
 // childRenderer renders a nested source (quote, list item, alert body, footnote
@@ -175,11 +161,20 @@ func (r *renderer) renderFootnotes(out *strings.Builder) {
 			defs[key] = n
 		}
 	}
-	order := append([]string(nil), st.order...)
-	out.WriteString("<section class=\"footnotes\" data-footnotes>\n<ol>\n")
-	for i, key := range order {
+	// Render bodies first, iterating over st.order dynamically: a footnote's
+	// content may reference another footnote, which appends a new label and
+	// must be rendered too. Cycles (self or mutual references) reuse the
+	// existing number and do not grow the order. Backlinks are emitted after
+	// all bodies so references from later footnotes are included.
+	type footnoteBody struct {
+		num  int
+		body string
+	}
+	var bodies []footnoteBody
+	for i := 0; i < len(st.order); i++ {
+		key := st.order[i]
 		num := i + 1
-		out.WriteString("<li id=\"fn-" + strconv.Itoa(num) + "\">\n")
+		var body strings.Builder
 		if def, ok := defs[key]; ok {
 			content := r.doc.FootnoteContent(def)
 			if content != "" {
@@ -187,14 +182,18 @@ func (r *renderer) renderFootnotes(out *strings.Builder) {
 					content += "\n"
 				}
 				child := r.childRenderer(content)
-				var body strings.Builder
 				child.renderBlocks(&body, false)
-				out.WriteString(body.String())
 			}
 		}
-		refs := st.refs[num]
+		bodies = append(bodies, footnoteBody{num: num, body: body.String()})
+	}
+	out.WriteString("<section class=\"footnotes\" data-footnotes>\n<ol>\n")
+	for _, fb := range bodies {
+		out.WriteString("<li id=\"fn-" + strconv.Itoa(fb.num) + "\">\n")
+		out.WriteString(fb.body)
+		refs := st.refs[fb.num]
 		if len(refs) == 0 {
-			refs = []string{"fnref-" + strconv.Itoa(num)}
+			refs = []string{"fnref-" + strconv.Itoa(fb.num)}
 		}
 		for k, id := range refs {
 			label := "↩"
