@@ -11,8 +11,8 @@ import (
 var ErrSaveCanceled = errors.New("save canceled")
 
 // FileState is the file lifecycle state a FileHost reports. It is the
-// information the shell shows; main adapts MyGo's DocumentState to it so the
-// shell stays independent of MyGo's document type.
+// information the shell shows; main's tabDocumentHost reports workbench tab
+// state as this type so the shell stays independent of MyGo.
 type FileState struct {
 	Name     string
 	Path     string
@@ -22,9 +22,9 @@ type FileState struct {
 	Deleted  bool
 }
 
-// FileHost is the file lifecycle behind a bound editor: MyGo's Document in
-// production, a fake in tests. It receives the authoritative buffer snapshot
-// on edits and performs saving.
+// FileHost is the file lifecycle behind a bound editor: main's per-tab
+// workbench host in production, a fake in tests. It receives the authoritative
+// buffer snapshot on edits and performs saving.
 type FileHost interface {
 	SetSnapshot(editor.Snapshot)
 	Save() error

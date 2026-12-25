@@ -1,4 +1,4 @@
-# ADR 0044: Local Diagnostics Log and Menu Access
+# ADR 0045: Local Diagnostics Log and Menu Access
 
 - Status: Accepted (2026-12-25)
 - Date: 2026-12-25

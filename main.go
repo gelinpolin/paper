@@ -223,13 +223,7 @@ func main() {
 			win.OnFileDrop(func(e *mygo.FileDropEvent) {
 				handleFileDrop(win, workbench, e.Paths)
 			})
-			workbench.restoreRecovery()
-			for _, f := range opts.files {
-				_ = workbench.OpenFile(f)
-			}
-			if len(workbench.tabs) == 0 {
-				workbench.NewDocument()
-			}
+			workbench.startup(opts.files)
 			for _, tab := range workbench.tabs {
 				if tab.path != "" {
 					_ = mygo.App.AddRecentDocument(tab.path)

@@ -65,6 +65,20 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 	})
 }
 
+// ApplySession persists the open file-backed document tabs and active index,
+// preserving every other preference. Undefined paths are stored as given; the
+// workbench only records file-backed tabs and validates them when restoring.
+func (s *preferencesStore) ApplySession(paths []string, active int) error {
+	var copied []string
+	if len(paths) > 0 {
+		copied = append([]string(nil), paths...)
+	}
+	return s.Modify(func(v *settings.Values) {
+		v.SessionTabs = copied
+		v.SessionActive = active
+	})
+}
+
 func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 	return shell.Preferences{
 		Workspace:      v.Workspace,
