@@ -3,6 +3,8 @@ package export
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,5 +58,62 @@ func TestPDFWebPLocalAndDataURL(t *testing.T) {
 	}
 	if out, err := PDF("![bad](bad.webp)\n", PDFOptions{BaseDir: dir}); err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
 		t.Fatalf("invalid WebP PDF err=%v", err)
+	}
+}
+
+// hugeWebP builds a header-only extended WebP (VP8X chunk) whose config
+// reports the requested dimensions; DecodeConfig stops at the header, so the
+// size cap must reject it before any full pixel decode or fpdf registration.
+func hugeWebP(width, height int) []byte {
+	payload := make([]byte, 10)
+	wm := uint32(width - 1)
+	hm := uint32(height - 1)
+	payload[4], payload[5], payload[6] = byte(wm), byte(wm>>8), byte(wm>>16)
+	payload[7], payload[8], payload[9] = byte(hm), byte(hm>>8), byte(hm>>16)
+	var b bytes.Buffer
+	b.WriteString("RIFF")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(4+8+10))
+	b.WriteString("WEBP")
+	b.WriteString("VP8X")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(10))
+	b.Write(payload)
+	return b.Bytes()
+}
+
+func TestPDFWebPRejectsOversizedDimensionsAndFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		w, h int
+	}{
+		{"side", 20000, 10},
+		{"pixels", 10000, 10000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := hugeWebP(tc.w, tc.h)
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+			if err != nil || cfg.Width != tc.w || cfg.Height != tc.h {
+				t.Fatalf("fixture config = %dx%d err=%v, want %dx%d", cfg.Width, cfg.Height, err, tc.w, tc.h)
+			}
+			p := testPDFEngine(t)
+			t.Cleanup(p.closeMath)
+			if _, err := p.registerImageData(data); err == nil || !strings.Contains(err.Error(), "dimensions exceed limits") {
+				t.Fatalf("registerImageData err = %v, want dimension limit error", err)
+			}
+			name := tc.name + ".webp"
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := PDF("![大图]("+name+")\n", PDFOptions{BaseDir: dir})
+			if err != nil {
+				t.Fatalf("PDF: %v", err)
+			}
+			if !bytes.HasPrefix(out, []byte("%PDF-")) {
+				t.Fatal("output is not a PDF")
+			}
+			if strings.Contains(string(out), "/Subtype /Image") {
+				t.Fatal("oversized WebP was embedded instead of falling back to alt")
+			}
+		})
 	}
 }

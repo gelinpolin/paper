@@ -21,6 +21,24 @@ import (
 	"github.com/gelinpolin/paper/internal/markdown"
 )
 
+// PDF raster embedding uses the same source dimension limits as the editor's
+// image loader: a header claiming a huge picture falls back before any full
+// decode or fpdf registration.
+const (
+	pdfImageMaxSide   = 16384
+	pdfImageMaxPixels = 64_000_000
+)
+
+func pdfImageSizeAllowed(width, height int) bool {
+	if width <= 0 || height <= 0 {
+		return false
+	}
+	if width > pdfImageMaxSide || height > pdfImageMaxSide {
+		return false
+	}
+	return int64(width)*int64(height) <= pdfImageMaxPixels
+}
+
 func (p *pdfEngine) imageFallback(alt string, ctx pdfCtx) {
 	alt = strings.TrimSpace(alt)
 	if alt == "" {
@@ -137,7 +155,7 @@ func (p *pdfEngine) renderImageBlock(n markdown.Node, ctx pdfCtx) {
 		}
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
+	if err != nil || !pdfImageSizeAllowed(cfg.Width, cfg.Height) {
 		p.imageFallback(n.Alt, ctx)
 		return
 	}
@@ -175,7 +193,7 @@ func (p *pdfEngine) loadHTMLImage(src string) ([]byte, int, int) {
 		}
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	if err != nil || !pdfImageSizeAllowed(cfg.Width, cfg.Height) {
 		return nil, 0, 0
 	}
 	return data, cfg.Width, cfg.Height
@@ -189,9 +207,12 @@ func (p *pdfEngine) registerImageData(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("empty image")
 	}
-	_, format, err := image.DecodeConfig(bytes.NewReader(data))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return "", err
+	}
+	if !pdfImageSizeAllowed(cfg.Width, cfg.Height) {
+		return "", fmt.Errorf("image dimensions exceed limits (%dx%d)", cfg.Width, cfg.Height)
 	}
 	if format == "gif" || format == "webp" {
 		img, _, derr := image.Decode(bytes.NewReader(data))
@@ -233,6 +254,9 @@ func (p *pdfEngine) drawImageBytes(data []byte, naturalW, naturalH float64, ctx 
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return err
+	}
+	if !pdfImageSizeAllowed(cfg.Width, cfg.Height) {
+		return fmt.Errorf("image dimensions exceed limits (%dx%d)", cfg.Width, cfg.Height)
 	}
 	name, err := p.registerImageData(data)
 	if err != nil {

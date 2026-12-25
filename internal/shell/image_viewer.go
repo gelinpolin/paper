@@ -44,12 +44,12 @@ func (a *App) imageViewerControl(docPath, src, alt, title string, media imageMed
 	}
 	alt = imageViewerLabel(alt)
 	name := "Open image viewer: " + alt
-	ui.Box().Style(s.Of(imageViewerBlockButtonStyle, s.Position(s.Absolute), s.Right(4), s.Top(4))).
-		Role(ui.RoleButton).Label(name).Tooltip(name).KeepFocus().
+	ui.Box().Style(s.Of(imageViewerBlockButtonStyle, s.Position(s.Absolute), s.Right(0), s.Top(0))).
+		Role(ui.RoleButton).Label(name).Tooltip(name).Focusable().KeepFocus().
 		OnClick(func() {
 			a.openImageViewer(docPath, src, alt, title, media)
 		}).Children(func() {
-		ui.Text("⤢").Style(imageViewerControlText)
+		ui.Text("⤢").Style(imageViewerBlockControlText)
 	})
 }
 
@@ -117,12 +117,53 @@ func (a *App) refitImageViewer(m *diagramMotion) {
 	if !st.media.ready() {
 		return
 	}
-	maxW, maxH := a.imageViewerBudget()
+	maxW, maxH := m.vw, m.vh
+	if maxW < 120 || maxH < 80 {
+		maxW, maxH = a.imageViewerBudget()
+	}
 	if w, h := st.media.size(); w > 0 && h > 0 {
 		if fw, fh := diagramFitFull(w, h, maxW, maxH); fw > 0 && fh > 0 {
 			m.iw, m.ih = fw, fh
 		}
 	}
+}
+
+// imageViewerStageResized follows the laid-out stage while the viewer is
+// open. At Fit zoom (1) it recomputes the fitted base and centers the
+// picture; while zoomed it keeps the zoom and clamps the pan to the new
+// viewport. A changed base or clamped pan bumps the epoch so the picture and
+// percentage redraw. View state only: source, selection and undo never change.
+func (a *App) imageViewerStageResized(st *imageViewerState, w, h float32) {
+	if w <= 0 || h <= 0 || st == nil {
+		return
+	}
+	m := &st.motion
+	if m.vw == w && m.vh == h {
+		return
+	}
+	oldIW, oldIH := m.iw, m.ih
+	oldPanX, oldPanY := m.panX, m.panY
+	m.vw, m.vh = w, h
+	if m.zoom <= 1.001 {
+		a.refitImageViewer(m)
+	}
+	m.clamp()
+	if m.iw != oldIW || m.ih != oldIH || m.panX != oldPanX || m.panY != oldPanY {
+		a.bumpImageViewer()
+	}
+}
+
+// watchImageViewerStage observes the stage's laid-out size signal so a window
+// resize re-measures and (at Fit) re-fits the picture without a gesture.
+func (a *App) watchImageViewerStage(st *imageViewerState, stage ui.Element) {
+	size := stage.Size()
+	ui.Effect(func() {
+		s := size.Get()
+		if &a.imageViewer != st || a.imageViewerOpen == nil || !a.imageViewerOpen.Peek() {
+			return
+		}
+		a.imageViewerStageResized(st, s.Width, s.Height)
+	})
 }
 
 // measureImageViewer updates the motion's viewport from the laid-out stage
@@ -253,6 +294,7 @@ func (a *App) drawImageViewer(backdrop, panel ui.Element) {
 		})
 		stage := ui.Box().Style(imageViewerStage)
 		st.stage = stage
+		a.watchImageViewerStage(st, stage)
 		stage.Children(func() {
 			a.imageViewerStageContent(st)
 		})
@@ -261,7 +303,7 @@ func (a *App) drawImageViewer(backdrop, panel ui.Element) {
 
 func imageViewerControlButton(name, text string, fn func()) {
 	ui.Box().Style(imageViewerButtonStyle).Role(ui.RoleButton).Label(name).
-		Tooltip(name).KeepFocus().OnClick(fn).Children(func() {
+		Tooltip(name).Focusable().KeepFocus().OnClick(fn).Children(func() {
 		ui.Text(text).Style(imageViewerControlText)
 	})
 }
@@ -399,7 +441,12 @@ var (
 	imageViewerButtonStyle = s.Of(s.FontSize(11), s.Padding(1, 5), s.Radius(4),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.Text), s.Background(s.Palette.Surface),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), ui.Animate(quickTransition))
-	imageViewerBlockButtonStyle = s.Of(imageViewerButtonStyle, s.Padding(0, 4),
-		s.Background(s.Palette.Background))
-	imageViewerControlText = s.Of(s.FontSize(11), s.TextColor(s.Palette.Text))
+	// The block-image overlay button stays compact and flush at the picture's
+	// top-right so the picture center remains clickable for reveal/link clicks
+	// even on small images.
+	imageViewerBlockButtonStyle = s.Of(s.FontSize(9), s.Padding(0, 1), s.Radius(3),
+		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), ui.Animate(quickTransition))
+	imageViewerBlockControlText = s.Of(s.FontSize(9), s.TextColor(s.Palette.Text))
+	imageViewerControlText      = s.Of(s.FontSize(11), s.TextColor(s.Palette.Text))
 )

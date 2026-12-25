@@ -163,7 +163,7 @@ func imageRowStyle(align htmlcss.TextAlign) s.Attr {
 	case htmlcss.TextAlignRight:
 		justify = s.End
 	}
-	return s.Of(s.Width(s.Fill), s.Direction(s.Horizontal), s.Position(s.Relative),
+	return s.Of(s.Width(s.Fill), s.Direction(s.Horizontal),
 		s.Padding(imagePadY, 0), s.Align(s.Center), s.Justify(justify))
 }
 

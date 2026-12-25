@@ -119,7 +119,8 @@ func (a *App) floatTextHeight(text string, width float32) float32 {
 // shows an alt placeholder while the paragraph remains readable; the loader
 // refresh re-runs Apply so the natural ratio and height settle.
 func (a *App) floatImageBlock(img projection.Image) editor.Block {
-	media, status := a.images.media(a.doc.Path(), img.Src)
+	docPath := a.doc.Path()
+	media, status := a.images.media(docPath, img.Src)
 	alt := strings.TrimSpace(img.Alt)
 	if alt == "" {
 		alt = "Image"
@@ -173,13 +174,16 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 		Height: blockH,
 		Label:  alt,
 		Content: func(e ui.Element, _ editor.Block) {
+			// A named group keeps the right-side picture's labeled image and
+			// viewer button reachable to assistive technology.
+			e.Role(ui.RoleGroup).Label(alt)
 			e.Style(floatImageRow).Children(func() {
 				if len(spans) > 0 {
 					ui.RichText(func() { ui.Spans(spans) }).Style(s.Of(s.Width(textW), s.NoShrink(true)))
 				} else {
 					ui.Box().Style(s.Of(s.Width(textW), s.NoShrink(true)))
 				}
-				attrs := []s.Attr{s.Width(dw), s.Height(dh), s.MarginLeft(floatImageGap), s.NoShrink(true)}
+				attrs := []s.Attr{s.Width(dw), s.Height(dh), s.MarginLeft(floatImageGap), s.NoShrink(true), s.Position(s.Relative)}
 				box := ui.Box().Style(s.Of(attrs...))
 				if title != "" {
 					box = box.Tooltip(title)
@@ -187,6 +191,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 				box.Children(func() {
 					if ready {
 						media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
+						a.imageViewerControl(docPath, img.Src, alt, title, media)
 					} else {
 						ui.Box().Style(s.Of(floatImagePlaceholder, s.Width(dw), s.Height(dh))).Children(func() {
 							ui.Text(alt).Style(imagePlaceholderText)

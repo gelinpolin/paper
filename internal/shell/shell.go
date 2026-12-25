@@ -111,6 +111,9 @@ type App struct {
 	// media chooses image files natively when bound; nil keeps the inline
 	// image placeholder shortcut behavior.
 	media MediaHost
+	// removeCreated rolls back files copied by a failed image batch; nil uses
+	// assets.RemoveCreated (tests inject a failure to check status wording).
+	removeCreated func(docPath string, created []string) []error
 	// openLocalLink opens local file links through the desktop host; nil
 	// reports a status message instead.
 	openLocalLink LocalLinkOpener

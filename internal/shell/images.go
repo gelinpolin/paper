@@ -704,21 +704,28 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 						// assistive technology; the labeled image exposes alt.
 						e.Role(ui.RoleGroup).Label(alt)
 						e.Style(rowStyle).Children(func() {
-							boxStyle := s.Of(s.Width(dw), s.Height(dh))
-							if link != "" {
-								boxStyle = s.Of(boxStyle, s.Cursor(s.CursorPointer))
-							}
-							box := ui.Box().Style(boxStyle)
-							if title != "" {
-								box = box.Tooltip(title)
-							}
-							if link != "" {
-								box = box.OnClick(func() { a.openURL(link) })
-							}
-							box.Children(func() {
-								media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
+							// The picture-sized frame anchors the viewer button
+							// at the picture's own top-right corner, following
+							// left/center/right alignment.
+							frame := ui.Box().Style(s.Of(s.Width(dw), s.Height(dh),
+								s.Position(s.Relative), s.NoShrink(true)))
+							frame.Children(func() {
+								boxStyle := s.Of(s.Width(dw), s.Height(dh))
+								if link != "" {
+									boxStyle = s.Of(boxStyle, s.Cursor(s.CursorPointer))
+								}
+								box := ui.Box().Style(boxStyle)
+								if title != "" {
+									box = box.Tooltip(title)
+								}
+								if link != "" {
+									box = box.OnClick(func() { a.openURL(link) })
+								}
+								box.Children(func() {
+									media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
+								})
+								a.imageViewerControl(docPath, img.Src, alt, title, media)
 							})
-							a.imageViewerControl(docPath, img.Src, alt, title, media)
 						})
 					},
 				}

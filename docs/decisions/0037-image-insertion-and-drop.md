@@ -6,7 +6,7 @@
   document lifecycle), `internal/assets` import helpers, MyGo `v1.0.0-beta.14`
   `Dialog.Open`, `ui.Context.Clipboard` / `transfer`, `Window.OnFileDrop`,
   `Documents.Open`
-- Amended by: ADR 0044 (WebP/SVG picker+drop formats, partial-batch rollback,
+- Amended by: ADR 0046 (WebP/SVG picker+drop formats, partial-batch rollback,
   Untitled Save As-first prompt)
 
 ## Context

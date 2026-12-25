@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -110,6 +111,18 @@ func TestValidateSVGRejectsUnsafeAndMalformed(t *testing.T) {
 		"external url":    "<svg><rect style=\"fill:url(https://example.com/a)\" width=\"1\" height=\"1\"/></svg>",
 		"doctype":         "<!DOCTYPE svg [<!ENTITY x \"y\">]><svg width=\"1\" height=\"1\"/>",
 		"javascript link": "<svg><a href=\"javascript:alert(1)\"><rect width=\"1\" height=\"1\"/></a></svg>",
+		"entity js link":  "<svg><a href=\"&#106;avascript:alert(1)\"><rect width=\"1\" height=\"1\"/></a></svg>",
+		"style http url":  "<svg><style>rect{fill:url(https://example.com/a)}</style><rect width=\"1\" height=\"1\"/></svg>",
+		"style protocol":  "<svg><style>rect{fill:url(//evil.example/a)}</style><rect width=\"1\" height=\"1\"/></svg>",
+		"style data url":  "<svg><style>rect{fill:url(data:image/svg+xml;base64,PHN2Zy8+)}</style><rect width=\"1\" height=\"1\"/></svg>",
+		"style attr url":  "<svg><rect style=\"fill:url(http://example.com/a)\" width=\"1\" height=\"1\"/></svg>",
+		"style attr data": "<svg><rect style=\"fill:url(data:image/svg+xml;base64,PHN2Zy8+)\" width=\"1\" height=\"1\"/></svg>",
+		"data html":       "<svg><image href=\"data:text/html;base64,PHNjcmlwdD4=\" width=\"1\" height=\"1\"/></svg>",
+		"trailing junk":   testSVG + "junk",
+		"second root":     testSVG + testSVG,
+		"trailing script": testSVG + "<script>alert(1)</script>",
+		"latin1 bytes":    "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg width=\"1\" height=\"1\"><text>caf\xe9</text></svg>",
+		"latin1 decl":     "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg width=\"1\" height=\"1\"><text>cafe</text></svg>",
 		"no root":         "hello",
 		"unclosed":        "<svg width=\"1\" height=\"1\"><g>",
 	}
@@ -118,6 +131,14 @@ func TestValidateSVGRejectsUnsafeAndMalformed(t *testing.T) {
 			t.Errorf("%s: Validate = %q, nil; want an error", name, ext)
 		}
 	}
+	// Trailing whitespace after the root is fine.
+	if ext, err := Validate([]byte(testSVG + "\n  \t")); err != nil || ext != ".svg" {
+		t.Fatalf("trailing whitespace rejected: ext=%q err=%v", ext, err)
+	}
+	// A style attribute with a fragment url() stays allowed.
+	if ext, err := Validate([]byte(`<svg width="2" height="2"><defs><linearGradient id="g"/></defs><rect style="fill:url(#g)" width="2" height="2"/></svg>`)); err != nil || ext != ".svg" {
+		t.Fatalf("fragment style url rejected: ext=%q err=%v", ext, err)
+	}
 	big := append([]byte(testSVG), bytes.Repeat([]byte(" "), MaxSVGBytes)...)
 	if _, err := Validate(big); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("oversized SVG err = %v", err)
@@ -125,6 +146,40 @@ func TestValidateSVGRejectsUnsafeAndMalformed(t *testing.T) {
 	tooBig := make([]byte, MaxImageBytes+1)
 	if _, err := Validate(tooBig); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("oversized image err = %v", err)
+	}
+}
+
+func TestValidateSVGNestedDataURLs(t *testing.T) {
+	safeInner := `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#0f0"/></svg>`
+	scriptInner := `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script><rect width="4" height="4"/></svg>`
+	safeB64 := base64.StdEncoding.EncodeToString([]byte(safeInner))
+	scriptB64 := base64.StdEncoding.EncodeToString([]byte(scriptInner))
+	scriptPct := url.PathEscape(scriptInner)
+	// A safe nested SVG data URL validates (MyGo still marks <image> unsupported
+	// and the loader falls back to alt).
+	safeOuter := `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,` + safeB64 + `"/></svg>`
+	if ext, err := Validate([]byte(safeOuter)); err != nil || ext != ".svg" {
+		t.Fatalf("safe nested SVG rejected: ext=%q err=%v", ext, err)
+	}
+	// A raster data URL is allowed at the validation layer (never drawn by
+	// MyGo; unsupported <image> falls back at load).
+	pngURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes(t, 2, 2))
+	rasterOuter := `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="` + pngURL + `"/></svg>`
+	if _, err := Validate([]byte(rasterOuter)); err != nil {
+		t.Fatalf("raster data URL rejected: %v", err)
+	}
+	bad := map[string]string{
+		"base64 script":       `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,` + scriptB64 + `"/></svg>`,
+		"percent script":      `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml,` + scriptPct + `"/></svg>`,
+		"nested external url": `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(`<svg width="4" height="4"><image href="https://example.com/a.png" width="4" height="4"/></svg>`)) + `"/></svg>`,
+		"nested style url":    `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(`<svg width="4" height="4"><style>rect{fill:url(http://example.com/a)}</style><rect width="4" height="4"/></svg>`)) + `"/></svg>`,
+		"nested trailing":     `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(safeInner+"<script>alert(1)</script>")) + `"/></svg>`,
+		"nested malformed":    `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image width="4" height="4" href="data:image/svg+xml;base64,!!!notbase64"/></svg>`,
+	}
+	for name, s := range bad {
+		if ext, err := Validate([]byte(s)); err == nil {
+			t.Errorf("%s: Validate = %q, nil; want an error", name, ext)
+		}
 	}
 }
 

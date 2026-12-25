@@ -98,9 +98,17 @@ func (a *App) InsertImageFiles(paths []string) {
 		markdown, made, err := imageFileMarkdown(docPath, path)
 		if err != nil {
 			// Roll back only the files this batch copied; in-folder sources
-			// and files that predate the batch are never in created.
-			assets.RemoveCreated(docPath, created)
-			a.status.Set(statusInsertImageFailed + err.Error())
+			// and files that predate the batch are never in created. Surface
+			// cleanup errors after (never instead of) the import failure.
+			msg := statusInsertImageFailed + err.Error()
+			if cleanupErrs := a.removeCreatedAssets(docPath, created); len(cleanupErrs) > 0 {
+				notes := make([]string, 0, len(cleanupErrs))
+				for _, cerr := range cleanupErrs {
+					notes = append(notes, cerr.Error())
+				}
+				msg += "; cleanup failed: " + strings.Join(notes, "; ")
+			}
+			a.status.Set(msg)
 			return
 		}
 		if made != "" {
@@ -114,6 +122,15 @@ func (a *App) InsertImageFiles(paths []string) {
 	} else {
 		a.status.Set(fmt.Sprintf("%d images inserted", len(parts)))
 	}
+}
+
+// removeCreatedAssets rolls back files created by a failed batch through the
+// test seam when installed, else assets.RemoveCreated.
+func (a *App) removeCreatedAssets(docPath string, created []string) []error {
+	if a.removeCreated != nil {
+		return a.removeCreated(docPath, created)
+	}
+	return assets.RemoveCreated(docPath, created)
 }
 
 // imageFileMarkdown validates the image file extension, imports the file

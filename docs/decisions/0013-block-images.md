@@ -4,7 +4,7 @@
 - Date: 2026-12-14
 - Related: ADR 0001 (source is authoritative), ADR 0003 (parser boundary),
   ADR 0004 (reveal), ADR 0007 (rendered copy), ADR 0008 (link affordance)
-- Amended by: ADR 0044 (WebP/SVG rendering and block-image viewer)
+- Amended by: ADR 0046 (WebP/SVG rendering and block-image viewer)
 
 ## Context
 

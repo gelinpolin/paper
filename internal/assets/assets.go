@@ -5,6 +5,7 @@ package assets
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,16 +103,34 @@ func looksLikeSVG(data []byte) bool {
 	return len(data) > 0 && data[0] == '<'
 }
 
+// MaxSVGEmbeddedDepth bounds recursive data:image/svg+xml documents embedded
+// in attributes.
+const maxSVGEmbeddedDepth = 4
+
 // ValidateSVG parses an SVG document to check that it is well formed, bounded
 // and safe. MyGo draws SVG without executing scripts or fetching resources,
-// but both import and the image loader refuse scripts, foreignObject and
-// external URLs up front so an unsafe document is never copied into assets or
-// drawn. MyGo-specific rendering support is checked separately by the loader,
-// which falls back to the alt placeholder for unsupported documents.
+// but both import and the image loader refuse scripts, foreignObject, event
+// attributes, external URLs and non-fragment url() references up front so an
+// unsafe document is never copied into assets or drawn. Documents must be
+// UTF-8 XML (legacy ISO-8859-1 declarations are refused, not transcoded).
+// Embedded data:image/svg+xml URLs are decoded and validated recursively
+// against the same rules; raster data URLs are allowed (MyGo marks <image>
+// unsupported and the loader falls back to alt) while any other data type is
+// refused. MyGo-specific rendering support is checked separately by the
+// loader, which falls back to the alt placeholder for unsupported documents.
 func ValidateSVG(data []byte) error {
-	if len(data) > MaxSVGBytes {
+	budget := MaxSVGBytes
+	return validateSVGDepth(data, 0, &budget)
+}
+
+func validateSVGDepth(data []byte, embedded int, budget *int) error {
+	if embedded > maxSVGEmbeddedDepth {
+		return errors.New("SVG embeds too many nested SVG images")
+	}
+	if len(data) > MaxSVGBytes || len(data) > *budget {
 		return fmt.Errorf("SVG is too large (%d bytes, max %d)", len(data), MaxSVGBytes)
 	}
+	*budget -= len(data)
 	if !utf8.Valid(data) {
 		return errors.New("SVG is not valid UTF-8")
 	}
@@ -134,7 +154,7 @@ func ValidateSVG(data []byte) error {
 		case xml.Directive:
 			return errors.New("SVG directives are not allowed")
 		case xml.ProcInst:
-			if t.Target != "xml" {
+			if t.Target != "xml" || rootSeen {
 				return fmt.Errorf("SVG processing instruction %q is not allowed", t.Target)
 			}
 		case xml.StartElement:
@@ -167,8 +187,15 @@ func ValidateSVG(data []byte) error {
 				if strings.HasPrefix(an, "on") {
 					return fmt.Errorf("SVG event attribute %q is not allowed", a.Name.Local)
 				}
-				if av := strings.TrimSpace(a.Value); av != "" && unsafeSVGValue(av) {
+				av := strings.TrimSpace(a.Value)
+				if av == "" {
+					continue
+				}
+				if unsafeSVGValue(av) {
 					return fmt.Errorf("SVG attribute %q uses an external or unsafe URL", a.Name.Local)
+				}
+				if err := validateSVGAttrData(av, embedded, budget); err != nil {
+					return fmt.Errorf("SVG attribute %q: %w", a.Name.Local, err)
 				}
 			}
 		case xml.EndElement:
@@ -179,10 +206,15 @@ func ValidateSVG(data []byte) error {
 				rootClosed = true
 			}
 		case xml.CharData:
+			if rootClosed {
+				if len(bytes.TrimSpace(t)) > 0 {
+					return errors.New("SVG has trailing content after </svg>")
+				}
+				continue
+			}
 			// Style sheets may reference external resources; refuse the
 			// common forms up front (MyGo also reports @import unsupported).
-			trimmed := strings.ToLower(string(bytes.TrimSpace(t)))
-			if strings.Contains(trimmed, "@import") || strings.Contains(trimmed, "javascript:") {
+			if unsafeSVGStyleText(string(t)) {
 				return errors.New("SVG style contains an unsupported external or script reference")
 			}
 		}
@@ -193,15 +225,19 @@ func ValidateSVG(data []byte) error {
 	if depth != 0 {
 		return errors.New("SVG is not well-formed XML: unclosed element")
 	}
+	if !rootClosed {
+		return errors.New("SVG is not well-formed XML: missing closing </svg>")
+	}
 	return nil
 }
 
 // unsafeSVGValue reports whether an attribute value points at an external or
-// script URL. Fragment references (#id) and data: URLs are allowed; MyGo never
-// fetches a resource over the network and marks unsupported image sources.
+// script URL, or contains a non-fragment url(...) reference. Fragment
+// references (#id) and a leading data: URL are allowed; data: URLs are checked
+// by validateSVGAttrData, and MyGo never fetches a resource over the network.
 func unsafeSVGValue(v string) bool {
 	l := strings.ToLower(strings.TrimSpace(v))
-	if strings.HasPrefix(l, "data:") || strings.HasPrefix(l, "#") {
+	if l == "" || strings.HasPrefix(l, "#") {
 		return false
 	}
 	if strings.HasPrefix(l, "//") || strings.HasPrefix(l, "javascript:") ||
@@ -211,13 +247,151 @@ func unsafeSVGValue(v string) bool {
 	if strings.Contains(l, "://") {
 		return true
 	}
-	if idx := strings.Index(l, "url("); idx >= 0 {
-		rest := strings.TrimSpace(l[idx+4:])
-		if !strings.HasPrefix(rest, "#") && !strings.HasPrefix(rest, "data:") {
+	for _, target := range svgURLTargets(l) {
+		if !strings.HasPrefix(target, "#") {
+			return true
+		}
+	}
+	// A data: URL is only allowed as the whole value (href/src); a data: URL
+	// embedded mid-value (for example in a style shorthand) is refused.
+	if i := strings.Index(l, "data:"); i > 0 {
+		return true
+	}
+	return false
+}
+
+// unsafeSVGStyleText reports whether style/character data contains an
+// @import, a script URL, or any url(...) reference that is not a fragment.
+func unsafeSVGStyleText(s string) bool {
+	l := strings.ToLower(s)
+	if strings.Contains(l, "@import") || strings.Contains(l, "javascript:") ||
+		strings.Contains(l, "vbscript:") || strings.Contains(l, "expression(") {
+		return true
+	}
+	for _, target := range svgURLTargets(l) {
+		if !strings.HasPrefix(target, "#") {
 			return true
 		}
 	}
 	return false
+}
+
+// svgURLTargets returns the trimmed target of each url(...) occurrence,
+// lowering case and stripping one optional opening quote. A missing closing
+// parenthesis reads to the end, which fails the fragment-only check unless it
+// starts with #.
+func svgURLTargets(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		idx := strings.Index(s[i:], "url(")
+		if idx < 0 {
+			break
+		}
+		start := i + idx + len("url(")
+		end := len(s)
+		if closeIdx := strings.IndexByte(s[start:], ')'); closeIdx >= 0 {
+			end = start + closeIdx
+		}
+		target := strings.TrimSpace(s[start:end])
+		if len(target) > 0 && (target[0] == '"' || target[0] == '\'') {
+			target = strings.TrimSpace(target[1:])
+		}
+		out = append(out, target)
+		i = start
+	}
+	return out
+}
+
+// validateSVGAttrData scans an attribute value for data: URLs: every
+// data:image/svg+xml payload is decoded and recursively validated; allowed
+// raster data types are accepted (MyGo does not draw them and the loader
+// falls back to alt); any other data type is refused.
+func validateSVGAttrData(v string, embedded int, budget *int) error {
+	for i := 0; i < len(v); {
+		idx := strings.Index(strings.ToLower(v[i:]), "data:")
+		if idx < 0 {
+			break
+		}
+		start := i + idx
+		end := len(v)
+		for j := start; j < len(v); j++ {
+			switch v[j] {
+			case ')', ' ', '\t', '\r', '\n', '"', '\'':
+				end = j
+			}
+			if end != len(v) {
+				break
+			}
+		}
+		if end <= start {
+			end = start + len("data:")
+		}
+		if err := validateSVGDataURI(v[start:end], embedded, budget); err != nil {
+			return err
+		}
+		i = end
+		if i <= start {
+			i = start + len("data:")
+		}
+	}
+	return nil
+}
+
+// validateSVGDataURI validates one data: URL. Nested SVG documents are
+// decoded (base64 or percent-encoded) and recursively checked with the same
+// shared size budget and depth cap.
+func validateSVGDataURI(raw string, embedded int, budget *int) error {
+	if len(raw) < len("data:") || !strings.EqualFold(raw[:len("data:")], "data:") {
+		return errors.New("malformed data URL")
+	}
+	comma := strings.IndexByte(raw, ',')
+	if comma < 0 {
+		return errors.New("SVG data URL has no data")
+	}
+	meta := raw[len("data:"):comma]
+	payload := raw[comma+1:]
+	parts := strings.Split(meta, ";")
+	media := strings.ToLower(strings.TrimSpace(parts[0]))
+	switch media {
+	case "image/svg+xml":
+		// validated below
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
+		// MyGo never draws raster <image> content; the loader reports the
+		// document's <image> unsupported and falls back to alt.
+		return nil
+	default:
+		return fmt.Errorf("SVG data URL type %q is not allowed", media)
+	}
+	isBase64 := false
+	for _, part := range parts[1:] {
+		if strings.EqualFold(strings.TrimSpace(part), "base64") {
+			isBase64 = true
+		}
+	}
+	var document []byte
+	if isBase64 {
+		var err error
+		document, err = base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			document, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
+		}
+		if err != nil {
+			return fmt.Errorf("SVG data URL base64: %w", err)
+		}
+	} else {
+		decoded, err := url.PathUnescape(payload)
+		if err != nil {
+			return fmt.Errorf("SVG data URL payload: %w", err)
+		}
+		document = []byte(decoded)
+	}
+	if len(document) == 0 {
+		return errors.New("SVG data URL is empty")
+	}
+	if len(document) > MaxSVGBytes || len(document) > *budget {
+		return errors.New("SVG embedded data exceeds size limit")
+	}
+	return validateSVGDepth(document, embedded+1, budget)
 }
 
 // AssetsDir is the folder beside a document that imports go into.
