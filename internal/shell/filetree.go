@@ -714,42 +714,83 @@ func (a *App) selectedDirectory() string {
 	return root
 }
 
+// workspaceErrorState is the structured cause of a workspace load error. It
+// is stored separately from the localized display signal so a live language
+// change can re-localize the Files-panel message without reloading the tree.
+type workspaceErrorKind uint8
+
+const (
+	workspaceErrNone workspaceErrorKind = iota
+	workspaceErrNotFound
+	workspaceErrNotFolder
+	workspaceErrOpen
+	workspaceErrRead
+)
+
+type workspaceErrorState struct {
+	kind   workspaceErrorKind
+	detail string
+}
+
+// workspaceErrorTextFor localizes a workspace error state in the app's
+// current language. The format keys stay literal here so catalog coverage
+// sees them.
+func (a *App) workspaceErrorTextFor(st workspaceErrorState) string {
+	switch st.kind {
+	case workspaceErrNotFound:
+		return a.t("Folder not found")
+	case workspaceErrNotFolder:
+		return a.t("Not a folder")
+	case workspaceErrOpen:
+		return a.tf("Could not open folder: %s", st.detail)
+	case workspaceErrRead:
+		return a.tf("Could not read folder: %s", st.detail)
+	}
+	return ""
+}
+
+// workspaceErrorText is the localized text of the last workspace load error.
+func (a *App) workspaceErrorText() string {
+	return a.workspaceErrorTextFor(a.workspaceErr)
+}
+
 // loadWorkspace reads the workspace folder into the tree. A missing or
 // unreadable folder leaves an empty error state rather than crashing the UI.
 func (a *App) loadWorkspace() {
 	root := normalizePath(a.workspaceRoot.Peek())
 	var roots []work.Entry
-	errMsg := ""
+	var werr workspaceErrorState
 	if root == "" {
 		roots = nil
 	} else if info, err := os.Stat(root); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			errMsg = a.t("Folder not found")
+			werr = workspaceErrorState{kind: workspaceErrNotFound}
 		} else {
-			errMsg = a.tf("Could not open folder: %s", err.Error())
+			werr = workspaceErrorState{kind: workspaceErrOpen, detail: err.Error()}
 		}
 	} else if !info.IsDir() {
-		errMsg = a.t("Not a folder")
+		werr = workspaceErrorState{kind: workspaceErrNotFolder}
 	} else if entries, err := work.Tree(root, maxTreeDepth); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			errMsg = a.t("Folder not found")
+			werr = workspaceErrorState{kind: workspaceErrNotFound}
 		} else {
-			errMsg = a.tf("Could not read folder: %s", err.Error())
+			werr = workspaceErrorState{kind: workspaceErrRead, detail: err.Error()}
 		}
 	} else {
 		roots = entries
 	}
-	if errMsg != "" {
+	if werr.kind != workspaceErrNone {
 		a.treeExpanded.Clear()
-		log.Printf("paper: workspace %s: %s", root, errMsg)
+		log.Printf("paper: workspace %s: %s", root, a.workspaceErrorTextFor(werr))
 	}
-	if root != "" && errMsg == "" {
+	if root != "" && werr.kind == workspaceErrNone {
 		// The synthetic root row is open by default so the workspace
 		// contents are visible as soon as a folder is chosen or loaded.
 		a.treeExpanded.Add(root)
 	}
 	a.treeRoots = roots
-	a.workspaceError.Set(errMsg)
+	a.workspaceErr = werr
+	a.workspaceError.Set(a.workspaceErrorTextFor(werr))
 	a.treeVersion.Set(a.treeVersion.Peek() + 1)
 }
 
@@ -859,12 +900,50 @@ const (
 	promptMove
 )
 
-func (a *App) openPrompt(mode promptMode, title, confirm, initial, target string) {
+// promptTitleText and promptConfirmText derive the fixed prompt labels from
+// the mode in the current language, so an open prompt relabels on a live
+// language switch instead of keeping a stored translated string.
+func (a *App) promptTitleText() string {
+	switch a.promptMode {
+	case promptNewFile:
+		return a.t("New File")
+	case promptNewFolder:
+		return a.t("New Folder")
+	case promptRename:
+		return a.t("Rename")
+	case promptMove:
+		return a.t("Move to Folder")
+	}
+	return ""
+}
+
+func (a *App) promptConfirmText() string {
+	switch a.promptMode {
+	case promptNewFile, promptNewFolder:
+		return a.t("Create")
+	case promptRename:
+		return a.t("Rename")
+	case promptMove:
+		return a.t("Move")
+	}
+	return ""
+}
+
+// syncPromptLabels refreshes the prompt label signals from the mode.
+func (a *App) syncPromptLabels() {
+	if a.promptTitle != nil {
+		a.promptTitle.Set(a.promptTitleText())
+	}
+	if a.promptConfirm != nil {
+		a.promptConfirm.Set(a.promptConfirmText())
+	}
+}
+
+func (a *App) openPrompt(mode promptMode, initial, target string) {
 	a.promptMode = mode
 	a.promptTarget = target
 	a.promptError.Set("")
-	a.promptTitle.Set(title)
-	a.promptConfirm.Set(confirm)
+	a.syncPromptLabels()
 	a.promptValue.Set(initial)
 	a.promptOpen.Set(true)
 }
@@ -972,7 +1051,7 @@ func (a *App) promptNewFileIn(dir string) {
 		a.SetStatus(a.t("New File: target folder is outside the workspace"))
 		return
 	}
-	a.openPrompt(promptNewFile, a.t("New File"), a.t("Create"), "", dir)
+	a.openPrompt(promptNewFile, "", dir)
 }
 
 func (a *App) promptNewFolder() { a.promptNewFolderIn(a.selectedDirectory()) }
@@ -988,7 +1067,7 @@ func (a *App) promptNewFolderIn(dir string) {
 		a.SetStatus(a.t("New Folder: target folder is outside the workspace"))
 		return
 	}
-	a.openPrompt(promptNewFolder, a.t("New Folder"), a.t("Create"), "", dir)
+	a.openPrompt(promptNewFolder, "", dir)
 }
 
 func (a *App) promptRename() { a.promptRenameEntry(a.selectedEntry()) }
@@ -1002,7 +1081,7 @@ func (a *App) promptRenameEntry(entry *work.Entry) {
 		a.SetStatus(a.tf("Rename: %s", a.t(err.Error())))
 		return
 	}
-	a.openPrompt(promptRename, a.t("Rename"), a.t("Rename"), entry.Name, normalizePath(entry.Path))
+	a.openPrompt(promptRename, entry.Name, normalizePath(entry.Path))
 }
 
 func (a *App) promptDelete() { a.promptDeleteEntry(a.selectedEntry()) }
@@ -1041,7 +1120,7 @@ func (a *App) promptMoveEntry(entry *work.Entry) {
 	if rel, err := filepath.Rel(root, filepath.Dir(normalizePath(entry.Path))); err == nil && rel != "" && rel != "." && !strings.HasPrefix(rel, "..") {
 		initial = filepath.ToSlash(rel)
 	}
-	a.openPrompt(promptMove, a.t("Move to Folder"), a.t("Move"), initial, normalizePath(entry.Path))
+	a.openPrompt(promptMove, initial, normalizePath(entry.Path))
 }
 
 // confirmMovePrompt resolves the Move to Folder prompt's workspace-relative

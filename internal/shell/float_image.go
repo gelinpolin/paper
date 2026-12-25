@@ -122,7 +122,8 @@ func (a *App) floatTextHeight(text string, width float32) float32 {
 func (a *App) floatImageBlock(img projection.Image) editor.Block {
 	docPath := a.doc.Path()
 	media, status := a.images.media(docPath, img.Src)
-	alt := strings.TrimSpace(img.Alt)
+	rawAlt := strings.TrimSpace(img.Alt)
+	alt := rawAlt
 	if alt == "" {
 		alt = a.t("Image")
 	}
@@ -192,7 +193,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 				box.Children(func() {
 					if ready {
 						media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
-						a.imageViewerControl(docPath, img.Src, alt, title, media, dw, dh)
+						a.imageViewerControl(docPath, img.Src, rawAlt, title, media, dw, dh)
 					} else {
 						ui.Box().Style(s.Of(floatImagePlaceholder, s.Width(dw), s.Height(dh))).Children(func() {
 							ui.Text(alt).Style(imagePlaceholderText)

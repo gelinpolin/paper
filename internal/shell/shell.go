@@ -202,6 +202,9 @@ type App struct {
 	// workspace refresh replaces it. The tree never edits a document buffer.
 	workspaceRoot  *ui.Signal[string]
 	workspaceError *ui.Signal[string]
+	// workspaceErr keeps the structured cause of workspaceError so a live
+	// language change can re-localize the message shown in the Files panel.
+	workspaceErr   workspaceErrorState
 	treeVersion    *ui.Signal[uint64]
 	treeRoots      []work.Entry
 	treeExpanded   *ui.Set[string]
@@ -423,15 +426,11 @@ func (a *App) Close() {
 	a.math.close()
 }
 
-// suspendView drops the retained view state when the branch showing this app
-// goes away (a document tab switch or window close). The document, undo
-// history, signals and (for reusable views) loaders stay; mounting again
-// rebuilds the editor and projection from the same buffer.
-func (a *App) suspendView(seq uint64) {
-	if seq != a.mountSeq || !a.mounted {
-		return
-	}
-	a.mounted = false
+// clearView drops the retained view-scoped state while keeping the
+// document, undo history, signals and background loaders. It is shared by
+// suspending an inactive tab and remounting the same app on a live language
+// change.
+func (a *App) clearView() {
 	a.ctx = nil
 	a.editor = ui.Element{}
 	a.cell = nil
@@ -445,6 +444,7 @@ func (a *App) suspendView(seq uint64) {
 	a.tablePress = nil
 	a.tableGesture = false
 	a.tableDrag = tableDragState{}
+	a.suppressCellClick = false
 	a.hoverCell = tableCursor{}
 	a.hoverCellSet = false
 	a.tableViews = make(map[int]ui.Element)
@@ -455,6 +455,18 @@ func (a *App) suspendView(seq uint64) {
 	if a.scrollAnim != nil {
 		a.scrollAnim.Stop()
 	}
+}
+
+// suspendView drops the retained view state when the branch showing this app
+// goes away (a document tab switch or window close). The document, undo
+// history, signals and (for reusable views) loaders stay; mounting again
+// rebuilds the editor and projection from the same buffer.
+func (a *App) suspendView(seq uint64) {
+	if seq != a.mountSeq || !a.mounted {
+		return
+	}
+	a.mounted = false
+	a.clearView()
 	if !a.viewReusable {
 		a.Close()
 	}
@@ -498,8 +510,17 @@ func (a *App) SetOnSaved(fn func()) { a.onSaved = fn }
 
 // Mount builds the window's view. It runs once: the editor is a retained
 // element, and the projection is an effect that runs again when the text or
-// the selections change.
+// the selections change. A live language change remounts the same app while
+// its previous branch is still mounted; that path first commits any pending
+// table-cell text and drops the old view state (without closing reusable
+// loaders or touching the document/undo history) so the new mount rebuilds
+// everything in the current language.
 func (a *App) Mount() {
+	if a.mounted {
+		a.flushCell()
+		a.clearView()
+		a.refreshLanguageText()
+	}
 	ctx := ui.Current()
 	a.mountSeq++
 	seq := a.mountSeq
@@ -983,10 +1004,14 @@ func (a *App) statusBar() {
 			if a.host != nil {
 				st := a.hostState.Get()
 				name := st.Name
-				if name == "" || name == "Untitled" {
-					name = a.t("Untitled")
-				} else if strings.HasPrefix(name, "Untitled ") {
-					name = a.t("Untitled") + strings.TrimPrefix(name, "Untitled")
+				// Only a pathless untitled tab localizes its display name; a real
+				// file named "Untitled Report.md" keeps its exact filename.
+				if st.Path == "" {
+					if name == "" || name == "Untitled" {
+						name = a.t("Untitled")
+					} else if strings.HasPrefix(name, "Untitled ") {
+						name = a.t("Untitled") + strings.TrimPrefix(name, "Untitled")
+					}
 				}
 				if st.Edited {
 					name += " •"

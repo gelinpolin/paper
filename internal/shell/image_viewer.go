@@ -51,8 +51,7 @@ func (a *App) imageViewerControl(docPath, src, alt, title string, media imageMed
 	if !media.ready() || displayW < tinyImageViewerHideSide || displayH < tinyImageViewerHideSide {
 		return
 	}
-	alt = a.imageViewerLabel(alt)
-	name := a.tf("Open image viewer: %s", alt)
+	name := a.tf("Open image viewer: %s", a.imageViewerLabel(alt))
 	ui.Box().Style(s.Of(imageViewerBlockButtonStyle, s.Position(s.Absolute), s.Right(0), s.Top(0))).
 		Role(ui.RoleButton).Label(name).Tooltip(name).KeepFocus().
 		OnClick(func() {
@@ -72,7 +71,7 @@ func (a *App) openImageViewer(docPath, src, alt, title string, media imageMedia)
 	*st = imageViewerState{
 		docPath: docPath,
 		src:     src,
-		alt:     a.imageViewerLabel(alt),
+		alt:     alt, // raw source alt; the default label is localized at render
 		title:   title,
 		media:   media,
 		epoch:   ui.NewSignal[uint64](0),
@@ -324,7 +323,7 @@ func (a *App) imageViewerControlButton(name, text string, fn func()) {
 func (a *App) imageViewerStageContent(st *imageViewerState) {
 	m := &st.motion
 	svg := st.media.svg != nil
-	viewport := ui.Box().Style(imageViewerViewport).Role(ui.RoleImage).Label(st.alt).
+	viewport := ui.Box().Style(imageViewerViewport).Role(ui.RoleImage).Label(a.imageViewerLabel(st.alt)).
 		Focusable().AutoFocus().
 		OnKey(func(k ui.KeyEvent) bool { return a.imageViewerKey(m, k) })
 	var dragging, moved bool

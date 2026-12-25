@@ -141,8 +141,38 @@ func sidebarTabName(index int) string {
 
 // setLanguage updates the app's effective interface language without
 // changing the persisted choice; Window.SetLanguage calls it before
-// rebuilding the active view.
-func (a *App) setLanguage(lang string) { a.lang = i18n.Resolve(lang) }
+// rebuilding the active view. Localized derived text is refreshed here so an
+// app that is not currently mounted (or is about to remount) never keeps text
+// from the old language.
+func (a *App) setLanguage(lang string) {
+	lang = i18n.Resolve(lang)
+	if lang == a.lang {
+		return
+	}
+	a.lang = lang
+	a.refreshLanguageText()
+}
+
+// refreshLanguageText updates derived text stored outside reactive t/tf
+// bindings after the interface language changes: transient status and prompt
+// error messages are cleared, open prompt labels are re-derived, and a
+// structured workspace error is re-localized in place.
+func (a *App) refreshLanguageText() {
+	if a.status != nil && a.status.Peek() != "" {
+		a.status.Set("")
+	}
+	if a.promptError != nil && a.promptError.Peek() != "" {
+		a.promptError.Set("")
+	}
+	if a.promptOpen != nil && a.promptOpen.Peek() {
+		a.syncPromptLabels()
+	}
+	if a.workspaceError != nil {
+		if msg := a.workspaceErrorText(); msg != a.workspaceError.Peek() {
+			a.workspaceError.Set(msg)
+		}
+	}
+}
 
 // SetPreferences applies shared view preferences to the shell without
 // reporting them back as a user change.
@@ -177,8 +207,12 @@ func (a *App) SetPreferences(p Preferences) {
 	oldSize, oldTheme := a.bodyFontSize(), a.themePreference()
 	a.fontSize = clampFontSize(p.FontSize)
 	a.theme = normalizeTheme(p.Theme)
+	oldLang := a.lang
 	a.languageChoice = normalizeLanguage(p.Language)
 	a.lang = i18n.Resolve(a.languageChoice)
+	if a.lang != oldLang {
+		a.refreshLanguageText()
+	}
 	if a.theme != oldTheme {
 		a.applyThemePreference()
 	}

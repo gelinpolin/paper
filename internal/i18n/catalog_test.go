@@ -142,7 +142,7 @@ func TestDynamicKeys(t *testing.T) {
 		"file is already open in another tab: %s", "permission denied: file is read-only",
 		"empty path", "not a Markdown file", "is a directory", "not a regular file", "no document",
 		"documents unavailable",
-		"Note", "Tip", "Important", "Warning", "Caution",
+		"Note", "Tip", "Important", "Warning", "Caution", "Alert",
 	}
 	for _, k := range keys {
 		if !Known(k) {

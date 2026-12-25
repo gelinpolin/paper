@@ -679,7 +679,8 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 	}
 	docPath := a.doc.Path()
 	media, status := a.images.media(docPath, img.Src)
-	alt := strings.TrimSpace(img.Alt)
+	rawAlt := strings.TrimSpace(img.Alt)
+	alt := rawAlt
 	if alt == "" {
 		alt = a.t("Image")
 	}
@@ -724,7 +725,7 @@ func (a *App) imageBlock(img projection.Image) editor.Block {
 								box.Children(func() {
 									media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
 								})
-								a.imageViewerControl(docPath, img.Src, alt, title, media, dw, dh)
+								a.imageViewerControl(docPath, img.Src, rawAlt, title, media, dw, dh)
 							})
 						})
 					},

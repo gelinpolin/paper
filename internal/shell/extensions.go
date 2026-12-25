@@ -75,12 +75,16 @@ func (a *App) alertBlock(al projection.Alert) editor.Block {
 	if title == "" {
 		title = markdown.AlertTitle(al.Kind)
 	}
-	if title == "" {
-		title = "Alert"
-	}
-	title = a.t(title)
 	icon := alertIcon(al.Kind)
-	label := a.tf("%s alert", title)
+	var label string
+	if title == "" {
+		// The fallback is a literal call so catalog coverage checks catch it.
+		title = a.t("Alert")
+		label = title
+	} else {
+		title = a.t(title)
+		label = a.tf("%s alert", title)
+	}
 	return editor.Block{
 		Line: al.Line, Above: true, Height: alertHeaderHeight, Label: label,
 		Content: func(e ui.Element, _ editor.Block) {

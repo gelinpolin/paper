@@ -159,10 +159,10 @@ func TestWorkbenchChineseLanguagePersistsMenuAndUI(t *testing.T) {
 	for _, it := range items {
 		byID[it.ID] = it
 	}
-	if got := byID["tab:1"]; got.Title != "未命名" || got.Detail != "已打开的未命名标签" {
+	if got := byID["tab:1"]; got.Title != "未命名" || got.Detail != "打开的未命名标签" {
 		t.Fatalf("Chinese Quick Open untitled row = %+v", got)
 	}
-	if got := byID["tab:2"]; got.Title != "a.md •" || got.Detail != "已打开标签 — "+a {
+	if got := byID["tab:2"]; got.Title != "a.md •" || got.Detail != "打开的标签 — "+a {
 		t.Fatalf("Chinese Quick Open file row = %+v", got)
 	}
 
