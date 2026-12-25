@@ -449,3 +449,276 @@ func TestWorkbenchReopenClosedTabBoundedAndUntitledLimit(t *testing.T) {
 		t.Fatalf("drained reopen status = %q", got)
 	}
 }
+func TestWorkbenchSaveAsRejectsNonMarkdownAndDuplicateOpenPath(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	writeTestDoc(t, a, "# A\n")
+	writeTestDoc(t, b, "# B\n")
+	prefs := testWorkbenchPrefs(t, dir)
+	wb := newWorkbench(prefs, nil)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := wb.OpenFile(b); err != nil {
+		t.Fatal(err)
+	}
+	tabB := wbTabByPath(t, wb, b)
+	editWorkbenchTab(t, tabB, "edited ")
+	// A non-Markdown Save As destination is rejected; nothing is written and
+	// the tab/session stay on the original Markdown path.
+	wb.chooseSavePath = func(string) (string, error) { return filepath.Join(dir, "notes.txt"), nil }
+	if err := wb.saveTab(tabB, true); err == nil || !strings.Contains(err.Error(), ".md") {
+		t.Fatalf("Save As notes.txt err = %v, want Markdown extension error", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); !os.IsNotExist(err) {
+		t.Fatalf("rejected Save As wrote notes.txt: %v", err)
+	}
+	if tabB.path != b || !tabB.host.State().Edited {
+		t.Fatalf("rejected Save As changed tab: path=%q edited=%v", tabB.path, tabB.host.State().Edited)
+	}
+	assertSession(t, prefs, []string{a, b}, 1)
+	// The menu path shows the clear rejection in the status bar too.
+	wb.saveAsActive()
+	if status := wb.ActiveApp().Status(); !strings.Contains(status, "save path must use .md or .markdown") {
+		t.Fatalf("non-Markdown Save As status = %q", status)
+	}
+	if tabB.path != b || len(wb.tabs) != 2 {
+		t.Fatalf("menu Save As rejection changed state: %q tabs=%d", tabB.path, len(wb.tabs))
+	}
+	assertSession(t, prefs, []string{a, b}, 1)
+
+	// An extensionless Save As destination still gets .md, matching the default
+	// save path and GTK behavior.
+	extless := filepath.Join(dir, "newnote")
+	wb.chooseSavePath = func(string) (string, error) { return extless, nil }
+	if err := wb.saveTab(tabB, true); err != nil {
+		t.Fatalf("Save As extensionless: %v", err)
+	}
+	newMD := extless + ".md"
+	if tabB.path != newMD {
+		t.Fatalf("extensionless Save As path = %q, want %q", tabB.path, newMD)
+	}
+	if data, err := os.ReadFile(newMD); err != nil || string(data) != "edited # B\n" {
+		t.Fatalf("extensionless Save As data = %q err=%v", data, err)
+	}
+	assertSession(t, prefs, []string{a, newMD}, 1)
+
+	// Saving onto a path already open in another tab is rejected with a clear
+	// status; both tabs, files and session stay unchanged and no duplicate path
+	// can enter the session.
+	prefs2 := testWorkbenchPrefs(t, dir)
+	wb2 := newWorkbench(prefs2, nil)
+	if err := wb2.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := wb2.OpenFile(b); err != nil {
+		t.Fatal(err)
+	}
+	wb2.selectTab(wb2.tabs[0].id)
+	editWorkbenchTab(t, wb2.tabs[0], "edited a ")
+	wb2.chooseSavePath = func(string) (string, error) { return b, nil }
+	wb2.saveAsActive()
+	status := wb2.ActiveApp().Status()
+	if !strings.Contains(status, "already open") {
+		t.Fatalf("collision status = %q, want clear already-open message", status)
+	}
+	if wb2.tabs[0].path != a || wb2.tabs[1].path != b || len(wb2.tabs) != 2 {
+		t.Fatalf("collision changed tabs: %v", wbTabTitles(wb2))
+	}
+	if data, err := os.ReadFile(a); err != nil || string(data) != "# A\n" {
+		t.Fatalf("collision wrote a.md: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(b); err != nil || string(data) != "# B\n" {
+		t.Fatalf("collision wrote b.md: %q %v", data, err)
+	}
+	assertSession(t, prefs2, []string{a, b}, 0)
+	if err := wb2.saveTab(wb2.tabs[0], true); err == nil || !strings.Contains(err.Error(), "already open") {
+		t.Fatalf("direct Save As collision err = %v", err)
+	}
+}
+
+func TestWorkbenchFolderRenameRemapsTabsRecoveryReopenAndSession(t *testing.T) {
+	ws := t.TempDir()
+	oldDir := filepath.Join(ws, "old")
+	x := filepath.Join(oldDir, "x.md")
+	y := filepath.Join(oldDir, "sub", "y.md")
+	z := filepath.Join(oldDir, "z.md")
+	writeTestDoc(t, x, "# X\n")
+	writeTestDoc(t, y, "# Y\n")
+	writeTestDoc(t, z, "# Z\n")
+	store, err := recovery.New(filepath.Join(t.TempDir(), "recovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs := testWorkbenchPrefs(t, ws)
+	wb := newWorkbench(prefs, store)
+	for _, p := range []string{x, y, z} {
+		if err := wb.OpenFile(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		for _, tab := range wb.tabs {
+			wb.stopTab(tab)
+		}
+	}()
+	tabX := wbTabByPath(t, wb, x)
+	editWorkbenchTab(t, tabX, "draft ")
+	// Stop x's keeper so the seeded sidecar is deterministic during the rename.
+	wb.stopTab(tabX)
+	oldSt := recovery.StampOf(x)
+	if err := store.Save(recovery.Key(x), []byte("draft sidecar\n"), recovery.Entry{Path: x, Size: oldSt.Size, Mod: oldSt.Mod}); err != nil {
+		t.Fatal(err)
+	}
+	// Close z so the reopen stack holds a path under the renamed folder.
+	tabZ := wbTabByPath(t, wb, z)
+	if !wb.closeTab(tabZ.id) {
+		t.Fatal("close z.md failed")
+	}
+	if tabZ.path != "" && tabZ.path != filepath.Clean(z) {
+		t.Fatalf("closed tab path = %q", tabZ.path)
+	}
+
+	newDir := filepath.Join(ws, "new")
+	if err := os.Rename(oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+	wb.renameTabPaths(oldDir, newDir)
+	newX := filepath.Join(newDir, "x.md")
+	newY := filepath.Join(newDir, "sub", "y.md")
+	newZ := filepath.Join(newDir, "z.md")
+	tabY := wbTabByPath(t, wb, newY)
+	if tabX.path != newX || tabY.path != newY {
+		t.Fatalf("remapped paths = %q, %q; want %q, %q", tabX.path, tabY.path, newX, newY)
+	}
+	if !tabX.host.State().Edited || tabX.app.Document().Buffer().String() != "draft # X\n" {
+		t.Fatalf("folder rename lost x draft: edited=%v buffer=%q", tabX.host.State().Edited, tabX.app.Document().Buffer().String())
+	}
+	if data, err := os.ReadFile(newX); err != nil || string(data) != "# X\n" {
+		t.Fatalf("folder rename rewrote disk x.md: %q %v", data, err)
+	}
+	assertSession(t, prefs, []string{newX, newY}, 1)
+
+	// Recovery sidecar moved from the old key to the new key and path/stamp.
+	if _, _, ok := store.Load(recovery.Key(x)); ok {
+		t.Fatal("old recovery sidecar remained after folder rename")
+	}
+	text, entry, ok := store.Load(recovery.Key(newX))
+	if !ok || string(text) != "draft sidecar\n" {
+		t.Fatalf("new recovery sidecar = %q ok=%v", text, ok)
+	}
+	if filepath.Clean(entry.Path) != newX || !recovery.Matches(entry, newX) {
+		t.Fatalf("new recovery entry = %+v, want path/stamp for %s", entry, newX)
+	}
+	if tabX.keeper == nil {
+		t.Fatal("keeper was not restarted on the renamed path")
+	}
+
+	// Reopen stack entries under the old folder remap too.
+	if len(wb.reopenClosed) != 1 || wb.reopenClosed[0] != newZ {
+		t.Fatalf("reopen stack = %v, want [%s]", wb.reopenClosed, newZ)
+	}
+	wb.ReopenClosedTab()
+	if wb.activeTab().path != newZ {
+		t.Fatalf("reopened path = %q, want %q", wb.activeTab().path, newZ)
+	}
+	assertSession(t, prefs, []string{newX, newY, newZ}, 2)
+}
+
+func TestWorkbenchExplicitLastTabCloseWiring(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	writeTestDoc(t, a, "# A\n")
+	prefs := testWorkbenchPrefs(t, dir)
+	wb := newWorkbench(prefs, nil)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	accepted := false
+	wb.requestCloseWindow = func() { accepted = wb.closeAll() }
+	if wb.closeTab(wb.tabs[0].id) {
+		t.Fatal("closing the last tab returned true")
+	}
+	if !accepted {
+		t.Fatal("explicit last-tab close did not confirm the window close")
+	}
+	if wb.explicitLastClose {
+		t.Fatal("explicitLastClose not reset after accepted close")
+	}
+	assertSession(t, prefs, nil, 0)
+
+	// Canceling the close keeps the tab, its edit and the saved session.
+	wb2 := newWorkbench(prefs, nil)
+	if err := wb2.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	editWorkbenchTab(t, wb2.tabs[0], "dirty ")
+	wb2.promptClose = func(*docTab) closeDecision { return closeCancel }
+	accepted = false
+	wb2.requestCloseWindow = func() { accepted = wb2.closeAll() }
+	wb2.closeTab(wb2.tabs[0].id)
+	if accepted {
+		t.Fatal("closeAll accepted after Cancel")
+	}
+	if wb2.explicitLastClose {
+		t.Fatal("explicitLastClose not reset after canceled close")
+	}
+	if len(wb2.tabs) != 1 || !wb2.tabs[0].host.State().Edited {
+		t.Fatal("canceled last-tab close lost the open tab or its edit")
+	}
+	assertSession(t, prefs, []string{a}, 0)
+}
+
+func TestWorkbenchReopenClosedTabLIFOAndDedupe(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	c := filepath.Join(dir, "c.md")
+	writeTestDoc(t, a, "# A\n")
+	writeTestDoc(t, b, "# B\n")
+	writeTestDoc(t, c, "# C\n")
+	prefs := testWorkbenchPrefs(t, dir)
+	wb := newWorkbench(prefs, nil)
+	for _, p := range []string{a, b, c} {
+		if err := wb.OpenFile(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Close a then b: b is the most recent and must reopen first.
+	tabA := wbTabByPath(t, wb, a)
+	tabB := wbTabByPath(t, wb, b)
+	if !wb.closeTab(tabA.id) || !wb.closeTab(tabB.id) {
+		t.Fatal("closing a/b failed")
+	}
+	if len(wb.reopenClosed) != 2 || wb.reopenClosed[0] != a || wb.reopenClosed[1] != b {
+		t.Fatalf("reopen stack = %v, want [%s %s]", wb.reopenClosed, a, b)
+	}
+	wb.ReopenClosedTab()
+	if got, want := strings.Join(wbTabTitles(wb), ","), "c.md,b.md"; got != want || wb.activeTab().path != b {
+		t.Fatalf("first LIFO reopen tabs=%q active=%q", got, wb.activeTab().title())
+	}
+	wb.ReopenClosedTab()
+	if got, want := strings.Join(wbTabTitles(wb), ","), "c.md,b.md,a.md"; got != want || wb.activeTab().path != a {
+		t.Fatalf("second LIFO reopen tabs=%q active=%q", got, wb.activeTab().title())
+	}
+	if len(wb.reopenClosed) != 0 {
+		t.Fatalf("stack not drained: %v", wb.reopenClosed)
+	}
+	assertSession(t, prefs, []string{c, b, a}, 2)
+
+	// Re-closing/re-remembering the same path keeps one entry, most recent.
+	tabB = wbTabByPath(t, wb, b)
+	if !wb.closeTab(tabB.id) {
+		t.Fatal("closing b again failed")
+	}
+	wb.rememberClosedTab(tabB)
+	wb.rememberClosedTab(tabB)
+	if len(wb.reopenClosed) != 1 || wb.reopenClosed[0] != b {
+		t.Fatalf("deduped reopen stack = %v, want [%s]", wb.reopenClosed, b)
+	}
+	wb.ReopenClosedTab()
+	if wb.activeTab().path != b {
+		t.Fatalf("reopened after dedupe = %q, want b.md", wb.activeTab().title())
+	}
+}

@@ -90,8 +90,9 @@ widgets and the existing close/recovery lifecycle.
   outside the editor, and `File > Quick Open…`.
 - `appWorkbench.quickOpenItems` supplies candidates:
   - every open document tab first (including untitled tabs), id `tab:<id>`,
-    title as shown on the tab, detail `Open tab — <path>` or
-    `Open untitled tab`, keywords the path;
+    title as shown on the tab (including the ` •` dirty marker when the tab is
+    edited), detail `Open tab — <path>` or `Open untitled tab`, keywords the
+    path;
   - workspace Markdown files not already open, id `file:<absolute path>`,
     title basename, detail workspace-relative path, keywords relative path.
 - Workspace candidates come from `workspace.MarkdownFiles(root, 200)`: a
@@ -163,12 +164,27 @@ widgets and the existing close/recovery lifecycle.
 
 ### 7. Save As and Files-panel rename follow session
 
-- Save As updates the tab path/name and persists the session. `shell.App`
-  `SetOnWorkspaceRename` is called by the Files-panel rename after a successful
-  rename; the workbench retargets open tabs whose path matches the old file or
-  is under the old folder prefix, migrates any recovery sidecar to the new key,
-  restarts the watcher/keeper, updates the session and remaps the reopen stack.
-  The File menu still exposes no macOS Duplicate/Rename/Move To document roles.
+- Save As updates the tab path/name and persists the session. It enforces a
+  Markdown destination: an extensionless destination gets `.md` appended
+  (consistent with the default Save As name and GTK behavior), while any other
+  extension is rejected with `save path must use .md or .markdown` and no file,
+  tab path or session change. Saving onto a path already open in another tab is
+  rejected before writing with `file is already open in another tab: <basename>`
+  (shown as `Save failed: ...`), so two tabs can never share one path and
+  `settings.Normalize` never has to drop a duplicate on restart.
+- Save As to a new path stops the old watcher/keeper, removes the old recovery
+  sidecar, starts a fresh keeper on the new path and updates the session.
+- `shell.App.SetOnWorkspaceRename` is called by the Files-panel rename after a
+  successful rename. Files-panel file renames also enforce a Markdown extension:
+  an extensionless name gets `.md`, an unsupported extension is rejected inline
+  and in the status bar with `Markdown file names must use .md or .markdown`
+  without renaming on disk or firing the callback, and directories keep
+  arbitrary names. The workbench retargets open tabs whose path matches the old
+  file or is under the old folder prefix (defensively skipping non-Markdown
+  paths), migrates an existing recovery sidecar to the new key with the new
+  path/stamp, restarts the watcher/keeper, updates the session and remaps the
+  reopen stack. The File menu still exposes no macOS Duplicate/Rename/Move To
+  document roles.
 
 ## Consequences and limits
 
@@ -182,7 +198,14 @@ widgets and the existing close/recovery lifecycle.
 - Quick Open workspace scanning is capped at 200 files per open with a disabled
   notice; open tabs are always included. Workspace files are not watched while
   the palette is open. Filtering uses MyGo's built-in command ranking (no custom
-  pinyin/fuzzy scoring). Untitled tabs appear in Quick Open as open tabs.
+  pinyin/fuzzy scoring). Untitled tabs appear in Quick Open as open tabs, with
+  the same ` •` dirty marker as the tab strip.
+- File-backed tabs therefore always use `.md` or `.markdown` after Save As or a
+  Files-panel file rename, matching the startup restore filter; duplicate open
+  paths are rejected rather than collapsed. Duplicate detection compares
+  cleaned absolute paths, so a case-only alias on a case-insensitive filesystem
+  is not separately resolved. Direct external renames outside the app remain
+  outside this guarantee (a missing path is skipped on startup).
 - Tab overflow relies on horizontal `ScrollView` plus the `All Tabs` menu;
   drag has no visual drop target/ghost and is pointer-only (keyboard users get
   `Move Tab Left` / `Move Tab Right`). Reopen history is bounded to 20 paths
@@ -205,29 +228,35 @@ widgets and the existing close/recovery lifecycle.
 - Root `session_workbench_test.go`: restore order/active/missing/invalid
   skips and status, all-unavailable session clearing, CLI precedence, recovery
   draft merge into a session tab, lifecycle updates (open/activate/reorder/
-  close/Save As/rename/untitled omission), window-close preservation vs
-  explicit-last-close clearing/cancel reset, reopen stack, untitled limit,
-  missing path failure and 20-entry bound.
+  close/Save As/rename/untitled omission), Save As non-Markdown rejection and
+  extensionless `.md` append, duplicate-open-path collision status/rejection,
+  folder rename remap of tabs/session/recovery sidecars/reopen stack,
+  window-close preservation vs explicit-last-close clearing/cancel reset and
+  closeTab hook wiring, reopen LIFO/dedupe, untitled limit, missing path failure
+  and 20-entry bound.
 - Root `document_tabs_ui_test.go`: Quick Open filtering open tabs + workspace
   files, CJK query, Up/Down/Enter/Escape, focus/open behavior, accessible
-  dialog/input names, no source/selection/undo/edited mutation, focus-outside
-  shortcut, bounded workspace results and disabled limit notice; Ctrl+Tab /
-  Ctrl+Shift+Tab wrapping and outside-editor fallback; drag reorder plus
-  MoveActiveTab and session order; 25-tab overflow All Tabs menu reaches every
-  tab and active tab stays visible after menu selection and switching; reopen
-  shortcut.
+  dialog/input names, no source/selection/undo/edited mutation, focused editor
+  typing after Escape/choose, untitled-only/no-workspace palette, dirty ` •`
+  marker, focus-outside shortcut, bounded workspace results and disabled limit
+  notice; Ctrl+Tab / Ctrl+Shift+Tab wrapping and outside-editor fallback; drag
+  reorder (inactive and active tab) plus MoveActiveTab and session order;
+  25-tab overflow All Tabs menu reaches every tab and active tab stays visible
+  after menu selection and switching; reopen shortcut.
 - Root `preferences_test.go`: `ApplySession` preserves other settings fields
   and clears session. Root `menu_test.go`: Quick Open/Reopen/Next/Previous/Move
   items, accelerators, no collisions, dispatch and nil-action safety.
 - `internal/shell/document_commands_test.go`: app shortcut callbacks fire once
   per chord and leave source, version, selection and modified state untouched.
   `internal/shell/filetree_test.go`: successful Files-panel rename reports
-  old/new paths to `SetOnWorkspaceRename`.
+  old/new paths to `SetOnWorkspaceRename`, rejects non-Markdown file extensions
+  with inline/status error without moving the file, and appends `.md` for
+  extensionless file names.
 - Executed from the repository root on 2026-12-25: `gofmt -l .` no output;
   `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` exit 0;
   `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` exit 0;
   `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages
-  ok (root 0.951s, export 1.895s, shell 3.859s);
+  ok (root 0.883s, export 1.842s, shell 3.823s);
   `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16
-  packages ok (root 7.802s, export 15.490s, shell 26.589s); `go mod tidy -diff`
+  packages ok (root 7.593s, export 14.822s, shell 25.529s); `go mod tidy -diff`
   no diff; `git diff --check` clean. Real-window manual checks remain pending.

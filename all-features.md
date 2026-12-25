@@ -683,7 +683,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 14. 任务复选框、图片、Mermaid、数学公式：点击任务框切换源码 `[ ]`↔`[x]`；
     点击未链接图片行可进入源码编辑；点击 Mermaid 图表一次揭示其围栏源码；
     光标进入数学公式块时公式保持可见且下方显示 TeX 源码。
-15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存，暂停编辑或窗口失焦不会写盘。单窗口文档标签工作台（ADR 0042/0044）：关闭有未保存修改的标签或退出/关窗时逐个弹出保存/放弃/取消提示；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留窗口。File 菜单提供 New/Open/Open Recent/Quick Open…/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Reopen Closed Tab/Quit（无 macOS Duplicate/Rename/Move To）。文件名/标题后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。文件型标签崩溃/强杀后由 `internal/recovery` 恢复副本在下次启动恢复；无参数启动还会恢复 `settings.json` 中仍存在的文件型标签会话（顺序/活动标签；CLI 参数优先；Untitled 不进入会话也不能重开）。
+15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存，暂停编辑或窗口失焦不会写盘。单窗口文档标签工作台（ADR 0042/0044）：关闭有未保存修改的标签或退出/关窗时逐个弹出保存/放弃/取消提示；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留窗口。File 菜单提供 New/Open/Open Recent/Quick Open…/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Reopen Closed Tab/Quit（无 macOS Duplicate/Rename/Move To）；Save As 与文件树文件重命名强制 `.md/.markdown`（无扩展名补 `.md`，其它扩展名拒绝），Save As 拒绝已被另一标签打开的路径。文件名/标题后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。文件型标签崩溃/强杀后由 `internal/recovery` 恢复副本在下次启动恢复；无参数启动还会恢复 `settings.json` 中仍存在的文件型标签会话（顺序/活动标签；CLI 参数优先；Untitled 不进入会话也不能重开）。
 16. 表格完整交互（单击编辑、Tab/Enter、加删行列、拖拽排序/调宽、内部滚动、多选清空、
     撤销与外部变更回退）见第 8 节；数学公式见第 16 节；Mermaid 见第 7 节。
 17. 段落/格式快捷键：`Ctrl/Cmd+1…6`/`0` 设置标题/段落，`Ctrl/Cmd+=`/`-` 提升/降低标题级别，`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用，`Ctrl+Shift+[`/`]`（macOS `Cmd+Alt+O/U`）列表，`Ctrl+Shift+K`/`M`（macOS `Cmd+Alt+C`/`B`）代码围栏/数学块，`Ctrl+T`（macOS `Cmd+Alt+T`）插入表格；`Ctrl/Cmd+/` 切换 Source Code Mode。

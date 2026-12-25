@@ -53,6 +53,9 @@ type appWorkbench struct {
 	explicitLastClose bool
 	// chooseSavePath replaces the native Save As dialog in tests.
 	chooseSavePath func(defaultPath string) (string, error)
+	// requestCloseWindow replaces win.Close in headless tests for the
+	// explicit-last-tab close path.
+	requestCloseWindow func()
 	// quickFiles caches the bounded workspace Markdown listing for Quick Open.
 	quickFilesRoot      string
 	quickFiles          []string
@@ -971,11 +974,19 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 		}
 		if filepath.Ext(dest) == "" {
 			dest += ".md"
+		} else if !work.MarkdownExt(dest) {
+			return errors.New("save path must use .md or .markdown")
 		}
 		if abs, err := filepath.Abs(dest); err == nil {
 			dest = filepath.Clean(abs)
 		}
 		target = dest
+	}
+	// Never save a second tab onto a path already open in another tab: the
+	// session stores unique paths and Normalize would collapse the duplicate
+	// on restart, silently losing one tab.
+	if other := wb.findTabByPath(target); other != nil && other != tab {
+		return fmt.Errorf("file is already open in another tab: %s", filepath.Base(target))
 	}
 	if info, err := os.Stat(target); err == nil && info.Mode().Perm()&0o222 == 0 {
 		return errors.New("permission denied: file is read-only")
@@ -1393,6 +1404,9 @@ func (wb *appWorkbench) closeTab(id int) bool {
 		if wb.win != nil {
 			wb.explicitLastClose = true
 			wb.win.Close()
+		} else if wb.requestCloseWindow != nil {
+			wb.explicitLastClose = true
+			wb.requestCloseWindow()
 		}
 		return false
 	}
@@ -1457,9 +1471,14 @@ func (wb *appWorkbench) quickOpenItems() []shell.QuickOpenItem {
 	items := make([]shell.QuickOpenItem, 0, len(wb.tabs)+maxQuickOpenWorkspaceFiles+1)
 	openPaths := make(map[string]bool, len(wb.tabs))
 	for _, t := range wb.tabs {
+		title := t.title()
+		if t.host.State().Edited {
+			// Match the dirty marker the tab strip renders.
+			title += " •"
+		}
 		item := shell.QuickOpenItem{
 			ID:    fmt.Sprintf("tab:%d", t.id),
-			Title: t.title(),
+			Title: title,
 		}
 		if t.path != "" {
 			openPaths[filepath.Clean(t.path)] = true
@@ -1585,6 +1604,10 @@ func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
 // any recovery sidecar and restarting its watcher and keeper on the new path.
 func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
 	if tab == nil || tab.path == "" || filepath.Clean(newPath) == filepath.Clean(tab.path) {
+		return
+	}
+	if !work.MarkdownExt(newPath) {
+		log.Printf("paper: rename: skip non-Markdown tab path %q", newPath)
 		return
 	}
 	oldPath := tab.path

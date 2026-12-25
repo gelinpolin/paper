@@ -769,9 +769,24 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	if err != nil {
 		return err
 	}
+	info, err := os.Stat(old)
+	if err != nil {
+		return err
+	}
 	newName = strings.TrimSpace(newName)
 	if err := work.ValidateName(newName); err != nil {
 		return err
+	}
+	if !info.IsDir() {
+		// Files-panel files are Markdown documents; keep that true so an open
+		// tab's session path is restored on the next launch. Extensionless
+		// names get .md like New File; other extensions are rejected clearly.
+		switch {
+		case filepath.Ext(newName) == "":
+			newName += ".md"
+		case !work.MarkdownExt(newName):
+			return errors.New("Markdown file names must use .md or .markdown")
+		}
 	}
 	newPath, err := work.Rename(old, newName)
 	if err != nil {

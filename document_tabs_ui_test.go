@@ -424,6 +424,33 @@ func TestWorkbenchTabDragReorderAndMoveMenuSessionOnly(t *testing.T) {
 			t.Fatalf("reorder mutated %s source", tab.title())
 		}
 	}
+
+	// Dragging the active tab itself to the end keeps the same active id and
+	// updates only the session active index/order.
+	tabC, ok = tr.AccessByRole(ui.RoleTab, "c.md")
+	if !ok {
+		t.Fatalf("c.md tab missing before active drag: %q", tr.Texts())
+	}
+	tabA, ok := tr.AccessByRole(ui.RoleTab, "a.md")
+	if !ok {
+		t.Fatalf("a.md tab missing before active drag: %q", tr.Texts())
+	}
+	fromC := ui.Point{X: tabC.Bounds.X + tabC.Bounds.W/2, Y: tabC.Bounds.Y + tabC.Bounds.H/2}
+	toA := ui.Point{X: tabA.Bounds.X + tabA.Bounds.W/2, Y: tabA.Bounds.Y + tabA.Bounds.H/2}
+	tr.Drag(fromC, toA)
+	tr.Frame()
+	if got, want := strings.Join(wbTabTitles(wb), ","), "b.md,a.md,c.md"; got != want {
+		t.Fatalf("after active drag tabs = %q, want %q", got, want)
+	}
+	if wb.activeTab().path != c {
+		t.Fatalf("active drag changed active tab to %q", wb.activeTab().title())
+	}
+	assertSession(t, prefs, []string{b, a, c}, 2)
+	for _, tab := range wb.tabs {
+		if tab.app.Document().Buffer().Version() != versions[tab.path] || tab.host.State().Edited {
+			t.Fatalf("active drag mutated %s source or dirty state", tab.title())
+		}
+	}
 }
 
 func TestWorkbenchTabStripOverflowReachesEveryTabAndKeepsActiveVisible(t *testing.T) {
@@ -524,5 +551,124 @@ func TestWorkbenchTabStripOverflowReachesEveryTabAndKeepsActiveVisible(t *testin
 	activeTab, ok = tr.AccessByRole(ui.RoleTab, "file24.md")
 	if !ok || activeTab.Bounds.X < 0 || activeTab.Bounds.X+activeTab.Bounds.W > width {
 		t.Fatalf("active tab not visible after switch: %+v found=%v", activeTab.Bounds, ok)
+	}
+}
+func TestWorkbenchQuickOpenDirtyMarker(t *testing.T) {
+	ws := t.TempDir()
+	a := filepath.Join(ws, "a.md")
+	writeTestDoc(t, a, "# A\n")
+	wb := newWorkbench(testWorkbenchPrefs(t, ws), nil)
+	if err := wb.OpenFile(a); err != nil {
+		t.Fatal(err)
+	}
+	editWorkbenchTab(t, wb.tabs[0], "dirty ")
+	items := wb.quickOpenItems()
+	if len(items) == 0 || items[0].Title != "a.md •" {
+		t.Fatalf("dirty tab Quick Open title = %+v, want a.md •", items)
+	}
+	tr := ui.NewTester(wb.Mount, 900, 700)
+	defer tr.Close()
+	tr.Frame()
+	tr.Frame()
+	tr.Key(ui.Cmd, ui.KeyP)
+	tr.Frame()
+	if got := accessSelectedItem(tr); got != "a.md •" {
+		t.Fatalf("dirty Quick Open selected = %q, want a.md •", got)
+	}
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if wb.activeTab().path != a || !wb.tabs[0].host.State().Edited {
+		t.Fatalf("choosing dirty row changed state: active=%q edited=%v", wb.activeTab().title(), wb.tabs[0].host.State().Edited)
+	}
+}
+
+func TestWorkbenchQuickOpenUntitledOnlyFocusRestoreAndNoUndoMutation(t *testing.T) {
+	wb := newWorkbench(testWorkbenchPrefs(t, ""), nil)
+	wb.NewDocument()
+	wb.NewDocument() // Untitled and Untitled 2; Untitled 2 is active
+	tab1 := wb.tabs[0]
+	tab2 := wb.activeTab()
+	if tab2 == tab1 || tab2.title() != "Untitled 2" {
+		t.Fatalf("setup active = %q", tab2.title())
+	}
+	items := wb.quickOpenItems()
+	if len(items) != 2 || items[0].Title != "Untitled" || items[1].Title != "Untitled 2" {
+		t.Fatalf("untitled-only candidates = %+v", items)
+	}
+	for _, it := range items {
+		if it.Detail != "Open untitled tab" {
+			t.Fatalf("untitled candidate detail = %q", it.Detail)
+		}
+	}
+	tr := ui.NewTester(wb.Mount, 900, 700)
+	defer tr.Close()
+	tr.Frame()
+	tr.Frame()
+
+	buf2 := tab2.app.Document().Buffer()
+	ver2 := buf2.Version()
+	sel2 := tab2.app.State().Selection()
+	if buf2.CanUndo() {
+		t.Fatal("fresh untitled buffer unexpectedly has undo history")
+	}
+
+	// Escape closes and restores editor focus; Quick Open itself adds no undo
+	// entry or selection/source change, and typing goes back to the document.
+	tr.Key(ui.Cmd, ui.KeyP)
+	tr.Frame()
+	if !wb.shellWin.QuickOpenVisible() {
+		t.Fatal("Quick Open did not open over untitled tabs")
+	}
+	tr.Key(0, ui.KeyEscape)
+	tr.Frame()
+	if wb.shellWin.QuickOpenVisible() {
+		t.Fatal("Escape did not close Quick Open")
+	}
+	if wb.activeTab() != tab2 || buf2.Version() != ver2 || buf2.String() != "" || tab2.app.State().Selection() != sel2 || buf2.CanUndo() {
+		t.Fatalf("Quick Open Escape mutated untitled state: active=%q ver=%d src=%q sel=%+v canUndo=%v",
+			wb.activeTab().title(), buf2.Version(), buf2.String(), tab2.app.State().Selection(), buf2.CanUndo())
+	}
+	tr.Type("x")
+	tr.Frame()
+	if got := tab2.app.Document().Buffer().String(); got != "x" {
+		t.Fatalf("typing after Escape wrote %q, want x into the focused editor", got)
+	}
+	tr.Key(ui.Cmd, ui.KeyZ)
+	tr.Frame()
+	if got := tab2.app.Document().Buffer().String(); got != "" || buf2.CanUndo() {
+		t.Fatalf("undo after Quick Open Escape = %q canUndo=%v", got, buf2.CanUndo())
+	}
+
+	// Enter on the first untitled row focuses that tab without editing it; the
+	// newly focused editor takes typing immediately.
+	ver1 := tab1.app.Document().Buffer().Version()
+	sel1 := tab1.app.State().Selection()
+	if tab1.app.Document().Buffer().CanUndo() {
+		t.Fatal("first untitled buffer unexpectedly has undo history")
+	}
+	tr.Key(ui.Cmd, ui.KeyP)
+	tr.Frame()
+	if got := accessSelectedItem(tr); got != "Untitled" {
+		t.Fatalf("untitled quick open selection = %q", got)
+	}
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if wb.activeTab() != tab1 {
+		t.Fatalf("choosing Untitled focused %q", wb.activeTab().title())
+	}
+	if tab1.app.Document().Buffer().Version() != ver1 || tab1.app.Document().Buffer().String() != "" ||
+		tab1.app.State().Selection() != sel1 || tab1.app.Document().Buffer().CanUndo() || tab1.host.State().Edited {
+		t.Fatal("choosing Untitled mutated its buffer, selection, undo history or dirty state")
+	}
+	if tab2.app.Document().Buffer().String() != "" || tab2.host.State().Edited {
+		t.Fatal("choosing Untitled mutated the other untitled tab")
+	}
+	tr.Type("y")
+	tr.Frame()
+	if got := tab1.app.Document().Buffer().String(); got != "y" {
+		t.Fatalf("typing after Quick Open choose wrote %q, want y into the chosen editor", got)
+	}
+	if tab2.app.Document().Buffer().String() != "" {
+		t.Fatalf("typing after choose leaked into the old tab: %q", tab2.app.Document().Buffer().String())
 	}
 }

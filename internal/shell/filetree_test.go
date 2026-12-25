@@ -490,6 +490,73 @@ func TestFileTreeRenameNotifiesPathCallback(t *testing.T) {
 	}
 }
 
+func TestFileTreeRenameEnforcesMarkdownExtensionForFiles(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
+	host := &fakeWorkspaceHost{}
+	app, tr := fileTreeApp(t, base, host, "")
+	var oldPath, newPath string
+	calls := 0
+	app.SetOnWorkspaceRename(func(old, new string) {
+		calls++
+		oldPath, newPath = old, new
+	})
+	if err := tr.Click("note.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	app.RenameSelected()
+	tr.Frame()
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Type("notes.txt")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "notes.txt")); !os.IsNotExist(err) {
+		t.Fatalf("non-Markdown rename created notes.txt: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "note.md")); err != nil {
+		t.Fatalf("rejected rename removed note.md: %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("rejected rename fired callback %d times", calls)
+	}
+	if !strings.Contains(app.Status(), "Markdown file names must use .md or .markdown") {
+		t.Fatalf("rejected rename status = %q", app.Status())
+	}
+	if !strings.Contains(strings.Join(tr.Texts(), " "), "note.md") {
+		t.Fatalf("rejected rename lost note.md from the tree/prompt: %q", tr.Texts())
+	}
+
+	// An extensionless file rename gets .md, consistently with New File.
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Type("renamed")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
+		t.Fatalf("extensionless rename did not create renamed.md: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "note.md")); !os.IsNotExist(err) {
+		t.Fatal("extensionless rename left note.md")
+	}
+	wantOld := filepath.Join(base, "note.md")
+	wantNew := filepath.Join(base, "renamed.md")
+	if calls != 1 || filepath.Clean(oldPath) != wantOld || filepath.Clean(newPath) != wantNew {
+		t.Fatalf("rename callback calls=%d %q -> %q, want 1 %q -> %q", calls, oldPath, newPath, wantOld, wantNew)
+	}
+	if app.Status() != "Renamed to renamed.md" {
+		t.Fatalf("successful rename status = %q", app.Status())
+	}
+	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "renamed.md"); !ok {
+		t.Fatalf("tree missing renamed.md: %q", tr.Texts())
+	}
+}
+
 func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "ws")
 	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
