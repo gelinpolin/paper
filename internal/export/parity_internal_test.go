@@ -153,6 +153,25 @@ func TestSanitizeMermaidSVGAdversarialVectors(t *testing.T) {
 		`<svg><rect style="fill:color-mix(in srgb, red, blue, green)"/></svg>`,
 		`<svg><rect style="fill:color-mix(in srgb, red, blue))"/></svg>`,
 		`<svg><rect style="fill:color-mix(in srgb, url(#ok) 50%, red)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red url(relative.svg#x) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red expression(alert(1)) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red behavior:url(relative) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red /*x*/ 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red 50% 60%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red blue 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red 50, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in oklab, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in lab, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in lch, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in oklch, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in hwb, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in xyz, red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, oklch(0.5 0.1 30), blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, lab(50% 0 0), blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, lch(50% 10 20), blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, hwb(120 0% 0%), blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, color(srgb 1 0 0), blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, var(--x, url(#ok)) 50%, red)"/></svg>`,
 		`<svg><rect style="fill:url(#ok) expression(1)"/></svg>`,
 		`<svg><rect style="fill:url(#ok) @import"/></svg>`,
 		`<svg><rect style="fill:url(#ok) behavior:url(x)"/></svg>`,
@@ -224,8 +243,9 @@ func TestSanitizeMermaidSVGAdversarialVectors(t *testing.T) {
 		`<svg><rect fill="var(--x,#fff)"/></svg>`,
 		`<svg><rect fill="color-mix(in srgb,var(--_a) 50%,var(--_bg))"/></svg>`,
 		`<svg><rect style="fill:color-mix(in srgb, #fff 50%, rgb(1, 2, 3))"/></svg>`,
-		`<svg><rect style="stroke:color-mix(in oklab, color-mix(in srgb, red 25%, #000), var(--x, blue))"/></svg>`,
+		`<svg><rect style="stroke:color-mix(in srgb, color-mix(in hsl, red 25%, #000), var(--x, blue))"/></svg>`,
 		`<svg><rect fill="color-mix(in srgb-linear, hsl(120 50% 50%) 30%, transparent)"/></svg>`,
+		`<svg><rect fill="color-mix(in hsl, 25% red, blue 75%)"/></svg>`,
 		`<svg><rect fill="var(--x,url(#grad))"/></svg>`,
 		`<svg><rect style="fill:var(--x, url(#grad))"/></svg>`,
 		`<svg><rect style="fill:var(--x, url('#grad'))"/></svg>`,
@@ -265,6 +285,25 @@ func TestValidColorMixRejectsUnsafeArguments(t *testing.T) {
 		`color-mix(in srgb, var(--x, attr(x)), blue)`,
 		`color-mix(in srgb, red 50%, blue) expression(1)`,
 		`color-mix(in srgb, red calc(50%), blue)`,
+		`color-mix(in srgb, red url(relative) 50%, blue)`,
+		`color-mix(in srgb, red expression(alert(1)) 50%, blue)`,
+		`color-mix(in srgb, red behavior:url(relative) 50%, blue)`,
+		`color-mix(in srgb, red /*x*/ 50%, blue)`,
+		`color-mix(in srgb, red 50% 60%, blue)`,
+		`color-mix(in srgb, red blue 50%, blue)`,
+		`color-mix(in srgb, red 50, blue)`,
+		`color-mix(in srgb, var(--x, url(#ok)) 50%, red)`,
+		`color-mix(in oklab, red, blue)`,
+		`color-mix(in lab, red, blue)`,
+		`color-mix(in lch, red, blue)`,
+		`color-mix(in oklch, red, blue)`,
+		`color-mix(in hwb, red, blue)`,
+		`color-mix(in xyz, red, blue)`,
+		`color-mix(in srgb, oklch(0.5 0.1 30), blue)`,
+		`color-mix(in srgb, lab(50% 0 0), blue)`,
+		`color-mix(in srgb, lch(50% 10 20), blue)`,
+		`color-mix(in srgb, hwb(120 0% 0%), blue)`,
+		`color-mix(in srgb, color(srgb 1 0 0), blue)`,
 	}
 	for _, p := range badPaints {
 		if validPaint(p, 0) {
@@ -277,17 +316,71 @@ func TestValidColorMixRejectsUnsafeArguments(t *testing.T) {
 		`fill:color-mix(in srgb, url(https://evil.test/x), blue)`,
 		`fill:color-mix(in srgb, var(--x, url(//evil.test)), blue)`,
 		`fill:color-mix(in srgb, red 50%, blue) @import`,
+		`fill:color-mix(in srgb, red url(relative) 50%, blue)`,
+		`fill:color-mix(in srgb, red 50% 60%, blue)`,
+		`fill:color-mix(in oklab, red, blue)`,
+		`fill:color-mix(in srgb, oklch(0.5 0.1 30), blue)`,
 	}
 	for _, s := range badStyles {
 		if validSVGStyle(s) {
 			t.Errorf("unsafe style accepted: %q", s)
 		}
 	}
-	if !validPaint(`color-mix(in srgb,var(--_a) 50%,var(--_bg))`, 0) {
-		t.Error("canonical Pele color-mix paint rejected")
+	for _, p := range []string{
+		`color-mix(in srgb,var(--_a) 50%,var(--_bg))`,
+		`color-mix(in srgb, 50% red, blue 50%)`,
+		`color-mix(in srgb-linear, hsl(120 50% 50%) 30%, transparent)`,
+		`color-mix(in hsl, 25% red, blue 75%)`,
+		`color-mix(in srgb, color-mix(in hsl, red 25%, #000), var(--x, blue))`,
+		`color-mix(in hsl, rgb(1, 2, 3), rgba(0, 0, 0, 0.5))`,
+	} {
+		if !validPaint(p, 0) {
+			t.Errorf("safe color-mix paint rejected: %q", p)
+		}
 	}
 	if !validSVGStyle(`fill:color-mix(in srgb,var(--_a) 50%,var(--_bg))`) {
 		t.Error("canonical Pele color-mix style rejected")
+	}
+}
+
+func TestSanitizeMermaidSVGColorMixAttributeTokens(t *testing.T) {
+	bad := []string{
+		`<svg><rect fill="color-mix(in srgb, red url(relative.svg#x) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red expression(alert(1)) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red behavior:url(relative) 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red /*x*/ 50%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red 50% 60%, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, red blue 50%, blue)"/></svg>`,
+	}
+	for _, payload := range bad {
+		out, ok := sanitizeMermaidSVG([]byte(payload), "flowchart")
+		if ok {
+			t.Errorf("unsafe color-mix SVG accepted: %s\noutput: %s", payload, out)
+		}
+		for _, marker := range []string{"url(relative", "expression(", "behavior:", "/*", "red blue", "50% 60%"} {
+			if strings.Contains(out, marker) {
+				t.Errorf("sanitized output contains %q for %s: %s", marker, payload, out)
+			}
+		}
+	}
+	good := []string{
+		`<svg><rect fill="color-mix(in srgb,var(--_a) 50%,var(--_bg))"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, 50% red, blue)"/></svg>`,
+		`<svg><rect fill="color-mix(in hsl, 25% red, blue 75%)"/></svg>`,
+		`<svg><rect style="fill:color-mix(in srgb-linear, hsl(120 50% 50%) 30%, transparent)"/></svg>`,
+		`<svg><rect fill="color-mix(in srgb, color-mix(in hsl, red 25%, #000), var(--x, blue))"/></svg>`,
+	}
+	for _, payload := range good {
+		out, ok := sanitizeMermaidSVG([]byte(payload), "flowchart")
+		if !ok {
+			t.Errorf("safe color-mix SVG rejected: %s", payload)
+			continue
+		}
+		for _, marker := range []string{"url(relative", "expression(", "behavior:", "/*"} {
+			if strings.Contains(out, marker) {
+				t.Errorf("sanitized output contains %q for safe %s: %s", marker, payload, out)
+			}
+		}
 	}
 }
 

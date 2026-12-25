@@ -929,9 +929,12 @@ func validPaint(value string, depth int) bool {
 }
 
 // validColorMix accepts the CSS color-mix() grammar Pele emits for subgraph
-// title strokes while rejecting unsafe content inside every argument. Each
-// component color is recursively validated as a safe paint (hex, named,
-// rgb/rgba/hsl/hsla, var() with safe fallback, or nested color-mix).
+// title strokes: color-mix(in <space>, <color> [percent], <color> [percent]).
+// Only interpolation spaces matching the supported color syntax are allowed
+// (srgb, srgb-linear, hsl). Each component is split at top-level whitespace
+// into exactly one safe color token and an optional percentage token in either
+// order; URLs, comments, escapes, control chars, unsupported functions/spaces
+// and extra or malformed tokens are rejected recursively.
 func validColorMix(value string, depth int) bool {
 	if depth > 4 {
 		return false
@@ -963,9 +966,7 @@ func validColorMix(value string, depth int) bool {
 
 func validColorSpace(space string) bool {
 	switch space {
-	case "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb",
-		"rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65",
-		"hsl", "hwb", "lch", "oklch":
+	case "srgb", "srgb-linear", "hsl":
 		return true
 	}
 	return false
@@ -997,51 +998,93 @@ func splitTopLevelCSS(s string) ([]string, bool) {
 	return append(parts, s[start:]), true
 }
 
-func validColorMixComponent(part string, depth int) bool {
-	t := strings.TrimSpace(part)
-	if t == "" {
-		return false
-	}
-	// Colors such as rgb(1, 2, 3) contain spaces inside parentheses, so only
-	// top-level whitespace can separate the optional trailing percentage.
-	depthParen := 0
-	firstSpace, lastSpace := -1, -1
-	for i := 0; i < len(t); i++ {
-		switch t[i] {
+// splitTopLevelTokens splits on top-level spaces/tabs only; whitespace inside
+// parentheses stays part of the token so rgb(1, 2, 3) validates as one color.
+func splitTopLevelTokens(s string) ([]string, bool) {
+	var tokens []string
+	depth := 0
+	start := -1
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
 		case '(':
-			depthParen++
+			depth++
 		case ')':
-			depthParen--
-			if depthParen < 0 {
-				return false
+			depth--
+			if depth < 0 {
+				return nil, false
 			}
 		case ' ', '\t':
-			if depthParen == 0 {
-				if firstSpace < 0 {
-					firstSpace = i
+			if depth == 0 {
+				if start >= 0 {
+					tokens = append(tokens, s[start:i])
+					start = -1
 				}
-				lastSpace = i
+				continue
 			}
 		}
+		if start < 0 {
+			start = i
+		}
 	}
-	if depthParen != 0 {
+	if depth != 0 {
+		return nil, false
+	}
+	if start >= 0 {
+		tokens = append(tokens, s[start:])
+	}
+	return tokens, true
+}
+
+func validColorMixComponent(part string, depth int) bool {
+	tokens, ok := splitTopLevelTokens(part)
+	if !ok || len(tokens) == 0 || len(tokens) > 2 {
 		return false
 	}
-	color := t
-	if firstSpace >= 0 && validMixPercent(strings.TrimSpace(t[lastSpace+1:])) {
-		color = strings.TrimSpace(t[:firstSpace])
+	color := tokens[0]
+	if len(tokens) == 2 {
+		firstPct := validMixPercent(tokens[0])
+		secondPct := validMixPercent(tokens[1])
+		switch {
+		case secondPct && !firstPct:
+			color = tokens[0]
+		case firstPct && !secondPct:
+			color = tokens[1]
+		default:
+			return false
+		}
 	}
-	if strings.HasPrefix(strings.ToLower(color), "url(") {
+	return validColorMixColor(color, depth)
+}
+
+func validColorMixColor(token string, depth int) bool {
+	if token == "" || validMixPercent(token) {
 		return false
 	}
-	return validPaint(color, depth+1)
+	for _, r := range token {
+		if r < 0x20 || r == 0x7f || r == '\\' || r == '<' || r == '>' || r == '{' || r == '}' ||
+			r == '@' || r == ';' || r == ':' || r == '*' {
+			return false
+		}
+	}
+	lower := strings.ToLower(token)
+	for _, bad := range []string{
+		"/*", "*/", "url(", "expression(", "behavior", "javascript:", "vbscript:", "data:",
+		"http://", "https://", "//", "attr(", "image-set(", "cross-fade(", "element(",
+	} {
+		if strings.Contains(lower, bad) {
+			return false
+		}
+	}
+	return validPaint(token, depth+1)
 }
 
 func validMixPercent(s string) bool {
-	if strings.HasSuffix(s, "%") {
-		s = s[:len(s)-1]
+	if !strings.HasSuffix(s, "%") {
+		return false
 	}
-	if s == "" {
+	s = s[:len(s)-1]
+	if s == "" || s[len(s)-1] == '.' {
 		return false
 	}
 	dot := false
