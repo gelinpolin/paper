@@ -289,3 +289,48 @@ Verification: `internal/recovery/untitled_test.go` (`TestUntitledKeyHelpers`,
 `TestWorkbenchUntitledCloseAllCancelKeepsRecovery`,
 `TestWorkbenchUntitledCloseSaveAsClearsRecovery`,
 `TestWorkbenchUntitledRestoredEditsPersistAndClear`).
+
+## Amendment (2026-12-26): resizable sidebar width
+
+- The sidebar keeps its 220 DIP default but is mouse-resizable from its right
+  edge. A 6 DIP absolutely-positioned divider handle straddles the boundary
+  (workspace is position-relative; handle z-index 1, `CursorResizeEW`, accent
+  hover fill, same enter/exit motion as the pane). It is `RoleSplitter` with
+  localized label `Resize sidebar` / `调整侧边栏宽度`, `Range(140, 480)`,
+  `Step(10)` and `Focusable`; it precedes the editor in tree order so Tab from
+  the sidebar reaches it (the editor still consumes Tab for list indent).
+- Dragging updates the reactive pane width and handle position live without
+  editing document source/selection/undo. Press records the displayed
+  (effective) width and stored width; PointerRelease reports one preference
+  change only when the stored width changed (no `settings.json` write per
+  pointer move); PointerCancel restores the stored width without reporting;
+  double-click resets to 220; Left/Right move ±10 and Home/End jump to the
+  current bounds. `SetSidebarWidth`/keyboard normalize zero/NaN/Inf to 220 and
+  clamp finite values to 140..480, matching `settings.Normalize`.
+- Stored width persists as `settings.json` `sidebarWidth` (default 220,
+  `settings.DefaultSidebarWidth`; partial older store updates preserve it;
+  Settings dialog changes and new/restarted tabs keep it; changes broadcast to
+  sibling tabs on release). Layout clamps the effective width to
+  `room - 160 DIP` (`sidebarMinEditorWidth`) so a stored width wider than a
+  narrowed window never collapses the editor or puts the grip offscreen; the
+  stored width is not rewritten and is restored when the window widens. At
+  rooms below 300 DIP the sidebar keeps its 140 DIP minimum (down to the room
+  width in tiny windows) so the accessible range stays valid and the handle
+  reachable.
+- Implementation: `internal/shell/shell.go` (`sidebarWidth`/`workspaceWidth`
+  signals, `sidebarResizeHandle`, `effectiveSidebarWidth`/`layoutSidebarWidth`
+  helpers, `clearView` resets drag state), `internal/shell/preferences.go`,
+  `internal/settings/settings.go`, root `preferences.go`/`workbench.go`, and
+  `internal/i18n/zh.go` (`Resize sidebar`). Tests:
+  `internal/shell/sidebar_resize_test.go` (live drag without per-move notify,
+  x=0 min clamp/no-op min drag, max clamp, real double-click sequence,
+  keyboard, blur cancel, hide/show retention, 400/250-wide narrow clamp and
+  handle reachability with stored-width restore, source/version/selection
+  invariants, OwnedWrites clean), `sidebar_width_test.go` (persistence,
+  partial store preservation, Settings survival, sibling broadcast, new tab
+  and restart), and `internal/settings/settings_test.go` (clamp/default/NaN/
+  Inf/legacy). Independent verifier: first review Request changes (drag x<=0
+  reset to 220; narrow window collapsed editor/handle offscreen), both fixed and
+  re-verified APPROVE; reactive `ui.Watch` (no Effect write) and tiny-room
+  minimum follow-up covered by tests. Real-window pointer capture/hover/
+  cursor/resize-manager checks remain manual.

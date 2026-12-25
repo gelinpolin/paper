@@ -2,45 +2,43 @@
 
 ## Session
 
-- Date/time: 2026-12-25 (Asia/Shanghai)
-- Agent role: reviewer/orchestrator session (review of the ADR 0052 i18n feature; architect-style plan, worker implementation, independent verifier review)
+- Date/time: 2026-12-26 (Asia/Shanghai)
+- Agent role: root architect/developer session (sidebar mouse-resize bug fix)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (base `bcaf4e2`; fix commit `3036150` in this session)
-- Related ADRs: 0052 (Interface language support, amendment added), 0001, 0042, 0044, 0048
-- Issues: #24 (https://github.com/gelinpolin/paper/issues/24) and #25 (https://github.com/gelinpolin/paper/issues/25) created and remain open pending owner review/closing; manual real-window rows pending
+- Branch: main (base `c68311a`; fix commit `de9e300` in this session)
+- Related ADRs: 0042 (2026-12-26 amendment: resizable sidebar width), 0048 (persisted settings), 0052 (i18n)
+- Issues: no GitHub Issue created (natural-language bug report; per project issue discipline not automatic authorization)
 
 ## Task
 
-Owner asked (Chinese): review the newly added feature for problems; if found, create issues and have the architect role dispatch a team to fix them; user is away so complete autonomously.
+Owner reported: "侧边栏没法用鼠标调整宽度了" (sidebar cannot be resized with the mouse anymore). Owner away; complete autonomously.
 
-## Outcome
+## Root Cause and Outcome
 
-Reviewed i18n commit `bcaf4e2` (ADR 0052), reproduced five concrete defects with temporary probe tests, filed issues #24/#25 with evidence and acceptance criteria, dispatched a worker implementation and independent verifier (the configured harness had no custom "architect" agent, so the root session followed `agents/architect.md` to plan/dispatch), fixed all findings, verified, and committed locally on `main` (`3036150`). No push/merge/issue-close was performed.
+No sidebar-resize implementation existed in repository history or other branches: the sidebar was a fixed 220 DIP pane (`sidebarWidth` absent, no divider handle or pointer handling). Implemented and verified resizable sidebar width, committed locally on `main` (`de9e300`). No push/merge performed.
 
-- **#24 live-switch defects fixed:** `App.Mount` now detects a same-App remount while already mounted, flushes pending active table-cell text into the source, clears view-scoped state via shared `clearView()` (reusable loaders stay alive, document/undo/signals retained), refreshes language text, and lets the new mount rebuild blocks/labels in the new language. Transient `status`/table hints and prompt errors clear on language change; prompt titles/confirm labels derive from `promptMode` at render (unused `openPrompt` label params removed); workspace load errors store structured kind/detail and re-localize in place; image-viewer default alt stays raw in state and localizes at render (raw alt passed through block/float callers); status bar localizes `Untitled`/`Untitled N` only when `st.Path == ""` (real `Untitled Report.md` keeps its exact name).
-- **#25 Chinese wording/accessibility fixed:** alert accessible label Chinese format is `"%s（提醒）"` (no `提示提示`-style duplication), `Caution` is `小心`, fallback `"Alert"` uses literal `a.t("Alert")` and is pinned in `TestDynamicKeys`; Quick Open `Open tab — %s`/`Open untitled tab` wording unified (`打开的标签 — %s` / `打开的未命名标签`) and workbench test expectations updated.
-- **Tests added:** `internal/shell/i18n_live_fixes_internal_test.go` (active-cell flush/remount/re-edit both directions, stale status/table-hint clearing, prompt relabel/error clear both directions, workspace error re-localization incl. detail, image-viewer default alt across switches with document invariants, pathless-only Untitled status localization with real filename cases, five Chinese alert titles/accessible labels), `internal/i18n/copy_test.go` (alert/Quick Open copy, Caution, Alert key). Independent verifier probe suite in a temp worktree passed (both directions, all prompt modes, workspace error kinds/details, empty/non-empty alt, in-flight reusable image decode across remount, tab switching/Quick Open with active cell).
-- **Verifier verdict:** APPROVE — no Critical/Major findings; minor notes: docs updates (completed by root), optional `openPrompt` dead params (cleaned by root), worker tests only one direction for two cases (verifier independent probes covered both), English unknown-alert fallback label improved from `Alert alert` to `Alert`.
-- **Docs:** ADR 0052 amendment (remount active-cell flush/clearView behavior, transient-state handling, pathless-only Untitled localization, alert wording); `docs/TESTING.md` focused command + latest run + manual matrix row updated; `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/USER_MANUAL.md`, `CHANGELOG.md`, `docs/WORK_LOCK.md` updated/released.
+- **Shell handle/layout (`internal/shell/shell.go`):** new `sidebarWidth` and `workspaceWidth` signals; reactive sidebar width; 6 DIP absolute `RoleSplitter` handle straddling the right edge (z-index 1, `CursorResizeEW`, hover accent, pane enter/exit motion, localized label `Resize sidebar`/`调整侧边栏宽度`, `Range(140,480)`, `Step(10)`, `Focusable`). Handle is placed before the editor in tree order with z-index so pointer hit/drag works at the boundary and Tab from sidebar can reach it (editor still consumes Tab for list indent). Drag updates width/editor live; only release (when stored width changed) calls `notifyPreferences` once (no per-pointer-move `settings.json` write); `PointerCancel` restores stored width; double-click resets 220; Left/Right ±10, Home/End bounds. `SidebarWidth()`/`SetSidebarWidth()`: zero/NaN/Inf -> default 220, finite clamp 140..480 rounded, matching `settings.Normalize`. Layout uses `effectiveSidebarWidth` clamped to `room - 160 DIP` (`sidebarMinEditorWidth`) via a `ui.Watch` on workspace `Size()` (no Effect-owned signal write); stored width is preserved for widening; rooms below 300 keep 140 DIP min (down to room width in tiny windows). `clearView` resets drag state on remount.
+- **Persistence:** `settings.Values.SidebarWidth` (`json:"sidebarWidth,omitempty"`, `DefaultSidebarWidth=220`, Normalize maps default/NaN/Inf to 220 and clamps 140..480), `shell.Preferences.SidebarWidth` (zero default 220, negative clamp 140), root `ApplyShellPreferences` copies non-zero width, `shellPreferencesFromSettings` maps it, `workbench.applySettingsValues` preserves persisted width (with active-app fallback when `prefs == nil`) so Settings theme/font/language changes do not reset it. Sibling tabs receive width on release; new/restarted tabs inherit it.
+- **i18n:** `zh.go` adds `"Resize sidebar": "调整侧边栏宽度"` (catalog coverage passed).
+- **Tests:** `internal/shell/sidebar_resize_test.go` (live multi-move drag with zero pre-release reports and one release report; max/min clamps including drag to x=0 from 480 and already-min 140 no-op; real two-press double-click reset; keyboard arrows/Home/End; `SetFocused(false)` PointerCancel restore; hide/show width retention; 400-wide window with stored 480 -> sidebar 240/editor 160/handle reachable then widen restores 480; 250-wide room keeps 140 min/handle reachable; narrow-window drag -> stored 200 persists after widening; source/version/selection invariants; `OwnedWrites` clean; normalization 0/negative/NaN/Inf/rounding); root `sidebar_width_test.go` (store default/clamp/partial preservation/mapping; workbench Settings survival, sibling broadcast, new tab inheritance, restart); `internal/settings/settings_test.go` normalize/NaN/Inf/legacy default; roundtrip fixtures updated for `sidebarWidth`.
+- **Docs:** ADR 0042 2026-12-26 amendment; `docs/USER_MANUAL.md`, `docs/TESTING.md` (focused commands, latest run, manual matrix rows, automated test description), `docs/ROADMAP.md`, `docs/PROJECT_STATE.md`, `CHANGELOG.md`, `README.md`, `docs/WORK_LOCK.md` released FREE.
 
 ## Verification (root, headless, final code state)
 
 - `gofmt -l .` — no output; `git diff --check` — clean.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0; `go vet ./...` — exit 0.
-- Targeted `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/i18n ./internal/shell .` — passed (before/after tiny cleanup; focused "-run" tests passed after cleanup).
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 17.243s, export 6.848s, shell 6.204s, i18n 0.134s).
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 27.360s, export 53.421s, shell 36.482s, i18n 1.630s).
-- Independent verifier also ran the same headless checks (all pass) plus temp-worktree probes; temporary probe worktree `/tmp/paper-review` was removed after verification; state-doc commit follows.
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 16.759s, export 5.840s, shell 5.343s, i18n 0.092s, settings 0.023s).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 25.458s, export 45.323s, shell 31.935s, i18n 1.458s).
+- Independent verifier round 1: **Request changes** (Major: drag at x<=0 reset to 220 due default sentinel; Major: stored width wider than shrunk window collapsed editor to 0 and put splitter offscreen; minors: Tab reachability, Effect write, tiny-room min, test strength). Both majors + minors fixed; round 2: **APPROVE**, no Critical/Major. Follow-up fixes after round 2 (switch `workspaceWidth` update to `ui.Watch`, keep 140 min at room<300, OwnedWrites/NaN/Inf tests) covered by tests and full suite re-run.
+- Temporary verifier worktrees under `/tmp` were removed by the verifier; main worktree clean after commits.
 
-## Not verified / remaining
+## Not Verified / Remaining
 
-- **Real-window manual checks NOT YET RUN** for live language switching involving active table-cell remount/OS locale change, status/prompt/workspace error updates, Chinese alert screen-reader speech, native menus/dialogs/MyGo builtin labels, IME/focus/restart on Linux/macOS/Windows; rows updated in `docs/TESTING.md`.
-- Issues #24/#25 remain open (per project GitHub discipline do not close without owner approval); add fix/verification comments and let owner review/close after manual checks.
-- No push/merge performed; commits are local on `main` (`3036150` plus state-doc commit).
-- Known remaining non-scope: CLI/logs/exported document content and some lower-level OS/workspace/asset error details remain English; only English/Simplified Chinese.
+- **Real-window manual checks NOT YET RUN:** OS pointer capture when dragging outside the window, actual grip hover/cursor feel, touch/trackpad input, window-manager resize behavior, high-DPI/zoom pointer alignment; rows added to `docs/TESTING.md` manual matrix.
+- Existing unrelated manual matrix rows (i18n native menus/dialogs/IME/AT, etc.) remain pending as before.
+- No push/merge; commits are local on `main` (`de9e300` plus state-doc commit).
 
 ## Next Action
 
-1. Owner review of issues #24/#25 and commit(s) on `main`; push/merge only with owner approval.
-2. Run the real-window interface-language manual rows in `docs/TESTING.md` on Linux first, then macOS/Windows (including active table cell + system locale change, prompt/workspace error/status updates across languages, alert labels with screen reader), record evidence, then close #24/#25 if acceptable.
-3. Clean up old merged worktrees/branches after owner approval (the temporary review probe worktree was already removed).
+1. Owner review of commit(s) on `main` and real-window manual check of sidebar dragging (hover/cursor, drag past left/right edges, narrow window, hide/show, restart persistence, Chinese/English label).
+2. With owner approval, push `main` / clean old merged worktrees and branches.

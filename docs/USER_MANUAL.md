@@ -124,7 +124,7 @@ go run . path/to/note.md     # 开发期直接运行
 ┌────────────────────────────────────────────────────────────────────┐
 │ 文档标签栏：[文档名 ×] [文档名 • ×] … [All Tabs ▾] [＋]           │
 ├──────────────┬─────────────────────────────────────────────────────┤
-│ 侧栏(220)    │ 编辑器（当前文档标签、软换行、无行号）              │
+│ 侧栏(220,可拖)│ 编辑器（当前文档标签、软换行、无行号）              │
 │ Files 或     │                                                     │
 │ Outline      ├─────────────────────────────────────────────────────┤
 │ 默认隐藏     │ 状态栏：Sidebar | Ln x, Col y | 提示/通知 | 文件名•   │
@@ -132,7 +132,7 @@ go run . path/to/note.md     # 开发期直接运行
 ```
 
 - **窗口标题与标签栏**：窗口标题来自当前标签标题（`<basename> - Paper` 或 `Paper`）；顶部 34 DIP 文档标签栏显示每个标签的 basename、编辑 ` •` 标记与关闭 `×`，末尾固定 `All Tabs` 溢出菜单与 `+` 新建标签；`×` 为 22×22、`+` 为 24×24 的居中方形按钮（图标 11×11 / 13×13），与 12 号标题文字垂直居中。标签行位于水平滚动容器中（`Overflow(ScrollX)`），活动标签变化时自动滚动到可见位置；`All Tabs` 菜单列出全部打开标签（活动标签带选中标记），因此被裁剪的标签也可到达（ADR 0044）。状态栏同时显示当前文件名与 ` •` 修改标记。
-- **侧栏**：位于编辑器左侧，宽 220 DIP，默认隐藏；使用 MyGo `ui.Tabs` 的底部等宽 `Outline` 与 `Files` 标签，上面显示所选面板（大纲或文件树）。侧栏显示/隐藏与当前标签持久化为 `sidebarVisible`/`sidebarTab`；隐藏时记住当前标签。各自行为见第 12 节。
+- **侧栏**：位于编辑器左侧，默认宽 220 DIP、默认隐藏；右边界有 6 DIP 拖拽手柄（`RoleSplitter`，名称 `Resize sidebar`/`调整侧边栏宽度`，悬停高亮），可用鼠标拖动在 140–480 DIP 间调整（默认 220；双击恢复 220；聚焦后左右方向键每次 ±10、Home/End 到边界；拖动中实时更新，松开时一次性持久化，窗口失去焦点取消并恢复；窄窗口自动收窄布局宽度以保留至少 160 DIP 编辑区且手柄保持在窗口内，存储宽度在窗口变宽后恢复）。使用 MyGo `ui.Tabs` 的底部等宽 `Outline` 与 `Files` 标签，上面显示所选面板（大纲或文件树）。侧栏显示/隐藏、当前标签与宽度持久化为 `sidebarVisible`/`sidebarTab`/`sidebarWidth`；隐藏时记住当前标签与宽度。各自行为见第 12 节。
 - **编辑器**：软换行开启、行号关闭；`Markdown` 语言标记驱动列表续行、围栏判断与 token 着色。
 - **状态栏**（`internal/shell/shell.go` 的 `statusBar`）：
   1. 最左侧：单一 `Sidebar` 开关（`RoleButton`、带按下态 `Checked`、`KeepFocus`，点击不抢编辑器键盘焦点；显示为无底色/无边框的 16 DIP 面板图标），显示/隐藏整个侧栏并在下次打开时恢复当前标签。
@@ -1401,7 +1401,7 @@ MyGo `parser.Default` 还启用提及（`@user`）、议题引用（`#123` 等�
 ### 12.3 大纲侧栏（Outline）
 
 - **开关**：
-  - 侧栏是单一 220 DIP 面板，顶部用 MyGo `ui.Tabs` 提供 `Outline` 与 `Files` 两个标签（`RoleTabList`/`RoleTab`/`RoleTabPanel`；点击切换，聚焦后方向键/Home/End 移动选择）；大纲是其中的 `Outline` 标签（`ui.Sidebar` 树仍命名为 `Outline`）；
+  - 侧栏是默认 220 DIP、右边界可拖动调宽（140–480 DIP，见 12.5）的面板，顶部用 MyGo `ui.Tabs` 提供 `Outline` 与 `Files` 两个标签（`RoleTabList`/`RoleTab`/`RoleTabPanel`；点击切换，聚焦后方向键/Home/End 移动选择）；大纲是其中的 `Outline` 标签（`ui.Sidebar` 树仍命名为 `Outline`）；
   - 状态栏最左侧只有一个 `Sidebar` 按钮（`RoleButton`，带底色/边框/悬停/选中态 chip 样式与按下态 `Checked`、`KeepFocus`；文件名位于最右端），点击显示/隐藏整个侧栏并保留当前标签；
   - 快捷键 `Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`（View > Toggle Outline）：当前显示 Outline 标签时隐藏侧栏，否则显示侧栏并切到 Outline；
   - 默认隐藏；可见性与当前标签持久化到 `settings.json` 的 `sidebarVisible` 与 `sidebarTab`（`outline`/`files`；旧字段 `outlineVisible`/`fileTreeVisible` 读取迁移并清除），启动挂载前应用；所选大纲行仍只属于当前会话，不持久化。
@@ -1417,7 +1417,7 @@ MyGo `parser.Default` 还启用提及（`@user`）、议题引用（`#123` 等�
 
 ### 12.4 工作区文件树（Files 标签）
 
-- **开关**：状态栏单一 `Sidebar` 按钮（见 12.3）或点击侧栏顶部 `Files` 标签；快捷键 `Ctrl/Cmd+Shift+E`（View > Toggle Files）：当前显示 Files 标签时隐藏侧栏，否则显示侧栏并切到 Files。与 Outline 共用同一 220 DIP 侧栏的标签（见 12.3/12.5）。
+- **开关**：状态栏单一 `Sidebar` 按钮（见 12.3）或点击侧栏顶部 `Files` 标签；快捷键 `Ctrl/Cmd+Shift+E`（View > Toggle Files）：当前显示 Files 标签时隐藏侧栏，否则显示侧栏并切到 Files。与 Outline 共用同一可调宽侧栏（默认 220 DIP）的标签（见 12.3/12.5）。
 - **空状态/错误**：未选工作区时显示 `Open a folder to browse files`；工作区路径缺失/不是目录/读取失败时显示 `Folder not found`、`Not a folder`、`Could not open folder: <错误>` 或 `Could not read folder: <错误>`。侧栏内不再保留打开/新建/重命名/删除/刷新按钮。
 - **标题与 Workspace 菜单**：顶部只显示工作区文件夹基名（无工作区时 `Files`）。原侧栏操作全部移到顶层 **Workspace** 菜单（位于 View 之后、Window 之前，均无快捷键）：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Move to…`、`Delete…`、`Refresh`。Open Folder… 打开标题为 `Open Folder` 的原生目录选择对话框，选中文件夹后加载并显示 Files 标签（取消不改状态/侧栏）；New File…/New Folder…/Rename…/Move to…/Delete…/Refresh 在有工作区时显示 Files 标签；缺少工作区或选中条目时保留原有状态栏提示（如 `Open a folder first`、`Select a file or folder to rename`）。Move to… 打开窗口内 `Move to Folder` 面板（见下）。
 - **列表规则**（`internal/workspace`）：只列出非隐藏目录与 `.md`/`.markdown` 文件（大小写不敏感）；隐藏条目跳过；符号链接目录不递归；`.git` 与 `node_modules` 不展开（跳过噪声）；目录排在文件前，各自按名称大小写不敏感排序；递归深度上限 **32**（更深目录不加载子项，当前没有点击懒加载）。
@@ -1444,6 +1444,7 @@ MyGo `parser.Default` 还启用提及（`@user`）、议题引用（`#123` 等�
   - `workspace`：文件树工作区绝对路径（空为未选择）；
   - `sidebarVisible`：侧栏是否显示；
   - `sidebarTab`：当前侧栏标签（`outline` 默认 / `files`）；
+  - `sidebarWidth`：侧栏宽度（DIP，140–480，默认 220；0/NaN/Inf 归一为默认，负值夹到 140；拖动手柄仅在松开且宽度改变时保存）；
   - 旧字段 `outlineVisible`、`fileTreeVisible` 仅在加载时兼容读取：未指定 `sidebarTab` 且任一为 true 时设置 `sidebarVisible=true` 并迁移到对应标签（两者同时为 true 时 files 优先，否则 outline），随后清除旧字段且不再写入；
   - `zoom`：窗口内容缩放，默认 1，夹在 0.5–3；
   - `fontSize`：正文字号（DIP，默认 16，允许 10–32；缺失/NaN/0 回退 16，越界夹取）；Settings 对话框实时应用并持久化，并驱动标题、表格、公式、HTML/CSS、图片几何与脚本缩放；
@@ -1451,7 +1452,7 @@ MyGo `parser.Default` 还启用提及（`@user`）、议题引用（`#123` 等�
   - `typewriter`：Typewriter Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
   - `focusMode`：Focus Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
   - `language`：界面语言（`system` 默认 / `en` / `zh-Hans`；空/未知/auto 归一为 `system`，`en_US`/`zh_CN`/`zh-Hant`/中文别名等归一为对应受支持语言，ADR 0052）；`system` 在生产窗口跟随 MyGo `PreferredLanguages`（测试默认 English），非支持语言回退 English。
-- **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放/字号/主题。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`；保存失败保留旧文件并清理临时文件。侧栏/缩放/工作区/字号/主题/语言/Focus Mode/Typewriter Mode 变化通过 `OnPreferencesChanged` 或 Settings 对话框回调立即保存，并同步到所有标签；应用偏好时用静默 `SetPreferences` 避免回环。
+- **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放/字号/主题。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`；保存失败保留旧文件并清理临时文件。侧栏/侧栏宽度/缩放/工作区/字号/主题/语言/Focus Mode/Typewriter Mode 变化通过 `OnPreferencesChanged` 或 Settings 对话框回调立即保存，并同步到所有标签（侧栏拖动仅在松开时触发一次回调）；应用偏好时用静默 `SetPreferences` 避免回环。
 - **Settings 对话框**（`shell.Window` 的 `ui.Dialog`，ADR 0048）：菜单 `File > Settings…` 或 `Cmd/Ctrl+,`（`handleShortcutKey` 与窗口 `ui.Shortcut` 双路径）打开；控件加载当前值，不因打开而写盘。Appearance 为 MyGo `ui.SelectNamed`（System/Light/Dark），Body font size 与 Zoom 为带唯一名称步进按钮的文本输入（非法/越界显示错误并把控件标为 invalid，保留最后有效值），Sidebar 为 `ui.Switch`，Workspace/Session 为只读摘要，Language 为 `ui.SelectNamed`（`system`/`en`/`zh-Hans`，标签 跟随系统/English/简体中文，位于 Session 之后，ADR 0052）；表单在可滚动区域中、标题与 Close 页脚固定，2×/3× 缩放与 500×450 窗口仍可用；控件具备可见标签与无障碍名称。Tab 在对话框内循环，Esc、点击背景或 Close 关闭并恢复编辑器焦点。打开前先 flush 并结束活动表格单元格；字体/主题重建在单元格激活期间跳过块重建，活动单元格视图仅在首次绘制时聚焦。语言切换时 Settings 表单通过 `DynamicOn(langRev)` 重建并重新聚焦 Language 选择器，窗口/Quick Open 同步重标；对话框修改只更新偏好与派生 UI，绝不修改任何文档缓冲区、选区或撤销历史，也不触发恢复副本写入。
 - 没有自定义主题色板、字体族或快捷键编辑器；主题受 MyGo LightTheme/DarkTheme/系统跟随能力限制。
 
@@ -1943,7 +1944,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 - 代码高亮语言/颜色由 MyGo 决定；未知语言仅底色；未识别/含填充制表符/缩进代码保持普通等宽；无自定义语言/颜色。
 - 查找/替换的正则方言、Unicode 大小写等细节以 MyGo 编辑器实现为准；查找作用于源缓冲区（隐藏标记也参与），不是渲染文本搜索。
-- 侧栏可见性与当前标签（`sidebarVisible`/`sidebarTab`）、文件型标签会话（`sessionTabs`/`sessionActive`）持久化到 `settings.json`；所选大纲行仍为会话级，离开或隐藏 Outline 标签时清空。行号作为键，结构性编辑可能使已选大纲项偏移；侧栏视觉缩进而非无障碍树层级（行带级别信息）；极窄窗口下状态栏文件名/行列可能被省略到不可见。
+- 侧栏可见性、当前标签与宽度（`sidebarVisible`/`sidebarTab`/`sidebarWidth`，默认 220、可拖 140–480）、文件型标签会话（`sessionTabs`/`sessionActive`）持久化到 `settings.json`；所选大纲行仍为会话级，离开或隐藏 Outline 标签时清空。行号作为键，结构性编辑可能使已选大纲项偏移；侧栏视觉缩进而非无障碍树层级（行带级别信息）；极窄窗口下状态栏文件名/行列可能被省略到不可见。
 - 文件树状态（工作区）持久化；侧栏当前标签随偏好持久化，树的展开状态、选中行/重命名目标、滚动位置是会话级；工作区目录不存在/不可读时显示错误空状态而不是崩溃；`.git`/`node_modules` 不展开，超过 32 层不加载。
 - 表情短代码仅在正文/单个空选区触发，名称表固定，最多 32 字节；代码内保持字面；表格单元格内不触发（由单元格编辑器输入）。
 - 设置文件损坏时只记日志并回退默认值，本次运行中的偏好修改仍会尝试写回新文件；无法确定用户数据目录时设置无法持久化（仍使用内存默认值）。
@@ -2092,7 +2093,7 @@ go build -o paper . && ./paper all-features.md
 | 领域 | 常量值 | 来源 |
 |---|---|---|
 | 窗口默认尺寸 | 900×700 | `main.go` |
-| 大纲 | 宽 220；级别缩进步长 12；基础内边距 8 | `shell.go` |
+| 大纲 | 默认宽 220（可拖 140–480，窄窗保留 ≥160 编辑区、下限 140）；级别缩进步长 12；基础内边距 8 | `shell.go` |
 | 正文字号 | `fontSize` 设置 10–32 DIP（默认 16）；主编辑器、标题、表格单元格、行内/显示公式（1.25×）、HTML/CSS 根字号、行内图片与脚本按比例缩放；`<sup>/<sub>` 0.72× 基准字号 | `shell.go` / `table.go` / `projection` |
 | 标题字号 | H1–H6 = 32/28/24/21/18/16 DIP；字重 700 | `shell.go` |
 | 引用条 | 边框宽 4 DIP；替换宽 19 DIP（15 内边距）；引用文本 `TokenComment` 变弱 | `shell.go` / `projection.go` |
@@ -2104,7 +2105,7 @@ go build -o paper . && ./paper all-features.md
 | 数学 | 缓存 128 项；占位块高 72；显示内边距 10；显示字号 20；行内字号 16；支持 `$$…$$`/`\[…\]` 与 `$…$`/`\(…\)`；字体 STIX Two Math | `math.go` / `math.go` (shell) |
 | 表格 | 行最小高 28（随多行内容增长）；初始工具栏估算 38；默认网格视口最大高 280（可按表完全展开）；槽宽 18；默认最小列宽 88；最大拖拽列宽 1200；行拖拽按实际渲染行边界映射 | `table.go` |
 | 设置与缩放 | 默认 fontSize 16、zoom 1、theme system；fontSize 10–32（负值夹到 10，0/NaN 回退 16）；zoom 0.5–3；档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3；settings.json 文件 0600、目录 0700；`theme` 规范化；`sessionTabs` 去空/去重，`sessionActive` 夹到有效索引 | `settings.go` / `preferences.go` |
-| 文件树 | 侧栏宽 220；递归深度上限 32；仅显示 `.md/.markdown`；重名导入/资源命名唯一化；移动用 `UniquePath` 追加 ` 2`… 防覆盖；删除经确认移入系统回收站（MyGo `Shell.TrashItem`）；工作区监听防抖 150 ms/最大延迟 500 ms/轮询 2 s | `filetree.go` / `workspace.go` / `workbench.go` |
+| 文件树 | 侧栏默认宽 220（可拖 140–480，持久化 `sidebarWidth`）；递归深度上限 32；仅显示 `.md/.markdown`；重名导入/资源命名唯一化；移动用 `UniquePath` 追加 ` 2`… 防覆盖；删除经确认移入系统回收站（MyGo `Shell.TrashItem`）；工作区监听防抖 150 ms/最大延迟 500 ms/轮询 2 s | `filetree.go` / `workspace.go` / `workbench.go` |
 | 图片导入 | 最大 32 MiB（SVG 4 MiB）；单边 16384 px；总像素 64M；支持 PNG/JPEG/GIF/WebP/SVG；导入到 `<docDir>/assets/`，重名追加 `-2`…`-1000`；多图失败回滚本批新建文件（回滚错误追加到状态） | `assets.go` / `imageinsert.go` |
 | 生命周期 | 单窗口标签工作台（自定义 File/View 菜单；标签切换/关闭提示保存/放弃/取消；会话恢复文件型标签与活动索引；Quick Open 工作区扫描上限 200；重开栈上限 20）；窗口 900×700；文件型与 Untitled 标签由 `internal/recovery` 保存恢复副本（Untitled 上限 1 MiB，key `untitled-<16 hex>`）；旧 recovery 副本启动时一次性导入 | `main.go` / `workbench.go` |
 

@@ -266,6 +266,14 @@ matrix has not been run.
       Files, `settings.json` persists `sidebarVisible`/`sidebarTab` and migrates legacy
       `outlineVisible`/`fileTreeVisible`; headless tests and 900×700 renders inspected, real
       desktop menus/tabs remain in the manual matrix.
+- [x] Resizable sidebar width (ADR 0042 2026-12-26 amendment; `de9e300`): 6 DIP right-edge
+      `RoleSplitter` handle (localized, Range 140–480, Step 10) drags live with one preference
+      report on release, double-click resets 220, arrows/Home/End adjust, pointer cancel restores,
+      persisted `sidebarWidth` (140–480 default 220, legacy/partial preservation, sibling/new/
+      restart tabs), narrow-window effective clamp preserves a 160 DIP editor and reachable handle
+      without rewriting stored width; regression tests + independent verifier APPROVE (after
+      fixing drag-x<=0 reset and narrow-window collapse/offscreen-handle majors); real-window
+      pointer/hover/resize checks remain manual.
 - [x] Review hardening: workspace delete traversal guard/UniquePath/rename edge cases, HTML
       raw-text Unicode safety, Windows settings test, asset import bounds/symlink/escaping,
       synchronous Save/flush/close/quit snapshot path, CLI regular/UTF-8/NUL checks, and legacy
