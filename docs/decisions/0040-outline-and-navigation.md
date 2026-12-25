@@ -54,7 +54,7 @@ introducing a second document model.
    files do nothing. The editor outline itself remains the derived sidebar
    from ADR 0015; no new outline state or source edits are introduced.
 
-3. **PDF bookmarks outline every rendered Markdown heading in document order.**
+3. **PDF bookmarks outline every rendered Markdown heading in document order** (headings inside footnote definitions and raw HTML headings are excluded from bookmarks/targets; see ADR 0050 and the limits below).
    `renderHeading` records the heading label (the same plain label as
    `Doc.Outline()`) and calls fpdf `Bookmark(title, level, y)` with the page
    and top position where the heading begins. Bookmark levels normalize gaps

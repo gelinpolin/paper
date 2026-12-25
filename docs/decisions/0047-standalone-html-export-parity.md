@@ -16,7 +16,7 @@ raw HTML blocks and inline tags were escaped as text, math and Mermaid fences
 were emitted as `pre/code`, and fenced code had no syntax highlighting. The
 export must stay self-contained and offline (no JavaScript, WebView, external
 CSS/fonts/images or network), preserve the existing safe URL/escaping policy,
-never modify Markdown source, and keep the atomic writer/menu/status behavior
+never modify Markdown source beyond ADR 0038's normal pending active-cell flush before snapshotting, and keep the atomic writer/menu/status behavior
 from ADR 0038.
 
 ## Decision

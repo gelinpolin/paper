@@ -157,7 +157,8 @@ parsed document/derived caches for unchanged source with full-parse fallback on 
 
 - [x] Correctness corpus and fuzz/property tests.
 - [ ] Stateful incremental parsing diffing (deferred; ADR 0016) — unchanged-source source/parse
-      reuse and full-parse fallback caches landed in ADR 0023.
+      reuse and full-parse fallback caches landed in ADR 0023; CI perf/fuzz smoke gates were added
+      2026-12-25 (docs/governance batch), but every edit still triggers a full parse.
 - [x] Projection and layout cache invalidation (audited in M4; no projection/layout cache, ADR 0017).
 - [x] Large-document profiling and benchmarks.
 - [x] Stale async-result rejection (audited in M4, ADR 0017).
@@ -400,6 +401,24 @@ Status: Done — merged on `main` at `72e9dee` (commits `c76c6a1`, `705889a`, `7
   `go test -race -count=1 ./...` all 16 packages ok (shell 25.124s, export 14.602s); screenshot test regenerated
   `docs/images/m5-mermaid-*.png` and split full-screen image inspected. Two independent verifier REJECT rounds
   (boundary/routing/container/accessibility and empty-window bypass) were fixed before final APPROVE.
+
+## P0-3 / P1 delivery batch (2026-12-25, ADR 0042 amendment + ADRs 0044–0051)
+
+Status: Done for implemented workstreams — merged on `main` at `a554d78` (+ root state-docs commit) and headlessly verified (17 packages, full race, perf/fuzz smoke); real-window manual checks remain. Deferred: incremental stateful parsing and general split view.
+
+- [x] Docs drift + CI/governance (`ee7c69e`, `b74532e`, `06d170d`, `6ff9241`): README/all-features/USER_MANUAL/INSTALL/TESTING/ARCHITECTURE reconciled with source; `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, PR/issue templates; CI `go mod tidy -diff`, perf smoke, 10 s fuzz smoke, release vet/race; Makefile checks.
+- [x] P0-3 Untitled draft crash recovery (ADR 0042 amendment; `f4855de`, `7aeab68`, `f603834`): `untitled-<16 hex>` sidecars, 1 MiB cap, name-collision checks, stale-sidecar cleanup (≤200 ms keeper tick), Save/Save As/Don't Save/Close/Revert/closeAll cleanup/migration.
+- [x] Session/tab restore + Quick Open + tab strip (ADR 0044; `af8c320`, `52ee30e`, `fbf60fc`): restore file-backed tabs/active tab (`sessionTabs`/`sessionActive`, CLI wins), `Cmd/Ctrl+P` Quick Open (tabs + ≤200 workspace files), Ctrl+Tab/Ctrl+Shift+Tab, tab overflow/All Tabs/drag/Move Tab Left/Right, `Cmd/Ctrl+Shift+T` 20-entry reopen, Save As/rename extension and open-path guards.
+- [x] Local rotating diagnostics log (ADR 0045; `5cde4bc`, `d7dc117`, `1c8796d`): `internal/diag`, `paper.log` + `.1` rotation (1 MiB, 0600/0700 best-effort, stderr mirror, panic flush, no document content), View > Open Log Folder / Copy Diagnostics.
+- [x] Image upgrades (ADR 0046; `eb4e257` … `71c2decd`): local WebP + validated SVG, PDF WebP embedding, block/float native Image viewer, partial-batch rollback, Untitled Save As-first insertion, deterministic height test.
+- [x] Standalone HTML export parity (ADR 0047; `ded671f` … `be3e74f`): safe raw HTML/CSS subset, static math/Mermaid SVG + fallbacks, strict SVG sanitizer, `ui/syntax` highlighting, `Options.Lang`, raw `<img align>`.
+- [x] Settings modal + live theme/body font size (ADR 0048; `91041ad` … `2d8767e`): Appearance system/light/dark, fontSize 10–32 DIP, Zoom 0.5–3, sidebar switch, read-only workspace/session summary; active-cell-safe focus handling and 2×/3× layout.
+- [x] File-tree upgrades (ADR 0049; `67c7f19` … `989c045`): workbench debounced watcher with polling fallback, row/panel context menus, guarded drag/Move to…, native `Shell.TrashItem` delete, open-tab/recovery/session/reopen retarget with Conflict/Deleted preservation.
+- [x] Markdown extensions (ADR 0050 + ADR 0007 amendment; `78830c0` … `b01486f`): footnotes/alerts/front matter/TOC across parser/projection/editing/shell/export; unified export-order footnote numbering, nested child-fragment propagation, footnote-definition heading exclusion from outline/TOC/PDF bookmarks, unnumbered copy `*`.
+- [x] Editor modes + Print (PDF Preview) fallback (ADR 0051 + ADR 0039 amendment; `729c08c` … `a554d78`): Typewriter `F9` with guards + wake resume, Focus `F8` editor-glyph dimming with marker-line candidates and source-order tie-breaking, background temp A4 PDF + system viewer fallback with cleanup/pruning and active-cell snapshot semantics.
+- [ ] Stateful incremental parsing diffing (deferred; M3 item remains open).
+- [ ] General split editor view (deferred; rationale recorded in ADR 0051).
+- [ ] Manual real-window verification for the entire batch and existing matrix rows on Linux/macOS/Windows (rows marked NOT YET MANUALLY RUN in `docs/TESTING.md`).
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
