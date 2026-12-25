@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -699,5 +700,111 @@ func TestWorkbenchUntitledRestoredEditsPersistAndClear(t *testing.T) {
 	wb4.restoreRecovery()
 	if len(wb4.tabs) != 0 {
 		t.Fatalf("restart restored %d drafts after clearing", len(wb4.tabs))
+	}
+}
+
+// If the live untitled draft becomes unstorable (oversized, NUL or invalid
+// UTF-8), its earlier sidecar is removed so a crash/restart cannot resurrect
+// stale content; editing back to a storable draft makes it recoverable again.
+func TestWorkbenchUntitledRecoveryDropsStaleCopyForUnstorableDrafts(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{"oversized", strings.Repeat("a", recovery.MaxUntitledBytes+1)},
+		{"nul", "ok\x00bad"},
+		{"invalid utf-8", string([]byte{0xff, 0xfe, 'a'})},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store, _ := newRecoveryTestStore(t)
+			wb := newWorkbench(testWorkbenchPrefs(t, dir), store)
+			t.Cleanup(func() { stopWorkbenchTabs(wb) })
+			wb.NewDocument()
+			tab := wb.activeTab()
+			key := tab.untitledKey
+
+			setWorkbenchTabBytes(t, tab, "first\r\n")
+			waitForRecoveryCopyBytes(t, store, key, "first\r\n")
+
+			setWorkbenchTabBytes(t, tab, tc.text)
+			waitForRecoveryGone(t, store, key)
+
+			setWorkbenchTabBytes(t, tab, "second\r\n")
+			waitForRecoveryCopyBytes(t, store, key, "second\r\n")
+
+			setWorkbenchTabBytes(t, tab, tc.text)
+			waitForRecoveryGone(t, store, key)
+
+			// Crash/restart must not restore the earlier "first"/"second" draft,
+			// while the newer unstorable draft is still in memory in the tab.
+			wb.stopTab(tab)
+			if !tab.host.State().Edited || workbenchSnapshotBytes(t, tab) != tc.text {
+				t.Fatal("in-memory draft changed when its sidecar was removed")
+			}
+			wb2 := newWorkbench(testWorkbenchPrefs(t, dir), store)
+			t.Cleanup(func() { stopWorkbenchTabs(wb2) })
+			wb2.restoreRecovery()
+			if len(wb2.tabs) != 0 {
+				t.Fatalf("restart restored %d stale drafts", len(wb2.tabs))
+			}
+		})
+	}
+}
+
+// Restored untitled drafts also avoid titles already used by file-backed tabs
+// (for example an extensionless file named Untitled).
+func TestWorkbenchUntitledRecoveryNameAvoidsFileTitledUntitled(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := newRecoveryTestStore(t)
+	seed := func(name, text string) {
+		key, err := recovery.NewUntitledKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Save(key, []byte(text), recovery.Entry{Name: name, SavedAt: time.Now().UnixNano()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("Untitled", "draft one")
+	seed("Untitled 2", "draft two")
+
+	fileTab := filepath.Join(dir, "Untitled")
+	writeTestDoc(t, fileTab, "file content\r\n")
+	wb := newWorkbench(testWorkbenchPrefs(t, dir), store)
+	t.Cleanup(func() { stopWorkbenchTabs(wb) })
+	if err := wb.OpenFile(fileTab); err != nil {
+		t.Fatal(err)
+	}
+	if wb.activeTab().title() != "Untitled" {
+		t.Fatalf("file tab title = %q, want Untitled", wb.activeTab().title())
+	}
+	wb.restoreRecovery()
+	if len(wb.tabs) != 3 {
+		t.Fatalf("tabs after restore = %d, want 3", len(wb.tabs))
+	}
+	titles := map[string]*docTab{}
+	for _, tab := range wb.tabs {
+		if _, dup := titles[tab.title()]; dup {
+			t.Fatalf("duplicate tab title %q", tab.title())
+		}
+		titles[tab.title()] = tab
+	}
+	if got := titles["Untitled"]; got == nil || got.path != fileTab {
+		t.Fatalf("Untitled title = %+v, want the file tab %q", got, fileTab)
+	}
+	for text, wantTitle := range map[string]string{"draft one": "Untitled 2", "draft two": "Untitled 3"} {
+		tab := titles[wantTitle]
+		if tab == nil {
+			t.Fatalf("restored tab %q missing; titles=%v", wantTitle, titles)
+		}
+		if tab.path != "" || workbenchSnapshotBytes(t, tab) != text || !tab.host.State().Edited {
+			t.Fatalf("restored %q = path %q bytes %q edited %v", wantTitle, tab.path, workbenchSnapshotBytes(t, tab), tab.host.State().Edited)
+		}
+	}
+	wb.NewDocument()
+	if got := wb.activeTab().title(); got != "Untitled 4" {
+		t.Fatalf("NewDocument title = %q, want Untitled 4", got)
 	}
 }

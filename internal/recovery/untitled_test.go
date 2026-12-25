@@ -213,3 +213,88 @@ func TestStoreUntitledEntryCompatibilityAndCorruptSkip(t *testing.T) {
 		t.Fatalf("All returned %d copies, want the two valid ones: %+v", len(copies), copies)
 	}
 }
+
+// When a stored untitled draft becomes unstorable (oversized, NUL or invalid
+// UTF-8), the keeper removes the earlier valid copy so a crash cannot restore
+// stale content; a later valid edit restores recoverability, and an untouched
+// empty buffer still clears the copy.
+func TestUntitledKeeperRemovesStaleCopyForUnstorableDrafts(t *testing.T) {
+	s, _ := tempStore(t)
+	key, err := NewUntitledKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := editor.NewBuffer("")
+	k := NewUntitledKeeper(s, key, "Untitled", buf)
+	k.tick, k.quiet, k.maxWait = time.Millisecond, 0, time.Millisecond
+	k.Start()
+	defer k.Stop()
+
+	buf.Set("valid draft\r\n")
+	waitFor(t, func() bool {
+		text, _, ok := s.Load(key)
+		return ok && string(text) == "valid draft\r\n"
+	}, "initial valid untitled copy")
+
+	cases := []struct {
+		name string
+		text string
+	}{
+		{"oversized", strings.Repeat("a", MaxUntitledBytes+1)},
+		{"nul", "a\x00b"},
+		{"invalid utf-8", string([]byte{0xff, 0xfe, 'a'})},
+	}
+	for _, tc := range cases {
+		buf.Set(tc.text)
+		waitFor(t, func() bool {
+			_, _, ok := s.Load(key)
+			return !ok
+		}, "stale copy removal for "+tc.name)
+
+		valid := "valid after " + tc.name + "\r\n"
+		buf.Set(valid)
+		waitFor(t, func() bool {
+			text, _, ok := s.Load(key)
+			return ok && string(text) == valid
+		}, "recovery after valid "+tc.name)
+	}
+
+	// Clearing to the empty saved baseline removes the copy, then a valid edit
+	// writes a fresh one, and one last unstorable edit removes it again.
+	buf.Set("")
+	waitFor(t, func() bool {
+		_, _, ok := s.Load(key)
+		return !ok
+	}, "copy cleared for empty baseline")
+	buf.Set("fresh valid")
+	waitFor(t, func() bool {
+		text, _, ok := s.Load(key)
+		return ok && string(text) == "fresh valid"
+	}, "fresh copy after empty baseline")
+	buf.Set("a\x00b")
+	waitFor(t, func() bool {
+		_, _, ok := s.Load(key)
+		return !ok
+	}, "final stale copy removal")
+}
+
+// A draft of exactly MaxUntitledBytes is still stored and read back intact.
+func TestUntitledKeeperExactMaxDraftRoundTrips(t *testing.T) {
+	s, _ := tempStore(t)
+	key, err := NewUntitledKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = MaxUntitledBytes
+	text := strings.Repeat("b", size)
+	buf := editor.NewBuffer("")
+	buf.Set(text)
+	k := NewUntitledKeeper(s, key, "Untitled", buf)
+	k.tick, k.quiet, k.maxWait = time.Millisecond, 0, time.Millisecond
+	k.Start()
+	defer k.Stop()
+	waitFor(t, func() bool {
+		got, entry, ok := s.Load(key)
+		return ok && len(got) == size && bytes.Equal(got, []byte(text)) && entry.Name == "Untitled" && entry.Path == ""
+	}, "exact MaxUntitledBytes copy")
+}

@@ -1630,7 +1630,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 崩溃、断电或强杀后，下次启动 `restoreRecovery` 重新打开满足以下条件的**文件型**草稿标签：原文件仍存在且大小/修改时间匹配副本、缓冲内容与磁盘不同、内容为有效 UTF-8 且不含 NUL。随后恢复 **Untitled** 草稿副本：key 必须为 `untitled-<16 hex>`、`Entry.Path` 为空、内容非空、有效 UTF-8、不含 NUL 且不超过 1 MiB；按保存的显示名自然排序（`Untitled`、`Untitled 2`…），显示名被现有标签或其它草稿占用或非法时回退 `uniqueUntitledName`（`Untitled N`）。所有恢复标签以“已编辑”状态出现并激活，字节（含 CRLF/混合行尾、缺失末尾换行、CJK）逐字节保留；不匹配/非法/超大/已打开标签/重复 key 的副本被跳过，损坏 sidecar 不影响其它副本。
 - 恢复失败的底层错误仅记录到 `log.Printf`（stderr），没有恢复提示弹窗或自动重试界面；恢复顺序/多标签恢复/物理强杀的真实桌面验证仍待人工执行（见 18.5）。
 - 从旧版升级时，启动前会把旧 `<userData>/recovery/` 中仍与磁盘文件匹配的副本一次性迁移到 `internal/recovery` store，并把旧目录重命名为 `recovery.legacy` 备份（不删除内容）；同时一次性导入遗留 `Recovery/Markdown-Document-md` 中有效的文件型草稿（标记 `recovery.imported`），跳过不匹配/非法/已存在的标签；旧版无路径草稿仍不导入。
-- **Untitled 草稿恢复边界**：编辑中的 Untitled 标签写入 `untitled-<16 hex>` 副本并记录显示名，重启后恢复为已编辑的 Untitled 标签；空/未修改不产生副本。无效 UTF-8、含 NUL 或超过 1 MiB 的内容既不写入副本也在恢复时跳过，更大的草稿需先 Save As 才会受保护；在恢复标签中清空全部内容回到空基线或选择 Don't Save/关闭会清除副本。
+- **Untitled 草稿恢复边界**：编辑中的 Untitled 标签写入 `untitled-<16 hex>` 副本并记录显示名，重启后恢复为已编辑的 Untitled 标签；空/未修改不产生副本。无效 UTF-8、含 NUL 或超过 1 MiB 的内容不写入副本，且会在下一次 keeper tick 立即移除同一 key 已有的旧副本（不等待写入去抖），崩溃/重启不会恢复过期内容，新草稿仍保留在内存；重新编辑为合法内容会写入新副本。更大的草稿需先 Save As 才会受保护；在恢复标签中清空全部内容回到空基线或选择 Don't Save/关闭会清除副本。恢复 Untitled 名称时也会避开已有文件型标签标题（例如无扩展名文件 `Untitled`），必要时回退到下一个 `Untitled N`。
 
 ### 15.5 外部变化、冲突、只读、删除与 Revert
 
@@ -1722,7 +1722,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 保存被取消/失败 | 用户在对话框或提示选择取消，或磁盘/权限错误 | `Not saved` 是取消；`Save failed: <错误>` 保留内存编辑，修复磁盘/权限后重试 |
 | 外部修改文件后界面提示冲突 | MyGo 监听到磁盘变化且文档有未保存修改 | 状态栏 `File changed on disk — Save asks or use File > Revert`；Save 询问覆盖/还原/取消，或 File > Revert 放弃当前编辑重载磁盘版本 |
 | 文件被外部删除/只读 | 监控发现删除或权限变化 | 分别看 `File deleted on disk — Save writes it again` 与 `Read-only file — Save asks for another file`；保存按 MyGo 提示处理 |
-| 恢复内容不见了/崩溃后如何恢复 | 恢复副本由 `internal/recovery` sidecar 管理（文件型与 Untitled 标签），保存/放弃/关闭/Revert 后清除；Untitled 仅恢复非空、有效 UTF-8 且 ≤1 MiB 的草稿 | 崩溃/强杀后重启应用：文件型若原文件戳仍匹配则重新打开对应草稿标签，Untitled 恢复为已编辑的 Untitled/Untitled N 标签（标为已编辑且不改写任何 .md）；检查后保存或放弃；更大 Untitled 草稿需先 Save As |
+| 恢复内容不见了/崩溃后如何恢复 | 恢复副本由 `internal/recovery` sidecar 管理（文件型与 Untitled 标签），保存/放弃/关闭/Revert 后清除；Untitled 仅恢复非空、有效 UTF-8 且 ≤1 MiB 的草稿，当前草稿变为不可存储时会移除旧副本 | 崩溃/强杀后重启应用：文件型若原文件戳仍匹配则重新打开对应草稿标签，Untitled 恢复为已编辑的 Untitled/Untitled N 标签（标为已编辑且不改写任何 .md）；检查后保存或放弃；更大 Untitled 草稿需先 Save As |
 | 关闭/退出时被询问 | 已编辑标签在 Close Tab 或退出/关窗时逐个弹原生保存提示（无自动保存） | 选择保存/另存/放弃/取消；选择放弃才丢弃修改；取消会中止关闭或退出并保留所有标签 |
 | 文件树不显示新文件 | 文件树没有 watcher，且只看非隐藏的 `.md/.markdown` | 点 `Refresh`；确认扩展名正确且不在隐藏目录/超过 32 层；`.git`/`node_modules` 不展开 |
 | 文件树删除无法恢复 | 删除使用 `os.RemoveAll` 并弹确认，不进回收站 | 操作前确认；没有撤销/回收站 |

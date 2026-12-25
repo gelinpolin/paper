@@ -389,6 +389,9 @@ func (k *Keeper) updateCopy(now time.Time, lastChange time.Time, lastWrite *time
 	if v == k.writtenVersion {
 		return nil
 	}
+	if k.untitled {
+		return k.updateUntitled(now, lastChange, lastWrite, v)
+	}
 	if now.Sub(lastChange) < k.quiet && now.Sub(*lastWrite) < k.maxWait {
 		return nil
 	}
@@ -397,30 +400,57 @@ func (k *Keeper) updateCopy(now time.Time, lastChange time.Time, lastWrite *time
 	if _, err := snap.WriteTo(&b); err != nil {
 		return err
 	}
-	var entry Entry
-	if k.untitled {
-		if !ValidUntitledDraft(b.Bytes()) {
-			// Never write a sidecar restore would reject. Remember the
-			// version so an unchanged invalid buffer is not re-read on every
-			// tick; a later edit is still retried. Any earlier valid copy is
-			// left in place.
-			k.writtenVersion = snap.Version()
-			return nil
-		}
-		entry = Entry{Name: k.name, SavedAt: now.UnixNano()}
-	} else {
-		st := StampOf(k.path)
-		if !st.Exists {
-			return nil
-		}
-		entry = Entry{Path: k.path, Size: st.Size, Mod: st.Mod, SavedAt: now.UnixNano()}
+	st := StampOf(k.path)
+	if !st.Exists {
+		return nil
 	}
+	entry := Entry{Path: k.path, Size: st.Size, Mod: st.Mod, SavedAt: now.UnixNano()}
 	if err := k.store.Save(k.key, b.Bytes(), entry); err != nil {
 		return err
 	}
 	// Record the version of the text actually written, in case an edit
 	// landed between the checks above and the snapshot.
 	k.writtenVersion, k.wrote, *lastWrite = snap.Version(), true, now
+	return nil
+}
+
+// updateUntitled writes an untitled draft's copy, or removes any existing copy
+// as soon as the live draft becomes unstorable, so a crash can never restore
+// stale earlier content. Removal is not debounced; valid writes keep the usual
+// quiet/maxWait debounce.
+func (k *Keeper) updateUntitled(now time.Time, lastChange time.Time, lastWrite *time.Time, v uint64) error {
+	if k.buf.Len() > MaxUntitledBytes {
+		// Normalized length never exceeds raw bytes, so this is certainly
+		// over the cap; skip snapshotting a huge buffer just to reject it.
+		return k.clearUntitled(v)
+	}
+	snap := k.buf.Snapshot()
+	var b bytes.Buffer
+	if _, err := snap.WriteTo(&b); err != nil {
+		return err
+	}
+	if !ValidUntitledDraft(b.Bytes()) {
+		return k.clearUntitled(snap.Version())
+	}
+	if now.Sub(lastChange) < k.quiet && now.Sub(*lastWrite) < k.maxWait {
+		return nil
+	}
+	entry := Entry{Name: k.name, SavedAt: now.UnixNano()}
+	if err := k.store.Save(k.key, b.Bytes(), entry); err != nil {
+		return err
+	}
+	k.writtenVersion, k.wrote, *lastWrite = snap.Version(), true, now
+	return nil
+}
+
+// clearUntitled removes any untitled sidecar and records version so an
+// unchanged unstorable buffer is not re-read (or removed) on every tick.
+func (k *Keeper) clearUntitled(version uint64) error {
+	if err := k.store.Remove(k.key); err != nil {
+		return err
+	}
+	k.wrote = false
+	k.writtenVersion = version
 	return nil
 }
 

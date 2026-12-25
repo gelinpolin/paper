@@ -575,9 +575,12 @@ func untitledNameRank(name string) int {
 	return n
 }
 
+// untitledNameTaken reports whether any open tab already shows name,
+// including file-backed tabs (a path without an extension or with an unusual
+// basename can be titled Untitled or Untitled N).
 func (wb *appWorkbench) untitledNameTaken(name string) bool {
 	for _, t := range wb.tabs {
-		if t.path == "" && t.name == name {
+		if t.title() == name {
 			return true
 		}
 	}

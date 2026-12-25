@@ -209,13 +209,18 @@ would make requirement 3 impossible.
   non-empty, valid UTF-8, NUL-free snapshots up to `MaxUntitledBytes` (1 MiB),
   and `NoteExistingCopy` lets a restored keeper clear a pre-existing sidecar
   when the buffer returns to its empty saved baseline. Untouched empty untitled
-  tabs never write a sidecar.
+  tabs never write a sidecar. If an untitled draft that already had a valid
+  copy becomes unstorable (NUL, invalid UTF-8 or >1 MiB), the keeper removes
+  the old copy on its next tick (not debounced), so a crash/restart can never
+  resurrect stale earlier content; the newer draft stays in memory, and a
+  later valid edit writes a fresh copy.
 - **Restore order and collisions:** `restoreRecovery` restores file-backed
   drafts first (unchanged matching size/modtime and byte-difference checks),
   then untitled drafts ordered naturally by stored name (`Untitled` before
   `Untitled 2`, ...) with the sidecar key as a deterministic tie-break. A
   stored name is kept only when it matches the generated `Untitled`/`Untitled
-  N` pattern and is unused; collisions with existing tabs or other drafts fall
+  N` pattern and is unused by any open tab's title (including file-backed
+  tabs that happen to be titled `Untitled`) or another draft; collisions fall
   back to `uniqueUntitledName`. Restored untitled drafts use the saved empty
   baseline with the recovered bytes applied as an unsaved edit via
   `EditWithLineEndings` (so per-line endings stay byte-exact), are marked
@@ -233,21 +238,27 @@ would make requirement 3 impossible.
 - **Limits and source-first:** untitled recovery stores only buffer snapshots
   in the app's private `recovery/` sidecar directory; it never writes a `.md`
   file or introduces a second document model, the buffer remains authoritative,
-  and invalid UTF-8/NUL/oversized (>1 MiB) sidecars are skipped on restore and
-  never written by the keeper. Larger untitled drafts need Save As to be
-  protected. Real-window kill/restart checks remain per-platform manual tests.
+  and stores no sidecar when the live untitled draft is invalid UTF-8, contains
+  NUL or exceeds 1 MiB (an existing sidecar for the same key is removed so
+  restore never returns stale content; invalid/corrupt sidecars are also
+  skipped on restore). Larger untitled drafts need Save As to be protected.
+  Real-window kill/restart checks remain per-platform manual tests.
 
 Verification: `internal/recovery/untitled_test.go` (`TestUntitledKeyHelpers`,
 `TestUntitledKeeperWritesExactBytesAndClears`,
 `TestUntitledKeeperSkipsEmptyUnmodifiedTabs`,
 `TestUntitledKeeperRejectsInvalidAndOversizedDrafts`,
+`TestUntitledKeeperRemovesStaleCopyForUnstorableDrafts`,
+`TestUntitledKeeperExactMaxDraftRoundTrips`,
 `TestStoreUntitledEntryCompatibilityAndCorruptSkip`) and root
 `untitled_recovery_test.go`
 (`TestWorkbenchUntitledRecoveryRoundTripFidelityAndSaveAs`,
 `TestWorkbenchFileRecoveryPreservesMixedLineEndings`,
 `TestWorkbenchUntitledRecoveryMultipleNamesAndOrder`,
 `TestWorkbenchUntitledRecoveryNameCollisionsAndExistingTabs`,
+`TestWorkbenchUntitledRecoveryNameAvoidsFileTitledUntitled`,
 `TestWorkbenchUntitledRecoverySkipsInvalidEmptyOversizedAndCorrupt`,
+`TestWorkbenchUntitledRecoveryDropsStaleCopyForUnstorableDrafts`,
 `TestWorkbenchUntitledCloseCancelAndDiscardRecovery`,
 `TestWorkbenchUntitledCloseAllCancelKeepsRecovery`,
 `TestWorkbenchUntitledCloseSaveAsClearsRecovery`,
