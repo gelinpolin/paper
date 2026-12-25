@@ -3,42 +3,40 @@
 ## Session
 
 - Date/time: 2026-12-26 (Asia/Shanghai)
-- Agent role: root architect/developer session (sidebar mouse-resize bug fix)
+- Agent role: root architect/developer session (table grid insert + undo viewport jump fix)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (base `c68311a`; fix commit `de9e300` in this session)
-- Related ADRs: 0042 (2026-12-26 amendment: resizable sidebar width), 0048 (persisted settings), 0052 (i18n)
-- Issues: no GitHub Issue created (natural-language bug report; per project issue discipline not automatic authorization)
+- Branch: main (base `73fadfa`; fix commit `85179b1` in this session)
+- Related ADRs: 0019/0020 (table editing/active cell), 0025 (table interaction), 0030/0031 (table TSV/move raw slots), 0042 (sidebar width; unrelated prior commit)
+- Issues: no GitHub Issue created (natural-language bug report; not automatic authorization)
 
 ## Task
 
-Owner reported: "侧边栏没法用鼠标调整宽度了" (sidebar cannot be resized with the mouse anymore). Owner away; complete autonomously.
+Owner reported: "表格“在左侧插入列”、“在上/下插入行”操作后撤销，指针会跳回到文章最顶部。" (After table "Insert column left" / "Insert row above/below" and undo, caret/viewport jumps to the top of the article.) Owner away; complete autonomously.
 
 ## Root Cause and Outcome
 
-No sidebar-resize implementation existed in repository history or other branches: the sidebar was a fixed 220 DIP pane (`sidebarWidth` absent, no divider handle or pointer handling). Implemented and verified resizable sidebar width, committed locally on `main` (`de9e300`). No push/merge performed.
+Reproduced headlessly in a long document scrolled to a table (`ScrollY` 720): inactive-grid table structure edits (`tableOp`) mutate the source through `a.doc.Buffer().Transact`, leaving the main editor selection at its previous position (typically offset 0). MyGo's main-editor undo then reveals that stale selection, scrolling back to the document top. Active-cell undo (`tableUndo`) already stayed in the cell and kept scroll. Fixed and verified locally on `main` (`85179b1`); no push/merge performed.
 
-- **Shell handle/layout (`internal/shell/shell.go`):** new `sidebarWidth` and `workspaceWidth` signals; reactive sidebar width; 6 DIP absolute `RoleSplitter` handle straddling the right edge (z-index 1, `CursorResizeEW`, hover accent, pane enter/exit motion, localized label `Resize sidebar`/`调整侧边栏宽度`, `Range(140,480)`, `Step(10)`, `Focusable`). Handle is placed before the editor in tree order with z-index so pointer hit/drag works at the boundary and Tab from sidebar can reach it (editor still consumes Tab for list indent). Drag updates width/editor live; only release (when stored width changed) calls `notifyPreferences` once (no per-pointer-move `settings.json` write); `PointerCancel` restores stored width; double-click resets 220; Left/Right ±10, Home/End bounds. `SidebarWidth()`/`SetSidebarWidth()`: zero/NaN/Inf -> default 220, finite clamp 140..480 rounded, matching `settings.Normalize`. Layout uses `effectiveSidebarWidth` clamped to `room - 160 DIP` (`sidebarMinEditorWidth`) via a `ui.Watch` on workspace `Size()` (no Effect-owned signal write); stored width is preserved for widening; rooms below 300 keep 140 DIP min (down to room width in tiny windows). `clearView` resets drag state on remount.
-- **Persistence:** `settings.Values.SidebarWidth` (`json:"sidebarWidth,omitempty"`, `DefaultSidebarWidth=220`, Normalize maps default/NaN/Inf to 220 and clamps 140..480), `shell.Preferences.SidebarWidth` (zero default 220, negative clamp 140), root `ApplyShellPreferences` copies non-zero width, `shellPreferencesFromSettings` maps it, `workbench.applySettingsValues` preserves persisted width (with active-app fallback when `prefs == nil`) so Settings theme/font/language changes do not reset it. Sibling tabs receive width on release; new/restarted tabs inherit it.
-- **i18n:** `zh.go` adds `"Resize sidebar": "调整侧边栏宽度"` (catalog coverage passed).
-- **Tests:** `internal/shell/sidebar_resize_test.go` (live multi-move drag with zero pre-release reports and one release report; max/min clamps including drag to x=0 from 480 and already-min 140 no-op; real two-press double-click reset; keyboard arrows/Home/End; `SetFocused(false)` PointerCancel restore; hide/show width retention; 400-wide window with stored 480 -> sidebar 240/editor 160/handle reachable then widen restores 480; 250-wide room keeps 140 min/handle reachable; narrow-window drag -> stored 200 persists after widening; source/version/selection invariants; `OwnedWrites` clean; normalization 0/negative/NaN/Inf/rounding); root `sidebar_width_test.go` (store default/clamp/partial preservation/mapping; workbench Settings survival, sibling broadcast, new tab inheritance, restart); `internal/settings/settings_test.go` normalize/NaN/Inf/legacy default; roundtrip fixtures updated for `sidebarWidth`.
-- **Docs:** ADR 0042 2026-12-26 amendment; `docs/USER_MANUAL.md`, `docs/TESTING.md` (focused commands, latest run, manual matrix rows, automated test description), `docs/ROADMAP.md`, `docs/PROJECT_STATE.md`, `CHANGELOG.md`, `README.md`, `docs/WORK_LOCK.md` released FREE.
+- **Fix (`internal/shell/table.go`):** in `tableOp`, non-active/delete branches record current `scrollY`, call new `focusAfterTableOp(tableIndex, fallback)` to move the main selection to the edited table's `Start - 1` byte boundary when `Start > 0` (deleted table uses old `t.Start`; clamped to buffer bounds). `Start - 1` keeps the main caret outside the table so column/line rewrite undo mapping cannot move it inside and reveal the table source; when the current selection already equals the target, no `SetSelections` is issued. After `Apply()`, if focus changed, `SetScrollY(scrollY)` restores the viewport. Source buffer remains sole authority; only derived selection/viewport change.
+- **Regression test (`internal/shell/table_undo_jump_test.go`):** `TestTableInsertFromGridUndoKeepsViewportAtTable` builds a 25-paragraph document, scrolls the table into view, right-clicks an inactive grid cell and chooses `Insert column left`, `Insert row above`, `Insert row below`, asserting caret at tableStart-1, scroll retained, and grid block present; after `Cmd/Ctrl+Z` asserts exact source slice restored, grid interactive, scroll retained (~720 tolerance), caret at boundary.
+- **Docs:** `docs/USER_MANUAL.md`, `docs/TESTING.md` (focused command, latest run, table tests, manual matrix row), `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/WORK_LOCK.md` released FREE.
 
 ## Verification (root, headless, final code state)
 
 - `gofmt -l .` — no output; `git diff --check` — clean.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0; `go vet ./...` — exit 0.
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 16.759s, export 5.840s, shell 5.343s, i18n 0.092s, settings 0.023s).
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 25.458s, export 45.323s, shell 31.935s, i18n 1.458s).
-- Independent verifier round 1: **Request changes** (Major: drag at x<=0 reset to 220 due default sentinel; Major: stored width wider than shrunk window collapsed editor to 0 and put splitter offscreen; minors: Tab reachability, Effect write, tiny-room min, test strength). Both majors + minors fixed; round 2: **APPROVE**, no Critical/Major. Follow-up fixes after round 2 (switch `workspaceWidth` update to `ui.Watch`, keep 140 min at room<300, OwnedWrites/NaN/Inf tests) covered by tests and full suite re-run.
-- Temporary verifier worktrees under `/tmp` were removed by the verifier; main worktree clean after commits.
+- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 16.712s, export 5.584s, shell 5.216s, i18n 0.090s).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 24.979s, export 44.666s, shell 31.313s, i18n 1.460s).
+- Focused `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestTableInsertFromGridUndoKeepsViewportAtTable|TestTableToolbarButtons|TestTableContextMenuInsertsAndAligns|TestTableMoveCommandsAndUndo' -v` — pass.
+- Temporary probe worktree `/tmp/paper-table-probe` and temporary `zz_tmp_test.go` removed; worktree docs commit follows this handoff.
 
 ## Not Verified / Remaining
 
-- **Real-window manual checks NOT YET RUN:** OS pointer capture when dragging outside the window, actual grip hover/cursor feel, touch/trackpad input, window-manager resize behavior, high-DPI/zoom pointer alignment; rows added to `docs/TESTING.md` manual matrix.
-- Existing unrelated manual matrix rows (i18n native menus/dialogs/IME/AT, etc.) remain pending as before.
-- No push/merge; commits are local on `main` (`de9e300` plus state-doc commit).
+- **Real-window manual checks NOT YET RUN:** grid right-click/toolbar insert row/column then Cmd/Ctrl+Z scroll and caret behavior in a real window, native context-menu feel, and repeated undo/redo on long CJK documents; row added to `docs/TESTING.md` manual matrix.
+- Existing unrelated manual matrix rows (resizable sidebar pointer capture/hover, i18n native menus/dialogs/IME/AT, table toolbar real clicks, etc.) remain pending as before.
+- No push/merge; local `main` is ahead of `origin/main` by prior local commits plus `85179b1` and this docs commit.
 
 ## Next Action
 
-1. Owner review of commit(s) on `main` and real-window manual check of sidebar dragging (hover/cursor, drag past left/right edges, narrow window, hide/show, restart persistence, Chinese/English label).
-2. With owner approval, push `main` / clean old merged worktrees and branches.
+1. Owner review of commit(s) on `main` and real-window manual check of table grid insert + undo viewport/caret behavior (including toolbar and context-menu paths, long CJK docs, repeated undo/redo).
+2. With owner approval, push `main` / clean old merged worktrees and branches; owner may also review open i18n issues #24/#25 and pending real-window matrix.
