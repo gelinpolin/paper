@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -64,6 +65,7 @@ func (a *App) insertImageWithPicker() {
 	}
 	path, err := a.media.PickImage()
 	if err != nil {
+		log.Printf("paper: image insert: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return
 	}
@@ -73,6 +75,7 @@ func (a *App) insertImageWithPicker() {
 	}
 	markdown, _, err := imageFileMarkdown(a.doc.Path(), path)
 	if err != nil {
+		log.Printf("paper: image insert: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return
 	}
@@ -97,6 +100,7 @@ func (a *App) InsertImageFiles(paths []string) {
 	for _, path := range paths {
 		markdown, made, err := imageFileMarkdown(docPath, path)
 		if err != nil {
+			log.Printf("paper: image insert: %v", err)
 			// Roll back only the files this batch copied; in-folder sources
 			// and files that predate the batch are never in created. Surface
 			// cleanup errors after (never instead of) the import failure.
@@ -177,6 +181,7 @@ func (a *App) pasteClipboardImage() bool {
 	}
 	rel, err := assets.ImportBytes(a.doc.Path(), "pasted image.png", png)
 	if err != nil {
+		log.Printf("paper: image paste: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return true
 	}

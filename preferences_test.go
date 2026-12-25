@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -52,13 +53,54 @@ func TestPreferencesStoreLoadsOldFileAndPersistsShellPrefs(t *testing.T) {
 	}
 }
 
+func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatalf("loadPreferences: %v", err)
+	}
+	if err := store.Modify(func(v *settings.Values) {
+		v.FontSize = 19
+		v.Workspace = "/notes"
+		v.SidebarVisible = true
+		v.SidebarTab = settings.SidebarTabFiles
+		v.Zoom = 1.25
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplySession([]string{"/notes/b.md", "/notes/a.md"}, 1); err != nil {
+		t.Fatalf("ApplySession: %v", err)
+	}
+	saved, err := settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.SessionTabs) != 2 || saved.SessionTabs[0] != "/notes/b.md" || saved.SessionTabs[1] != "/notes/a.md" || saved.SessionActive != 1 {
+		t.Fatalf("session = %v active %d", saved.SessionTabs, saved.SessionActive)
+	}
+	if saved.FontSize != 19 || saved.Workspace != "/notes" || !saved.SidebarVisible || saved.SidebarTab != settings.SidebarTabFiles || saved.Zoom != 1.25 {
+		t.Fatalf("session update lost other preferences: %+v", saved)
+	}
+	// Clearing the session keeps the other fields.
+	if err := store.ApplySession(nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := settings.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared.SessionTabs) != 0 || cleared.SessionActive != 0 || cleared.Workspace != "/notes" || cleared.FontSize != 19 {
+		t.Fatalf("cleared session = %+v", cleared)
+	}
+}
+
 func TestLoadPreferencesCorruptAndMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	store, err := loadPreferences(missing)
 	if err != nil {
 		t.Fatalf("missing settings errored: %v", err)
 	}
-	if store.Snapshot() != settings.Default() {
+	if !reflect.DeepEqual(store.Snapshot(), settings.Default()) {
 		t.Fatalf("missing settings = %+v, want defaults", store.Snapshot())
 	}
 
@@ -70,7 +112,7 @@ func TestLoadPreferencesCorruptAndMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("corrupt settings did not report an error")
 	}
-	if store.Snapshot() != settings.Default() {
+	if !reflect.DeepEqual(store.Snapshot(), settings.Default()) {
 		t.Fatalf("corrupt settings = %+v, want defaults", store.Snapshot())
 	}
 

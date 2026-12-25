@@ -54,6 +54,13 @@ type Values struct {
 	Workspace string `json:"workspace,omitempty"`
 	// Zoom is the window content zoom, or 0 for DefaultZoom.
 	Zoom float32 `json:"zoom,omitempty"`
+	// SessionTabs are the file-backed document tabs to reopen at startup, in
+	// tab order. Untitled drafts and unsaved buffer text are never stored
+	// here; crash recovery keeps its own sidecar copies.
+	SessionTabs []string `json:"sessionTabs,omitempty"`
+	// SessionActive is the index into SessionTabs of the active tab. It is
+	// clamped to the session in Normalize.
+	SessionActive int `json:"sessionActive,omitempty"`
 }
 
 // Default returns the built-in preferences.
@@ -103,6 +110,27 @@ func Normalize(v Values) Values {
 	}
 	v.OutlineVisible = false
 	v.FileTreeVisible = false
+	if len(v.SessionTabs) > 0 {
+		out := make([]string, 0, len(v.SessionTabs))
+		seen := make(map[string]bool, len(v.SessionTabs))
+		for _, path := range v.SessionTabs {
+			if path == "" || seen[path] {
+				continue
+			}
+			seen[path] = true
+			out = append(out, path)
+		}
+		v.SessionTabs = out
+	} else {
+		v.SessionTabs = nil
+	}
+	if len(v.SessionTabs) == 0 {
+		v.SessionActive = 0
+	} else if v.SessionActive < 0 {
+		v.SessionActive = 0
+	} else if v.SessionActive >= len(v.SessionTabs) {
+		v.SessionActive = len(v.SessionTabs) - 1
+	}
 	return v
 }
 

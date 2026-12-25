@@ -9,6 +9,7 @@ package shell
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"runtime"
 	"slices"
@@ -185,8 +186,14 @@ type App struct {
 
 	// onWorkspaceEdit runs when this app creates, renames, deletes or
 	// refreshes a workspace entry, so sibling document tabs can reload their
-	// own tree snapshots.
-	onWorkspaceEdit func()
+	// own tree snapshots. onWorkspaceRename hears the old and new path of a
+	// successful workspace rename so open tabs and their sessions follow it.
+	onWorkspaceEdit   func()
+	onWorkspaceRename func(oldPath, newPath string)
+
+	// docCommands are the window-level document tab shortcuts (Quick Open,
+	// next/previous tab, reopen closed tab), wired by the workbench.
+	docCommands DocumentCommands
 
 	// File-tree sidebar state: the workspace folder and its recursive listing,
 	// the expanded directory keys, the selected row path, and the last load
@@ -1503,6 +1510,14 @@ func (a *App) handleShortcutKey(ev editor.InputEvent) bool {
 		a.PastePlain()
 	case mods == cmd && key == ui.KeySlash:
 		a.ToggleSourceMode()
+	case mods == ui.Cmd && key == ui.KeyP && a.docCommands.QuickOpen != nil:
+		a.docCommands.QuickOpen()
+	case mods == ui.Cmd|ui.Shift && key == ui.KeyT && a.docCommands.ReopenClosedTab != nil:
+		a.docCommands.ReopenClosedTab()
+	case mods == ui.Ctrl && key == ui.KeyTab && a.docCommands.NextTab != nil:
+		a.docCommands.NextTab()
+	case mods == ui.Ctrl|ui.Shift && key == ui.KeyTab && a.docCommands.PreviousTab != nil:
+		a.docCommands.PreviousTab()
 	case a.cell == nil && !a.sourceMode && mods == ui.Shift && key == ui.KeyEnter:
 		if a.hardBreakAllowed() {
 			a.applyInlineEdit(editing.InsertHardBreak)
@@ -1792,6 +1807,7 @@ func (a *App) Save() {
 				a.status.Set("Not saved")
 				return
 			}
+			log.Printf("paper: save: %v", err)
 			a.status.Set("Save failed: " + err.Error())
 			return
 		}
@@ -1807,6 +1823,7 @@ func (a *App) Save() {
 		return
 	}
 	if err := a.doc.Save(); err != nil {
+		log.Printf("paper: save: %v", err)
 		a.status.Set("Save failed: " + err.Error())
 		return
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load missing: %v", err)
 	}
-	if v != Default() {
+	if !reflect.DeepEqual(v, Default()) {
 		t.Fatalf("got %+v, want %+v", v, Default())
 	}
 }
@@ -29,7 +30,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got != in {
+	if !reflect.DeepEqual(got, in) {
 		t.Fatalf("got %+v, want %+v", got, in)
 	}
 	if runtime.GOOS != "windows" {
@@ -52,7 +53,7 @@ func TestLoadCorruptReturnsDefaultsAndError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected parse error")
 	}
-	if v != Default() {
+	if !reflect.DeepEqual(v, Default()) {
 		t.Fatalf("got %+v, want defaults", v)
 	}
 }
@@ -180,6 +181,76 @@ func TestNormalizeZoomClamps(t *testing.T) {
 		if got := Normalize(Values{Zoom: tc.in}).Zoom; got != tc.want {
 			t.Errorf("Normalize(Zoom=%v).Zoom = %v, want %v", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestSessionTabsRoundTripAndNormalize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	in := Values{
+		FontSize:      18,
+		Workspace:     "/notes",
+		SessionTabs:   []string{"/notes/b.md", "/notes/a.md", "/notes/c.markdown"},
+		SessionActive: 1,
+	}
+	if err := Save(path, in); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.SessionActive != 1 || len(got.SessionTabs) != 3 ||
+		got.SessionTabs[0] != "/notes/b.md" || got.SessionTabs[1] != "/notes/a.md" || got.SessionTabs[2] != "/notes/c.markdown" {
+		t.Fatalf("session round trip = %+v", got)
+	}
+	if got.FontSize != 18 || got.Workspace != "/notes" {
+		t.Fatalf("other fields lost: %+v", got)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"sessionTabs"`, `"sessionActive": 1`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("saved settings lack %s: %s", want, raw)
+		}
+	}
+
+	cases := []struct {
+		name   string
+		in     Values
+		tabs   []string
+		active int
+	}{
+		{"empty", Values{SessionTabs: nil, SessionActive: 3}, nil, 0},
+		{"clamp high", Values{SessionTabs: []string{"a", "b"}, SessionActive: 9}, []string{"a", "b"}, 1},
+		{"clamp low", Values{SessionTabs: []string{"a", "b"}, SessionActive: -2}, []string{"a", "b"}, 0},
+		{"drop empty and duplicates", Values{SessionTabs: []string{"", "a", "a", "", "b"}, SessionActive: 2}, []string{"a", "b"}, 1},
+	}
+	for _, tc := range cases {
+		got := Normalize(tc.in)
+		if !reflect.DeepEqual(got.SessionTabs, tc.tabs) || got.SessionActive != tc.active {
+			t.Errorf("%s: tabs=%q active=%d, want %q %d", tc.name, got.SessionTabs, got.SessionActive, tc.tabs, tc.active)
+		}
+	}
+	emptyData, _ := json.Marshal(Values{})
+	if strings.Contains(string(emptyData), "session") {
+		t.Fatalf("empty session serialized: %s", emptyData)
+	}
+}
+
+func TestLoadOldFileWithoutSessionDefaultsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"fontSize":18,"workspace":"/old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if v.SessionTabs != nil || v.SessionActive != 0 {
+		t.Fatalf("old file got session %+v active %d", v.SessionTabs, v.SessionActive)
 	}
 }
 
