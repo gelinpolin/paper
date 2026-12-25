@@ -43,7 +43,7 @@
 选项：          -h/--help、-v/--version；未知选项报错退出；-- 之后全按文件名
 无参数启动：    ./paper                打开 Untitled 标签（可用 Save As 保存）
 新建/打开/最近：Ctrl/Cmd + N / Ctrl/Cmd + O / File > Open Recent
-保存/另存为：   Ctrl/Cmd + S / Ctrl/Cmd + Shift + S（macOS：Option+Shift+Cmd+S）
+保存/另存为：   Ctrl/Cmd + S / Ctrl/Cmd + Shift + S
 关闭/退出：     Ctrl/Cmd + W / Ctrl/Cmd + Q（Windows 菜单 Exit 无快捷键）
 导出 HTML：     File > Export to HTML…（无快捷键，原生保存对话框）
 导出 PDF：      File > Export to PDF…（无快捷键，原生保存对话框）
@@ -161,9 +161,9 @@ go run . path/to/note.md     # 开发期直接运行
 ### 3.2 包边界与职责
 
 ```text
-main.go / menu.go / preferences.go / workspace_host.go / media.go
-  └─ CLI 解析与校验、MyGo Documents 生命周期、应用菜单（File/Edit/View/Window）、
-     settings.json 偏好存储与跨窗口广播、聊天/文件夹/保存对话框宿主、文件拖放分类与派发
+main.go / menu.go / preferences.go / workspace_host.go / media.go / export_menu.go / pdf_export.go / recovery_import.go
+  └─ CLI 解析与校验、单窗口 workbench 生命周期与旧版恢复导入、自定义应用菜单（File/Edit/View/Workspace/Window）、
+     settings.json 偏好存储与跨标签同步、HTML/PDF 导出对话框与后台导出、图片/文件夹/保存对话框宿主、文件拖放分类与派发
 
 internal/document      唯一编辑缓冲区封装、逐行行尾快照、快照比较/重置辅助（文件读写由 MyGo 回调驱动）
 internal/markdown      MyGo 解析器的唯一使用处；输出只含本地类型（Kind/Node/Doc/Table/Item…）与字节区间
@@ -177,14 +177,14 @@ internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安�
 internal/settings      settings.json 值类型、规范化/夹取、读取与原子保存（缺省/损坏回退默认）
 internal/workspace     工作区目录列举（Markdown 过滤、深度上限）与受保护的创建/重命名/删除操作
 internal/shell         唯一导入 MyGo ui/style/editor.View 的包：挂载编辑器、执行投影、快捷键、表格/图片/图表/公式/大纲/文件树/图片插入/生命周期桥接/查找等交互
-internal/recovery      遗留恢复包（Store/Keeper/Restore）；生产已改由 MyGo Documents 管理，代码与测试保留但不接线
+internal/recovery      文件型标签的恢复副本 sidecar 存储与 per-tab Keeper（Store/Keeper/Restore）；启动时由恢复导入迁移旧版副本
 internal/boundary      边界测试：阻止 ui/style/editor.View、goja、Untie 越界泄漏
 internal/markdowntest  测试/语料辅助（不参与生产运行时）
 ```
 
 强制的架构边界（`internal/boundary` 测试守护）：
 
-- 只有 `internal/shell` 可以导入 `github.com/egoist/mygo/ui`、`ui/style`、`ui/editor` 的视图类型；`main` 包导入 MyGo 根包（Documents/Window/Menu/Dialog），通过 `FileHost`/`WorkspaceHost`/`MediaHost` 接口与 shell 解耦。
+- 只有 `internal/shell` 可以导入 `github.com/egoist/mygo/ui`、`ui/style`、`ui/editor` 的视图类型；`main` 包导入 MyGo 根包（App/Window/Menu/Dialog），通过 `FileHost`/`WorkspaceHost`/`MediaHost` 接口与 shell 解耦。
 - `internal/assets`、`internal/export`、`internal/htmlcss`、`internal/settings`、`internal/workspace` 都是无 UI 依赖的纯 Go 包。PDF 的纯 Go 渲染（含字体覆盖检查、`internal/math` 向量公式）位于 `internal/export`；只有 `main` 包把 MyGo `ui.ParseSVG` 用于 Mermaid 栅格化、把 `ui/editor` 分词器用于代码高亮，再通过回调交给导出器。
 - `internal/markdown` 是唯一接触 MyGo `ui/markdown/parser` 的包，且不向外交出任何 MyGo 类型。
 - 只有 `internal/math` 导入 Untie；只有 `internal/mermaid` 导入 goja。
@@ -285,7 +285,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 `App` 持有：
 
 - `doc *document.Document`：文件 + 缓冲区；`st *editor.State`：MyGo 编辑器状态（绑定同一 `Buffer`，`SoftWrap: true`、`LineNumbersOff`）。
-- `host FileHost`、`hostState FileState`：绑定 MyGo 文档的保存/状态桥（名称、路径、Edited、ReadOnly、Conflict、Deleted）；未绑定宿主时 shell 走独立的 `internal/document` 路径（测试/旧用）。
+- `host FileHost`、`hostState FileState`：绑定 workbench 标签宿主的保存/状态桥（名称、路径、Edited、ReadOnly、Conflict、Deleted；生产由 `main` 包 `tabDocumentHost` 实现）；未绑定宿主时 shell 走独立的 `internal/document` 路径（测试/旧用）。
 - `media MediaHost`：原生图片选择器回调（未绑定时 Insert Image 回退为 `![]()` 占位）。
 - `workspaceHost WorkspaceHost` 与文件树状态（工作区根、树快照、展开/选中行、内嵌命名对话框）；`prefs` 共享视图偏好（工作区、侧栏可见性、缩放）。
 - `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存；`sourceMode bool` 是 Source Code Mode 的纯派生 UI 状态（不改源）；进入源码模式会清空/失效表格多单元格选区，源码模式下的复制/剪切/粘贴/删除与菜单都作用于可见源码编辑器。
@@ -332,23 +332,23 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 - 立即用 `doc.Replace` 写回单元格的源字节区间，保持主缓冲区为唯一历史；
 - 主缓冲区被其它途径修改（如菜单撤销）时，从源重建单元格编辑器（`resyncCellFromSource`）。
 
-### 3.9 持久化（`internal/document` 与 MyGo Documents）
+### 3.9 持久化与文档生命周期（`workbench.go` 与 `internal/document`）
 
-桌面应用的文档生命周期由 MyGo `Documents` 负责（ADR 0035）；`main.go` 以回调接入：
+桌面应用的文档生命周期由 Paper 的 `appWorkbench` / `tabDocumentHost` 管理（ADR 0042，取代 ADR 0035 的 MyGo `Documents` 多窗口模型）；`main.go` 创建单窗口 workbench，每个文档标签是一个 `docTab`：
 
-- **读取**（`readSnapshot`）：`io.ReadAll` 后交给 `editor.NewBuffer(string(data)).Snapshot()`，不做编码转换、BOM 剥离或行尾规范化。
-- **写入**（`writeSnapshot`）：`Snapshot.WriteTo(w)` 逐行写出源字节与每行自己的行尾（LF/CRLF/CR/混合、是否带末尾换行均保留）。
-- **相等比较**（`snapshotsEqual`）：逐块比较内容并比较每一行的行尾；撤销回文件原内容时文档恢复为“未编辑”，不重写源。
-- **路径与状态**：MyGo 负责窗口标题、represented file、Save As/Rename/Move To 的路径更新、关闭/退出保存提示、保存对话框、冲突/只读/删除状态和恢复副本。`OnStateChange` 把 `DocumentState` 转成 `shell.FileState` 更新状态栏/文档路径并触发相对图片/链接重新解析；`OnReload` 把重载后的快照交给 `App.Reload`（精确恢复字节、清空活动单元格与表格临时 UI 状态、重置撤销历史）。
-- `internal/document` 仍保留独立文件的读写/原子保存/CanSave/Reload API，用于无宿主的 shell 测试与兼容路径；`Snapshot` 精确保留逐行行尾，导入/导出与撤销语义不依赖第二个文档模型。
+- **读取**（`readSnapshot`）：`io.ReadAll` 后交给 `editor.NewBuffer(string(data)).Snapshot()`，不做编码转换、BOM 剥离或行尾规范化；文件不是合法 UTF-8 或含 NUL 字节时拒绝打开。
+- **写入**（`writeSnapshotAtomic`）：取出缓冲区快照的精确字节，同目录临时文件 + `fsync` + `rename` 原子替换，保留已有文件权限位（新建 `0644`）；逐行行尾（LF/CRLF/CR/混合）和末尾是否有换行都逐字节保留。
+- **相等比较**（`snapshotsEqual`）：逐行比较内容与每行自己的行尾；撤销回文件原内容时标签恢复为“未编辑”，不重写源。
+- **路径与状态**：`tabDocumentHost` 实现 `shell.FileHost`，负责标签标题、Save As 路径更新、关闭/退出保存提示、原生保存对话框、冲突/只读/删除状态与恢复副本。`UpdateFileState` 把 `FileState` 更新到状态栏/文档路径并触发相对图片/链接重新解析；`App.Reload` 重载精确快照并清空活动单元格、表格选区与行级表格 UI 状态、重置撤销历史。
+- `internal/document` 仍保留文件读写/原子保存/CanSave/Reload API，用于无宿主的 shell 测试与兼容路径；`Snapshot` 精确保留逐行行尾，导入/导出与撤销语义不依赖第二个文档模型。
 - 没有并行富文本文档或规范化层；保存到磁盘的就是缓冲区快照的原始 Markdown。
 
-### 3.10 崩溃恢复（MyGo Documents）
+### 3.10 崩溃恢复（`internal/recovery`）
 
-- 生产代码**不再**接线旧 `internal/recovery` 的 `Keeper` 或 `finish` 退出保存；该包及测试保留为遗留代码（ADR 0035）。
-- 未保存修改的恢复副本由 MyGo `Documents` 在其用户数据目录内管理：编辑停止后为未保存变更写副本；所有未保存编辑（包括 Untitled、只读、冲突、已删除、写入失败）在关闭/退出时按提示决定保存或放弃，崩溃或强制退出后副本保留，下次启动时由 MyGo 重新打开/恢复这些文档并标为已编辑。
-- 保存成功或 File > Revert 后对应恢复副本会被清除/替换；正常退出时 `AskOnQuit: true` 会对未保存文档询问保存（不会静默只为下次保留）。
-- 恢复的时间、存储布局与提示框文案由 MyGo 决定，Paper 只显示其状态；详见 15.4。
+- 恢复副本由 `internal/recovery`（用户数据目录内的 sidecar store）管理，由 `workbench.go` 的 `startKeeper`/`restoreRecovery` 接线：只有**有路径**的文档标签启动独立 `Keeper`；无路径的 Untitled 标签不写恢复副本。
+- 编辑停止约 1 秒且最长 5 秒内为未保存变更写副本（约 200 ms 轮询、原子写入）；保存成功、File > Revert、放弃并关闭标签或正常关闭/退出后清除副本（退出时在全部标签确认后才清除，取消会保留）。
+- 崩溃或强制终止后，下次启动 `restoreRecovery` 仅在原文件仍存在且大小/修改时间匹配副本、草稿内容与磁盘不同、内容为合法 UTF-8 且不含 NUL 时重新打开草稿标签并标为已编辑（见 15.4）。
+- 旧版布局（`<userData>/recovery/` 与遗留 `Recovery/Markdown-Document-md`）由 `recovery_import.go` 在启动时一次性非破坏导入/重命名备份；恢复/导入失败只记日志，没有恢复提示弹窗。
 
 ### 3.11 异步任务、版本守卫与缓存
 
@@ -426,7 +426,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0032 | 原生 HTML 块/行内 HTML 与基础 CSS；修正案加入属性选择器、结构伪类、兄弟组合器、`!important`、`font-family` 首族与行内根边框 |
 | 0033 | 交互/侧栏/滚动动画（原生、派生、可中断） |
 | 0034 | Mermaid 查看器缩放/平移/全屏与就地源码编辑 |
-| 0035 | MyGo Documents 桌面文档生命周期（多窗口、菜单、关闭/退出保存提示、恢复） |
+| 0035 | MyGo Documents 桌面文档生命周期（历史设计：多窗口、菜单、保存提示、恢复；已由 ADR 0042 单窗口标签取代） |
 | 0036 | 工作区文件树、持久化偏好、View 菜单与缩放 |
 | 0037 | 图片选择、剪贴板粘贴与文件拖放 |
 | 0038 | HTML 导出菜单与原生保存对话框（File > Export to HTML…，无快捷键） |
@@ -1169,11 +1169,11 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
   - **表格路由优先**：有活动表格单元格时粘贴仍走单元格粘贴；有活动的表格网格选区时粘贴仍走表格 TSV 范围粘贴/清理；这两种情况都不触发图片粘贴，`Cmd/Ctrl+V` 也不会先被图片路径消费；
   - 限制：只读取剪贴板 PNG 表示，不读取 JPEG/GIF 剪贴板格式作为回退（由系统是否提供 PNG 决定），不从 HTML/URL 提取或下载图片。
 - **文件拖放到窗口**：每个文档窗口注册 MyGo `Window.OnFileDrop`：
-  - `.md`/`.markdown` 文件通过共享的 MyGo `Documents.Open` 打开；已打开时聚焦已有窗口；
-  - `.png/.jpg/.jpeg/.gif` 图片插入到**发生拖放的那个窗口**的当前编辑器选区（不是拖放坐标）：多个图片先全部导入，再以换行分隔作为一个源事务/一步撤销插入；单图状态 `Image inserted`，多图 `N images inserted`；任一失败则源保持不变并报 `Insert image failed: <错误>`（失败前已复制的先前图片会留在磁盘）；
+  - `.md`/`.markdown` 文件通过 `workbench.OpenFile` 在当前窗口打开为标签；已打开时聚焦已有标签；
+  - `.png/.jpg/.jpeg/.gif` 图片插入到当前活动标签的编辑器选区（不是拖放坐标）：多个图片先全部导入，再以换行分隔作为一个源事务/一步撤销插入；单图状态 `Image inserted`，多图 `N images inserted`；任一失败则源保持不变并报 `Insert image failed: <错误>`（失败前已复制的先前图片会留在磁盘）；
   - 缺失路径、目录、不支持类型分别报 `File not found: <路径>`、`Folders are not supported: <路径>`、`Unsupported file type: <路径>`；打开文档失败报 `Open failed: <错误>`；多个拒绝/错误以 `; ` 合并在拖放窗口状态栏；
-  - 混合拖放先处理文档打开，再处理图片插入，最后汇总拒绝；只修改发生拖放的窗口，不触碰其它窗口。
-- **资源限制与清理**：导入上限 32 MiB、单边 16384 px、总像素 64M，只接受 PNG/JPEG/GIF；撤销插入或部分失败不会删除已复制的 `assets/` 文件，应用没有资源管理/孤儿清理 UI；没有图片缩放、裁剪、字幕/alt 编辑 UI 或按落点定位；Save As/Rename/Move To 会更新文档路径，后续插入按新目录解析。
+  - 混合拖放先处理文档打开，再处理图片插入，最后汇总拒绝；只修改当前窗口的活动标签，不触碰其它标签。
+- **资源限制与清理**：导入上限 32 MiB、单边 16384 px、总像素 64M，只接受 PNG/JPEG/GIF；撤销插入或部分失败不会删除已复制的 `assets/` 文件，应用没有资源管理/孤儿清理 UI；没有图片缩放、裁剪、字幕/alt 编辑 UI 或按落点定位；Save As 会更新文档路径，后续插入按新目录解析。
 
 ---
 
@@ -1386,19 +1386,19 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - **空状态/错误**：未选工作区时显示 `Open a folder to browse files`；工作区路径缺失/不是目录/读取失败时显示 `Folder not found`、`Not a folder`、`Could not open folder: <错误>` 或 `Could not read folder: <错误>`。侧栏内不再保留打开/新建/重命名/删除/刷新按钮。
 - **标题与 Workspace 菜单**：顶部只显示工作区文件夹基名（无工作区时 `Files`）。原侧栏操作全部移到顶层 **Workspace** 菜单（位于 View 之后、Window 之前，均无快捷键）：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`。Open Folder… 打开标题为 `Open Folder` 的原生目录选择对话框，选中文件夹后加载并显示 Files 标签（取消不改状态/侧栏）；New File…/New Folder…/Rename…/Delete…/Refresh 在有工作区时显示 Files 标签；缺少工作区或选中条目时保留原有状态栏提示（如 `Open a folder first`、`Select a file or folder to rename`）。
 - **列表规则**（`internal/workspace`）：只列出非隐藏目录与 `.md`/`.markdown` 文件（大小写不敏感）；隐藏条目跳过；符号链接目录不递归；`.git` 与 `node_modules` 不展开（跳过噪声）；目录排在文件前，各自按名称大小写不敏感排序；递归深度上限 **32**（更深目录不加载子项，当前没有点击懒加载）；**没有文件系统 watcher**，外部变化需 `Refresh`。
-- **打开/高亮**：单击文件行通过 MyGo `Documents.Open` 打开（已打开则聚焦）；单击目录行切换展开/折叠；树（MyGo `ui.Tree`）支持箭头与键盘 Left/Right 展开/折叠，虚拟化，带 `RoleTree`/`RoleTreeItem` 与层级无障碍语义。当前绑定文档按规范化绝对路径高亮并自动展开祖先目录；为 Rename/Delete 选中其它行不会清除当前文档高亮。文件树从不触碰文档缓冲区、选区或撤销历史。
-- **New File / New Folder / Rename**：使用窗口内模态面板（`DialogBase` + `TextInput`，标题与主按钮同名）：`Enter` 提交，`Esc`/Cancel 取消；错误显示在面板内并写入状态栏。名称校验拒绝空名、`.`/`..`、包含 `/`、`\\` 或 NUL 的名称；目标已存在时不覆盖（重命名报 `destination already exists: <名称>`）。New File 无扩展名时自动补 `.md`，创建空文件后经 Documents 打开；New Folder 创建目录；Rename 只在原目录内改名（不强制 `.md` 扩展名，改成非 Markdown 扩展后文件不再显示在树中）。新建位置取当前所选条目所在目录（选中文件取其父目录，未选则工作区根）；所有操作经 `filepath.Rel` 包含性检查限制在工作区内，工作区根自身不能被重命名/删除。
+- **打开/高亮**：单击文件行通过 workbench 打开（已打开则聚焦已有标签）；单击目录行切换展开/折叠；树（MyGo `ui.Tree`）支持箭头与键盘 Left/Right 展开/折叠，虚拟化，带 `RoleTree`/`RoleTreeItem` 与层级无障碍语义。当前绑定文档按规范化绝对路径高亮并自动展开祖先目录；为 Rename/Delete 选中其它行不会清除当前文档高亮。文件树从不触碰文档缓冲区、选区或撤销历史。
+- **New File / New Folder / Rename**：使用窗口内模态面板（`DialogBase` + `TextInput`，标题与主按钮同名）：`Enter` 提交，`Esc`/Cancel 取消；错误显示在面板内并写入状态栏。名称校验拒绝空名、`.`/`..`、包含 `/`、`\\` 或 NUL 的名称；目标已存在时不覆盖（重命名报 `destination already exists: <名称>`）。New File 无扩展名时自动补 `.md`，创建空文件后经 workbench 打开为标签；New Folder 创建目录；Rename 只在原目录内改名（不强制 `.md` 扩展名，改成非 Markdown 扩展后文件不再显示在树中）。新建位置取当前所选条目所在目录（选中文件取其父目录，未选则工作区根）；所有操作经 `filepath.Rel` 包含性检查限制在工作区内，工作区根自身不能被重命名/删除。
 - **Delete**：原生确认对话框（标题 `Delete <名称>?`，正文 `Delete "<名称>"? This cannot be undone.`，按钮 `Cancel` / `Delete`，Cancel 为默认/取消按钮，Delete 为破坏性按钮）。确认后调用 `os.RemoveAll` **永久删除**，不进入系统回收站，无撤销；取消则不动。删除/重命名后刷新树并报告状态。
 - **Refresh**：Workspace > Refresh 会重新读取工作区（有工作区时显示 Files 标签）并报告错误；成功状态 `Refreshed <文件夹名>`。打开工作区成功 `Opened <文件夹名>`；选取失败 `Open folder failed: <错误>`；宿主缺失 `Open folder is unavailable` / `Opening files is unavailable`；越界打开 `Refusing to open a file outside the workspace`；打开文件状态 `Opening <文件名>`。其它消息见 16.1。
-- **限制**：没有拖放到文件树、多选/批量操作、回收站、工作区级监听或文件操作撤销；绑定文档在树中被 Rename/Delete 时不会直接调用 MyGo Rename/Move 角色，而依赖 MyGo 文件监听在磁盘变化后更新文档路径/冲突/删除状态。
+- **限制**：没有拖放到文件树、多选/批量操作、回收站、工作区级监听或文件操作撤销；绑定文档在树中被 Rename/Delete 时不提供文档重命名/移动角色，而依赖文件监听在磁盘变化后更新路径/冲突/删除状态。
 
 ### 12.5 视图偏好、缩放、全屏与 settings.json
 
 - **菜单**（`menu.go` 的自定义原生菜单）：
   - **View**：`Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）。
   - **Workspace**：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`（均无快捷键，带分隔线；经窗口注册表在 UI 线程调用 shell 动作）。
-  - 侧栏/大纲/文件树与缩放快捷键同时注册为 `ui.Shortcut` 并在 `handleShortcutKey` 处理，保证未绑定/独立窗口同样可用；均为 Shift 组合，不与 `Cmd/Ctrl+0`（段落）、`Cmd/Ctrl+=`/`-`（标题级别）或 `Cmd/Ctrl+Shift+1`（Outline）冲突。
-- **缩放**：`ui.Context.SetZoom` / `Zoom` 作用于窗口内容（矢量布局缩放，不是位图缩放）。`Zoom In`/`Zoom Out` 在档位 **0.5、0.67、0.75、0.8、0.9、1、1.1、1.25、1.5、1.75、2、2.5、3** 间步进；`Actual Size` 回到 1；范围夹在 **0.5–3**；当前缩放持久化并在每个新窗口挂载前应用。
+  - 侧栏/大纲/文件树与缩放快捷键同时注册为 `ui.Shortcut` 并在 `handleShortcutKey` 处理，保证未绑定/独立窗口同样可用；均为 Shift 组合，不与 `Cmd/Ctrl+0`（段落）、`Cmd/Ctrl+=`/`-`（标题级别）或 `Ctrl+Shift+1`/macOS `Cmd+Ctrl+1`（Outline）冲突。
+- **缩放**：`ui.Context.SetZoom` / `Zoom` 作用于窗口内容（矢量布局缩放，不是位图缩放）。`Zoom In`/`Zoom Out` 在档位 **0.5、0.67、0.75、0.8、0.9、1、1.1、1.25、1.5、1.75、2、2.5、3** 间步进；`Actual Size` 回到 1；范围夹在 **0.5–3**；当前缩放持久化并在窗口挂载前应用。
 - **持久化文件**：`settings.json` 位于 MyGo 用户数据目录（`mygo.App.Path(mygo.PathUserData)/settings.json`）。字段：
   - `workspace`：文件树工作区绝对路径（空为未选择）；
   - `sidebarVisible`：侧栏是否显示；
@@ -1406,7 +1406,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
   - 旧字段 `outlineVisible`、`fileTreeVisible` 仅在加载时兼容读取：未指定 `sidebarTab` 且任一为 true 时设置 `sidebarVisible=true` 并迁移到对应标签（两者同时为 true 时 files 优先，否则 outline），随后清除旧字段且不再写入；
   - `zoom`：窗口内容缩放，默认 1，夹在 0.5–3；
   - `fontSize`：历史正文字号字段（默认 16，允许 10–32），仅保留兼容并在保存其它偏好时保持不被覆盖；当前没有字号设置 UI。
-- **保存/加载行为**：启动时先读取设置再创建 MyGo 文档控制器，使第一个窗口挂载前应用工作区/侧栏/缩放。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`。侧栏/缩放/工作区变化通过 `OnPreferencesChanged` 立即保存，并广播到其它已打开窗口；应用偏好时用静默 `SetPreferences` 避免回环。
+- **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`。侧栏/缩放/工作区变化通过 `OnPreferencesChanged` 立即保存，并同步到其它标签；应用偏好时用静默 `SetPreferences` 避免回环。
 - 没有独立偏好设置窗口、主题选择器、字体大小控件或快捷键自定义；视图偏好通过 View/Workspace 菜单、状态栏 Sidebar 按钮与侧栏标签修改。
 
 ### 12.6 链接导航与锚点
@@ -1517,19 +1517,19 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 | 类别 | 操作 | macOS | Linux / Windows |
 |---|---|---|---|
-| 文件 | 新建文档（新窗口 Untitled） | `Cmd+N` | `Ctrl+N` |
+| 文件 | 新建文档（当前窗口 Untitled 标签） | `Cmd+N` | `Ctrl+N` |
 | 文件 | 打开…（原生对话框，可多选 `.md/.markdown`） | `Cmd+O` | `Ctrl+O` |
 | 文件 | 打开最近（File > Open Recent） | 菜单 | 菜单 |
 | 文件 | 保存 | `Cmd+S` | `Ctrl+S` |
-| 文件 | 另存为… | `Option+Shift+Cmd+S` | `Ctrl+Shift+S` |
-| 文件 | Duplicate（新建未命名副本窗口） | `Shift+Cmd+S`（菜单） | 仅 macOS 文档菜单 |
-| 文件 | Rename… / Move To… / Revert to Saved | 菜单 | Revert 菜单；Rename/Move To 仅 macOS |
-| 文件 | 关闭窗口 | `Cmd+W` | `Ctrl+W` |
+| 文件 | 另存为… | `Cmd+Shift+S` | `Ctrl+Shift+S` |
+| 文件 | Duplicate / Rename… / Move To… | 未实现（无菜单项） | 未实现（无菜单项） |
+| 文件 | Revert | File > Revert（菜单） | File > Revert（菜单） |
+| 文件 | 关闭标签（最后一个标签关闭窗口） | `Cmd+W` | `Ctrl+W` |
 | 文件 | 退出 | `Cmd+Q` | Linux `Ctrl+Q`；Windows 菜单 Exit |
 | 文件 | File > Export to HTML… | 菜单（无快捷键） | 菜单（无快捷键） |
 | 文件 | File > Export to PDF… | 菜单（无快捷键） | 菜单（无快捷键） |
 | 文件 | Workspace > Open Folder… / New File… / New Folder… / Rename… / Delete… / Refresh | 菜单（无快捷键） | 菜单（无快捷键） |
-| 文件 | 关闭/退出保存提示 | MyGo：`AskOnQuit` 对未保存文档弹保存/放弃/取消；仅显式 Save 写盘 | 同 |
+| 文件 | 关闭/退出保存提示 | Paper workbench：对每个已编辑标签弹保存/放弃/取消；仅显式 Save 写盘 | 同 |
 | 格式 | 粗体 Strong | `Cmd+B` | `Ctrl+B` |
 | 格式 | 斜体 Emphasis | `Cmd+I` | `Ctrl+I` |
 | 格式 | 下划线 Underline（`<u>…</u>`） | `Cmd+U` | `Ctrl+U` |
@@ -1606,10 +1606,10 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 ### 15.2 保存、关闭/退出提示与另存为
 
 - **仅显式保存（无后台自动保存）**：没有后台自动保存，也不会在失焦或定时后静默写盘；编辑只修改内存缓冲区并为文件型标签更新恢复副本文档。写盘只发生在 `Ctrl/Cmd+S`、File > Save，或关闭/退出提示中选择保存。
-- **手动保存**：`Ctrl/Cmd+S`（File > Save）是即时写盘入口。保存前 shell 的同步 Save 菜单项会 `flushCell()`、`pushSnapshot()`，确保活动表格单元格尚未同步的输入写回源并传给 MyGo，再调用 `Document.Save`。成功后状态栏显示 `Saved`；取消显示 `Not saved`；失败显示 `Save failed: <错误>`。
+- **手动保存**：`Ctrl/Cmd+S`（File > Save）是即时写盘入口。保存前 shell 先 `FlushPending()`（提交活动表格单元格输入并 `pushSnapshot()`），再调用绑定宿主 `tabDocumentHost.Save()` → `workbench.saveTab`；Untitled/只读走原生 Save As 对话框。成功后状态栏显示 `Saved`；取消显示 `Not saved`；失败显示 `Save failed: <错误>` 并保留内存编辑。
 - **Untitled**：没有路径的文档保存时弹出原生 **Save As** 对话框；取消则保持 Untitled，不创建文件。
 - **Save As**：File > Save As… 弹出原生保存对话框（使用首个注册扩展名 `.md`；GTK 等未自动补扩展名时补 `.md`）。保存到新路径后，Paper 更新文档路径、标签名与文件监听，并重新解析相对图片/链接；后续关闭/退出提示、保存与恢复副本跟随新路径（旧路径恢复副本被移除）。
-- **只读/冲突/删除**：没有静默自动写盘，异常状态不会被覆盖；只读文件、磁盘冲突或已删除文件会进入保存提示/恢复副本路径（见 15.5）。保存时只读文件提示另存为其它文件，冲突文件询问保留哪一份（覆盖 / Revert / 取消）。
+- **只读/冲突/删除**：没有静默自动写盘，异常状态不会被覆盖。只读文件保存时自动转为 Save As（取消不写）；磁盘冲突保存时在写盘前弹 `File changed on disk`（Cancel / Overwrite；取消不改磁盘，没有自动合并，可先 File > Revert）；已删除文件保存时重新写出（若磁盘戳与上次不同仍先确认）。详见 15.5。
 - **字节保真**：`writeSnapshotAtomic`（`workbench.go`）写出的就是缓冲区快照的逐行原文；不补末尾换行、不统一行尾、不重排/规范化 Markdown，使用同目录临时文件 + sync + rename 原子替换并保留原文件权限位（新建为 `0644`）。
 - **状态**：
   - shell/测试路径保存成功显示 `Saved`；取消保存显示 `Not saved`；独立 document 保护拒绝显示 `Not saved: <原因>`；写入失败显示 `Save failed: <错误>`（原文件不被截断，内存编辑保留）。
@@ -1621,8 +1621,8 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - **关闭标签**（`Ctrl/Cmd+W`，File > Close Tab）：关闭当前文档标签。未编辑文档直接关闭；已编辑文档（无论是否有路径）弹出原生保存提示：保存 / 放弃 / 取消（Untitled 选择保存则进入 Save As）。选择保存会写入后关闭，选择放弃会丢弃未保存修改并关闭，取消保持标签打开且不丢内容。
 - **退出**（macOS `Cmd+Q`，Linux `Ctrl+Q`，Windows File > Exit）：退出或关闭窗口时 `closeAll` 逐个确认所有已编辑标签（保存 / 放弃 / 取消），保存选择先写盘，任何取消都会中止退出并保留所有标签；未修改标签不提示。不是静默写盘或留到下次启动。
 - 只有未修改文档会无提示关闭；已保存但已编辑的文档也必须确认，不会静默写盘。
-- 崩溃或强制终止不会运行关闭流程，未保存内容依赖 MyGo 恢复副本（15.4）。
-- 不存在旧 `main.finish` 的退出自动保存或 `not saved on exit` 进程日志路径；关闭/退出均走保存提示与持久化命令，恢复副本/提示文案均归 MyGo 所有。
+- 崩溃或强制终止不会运行关闭流程，未保存内容依赖 `internal/recovery` 为**有路径**标签保存的恢复副本（仅文件型标签；15.4）。
+- 不存在旧 `main.finish` 的退出自动保存或 `not saved on exit` 进程日志路径；关闭/退出走 `closeAll` 保存提示，恢复副本由 `internal/recovery` 管理（Untitled 无恢复）。
 
 ### 15.4 崩溃恢复与恢复副本
 
@@ -1721,8 +1721,8 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 启动报错退出 | 未知选项、文件不存在、传了目录或非 `.md/.markdown` | 查看 stderr：`unknown flag`、`is a directory`、`unsupported file type (want .md or .markdown)`；用 `--` 处理以 `-` 开头的文件名 |
 | 按保存没反应/显示无路径 | 以无参数启动的 Untitled | 按 Save 会弹出原生 Save As 对话框；输入/确认路径即可，取消显示 `Not saved` |
 | 保存被取消/失败 | 用户在对话框或提示选择取消，或磁盘/权限错误 | `Not saved` 是取消；`Save failed: <错误>` 保留内存编辑，修复磁盘/权限后重试 |
-| 外部修改文件后界面提示冲突 | MyGo 监听到磁盘变化且文档有未保存修改 | 状态栏 `File changed on disk — Save asks or use File > Revert`；Save 询问覆盖/还原/取消，或 File > Revert 放弃当前编辑重载磁盘版本 |
-| 文件被外部删除/只读 | 监控发现删除或权限变化 | 分别看 `File deleted on disk — Save writes it again` 与 `Read-only file — Save asks for another file`；保存按 MyGo 提示处理 |
+| 外部修改文件后界面提示冲突 | 文件监听（`mygo.WatchFiles`）或窗口重新获焦检查发现磁盘变化且标签有未保存修改 | 状态栏 `File changed on disk — Save asks or use File > Revert`；保存时弹 `File changed on disk` 确认（Cancel / Overwrite），或 File > Revert 放弃当前编辑重载磁盘版本 |
+| 文件被外部删除/只读 | 文件监听/获焦检查发现删除或权限变化 | 分别看 `File deleted on disk — Save writes it again` 与 `Read-only file — Save asks for another file`；保存按 workbench 规则处理（只读转 Save As、删除后重新写出、冲突先确认） |
 | 恢复内容不见了/崩溃后如何恢复 | 恢复副本由 `internal/recovery` sidecar 管理（仅文件型标签），保存/放弃/Revert 后清除；Untitled 无恢复 | 崩溃/强杀后重启应用，若原文件戳仍匹配则重新打开对应草稿标签（标为已编辑）；检查后保存或放弃；Untitled 需先 Save As |
 | 关闭/退出时被询问 | 已编辑标签在 Close Tab 或退出/关窗时逐个弹原生保存提示（无自动保存） | 选择保存/另存/放弃/取消；选择放弃才丢弃修改；取消会中止关闭或退出并保留所有标签 |
 | 文件树不显示新文件 | 文件树没有 watcher，且只看非隐藏的 `.md/.markdown` | 点 `Refresh`；确认扩展名正确且不在隐藏目录/超过 32 层；`.git`/`node_modules` 不展开 |
@@ -1764,7 +1764,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 没有回收站：Workspace > Delete… 经确认后使用 `os.RemoveAll` 永久删除，无撤销；文件操作均位于 Workspace 菜单且没有菜单禁用态（缺少工作区/选中条目时在状态栏报告）。文件树是递归快照（深度上限 32、无懒加载、无文件系统 watcher，需要手动 Refresh），不支持拖放到树、多选/批量操作或工作区级历史。
 - 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出、原生打印或应用内打印预览。
 - PDF 导出限制：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
-- 文件读写（仅显式保存或提示保存）、关闭/退出提示（`AutosaveOff` + `AskOnQuit`）、冲突/只读/删除提示与恢复副本均归 MyGo `Documents` 管理，提示文案/时机与恢复存储布局不在 Paper 控制内；`internal/recovery` 仅用于遗留恢复副本的启动迁移与包测试。
+- 文件读写（仅显式保存或提示保存）、关闭/退出提示（无后台自动保存；`workbench` 对每个已编辑标签逐个弹保存/放弃/取消）、冲突/只读/删除提示与恢复副本由 Paper 的 `workbench` 与 `internal/recovery` 管理；恢复副本仅覆盖有路径的文件标签，Untitled 无恢复；`internal/recovery` 同时负责旧版恢复副本的启动一次性导入。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
 - 发布物是普通未签名 Go 构建（`mygo.json` 仅提供名称/标识/版本/图标等元数据）；没有安装器、签名/公证或 `.app` bundle。真实 macOS/Windows 菜单、对话框、剪贴板/拖放行为未在本次环境逐项手测。
 
@@ -1806,7 +1806,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 图片缓存是进程生命周期；文件变化依赖请求驱动的 stamp 检查（同尺寸同 mtime 需 2 秒冷却后的后续请求做 SHA-256 校验）；无文件系统 watcher，空闲窗口不轮询；`data:` 不重查。
 - 带链接图片点击打开链接而不是揭示源码；无链接图片点击才进入源码编辑；窗口很窄时按编辑器列宽适配（单元格编辑期间暂缓重排）；没有缩放/查看器。HTML 块内图片加载中/缺失/不支持/远程显示 alt 文本回退，不支持浮动/文字环绕或点击打开链接；HTML 块源码揭示时只显示源码，不叠加图片。
 - 右浮动仅支持右对齐独立 raw HTML 块 `<img>`（`align="right"` 或内联 `text-align:right`）后仅隔空行紧跟一个顶层普通段落；左/居中对齐、后续是标题/列表/引用/表格/围栏/HTML 块、多个段落或另一块图均不浮动。浮动段落是派生只读 `RichText`（内部链接蓝色但不可点击），点击/选区触及一起揭示图片行与整段源码；图片加载前按请求尺寸或 96×96 占位，加载后重排，最小保留 160 DIP 文字宽与 16 DIP 间隔。
-- 插入/粘贴/拖放限制：只能 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素；剪贴板只读 PNG 表示、无 JPEG/GIF 回退、不从 HTML/URL 提取；拖放图片插入当前选区而非落点坐标；Untitled 必须先保存；撤销或失败不清理 `assets/` 中已复制文件；没有图片缩放/裁剪/字幕/alt 编辑 UI、资源管理或孤儿清理；没有拖到文件树；相对路径在 Save As/Rename/Move To 后跟随新文档路径（新插入时解析）。
+- 插入/粘贴/拖放限制：只能 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素；剪贴板只读 PNG 表示、无 JPEG/GIF 回退、不从 HTML/URL 提取；拖放图片插入当前选区而非落点坐标；Untitled 必须先保存；撤销或失败不清理 `assets/` 中已复制文件；没有图片缩放/裁剪/字幕/alt 编辑 UI、资源管理或孤儿清理；没有拖到文件树；相对路径在 Save As 后跟随新文档路径（新插入时解析）。
 
 ### 17.6 数学
 
@@ -1928,7 +1928,7 @@ go build -o paper . && ./paper all-features.md
 按 `docs/TESTING.md` 的 Manual UI matrix 执行；以下项目尚未自动化或必须真实桌面/OS 验证：
 
 1. 原生菜单与对话框：File/Edit/View/Workspace/Window 菜单各平台展开、自定义跨平台 File 菜单（New/Open 多选/Open Recent/Save/Save As…/Revert/Export/Close Tab/Quit；macOS 无 Duplicate/Rename/Move To）、macOS 应用菜单；原生打开/保存/文件夹/确认/警告对话框回退与取消。
-2. 文档生命周期：无后台自动保存（暂停/失焦不写盘）、`AskOnQuit` 关闭/退出提示（保存/放弃/取消）、Untitled Save As、只读另存、冲突 Save Anyway/Revert/Cancel、外部修改/删除/重命名监听、File > Revert 重置撤销历史与表格临时状态、崩溃/强杀后恢复副本重开。
+2. 文档生命周期：无后台自动保存（暂停/失焦不写盘）、逐个标签关闭/退出提示（保存/放弃/取消）、Untitled Save As、只读另存、冲突 Cancel/Overwrite 与 File > Revert、外部修改/删除/重命名监听、File > Revert 重置撤销历史与表格临时状态、崩溃/强杀后有路径文件标签的恢复副本重开（Untitled 不恢复）。
 3. 真实系统剪贴板：表格 TSV 剪切/复制/粘贴/粘贴纯文本、剪贴板 PNG 粘贴（PNG 与文本并存优先 PNG、纯文本回落、损坏 PNG）、系统菜单 Copy/Cut/Paste。
 4. 真实 OS 文件拖放：拖入 .md/.markdown 打开/聚焦、同窗口图片单/多图插入（一步撤销）、混合拖放、缺失/目录/不支持类型提示；拖入其它窗口不串扰。
 5. 图片选择器：PNG/JPEG/GIF 过滤、文档目录内相对引用、目录外复制 assets、重名编号、Untitled/取消/超限/不支持提示。
@@ -1955,9 +1955,9 @@ go build -o paper . && ./paper all-features.md
 | `workbench.go` | `appWorkbench` 单窗口文档标签（`docTab`/`tabDocumentHost`）、`NewDocument`/`OpenFile`/`CloseActiveTab`/`OpenDocument`/`OpenRecent`、恢复副本与文件监听、保存/另存/回退/冲突提示、标签切换与焦点历史、本地链接打开 `.md` 标签 + 锚点/系统 opener |
 | `menu.go` | Paper 自定义 File/View/Workspace 菜单模板、View 项/加速键、Workspace 文件操作项、`windowRegistry` 与菜单动作、偏好广播 |
 | `preferences.go` | 进程级 `preferencesStore`（`loadPreferences`/`Snapshot`/`Modify`/`ApplyShellPreferences`）、`shellPreferencesFromSettings` |
-| `workspace_host.go` | `desktopWorkspaceHost`：Open Folder 原生对话框、删除确认对话框、`Documents.Open` |
+| `workspace_host.go` | `desktopWorkspaceHost`：Open Folder 原生对话框、删除确认对话框、`OpenFile` 经 workbench 打开/聚焦标签 |
 | `media.go` | `dialogMediaHost`：Insert Image 原生对话框；`classifyDropPaths`/`runDropDispatch`/`handleFileDrop` 拖放分类与派发 |
-| `internal/document/document.go` | `Document`、`New/NewFromSnapshot/Open/Path/SetPath/Buffer/Version/Src/SrcVersion/Bytes/Ending/Modified/Replace/CanSave/Reload/Save/ResetSnapshot/ResetSource/MarkSaved`（桌面读写由 MyGo 回调驱动） |
+| `internal/document/document.go` | `Document`、`New/NewFromSnapshot/Open/Path/SetPath/Buffer/Version/Src/SrcVersion/Bytes/Ending/Modified/Replace/CanSave/Reload/Save/ResetSnapshot/ResetSource/MarkSaved`（桌面读写由 workbench/FileHost 驱动） |
 | `internal/markdown/markdown.go` | `Kind` 枚举（含 `Strikethrough`/`Underline`）、`Node/Doc`、`Parse`、`LineOf/LineStart/LineEnd/LineTextEnd`、`LinkAt/LinkRangeAt`、`DefinitionsText`、`Outline`、`AnchorLine`、表格/引用/列表/任务/代码/HTML/图片/数学节点构建；`html.go` 配对 `<sup>/<sub>` 与 `<u>/<ins>` |
 | `internal/projection/projection.go` | `Mode`、`Selection`、各类描述符、`Result`、`Build`、`revealed/lineRevealed/linesRevealed`、`resolveRuns`、`filterDescriptors`、`diagramBlock/mathBlock/quoteBars`、HTMLBlock/HTMLInline 描述符 |
 | `internal/htmlcss/` | `htmlcss.go` 等：HTML 片段/CSS 规则解析、选择器（属性/伪类/组合器）、级联与 `!important`、继承/默认样式、长度/颜色、`font-family` 首族、inline/block 计算与安全值过滤（纯 Go） |
@@ -1978,7 +1978,7 @@ go build -o paper . && ./paper all-features.md
 | `internal/export/` | `export.go`（`Options/HTML/documentCSS`）、`block.go`、`inline.go`（转义、`safeURL`、HTML/数学/Mermaid 回退、块/行内渲染） |
 | `internal/math/math.go` | `Version`、`Mode/Align/PaintRole/Engine/Request/Result`、`Key`、内嵌字体、Untie 适配 |
 | `internal/mermaid/engine.go`、`mermaid.go`、`theme.go` | `Engine/Render/Request/Result/Limits/Theme`、Pele bundle、goja runtime、SVG 提取、错误码映射、主题变量 |
-| `internal/recovery/recovery.go` | 遗留 `Store/Key/Entry/Stamp/Matches/Restore/Keeper`（未接入桌面应用；由 MyGo Documents 取代） |
+| `internal/recovery/recovery.go` | `Store/Key/Entry/Stamp/Matches/Restore/Keeper`（文件型标签的恢复副本与守护）；`recovery_import.go` 负责旧版副本一次性导入 |
 
 ### 19.2 关键常量速查
 
@@ -2013,7 +2013,7 @@ go build -o paper . && ./paper all-features.md
 | 揭示 / Reveal | 选区/光标触及结构时取消其隐藏，直接显示可编辑源码 |
 | 稳定/稳定错误 | 由后端边界定义的错误码和位置，不包含渲染器内部异常字符串 |
 | 快照 / Snapshot | MyGo 文档内容类型，当前是编辑器缓冲区的不可变 `editor.Snapshot`；保存/比较/恢复都围绕它，而不是第二个可编辑模型 |
-| 文件宿主 / FileHost | shell 与 MyGo 文档之间的最小桥（`SetSnapshot`/`Save`/`State`）；测试用 fake |
+| 文件宿主 / FileHost | shell 与 workbench 标签宿主之间的最小桥（`SetSnapshot`/`Save`/`State`）；生产为 `tabDocumentHost`，测试用 fake |
 | 工作区宿主 / WorkspaceHost | 文件树所需的原生文件夹选择、删除确认与打开文件回调；主程序用 MyGo 实现 |
 | 媒体宿主 / MediaHost | 图片选择回调（`PickImage`）；未绑定时 Insert Image 回退占位 |
 

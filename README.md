@@ -71,6 +71,8 @@ make build
 | `make race` | `go test -race -count=1 ./...` |
 | `make vet` | `go vet ./...` |
 | `make fmt` / `make fmt-check` | `go fmt ./...` / 检查 `gofmt -l .` 是否为空 |
+| `make tidy-check` | `go mod tidy -diff` |
+| `make bench-smoke` / `make fuzz-smoke` | 固定 1 次迭代的运行基准 / 10 秒有界模糊测试 |
 | `make install` | 安装到 `$(DESTDIR)$(PREFIX)/bin`（默认 `/usr/local/bin`，可用 `PREFIX=$HOME/.local`） |
 | `make dist` | 交叉构建发布归档与校验和到 `dist/` |
 
@@ -89,13 +91,13 @@ paper [--help] [--version] [file.md ...]
 - `-v` / `--version`：打印构建版本（由 `-ldflags "-X main.version=..."` 注入）。
 - `--`：结束标志解析，之后以 `-` 开头的文件名按文件路径处理；未知标志以退出码 2 拒绝。
 
-系统文件管理器“打开方式”/打开文件事件由 MyGo Documents 接管：`mygo.json` 为 `.md`/`.markdown` 声明了 `fileAssociations`，经 MyGo CLI 打包后系统可在 Finder/资源管理器/桌面条目中提供 Paper；普通 `go build` 二进制不会自行注册系统文件关联。
+系统文件管理器的“打开方式”/打开文件事件由 `main.go` 注册的 MyGo `App.OnOpenFile` 回调交给 workbench（打开/聚焦对应文档标签）。`mygo.json` 为 `.md`/`.markdown` 声明了 `fileAssociations`，经 MyGo CLI 打包后系统可在 Finder/资源管理器/桌面条目中提供 Paper；普通 `go build` 二进制不会自行注册系统文件关联，但仍会处理系统/命令行交给进程的打开事件。
 
 ## 菜单与视图
 
 File 菜单由 Paper 自定义并在各平台保持一致；Edit 使用 MyGo 默认编辑角色；View、Workspace 与 macOS Window 菜单由 Paper 安装：
 
-- **File**：New、Open、Open Recent、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit；macOS 不提供 MyGo 的 Duplicate/Rename/Move To，需要新路径时使用 Save As。
+- **File**：New、Open、Open Recent、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit；没有 Duplicate/Rename/Move To 文档角色，需要新路径时使用 Save As。
 - **Edit**：系统/MyGo 默认编辑菜单（Cut/Copy/Paste/Select All/Undo/Redo 等），与编辑器、活动单元格和表格选区路由集成。
 - **View**：Toggle Sidebar（无快捷键，保留当前侧栏标签）、Toggle Outline（`CmdOrCtrl+Shift+L`）、Toggle Files（`CmdOrCtrl+Shift+E`）、Zoom In（`CmdOrCtrl+Shift+=`）、Zoom Out（`CmdOrCtrl+Shift+-`）、Actual Size（`CmdOrCtrl+Shift+0`）、Toggle Full Screen（原生窗口角色）。
 - **Workspace**：Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）；这些是原 Files 侧栏操作，菜单动作按当前窗口在 UI 线程执行。
@@ -144,8 +146,8 @@ Linux 无显示环境可运行 `env -u DISPLAY -u WAYLAND_DISPLAY go test -count
 
 GitHub Actions：
 
-- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：Ubuntu 运行 gofmt、完整构建、vet、全部 16 个包的测试和 race；macOS/Windows 运行除 `internal/shell` 外的全部纯 Go 包测试（动态列出包，新增包不会遗漏）。
-- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签或手动 `workflow_dispatch` 时，运行 gofmt 与完整测试，交叉构建 `linux`、`darwin`、`windows` 的 `amd64`/`arm64` 归档（`paper-<version>-<os>-<arch>.tar.gz`）和 `checksums.txt`，上传到 GitHub Release。
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：Ubuntu 运行 gofmt、`go mod tidy -diff`、完整构建、vet、全部 16 个包的测试和 race，并运行有界性能基准烟测（`-benchtime=1x`）与模糊测试烟测（`-fuzztime=10s`）；macOS/Windows 构建全部包，并对其余纯 Go 包运行 vet 与测试（动态列出包，新增包不会遗漏）。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签或手动 `workflow_dispatch` 时，运行 gofmt、`go mod tidy -diff`、vet、完整测试与 race，交叉构建 `linux`、`darwin`、`windows` 的 `amd64`/`arm64` 归档（`paper-<version>-<os>-<arch>.tar.gz`）和 `checksums.txt`，上传到 GitHub Release。
 
 当前发布归档是**普通 Go 可执行文件**的 tar.gz，不包含 macOS `.app`/`.dmg`、Windows NSIS 安装程序、Linux `.deb`/`.rpm`/桌面条目或 `install.sh`，也没有代码签名或 Apple 公证。仓库提供了 [`mygo.json`](mygo.json) 打包元数据（名称、标识符、版本、MIT 许可证、图标和 `.md`/`.markdown` 文件关联），供以后接入 MyGo CLI 时使用；当前模块没有把 MyGo CLI 固定为 `go tool`，发布流程使用可验证的纯 Go 构建。详见 [docs/INSTALL.md](docs/INSTALL.md)。
 
@@ -163,6 +165,9 @@ GitHub Actions：
 | [docs/decisions/](docs/decisions/) | 架构决策记录（ADR） |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | 最近一次会话交接 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 直接/间接依赖、许可证和嵌入式字体声明 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献流程、源码优先约束、构建/测试命令与依赖策略 |
+| [SECURITY.md](SECURITY.md) | 漏洞报告流程、支持版本与依赖安全更新 |
+| [CHANGELOG.md](CHANGELOG.md) | 基于 Git 历史整理的变更记录 |
 
 ## 已知限制
 
@@ -170,7 +175,7 @@ GitHub Actions：
 
 - 没有分屏、独立文档切换器、焦点模式/打字机模式、原生打印或完整偏好设置面板（侧栏的 Outline/Files 标签是侧栏面板；顶栏文档标签是单窗口内标签，不是分屏）；一次只编辑一个窗口中的当前标签文档，设置仅持久化工作区、侧栏可见性/当前标签和缩放。
 - 文件树是手动刷新快照，不监视工作区目录；删除直接移除文件/目录，不进入系统回收站，也不能撤销文件系统操作；删除工作区根目录和越界路径会被拒绝。
-- 外部修改/删除/只读文件由 MyGo Documents 的提示和恢复副本处理，但原生菜单、对话框、关闭/退出保存提示、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
+- 外部修改/删除/只读文件由 workbench 的文件监听、状态栏通知和保存提示处理；崩溃恢复副本由 `internal/recovery` 为有路径的文件标签保存（Untitled 无恢复）。原生菜单、对话框、关闭/退出保存提示、冲突与恢复、平台快捷键和系统拖放的真实窗口行为尚未在 Linux/macOS/Windows 上完成本轮人工验证（见 [docs/TESTING.md](docs/TESTING.md)）。
 - HTML/CSS 只支持文档中列出的原生子集：没有通用浏览器/CSS 引擎，不支持媒体查询、外部样式表、伪元素/状态伪类（如 `:hover`）、完整 grid/flex 或嵌套行内盒模型；不支持的值被忽略，`<script>` 不执行，raw HTML 块在导出 HTML 中按转义文本输出。
 - PDF 导出只生成 A4 文档（无打印对话框/页面尺寸选项）；HTML/CSS 只覆盖编辑器的原生子集（无完整 CSS grid/absolute 定位/`flex-wrap`、HTML 表格按块流、脚本不执行）；不嵌入远程图片（支持本地 PNG/JPEG/GIF 与 `data:` base64）；字体不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量而非彩色位图，PUA 重映射字符复制/抽取文本时为 PUA；未覆盖字符（如大部分 CJK 扩展 B 区）仍显示 `?`；PDF 大纲只覆盖 Markdown 标题（HTML 标题不生成书签）且没有印刷目录页，缺失 `#锚点` 不产生跳转；超过一页高的单个行内样式盒不跨页拆分；CJK 粗体为描边模拟、斜体为倾斜变换、代码高亮依赖 MyGo 内置语言分词；Mermaid 以 8× 高分辨率栅格图嵌入（失败回退源码）；导出在后台执行但对话框仍在 UI 线程。
 - 图片仅支持本地 PNG/JPEG/GIF，不联网、不下载远程图片（显示 alt/占位回退）；行内图片受 MyGo 行内对象单行高度限制（正文 24 DIP、标题按级别），高图等比缩小、不扩行高；只有右对齐的独立 raw HTML `<img>` 且其后紧跟（仅隔空行）一个顶层段落时才浮动绕排，左/居中对齐、标题/列表/引用/表格/代码块/HTML 块、多个段落或后续块图不浮动，HTML 块内图片仍不支持浮动/文字环绕或点击打开链接；浮动段落是派生只读预览（内部链接保持蓝色但揭示源码后才可点击），点击或选区触及会一起揭示图片行和整段源码；剪贴板仅读取 PNG 表示；撤销/多图失败后已复制的 `assets/` 文件不会自动清理；未保存文档不能插入图片。

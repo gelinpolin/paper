@@ -1,6 +1,6 @@
 # ADR 0035: Desktop Document Lifecycle via MyGo Documents
 
-- Status: Accepted (2026-12-22)
+- Status: Superseded for windowing by ADR 0042 (single-window document tabs, 2026-12-23); originally Accepted 2026-12-22
 - Date: 2026-12-22
 - Related: ADR 0001 (Markdown source is authoritative), ADR 0003 (parser boundary),
   MyGo `v1.0.0-beta.14` `mygo.NewDocuments` / `Document` API

@@ -38,11 +38,11 @@ All parser, projection and layout output is derived state. The buffer is authori
 - `document/`: document lifecycle and a narrow adapter around the verified MyGo editor Buffer. Do not duplicate the Buffer or undo stack without an ADR.
 - `markdown/`: Markdown parsing, syntax nodes, source ranges and parser invalidation. Its public API must stay independent of MyGo; internally it wraps MyGo's parser (ADR 0003), so no MyGo type may leak through it.
 - `projection/`: convert syntax + caret/selection state into visual decorations/replacements/blocks. Never mutate the source.
-- `editor/`: editor controller, commands and mapping between user operations and source-buffer transactions.
+- `editor/`: editor controller, commands and mapping between user operations and source-buffer transactions (implemented as `internal/editing` plus command routing in `internal/shell`).
 - `layout/`: only custom layout behavior not already supplied by MyGo.
-- `storage/`: load/save, atomic replacement where supported, recovery and external-change handling.
+- `storage/`: load/save, atomic replacement where supported, recovery and external-change handling (implemented by `main`'s `workbench.go`, `internal/recovery`, `internal/settings`, `internal/workspace`, `internal/assets` and export paths in `internal/export`).
 
-The exact package layout may change after the MyGo audit. Avoid creating empty abstractions merely to match this diagram.
+The exact package layout changed during implementation; the responsibilities above map to the packages listed in `docs/USER_MANUAL.md` section 3.2 and are guarded by `internal/boundary`.
 
 ## 3. MyGo Integration Strategy
 
@@ -95,8 +95,9 @@ alongside the raw range, `Block.Open` for incomplete input and `Inline.Pending` 
 typed. Goldmark is not a runtime dependency; it is at most a conformance oracle in a separate
 test tool.
 
-The M0 subset is headings, emphasis/strong, code spans, links and bullet lists. Tables, images
-and fenced code blocks stay source until M2, where they become blocks.
+The M0 subset was headings, emphasis/strong, code spans, links and bullet lists. Later milestones
+implemented tables, images, fenced code blocks, HTML/CSS, math and Mermaid (ADRs 0013, 0018,
+0028, 0032); see `docs/USER_MANUAL.md` and `all-features.md` for the current coverage.
 
 Incremental parsing is a later optimization; the parser exposes `Document.Edit`. A safe
 implementation must:
@@ -132,9 +133,10 @@ Headings and list markers span a line, so they reveal when the caret is on that 
 block-granularity were implemented and compared (`projection.RevealLine`,
 `projection.RevealBlock`) and rejected: they show syntax the user is not editing.
 
-**Open — copy semantics.** M0 copies source bytes including hidden markers
-(`TestCopyCarriesSourceMarkers`). Typora copies rendered text. Decide in M1, without changing the
-source.
+**Decided — copy semantics (ADR 0007).** `Cmd/Ctrl+C` copies rendered text, removing markers
+only for structures fully contained in the selection; `Cmd/Ctrl+Shift+C` copies exact source
+text. The shell tests cover both paths (`TestCopyRenderedAndSourceAcrossConstructs`,
+`TestCopyFiltered`), and copying never changes the source.
 
 **Decided — inline faces (ADR 0005, 0029).** The projection returns runs for strong, emphasis,
 strikethrough, inline code and `<u>/<ins>` underline, in source bytes with delimiters included,

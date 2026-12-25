@@ -50,6 +50,9 @@ make race         # go test -race -count=1 ./...
 make vet          # go vet ./...
 make fmt          # go fmt ./...
 make fmt-check    # gofmt -l . 必须为空
+make tidy-check   # go mod tidy -diff 必须无差异
+make bench-smoke  # 每个基准固定运行 1 次（-benchtime=1x）
+make fuzz-smoke   # FuzzParse/FuzzProjection 各运行 10 秒
 make install      # 安装到 $(DESTDIR)$(PREFIX)/bin（默认 /usr/local/bin）
 make uninstall    # 删除已安装的 paper
 make dist         # 交叉构建全部目标归档和 dist/checksums.txt
@@ -106,7 +109,7 @@ shasum -a 256 -c checksums.txt    # macOS
 - 推送匹配 `v*` 的标签（例如 `git tag v0.1.0 && git push origin v0.1.0`）；
 - 手动 `workflow_dispatch`，填写版本标签（例如 `v0.1.0`）和是否预发布。
 
-工作流在 Ubuntu 上运行 gofmt 检查和完整测试，调用 `scripts/build.sh` 构建全部六个目标，上传工作流 artifact，并创建/更新对应的 GitHub Release，附上归档和 `checksums.txt`。
+工作流在 Ubuntu 上运行 gofmt、`go mod tidy -diff`、vet、完整测试与 race，调用 `scripts/build.sh` 构建全部六个目标，上传工作流 artifact，并创建/更新对应的 GitHub Release，附上归档和 `checksums.txt`。
 
 **当前发布产物是未签名的普通可执行文件归档：**
 
@@ -122,7 +125,7 @@ shasum -a 256 -c checksums.txt    # macOS
 - `name` / `slug` / `identifier` / `version` / `copyright` / `publisher` / `license`
 - `icon`：`assets/icon.png`（1024×1024 正方形 PNG）
 - `out`：`build`
-- `fileAssociations`：扩展名 `md` / `markdown`，名称 `Markdown Document`，MIME 类型 `text/markdown`（默认 Editor 角色）。MyGo 通过配置中的 `fileAssociations` 在 macOS `Info.plist`、Windows 安装程序和 Linux 桌面条目/安装包中注册文件关联；Paper 的 `mygo.NewDocuments` 已注册 `App.OnOpenFile`，会把系统打开事件按扩展名交给文档控制器打开或聚焦文档。普通 `go build` 不会注册系统关联，但若由系统/命令行把文件交给进程，仍可正常打开。
+- `fileAssociations`：扩展名 `md` / `markdown`，名称 `Markdown Document`，MIME 类型 `text/markdown`（默认 Editor 角色）。MyGo 通过配置中的 `fileAssociations` 在 macOS `Info.plist`、Windows 安装程序和 Linux 桌面条目/安装包中注册文件关联；`main.go` 注册了 `mygo.App.OnOpenFile`，会把系统打开事件交给 workbench 打开或聚焦对应文档标签。普通 `go build` 不会注册系统关联，但若由系统/命令行把文件交给进程，仍可正常打开。
 
 MyGo CLI 的 `mygo build` 可以生成 macOS `.app`/`.dmg`、Windows 安装程序、Linux 可执行文件 + `.desktop`/图标/归档/`.deb`/`.rpm`/PKGBUILD 等平台原生包。但是：
 
@@ -154,7 +157,7 @@ paper [--help] [--version] [file.md ...]
 
 - 无参数：打开无路径的 `Untitled` 空缓冲区；可通过 File > Save / Save As 用原生对话框保存。
 - 一个文件：打开该 Markdown 文件；不存在、是目录或不是 `.md`/`.markdown` 时退出并报错（退出码 1）。
-- 多个文件：为每个文件分别打开窗口；同进程内再次打开同一文件会聚焦现有窗口。
+- 多个文件：在同一窗口内为每个文件打开文档标签；再次打开同一文件（命令行、系统打开事件、菜单、链接或拖放）会聚焦现有标签。
 - `-h` / `--help`、`-v` / `--version`：打印用法/版本。
 - `--`：结束标志解析；未知标志以退出码 2 拒绝。
 
@@ -174,7 +177,7 @@ Linux 无显示环境：
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
 ```
 
-CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、构建、vet、全部 16 个包的测试和 race；macOS/Windows job 运行除 `internal/shell` 外的全部纯 Go 包测试（动态获取包列表，新增包不会遗漏）。
+CI 配置见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：Ubuntu job 运行 gofmt、`go mod tidy -diff`、构建、vet、全部 16 个包的测试和 race，以及有界性能基准与模糊测试烟测（`-benchtime=1x` / `-fuzztime=10s`）；macOS/Windows job 构建全部包并运行除 `internal/shell` 外的纯 Go 包 vet 与测试（动态获取包列表，新增包不会遗漏）。
 
 ## 8. 常见问题
 

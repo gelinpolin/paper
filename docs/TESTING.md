@@ -39,6 +39,7 @@ go test ./internal/math -run 'Untie|Unicode|CJK|Display|Invalid|Empty|Key' -v
 go test ./internal/markdown ./internal/projection -run 'Math|CJK' -v
 go test ./internal/shell -run 'Math|TableCellMath' -v
 go test ./internal/shell -run '^$' -bench 'BenchmarkEnsureParsedUnchanged1MB' -benchmem
+# Bounded CI smoke equivalents: -bench . -benchtime=1x and -fuzz=Fuzz... -fuzztime=10s
 PAPER_SCREENSHOT=1 go test ./internal/shell -run 'TestCodeSyntaxHighlightScreenshot|TestTableInteractionScreenshot|TestMermaidScreenshot|TestMathScreenshot'
 go test -race ./internal/shell ./internal/projection ./internal/mermaid ./internal/math
 ```
@@ -375,14 +376,18 @@ by the ordinary seed test and kept in `internal/*/testdata/fuzz/`.
 ## What CI covers
 
 `.github/workflows/ci.yml` has a pure-package job on Ubuntu, macOS and Windows that runs
-gofmt (Linux), `go vet` and `go test -count=1` over every package except `internal/shell`
-(dynamically listed), plus `go test -race -count=1` for those packages on Linux. A Linux
-`ui` job additionally runs gofmt over the whole tree, `go build ./...`, `go vet ./...`,
+gofmt (Linux), `go mod tidy -diff` (Linux), `go build ./...`, `go vet` and
+`go test -count=1` over every package except `internal/shell` (dynamically listed), plus
+`go test -race -count=1` for those packages on Linux. A Linux `ui` job additionally runs
+gofmt over the whole tree, `go mod tidy -diff`, `go build ./...`, `go vet ./...`,
 `go test -count=1 ./...` and `go test -race -count=1 ./...` including the headless
-`ui.Tester` shell suite; the same commands pass locally with `DISPLAY` and
-`WAYLAND_DISPLAY` unset. Real-window menus/dialogs/save prompts/drop/clipboard, OS clipboard,
-IME, real Ctrl/Cmd+click and assistive-technology checks still need a desktop and stay in
-the manual matrix below rather than pretending a headless runner is a desktop.
+`ui.Tester` suite; the same commands pass locally with `DISPLAY` and `WAYLAND_DISPLAY`
+unset. Linux `perf-smoke` runs every benchmark once (`-run '^$' -bench . -benchtime=1x`)
+and `fuzz-smoke` replays seeds and explores `FuzzParse`/`FuzzProjection` for 10 s each;
+both are deterministic/bounded and do not assert performance thresholds. Real-window
+menus/dialogs/save prompts/drop/clipboard, OS clipboard, IME, real Ctrl/Cmd+click and
+assistive-technology checks still need a desktop and stay in the manual matrix below rather
+than pretending a headless runner is a desktop.
 
 ## Manual UI matrix
 
@@ -504,11 +509,12 @@ platform with a display before marking them complete.
   menus/dialogs/accelerators, OS finder/explorer open-with and drag-drop, OS clipboard PNG
   paste, real-window close/quit save prompts, conflict/deleted/read-only prompts and
   full-screen/zoom persistence are covered only by the pending manual matrix above (no
-  real-window pass yet). `TestDocumentOptionsPromptBeforeSaving` pins `AutosaveOff` +
-  `AskOnQuit: true`; MyGo recovery copies still exist for crash recovery. `internal/recovery`
-  is retained for its legacy sidecar tests and the one-time startup migration of old
-  `<userData>/recovery/` copies into MyGo's recovery session layout (`recovery.legacy` backup);
-  MyGo Documents owns live recovery. File-tree operations are manual-refresh only (no watcher,
+  real-window pass yet). The workbench owns close/quit prompts (`confirmCloseTab`/`closeAll`:
+  one Save / Don't Save / Cancel prompt per edited tab) and has no background autosave. Live
+  recovery belongs to `internal/recovery`: every file-backed tab runs a `Keeper`; **untitled
+  tabs have no crash recovery**. `recovery_import.go` performs the one-time non-destructive
+  import of old `<userData>/recovery/` copies and legacy `Recovery/Markdown-Document-md`
+  drafts (`recovery.legacy` backup). File-tree operations are manual-refresh only (no watcher,
   no trash, no filesystem undo); a Delete confirmation is the only guard. The workspace, sidebar
   visibility, active tab (`sidebarVisible`/`sidebarTab`) and zoom are persisted in
   `settings.json` under MyGo user data; there is no general settings/theme UI. Imported image copies are not removed on undo or after a partially failed
@@ -546,9 +552,12 @@ platform with a display before marking them complete.
   ignored; reveal shows source without changing bytes. Limits: no external stylesheets, media
   queries, pseudo-elements/`:hover` and other state pseudo-classes, full CSS flex/grid layout,
   wrapping inline styled boxes, inline width/height/flex or nested inline borders; doctype and
-  unsupported raw HTML blocks/tags stay source, and inline/mixed HTML images stay source (a
-  standalone single-line raw HTML `<img src alt title>` block still renders as a block image,
-  ADR 0023). `<mark>` spans paint a background and quote text is muted (code lines excluded);
+  unsupported raw HTML blocks/tags stay source. Inline/mixed Markdown images and single-line raw
+  HTML `<img>` render as one-row inline image objects (row-height capped; remote/missing show alt
+  chips), standalone raw HTML `<img>` blocks honor width/height/align/style/max-width, images
+  inside renderable HTML blocks use the shared loader with alt fallback, and a right-aligned
+  standalone raw HTML `<img>` followed by one top-level paragraph floats beside a derived
+  read-only paragraph (ADR 0043; no other float/wrap cases). `<mark>` spans paint a background and quote text is muted (code lines excluded);
   simple inline `<sup>/<sub>` pairs render smaller and baseline-shifted via measured replacement
   objects (ADR 0027), while nested markup/entities/multiline pairs fall back to plain inline text
   and active table-cell editors show the inner text at normal baseline.
@@ -560,9 +569,10 @@ platform with a display before marking them complete.
   so a same-size/same-mtime rewrite is detected on a later request (identical bytes only update
   metadata). Limits: rechecks are request-driven (no filesystem watcher; an idle window does
   not poll), large visible images are re-read/hashed periodically on the worker, data URLs are
-  not rechecked, source headers over 16384 px side / 64 Mi pixels placehold, and inline images
-  mixed with text or in headings/table cells stay source while reference-style images are
-  promoted.
+  not rechecked, and source headers over 16384 px side / 64 Mi pixels placehold. Images render
+  as blocks, one-row inline objects (mixed text, headings, lists, quotes, emphasis,
+  link-wrapped), or native images in inactive table cells (active cells stay source); formats
+  are local PNG/JPEG/GIF only (no WebP/SVG; remote/missing placehold).
 - Kernel limits: Cmd/Ctrl+Enter is refused inside structural markers/hidden blocks; multi-line
   setext titles only open after the block; code tokenization is synchronous on a changed block
   (bounded LRU cache reuses unchanged blocks); heading slugs are lowercase/percent/duplicate
@@ -600,8 +610,9 @@ platform with a display before marking them complete.
   without a UI context report `Copy failed: clipboard unavailable` without panic and keep state;
   empty/newline-only paste keeps the live selection unchanged, and the context menu has exactly
   one separator with hover and no trailing separator without hover. Remaining limits: non-canonical
-  `<br/>`/`<BR>`/`<br />` spellings and code-span `<br>` stay source text; inline math/images in
-  cells stay source; tab characters inside cell content make TSV ambiguous; empty/newline-only
+  `<br/>`/`<BR>`/`<br />` spellings and code-span `<br>` stay source text; math in table cells
+  stays source (inactive cells render Markdown/reference/link-wrapped and standalone raw HTML
+  images); tab characters inside cell content make TSV ambiguous; empty/newline-only
   clipboard paste is a no-op and a single empty value cannot be represented via clipboard text
   (Delete/Cut clears); TSV copy is LF-normalized; no merged cells or structural delete of
   selected rows/columns from the range selection; table selection/cell editing is unavailable in

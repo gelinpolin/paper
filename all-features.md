@@ -4,7 +4,7 @@
 Live Preview 实现（MyGo Native UI）。
 
 > **怎么用**：在仓库根目录执行 `./paper all-features.md`（或 `go run . all-features.md`），也可以用 File > Open…、Open Recent 或文件树打开；
-> 多个 `.md/.markdown` 文件可同时打开在各自窗口。配套图片在 `docs/images/` 下，本文用**相对文档目录**的路径引用，顺便验证图片解析。
+> 多个 `.md/.markdown` 文件可在同一窗口内分别打开为文档标签。配套图片在 `docs/images/` 下，本文用**相对文档目录**的路径引用，顺便验证图片解析。
 > 保存使用 `Ctrl/Cmd+S` / File > Save（无后台自动保存；关闭/退出对未保存修改弹保存/放弃/取消提示）；File > Save As… 可另存；File > Export to HTML… 导出独立 HTML，File > Export to PDF… 导出 A4 PDF（均无快捷键）。
 >
 > 交互提示：本文的 Live Preview 没有独立的“渲染模式/编辑模式”切换；`Ctrl/Cmd+/` 可切换 Typora 的
@@ -34,10 +34,10 @@ Setext 标题（下面的 `===` / `---` 是下划线行）：
 二级 Setext
 ---
 
-**该看到**：标题行字重 700，字号依次为 28 / 24 / 21 / 18 / 16 / 14 DIP。
+**该看到**：标题行字重 700，字号依次为 32 / 28 / 24 / 21 / 18 / 16 DIP。
 Setext H1/H2 与对应 ATX 标题视觉一致。
 `#` 前缀、闭合 `#` 与 Setext 下划线平时隐藏；光标/选区进入标题结构时显示源码。
-大纲（状态栏最左侧带底色/边框的 `Outline` 按钮、`Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L`）按标题文本派生条目，字号与官方 Markdown 语法无关。
+大纲（状态栏最左侧 `Sidebar` 图标按钮控制侧栏，侧栏内 `Outline`/`Files` 标签；`Ctrl+Shift+1`（macOS `Cmd+Ctrl+1`）或 `Ctrl/Cmd+Shift+L` 切到 Outline）按标题文本派生条目，字号与官方 Markdown 语法无关。
 
 ---
 
@@ -493,7 +493,7 @@ quadrantChart
 限制：只支持 PNG / JPEG（按 EXIF 方向）/ GIF（首帧）；不访问网络，远程 URL 显示占位；
 源图单边超过 16384 px 或超过 64 Mi 像素会被拒绝，解码最长边限制 4096 px；导入上限 32 MiB；
 与文字混排的行内图片、标题内图片、表格单元格内图片保持源码；文件刷新为请求驱动（默认 2 秒冷却）。
-没有 SVG/WebP、远程下载、图片缩放/裁剪/字幕 UI、按落点拖放定位、资源管理或孤儿清理；导入后 Save As/Rename/Move To 只影响后续插入。
+没有 SVG/WebP、远程下载、图片缩放/裁剪/字幕 UI、按落点拖放定位、资源管理或孤儿清理；导入后 Save As 只影响后续插入。
 
 ---
 
@@ -683,7 +683,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 14. 任务复选框、图片、Mermaid、数学公式：点击任务框切换源码 `[ ]`↔`[x]`；
     点击未链接图片行可进入源码编辑；点击 Mermaid 图表一次揭示其围栏源码；
     光标进入数学公式块时公式保持可见且下方显示 TeX 源码。
-15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存（`AutosaveOff`），暂停编辑或窗口失焦不会写盘。关闭已编辑文档或退出应用时，MyGo 按 `AskOnQuit: true` 弹出保存/放弃/取消提示（多文档为全部保存/放弃/取消）；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留窗口。File 菜单还提供 New/Open/Open Recent/Save As/Revert/Close/Quit（macOS 另有 Duplicate/Rename/Move To）。文件名/标题后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。崩溃/强杀后由 MyGo 恢复副本在下次启动重新打开。
+15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存，暂停编辑或窗口失焦不会写盘。关闭已编辑标签或退出应用时逐个标签弹出原生保存/放弃/取消提示；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留所有标签，最后一个标签关闭即关闭窗口。File 菜单提供 New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit（没有 Duplicate/Rename/Move To 角色）。标签后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。崩溃/强杀后仅**有路径**的文件标签由 `internal/recovery` 恢复副本在下次启动重新打开（原文件戳需匹配）；Untitled 无崩溃恢复。
 16. 表格完整交互（单击编辑、Tab/Enter、加删行列、拖拽排序/调宽、内部滚动、多选清空、
     撤销与外部变更回退）见第 8 节；数学公式见第 16 节；Mermaid 见第 7 节。
 17. 段落/格式快捷键：`Ctrl/Cmd+1…6`/`0` 设置标题/段落，`Ctrl/Cmd+=`/`-` 提升/降低标题级别，`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用，`Ctrl+Shift+[`/`]`（macOS `Cmd+Alt+O/U`）列表，`Ctrl+Shift+K`/`M`（macOS `Cmd+Alt+C`/`B`）代码围栏/数学块，`Ctrl+T`（macOS `Cmd+Alt+T`）插入表格；`Ctrl/Cmd+/` 切换 Source Code Mode。
@@ -721,7 +721,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 行内/块级 HTML 与扩展 CSS（属性选择器、结构伪类、兄弟组合器、!important、首字体族、行内根边框）、实体、
 代码语法高亮与 token 缓存、Mermaid（Pele/goja + MyGo SVG）、Untie 数学排版（显示块/行内）、
 交互式表格（单元格编辑、拖拽、滚动、指针与键盘网格选区、TSV）、标签式侧栏（Outline/Files）、Workspace 菜单文件操作、持久化视图偏好/缩放/全屏、
-File 菜单与多窗口 MyGo 文档生命周期（显式保存、关闭/退出提示、恢复副本）、独立 HTML 与 A4 PDF 导出（表格全量分页、Mermaid 整图、向量数学、等宽高亮代码、后台导出）、查找替换与锚点、
+File 菜单与单窗口文档标签生命周期（显式保存、关闭/退出提示、文件型标签恢复副本）、独立 HTML 与 A4 PDF 导出（表格全量分页、Mermaid 整图、向量数学、等宽高亮代码、后台导出）、查找替换与锚点、
 emoji 短代码、源码/渲染两种复制路径。
 
 ---
@@ -768,7 +768,7 @@ $$
 
 - **CLI 与单窗口标签**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 在同一窗口内打开两个文档标签（已打开文件聚焦现有标签）；没有参数打开一个 Untitled 文档标签。
 - **File/Edit/View/Workspace/Window 菜单**：File 为 Paper 自定义跨平台菜单：New、Open…（原生多选 `.md/.markdown`）、Open Recent（含 Clear Recent）、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit（macOS 不提供 Duplicate/Rename/Move To）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle Sidebar（无快捷键）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Toggle Files（`Ctrl/Cmd+Shift+E`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）；Workspace 为 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）。
-- **保存与退出提示**：仅显式 `Ctrl/Cmd+S` / File > Save 或关闭/退出提示中选择保存才写盘（`AutosaveOff`）；停止编辑或失焦不会自动保存。关闭已编辑文档或退出应用时（`AskOnQuit: true`）对每一篇未保存文档弹原生提示（保存/放弃/取消；多文档为全部保存/放弃/取消），Untitled 选择保存时弹 Save As 对话框；取消中止关闭/退出并保留窗口。外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后的恢复副本由 MyGo 管理并在下次启动重新打开，保存/放弃/Revert 后清除。
+- **保存与退出提示**：仅显式 `Ctrl/Cmd+S` / File > Save 或关闭/退出提示中选择保存才写盘；停止编辑或失焦不会自动保存。关闭已编辑标签或退出应用时 `workbench` 对每个已编辑标签逐个弹原生提示（保存/放弃/取消）；Untitled 选择保存时弹 Save As 对话框；取消中止关闭/退出并保留所有标签与恢复副本。外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后仅**有路径**的文件标签由 `internal/recovery` 恢复副本在下次启动重新打开（原文件戳需匹配、内容与磁盘不同），保存/放弃/Revert 后清除；Untitled 无恢复副本。
 - **文件树**：单一 220 DIP 侧栏内用标签区分 `Outline` / `Files`，状态栏只有一个 `Sidebar` 开关（记住当前标签）；Files 标签内只显示工作区基名、空/错误提示与 `Files` 树（无操作按钮）。未选工作区显示 `Open a folder to browse files`；缺失/错误工作区显示对应提示；Workspace 菜单提供 `Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`（按窗口在 UI 线程派发；Open Folder 选中文件夹后/其它操作在有工作区时显示 Files 标签，取消保持原状态；无工作区或未选条目保留状态提示）。只显示非隐藏 `.md/.markdown` 与目录，跳过隐藏项、符号链接目录、`.git`/`node_modules`，深度上限 32；无 watcher，需 Refresh；Delete 弹出确认（Cancel/破坏性 Delete）并用 `os.RemoveAll` 永久删除，无撤销；New File/Rename 用窗口内输入面板（Enter 提交、Esc 取消），名称校验与工作区包含检查；文件树操作不改文档源/选区/撤销；绑定文档高亮并展开祖先目录。
 - **视图偏好与缩放**：缩放范围 0.5–3，档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3，Actual Size 为 1；写入 MyGo 用户数据目录的 `settings.json`（`workspace`、`sidebarVisible`、`sidebarTab`（`outline`/`files`）、`zoom`，以及兼容保留的 `fontSize`）；旧 `outlineVisible`/`fileTreeVisible` 仅在加载时迁移（任一为 true 则侧栏显示并选择对应标签，两者同时为 true 时 files 优先）且保存时清除旧字段。缺失文件用默认值，损坏 JSON 记录日志并回退默认但不阻止启动；保存为原子替换（0600 文件/0700 目录）；变化实时广播到其它打开窗口。没有独立偏好窗口、主题选择器、字号 UI 或快捷键自定义。
 - **图片选择/粘贴/拖放**：Insert Image（`Ctrl/Cmd+Shift+I`；macOS `Cmd+Ctrl+I`）打开 PNG/JPEG/GIF 单选原生对话框；文档目录内相对引用，目录外复制到 `<文档目录>/assets/`（重名 `-2`…；扩展名规范）；成功 `Image inserted`、Untitled `Save the document before inserting images`、失败 `Insert image failed: <错误>`、取消静默。粘贴优先 PNG 于文本，成功 `Image pasted`，Untitled 报 `Save the document before pasting images`；活动表格单元格/网格选区保持自己的粘贴路由。拖入图片按当前选区插入（多图 `N images inserted`、一步撤销），拖入 `.md/.markdown` 打开/聚焦，缺失/目录/不支持分别报告；导入上限 32 MiB、单边 16384 px、64M 像素；撤销/部分失败不清理已复制 assets。

@@ -62,10 +62,10 @@ type menuActions struct {
 	exportPDF        func(*mygo.Window)
 }
 
-// appMenuTemplate is the application menu template. RoleFileMenu keeps every
-// document role (New, Open, Open Recent, Save, Save As/Rename/Move To,
-// Revert, Close, Quit) that MyGo's Documents controller provides; RoleAppMenu
-// and RoleWindowMenu are hidden automatically off macOS by MyGo.
+// appMenuTemplate is the application menu template. The File menu is Paper's
+// own tabbed-workbench menu (New, Open, Open Recent, Save, Save As, Revert,
+// exports, Close Tab, Quit), not MyGo's Documents controller menu;
+// RoleAppMenu and RoleWindowMenu are hidden automatically off macOS by MyGo.
 func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 	click := func(fn func(*mygo.Window)) func(*mygo.MenuItem, *mygo.Window) {
 		return func(_ *mygo.MenuItem, win *mygo.Window) {
