@@ -183,7 +183,7 @@ internal/htmlcss       纯样式层：HTML 片段与 CSS 子集解析、选择�
 internal/math          Untie 后端中立边界（Engine/Request/Result）；内嵌 STIX Two Math 字体；唯一导入 Untie 的包
 internal/mermaid       Pele + goja 后端中立边界；输出 SVG 字节与稳定错误码；唯一导入 goja 的包
 internal/assets        图片验证、导入与 Markdown 图片语法（文档目录内相对引用、assets/ 唯一命名）
-internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS；PDF 用 fpdf + 嵌入字体回退栈（Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji、多语 Droid Sans 脚本字体、NanumGothic）及非 BMP 码点 BMP PUA 重映射；复用 `internal/htmlcss` 做块级/行内 HTML/CSS 排版，数学经 `internal/math` 生成向量路径，完整表格分页（含行内原子行高）、PDF 书签大纲与 `#标题` 内部跳转、代码高亮回调、本地/`data:` 图片（块级与行内）；只依赖标准库、markdown、htmlcss、math、fpdf、x/image sfnt
+internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS，复用 `internal/htmlcss` 输出白名单标签与计算后内联样式，数学经 `internal/math` 输出静态无脚本 SVG，闭合 Mermaid 围栏经 `internal/mermaid` 输出静态 SVG（失败回退转义源码），围栏代码用 MyGo 纯 Go `ui/syntax` 分词器高亮（ADR 0047）；PDF 用 fpdf + 嵌入字体回退栈（Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji、多语 Droid Sans 脚本字体、NanumGothic）及非 BMP 码点 BMP PUA 重映射；复用 `internal/htmlcss` 做块级/行内 HTML/CSS 排版，数学经 `internal/math` 生成向量路径，完整表格分页（含行内原子行高）、PDF 书签大纲与 `#标题` 内部跳转、代码高亮回调、本地/`data:` 图片（块级与行内）；只依赖标准库、markdown、htmlcss、math、mermaid、MyGo ui/syntax、fpdf、x/image sfnt
 internal/settings      settings.json 值类型、规范化/夹取、读取与原子保存（缺省/损坏回退默认）
 internal/diag          本地诊断日志（<userData>/logs/paper.log）：线程安全、stderr 镜像、1 MiB 上限与 .1 轮转、失败回退；无网络/遥测
 internal/workspace     工作区目录列举（Markdown 过滤、深度上限）与受保护的创建/重命名/移动（MoveInto：防覆盖 UniquePath、.. / 根 / 越界 / 符号链接 / 自身后代拒绝）/删除操作
@@ -451,7 +451,8 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0043 | 本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与文档标签图标对齐 |
 | 0044 | 文件型标签会话恢复（`sessionTabs`/`sessionActive`）、Quick Open、`Ctrl+Tab` 文档切换、标签溢出/拖动/重开（ADR 0042/0036/0041 修正案） |
 | 0045 | 本地诊断日志（<userData>/logs/paper.log，轮转/上限、stderr 镜像、隐私）与 View 菜单 Open Log Folder / Copy Diagnostics |
-| 0046 | 文件树工作区监听（防抖/过滤/生命周期）、行/面板上下文菜单与禁用态、受保护树内移动（拖动与 Move to… 提示）以及 Delete 移入系统回收站（MyGo `Shell.TrashItem`，无应用内回收站） |
+| 0047 | 独立 HTML 导出渲染一致性：复用 htmlcss 的安全 raw HTML/CSS 子集、数学/Mermaid 静态 SVG（严格 SVG 白名单清洗）、MyGo 纯 Go 分词器代码高亮、`Options.Lang` |
+| 0049 | 文件树工作区监听（防抖/过滤/生命周期）、行/面板上下文菜单与禁用态、受保护树内移动（拖动与 Move to… 提示）以及 Delete 移入系统回收站（MyGo `Shell.TrashItem`，无应用内回收站） |
 
 ---
 ## 4. 编辑基础操作
@@ -1671,14 +1672,15 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 15.6 导出为 HTML（File > Export to HTML…）
 
-> 该菜单项由 ADR 0038（`docs/decisions/0038-html-export-ui.md`）实现，独立渲染器位于 `internal/export`；以下描述与当前实现一致。
+> 该菜单项由 ADR 0038（`docs/decisions/0038-html-export-ui.md`）实现，渲染一致性由 ADR 0047（`docs/decisions/0047-standalone-html-export-parity.md`）补充，独立渲染器位于 `internal/export`；以下描述与当前实现一致。
 
 - **入口**：应用菜单 File 下的 `Export to HTML…` 菜单项，**没有快捷键**。点击后经 native Save 对话框选择目标文件，默认文件名为 `<文档名>.html`（与当前文档同目录；去掉原扩展名加 `.html`），Untitled 文档默认 `Untitled.html`；取消则不改源、不写文件。
 - **写入与状态**：使用原子写入（临时文件 + rename，避免目标被截断），成功后状态栏显示 `Exported to <文件名>`，失败显示 `Export failed: <错误>`；导出只读取当前源快照，不修改缓冲区、选区或撤销历史。
-- **输出**：单个可离线打开的独立 HTML 文档（`<!DOCTYPE html>`、UTF-8 meta、viewport、`<title>` 取显式标题/首个标题/无标题时 `Untitled`，内嵌固定 CSS 样式表，含明暗配色与打印样式）；**不包含 JavaScript**，不加载外部 CSS/字体/脚本，不启动浏览器。
-- **内容映射**：标题及唯一 slug id、段落、强调/粗体/删除线/行内代码、链接、图片（相对 src 原样保留）、引用、有序/无序/任务列表（任务项输出 disabled checkbox）、GFM 表格（列对齐）、分隔线、围栏/缩进代码块（`pre/code` + 可选 `language-*` 类，不做编辑器语法配色）、实体和硬换行。数学不排成公式，而是以可读源码输出（显示块 `<pre class="math math-display"><code>…`，行内 `<code class="math math-inline">…`）；Mermaid 围栏不渲染 SVG，而是作为带 `language-mermaid` 类的 `pre/code` 可读源码输出。
-- **安全策略**：文本与属性统一 HTML 转义；原始 HTML 块不直通，而是转义为可见文本（`pre.raw-html`）；行内原始 HTML 标签也转义为文本，仅成对的编辑器标签 `<u>`/`<ins>` 和 `<sup>`/`<sub>` 输出为对应语义元素；HTML 注释直接丢弃（不进入导出文档）。链接/图片 URL 只允许相对路径、片段/查询以及 `http`/`https`/`mailto`/`tel`/`ftp`；`javascript:`、`vbscript:`、`data:` 等不安全 scheme 不生成 `href`/`src`（alt/title 仍保留），并会先剥离控制/空白字符、解码实体后再判定，防止混淆绕过。
-- **限制**：HTML 导出不含原生打印/图片导出、导出模板/主题选项或批量导出；导出不支持 JS/CSS 交互和 Mermaid/数学渲染；HTML 导出器使用与屏幕预览不同的安全转义与简化渲染（不是编辑器原生渲染的像素复制）。PDF 导出见 15.7。
+- **输出**：单个可离线打开的独立 HTML 文档（`<!DOCTYPE html>`、UTF-8 meta、viewport、`<title>` 取显式标题/首个标题/无标题时 `Untitled`，`<html lang>` 默认 `en`，内嵌固定 CSS 样式表，含明暗配色、代码高亮色与打印样式）；**不包含 JavaScript**，不内嵌或主动加载外部 CSS/字体/脚本/图片（链接/图片 URL 按既有策略保留），不启动浏览器。
+- **内容映射**：标题及唯一 slug id、段落、强调/粗体/删除线/行内代码、链接、图片（相对 src 原样保留）、引用、有序/无序/任务列表（任务项输出 disabled checkbox）、GFM 表格（列对齐）、分隔线、围栏/缩进代码块（`pre/code` + 可选 `language-*` 类；已知语言用 MyGo 纯 Go 分词器输出 `hl-*` 高亮 span，未知语言纯转义文本）、实体和硬换行。**数学**：行内/显示公式经 `internal/math` 静态排版为无脚本内联 SVG（`svg.math-inline.math-svg` / `svg.math-display.math-svg`，含 `role="img"`、`aria-label` 与 `<title>`；语义颜色跟随文档明暗 CSS 变量）；可恢复 TeX 诊断显示为错误/占位字形，引擎/排版失败回退为转义 TeX（`code.math-inline.math-error` / `pre.math-display.math-error > code`）；空显示公式输出空 `code` 的 `math-error` 回退，未闭合或末尾无换行的显示公式保持转义源码（与编辑器投影一致，不排版恢复字形）。**Mermaid**：闭合、非空且闭围栏后带换行的围栏经 `internal/mermaid` 渲染为静态内联 SVG（`div.mermaid-diagram`，含 `<title>Mermaid diagram (类型)>` 与 `aria-label`，固定浅色主题）；语法错误、不支持图表、超限/超时、引擎失败或末尾无换行（含引用/列表内）/未闭合围栏回退为转义 `pre > code.language-mermaid`。
+- **原始 HTML/CSS**：复用 `internal/htmlcss` 解析与级联（文档内所有 `<style>` 规则按顺序收集并保留重复样式表，仅用于计算样式，不输出用户 CSS 文本）。块级 HTML 输出白名单标签（结构/文本/表格/图片等）与计算后的内联 `style`，仅保留 `id`/`title`/安全 `href`/`src`/`alt`/数字 `colspan`/`rowspan`；事件处理器、`class`、原始 `style` 文本与其它属性一律丢弃；仅含 `<style>` 的块静默消费，仅含 `<script>`/元数据或含不支持/活动标签（`script`/`iframe`/`object`/`embed`/`form`/`input`/`svg`/`audio`/`video` 等）的块回退为转义源码（`pre.raw-html`）。成对行内 HTML：带 `style` 属性或命中规则的标签输出带计算样式的包装元素（内层 Markdown 继续渲染），但 `mark`/`sup`/`sub`/`u`/`ins` 与编辑器投影一致不应用计算样式；无样式语义标签（`strong`/`em`/`mark`/`kbd`/`code`/`del`/`u`/`ins`/`sup`/`sub`/安全 `a` 等）输出语义元素，其余成对标签隐藏标记；未配对/source-only 标签保持转义文本；行内 raw `<img>` 走同一安全 URL 策略与计算样式，显式 `align`（或显式 `text-align` 样式）映射为有效块对齐（`display: block` + auto margins），不再把无用的 `text-align` 写在图片自身。HTML 注释直接丢弃。
+- **安全策略**：文本与属性统一 HTML 转义；输出只包含白名单元素/属性与由 `htmlcss` 计算出的安全样式值，不输出 `<script>`、事件处理器、外部 CSS/字体/图片或用户 CSS 文本；Mermaid SVG 经严格 XML 解析后按 SVG 元素/属性白名单重建：拒绝脚本/嵌入/HTML/MathML 集成元素（`script`/`style`/`iframe`/`object`/`embed`/`foreignObject`/`image`/`img`/`meta`/`base`/`form`/`input`/`math`/`mtext`/`annotation-xml` 等）、非 SVG 命名空间、`href` 非本地 `#id`、`on*`/`srcset`/`action`/`formaction`/`ping`/`content`/`http-equiv` 等属性、外部/相对 URL、CSS 转义/控制字符、非本地 `url()`/`expression()`/`@import` 等不安全样式；注释/PI（含 `xml-stylesheet`）丢弃，CDATA/doctype 拒绝，默认 `xmlns` 剥离并补充转义后的 `<title>`/`aria-label`；数学 SVG 只含数字坐标的 `path`/`rect` 与转义后的可访问文本。链接/图片 URL 只允许相对路径、片段/查询以及 `http`/`https`/`mailto`/`tel`/`ftp`；`javascript:`、`vbscript:`、`data:` 等不安全 scheme 不生成 `href`/`src`（alt/title 仍保留），并会先剥离控制/空白字符、解码实体后再判定，防止混淆绕过。
+- **限制**：HTML 导出不含原生打印/图片导出、导出模板/主题选项或批量导出；Mermaid 为固定浅色主题静态 SVG（不随暗色模式切换；严格 SVG 白名单可能拒绝白名单外的后端输出并回退转义围栏源码），数学可恢复诊断显示为错误/占位字形而非回退 TeX，空显示公式输出空 `code` 的 `math-error` 回退，未闭合/末尾无换行的显示公式保持转义源码，无 MathML；raw HTML 只输出白名单标签与计算后内联样式（不输出用户 `<style>` 文本，不支持/活动标签回退转义源码；跨独立行内 HTML span 的后代选择器不匹配，行内块级标签带样式时映射为 `span`，默认 `display:block/inline` 省略以保留列表/表格浏览器布局；`mark`/`sup`/`sub`/`u`/`ins` 不应用计算样式）；`data:` 图片 URL 仍被拒绝，raw HTML 图片不内嵌；代码高亮仅覆盖 MyGo 分词器已知语言；`lang` 不自动检测（默认 `en`，API 可用 `Options.Lang` 指定 BCP 47 标签）；HTML 导出不是编辑器原生渲染的像素复制。PDF 导出见 15.7。
 
 ### 15.7 导出为 PDF（File > Export to PDF…）
 
@@ -1818,6 +1820,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 没有专注模式、打字机模式；没有自定义主题/配色选择器；没有字号设置 UI（只有窗口内容缩放 0.5–3 与 `settings.json` 中兼容保留的 `fontSize`）；没有快捷键自定义；没有独立偏好设置窗口（只有 View/Workspace 菜单、状态栏 Sidebar 按钮、侧栏标签与 `settings.json`）。
 - 没有应用内回收站/文件系统撤销：Workspace/上下文菜单的 Delete… 经原生确认（Move to Trash）后调用 MyGo `Shell.TrashItem` 移入系统回收站/废纸篓，恢复需使用系统回收站；宿主不支持或回收站失败时保持原状并报告 `Delete failed: ...`，不会回退到永久删除。文件树是递归快照（深度上限 32、无懒加载），工作区监听只在视图挂载且配置工作区时运行（150 ms 防抖，忽略隐藏项/.git/node_modules/非 Markdown，符号链接不跟随），超大目录或监听失败时仍需手动 Refresh；不支持多选/批量移动或删除、应用内回收站列表或跨文件系统移动；树内拖动仅指针拖动（无自定义拖影/落点动画，只有目标文件夹行高亮），键盘替代为 Move to… 提示；原生 Workspace 菜单无动态禁用态（缺少工作区/选中条目时在状态栏报告），右键/面板上下文菜单提供禁用态与说明。
 - 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出、原生打印或应用内打印预览。
+- HTML 导出限制：复用 `internal/htmlcss` 子集但只输出白名单标签/属性与计算后内联样式（不输出用户 `<style>` 文本；不支持/活动标签回退转义源码；跨独立行内 HTML span 的后代选择器不匹配；行内块级标签带样式时映射为 `span`；默认 `display:block/inline` 省略以保留列表/表格浏览器布局；`mark`/`sup`/`sub`/`u`/`ins` 不应用计算样式）；`data:` 图片 URL 仍被拒绝，raw HTML 图片不内嵌；数学可恢复诊断显示为错误/占位字形而非回退 TeX，空显示公式输出空 `code` 的 `math-error` 回退，未闭合/末尾无换行的显示公式保持转义源码，无 MathML；Mermaid 为固定浅色主题静态 SVG（不随暗色模式切换），经严格 SVG 白名单清洗，失败/不支持/超时/超限/末尾无换行（含引用/列表内）回退转义围栏源码；代码高亮仅覆盖 MyGo 分词器已知语言；`lang` 默认 `en` 不自动检测（API 可用 `Options.Lang`）；不包含原生打印/图片导出、模板/主题选项或批量导出。
 - PDF 导出限制：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（无后台自动保存；`workbench` 对每个已编辑标签逐个弹保存/放弃/取消）、冲突/只读/删除提示与恢复副本由单窗口 `workbench` 与 `internal/recovery` 管理（ADR 0042/0044）；MyGo `Documents` 多窗口控制器不再使用；恢复副本覆盖文件型标签与已编辑 Untitled 草稿（Untitled 上限 1 MiB，空/未修改/非法草稿不存，变为不可存储时下一次 keeper tick（≤200 ms）清除旧副本）；`internal/recovery` 同时负责旧版恢复副本的启动一次性导入。
 - 本地诊断日志为纯文本（标准 `log` 时间戳），只保留当前文件与一个 `paper.log.1` 备份，无应用内日志查看器、日志级别、按日轮转或额外保留策略；日志写入失败时回退为仅 stderr，不阻塞启动。日志只写本机（无网络/遥测），不包含文档内容、剪贴板内容或密钥，但会包含文件路径与错误文本；分享日志前请自行检查路径等本地信息。
@@ -1853,7 +1856,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 行内 `br/hr/input/audio/video/svg/picture/object/script/style` 等仍保持源码并可能让后续子树处于 source-only 上下文；可选结束标签可能让上下文延续比预期更久；`<img>` 在空 `src`/跨行/source-only 容器内保持源码，其余行内单行 `<img>` 走行内图片路径（见 9.2），唯一独立行 `<img>` 块被提升为块级图片（9.1），可渲染块级 HTML 块内部的 `<img>` 原生绘制（按 `src`/`alt`/`title`、尺寸属性/样式/ `max-width` 与 `align`，加载中/缺失/远程显示 alt 回退，块高异步更新）；表格非活动单元格内独立 Markdown/HTML 图片是例外（见 7.1 与 ADR 0030 修正案）。
 - HTML 呈现属性 `align` 映射为文本/盒对齐，`img` 的 `width`/`height` 属性与 CSS `max-width` 参与图片尺寸；`max-width` 只影响图片尺寸，其他盒子不应用；HTML 块内（容器内部）的图片不支持浮动/文字环绕或点击打开链接；独立 raw HTML 块 `<img>` 右对齐且后接单个顶层段落时的左文右图浮动见 6.11 与 9.2。
 - `<mark>` 只用固定黄色背景 `rgba(255,214,0,0.35)`；`<sup>/<sub>` 仅简单纯文本配对生效，嵌套/实体/换行/不匹配按普通行内 HTML/源码处理，活动表格单元格显示普通基线文本；表格单元格内实体非活动状态保持源码。
-- 行内普通标签属性不生成交互元素（`<a>` 不变成可点击链接）；脚本/外部资源不加载；HTML 导出使用独立的安全转义策略（见 15.6 与 ADR 0038），与编辑器原生预览的 CSS 支持范围不同。
+- 行内普通标签属性不生成交互元素（`<a>` 不变成可点击链接）；脚本/外部资源不加载；HTML 导出复用 `internal/htmlcss` 子集但只输出白名单标签/属性与计算后的内联样式（不输出用户 `<style>` 文本，不支持/活动标签回退转义源码；`mark`/`sup`/`sub`/`u`/`ins` 与编辑器投影一致不应用计算样式；见 15.6 与 ADR 0047），与编辑器原生预览的渲染细节不同。
 
 ### 17.5 图片
 
