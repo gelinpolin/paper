@@ -141,7 +141,7 @@ go run . path/to/note.md     # 开发期直接运行
 
 - 采用**单窗口文档标签页**（ADR 0042）：CLI 多个文件、File > New/Open/Open Recent、本地文件链接、文件树/拖放打开与 Save As 都在同一窗口内添加或聚焦标签；没有分屏、独立窗口或跨文档合并窗口。
 - **标签栏**：每个标签显示 basename、编辑 ` •` 与关闭 `×`，末尾 `+` 新建 Untitled 标签；点击标签切换当前文档，活动标签高亮，切换时保留各自源码缓冲区、选区/撤销历史和表格/加载器状态。标签重名时按顺序与活动态区分。
-- **File 菜单**（Paper 自定义，跨平台一致）：New（`Cmd/Ctrl+N`，新 Untitled 标签）、Open…（`Cmd/Ctrl+O`，多选 `.md`/`.markdown`）、Open Recent（含 Clear Recent）、Save（`Cmd/Ctrl+S`）、Save As…（`Cmd/Ctrl+Shift+S`）、Revert、Export to HTML…、Export to PDF…、Close Tab（`Cmd/Ctrl+W`）、Quit。Open Recent 由 MyGo `App.RecentDocuments` 维护；macOS 不再提供 MyGo 的 Duplicate/Rename/Move To 角色，需要新路径时用 Save As。
+- **File 菜单**（Paper 自定义，跨平台一致）：New（`Cmd/Ctrl+N`，新 Untitled 标签）、Open…（`Cmd/Ctrl+O`，多选 `.md`/`.markdown`）、Open Recent（含 Clear Recent）、Save（`Cmd/Ctrl+S`）、Save As…（`Cmd/Ctrl+Shift+S`）、Revert、Export to HTML…、Export to PDF…、Close Tab（`Cmd/Ctrl+W`）、Quit。Open Recent 由 MyGo `App.RecentDocuments` 维护；任何平台都不提供 Duplicate/Rename/Move To 文档角色（需要新路径用 Save As；文件树操作负责重命名/删除文件）。
 - **Edit 菜单**：MyGo 默认 Cut/Copy/Paste/Select All/Undo/Redo 等角色，与编辑器、活动单元格和表格选区路由集成。
 - **打开方式**：CLI 位置参数；File > New/Open/Open Recent；OS 文件管理器打开文件（MyGo `OnOpenFile`）；本地 Markdown 文件链接；把 `.md`/`.markdown` 拖到窗口；文件树点击。已打开的文件被再次打开时聚焦已有标签。
 - **视图偏好**：工作区路径、侧栏可见性与当前标签（`sidebarVisible`/`sidebarTab`）和缩放持久化在 MyGo 用户数据目录的 `settings.json`，所有标签共享并实时广播（见 12.5）。没有独立偏好设置窗口或主题切换面板；主题/调色板来自 MyGo 当前窗口主题，当 MyGo 窗口主题变化时，图表与公式按新调色板重绘。
@@ -348,7 +348,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 - 恢复副本由 `internal/recovery`（用户数据目录内的 sidecar store）管理，由 `workbench.go` 的 `startKeeper`/`restoreRecovery` 接线：只有**有路径**的文档标签启动独立 `Keeper`；无路径的 Untitled 标签不写恢复副本。
 - 编辑停止约 1 秒且最长 5 秒内为未保存变更写副本（约 200 ms 轮询、原子写入）；保存成功、File > Revert、放弃并关闭标签或正常关闭/退出后清除副本（退出时在全部标签确认后才清除，取消会保留）。
 - 崩溃或强制终止后，下次启动 `restoreRecovery` 仅在原文件仍存在且大小/修改时间匹配副本、草稿内容与磁盘不同、内容为合法 UTF-8 且不含 NUL 时重新打开草稿标签并标为已编辑（见 15.4）。
-- 旧版布局（`<userData>/recovery/` 与遗留 `Recovery/Markdown-Document-md`）由 `recovery_import.go` 在启动时一次性非破坏导入/重命名备份；恢复/导入失败只记日志，没有恢复提示弹窗。
+- 旧版恢复副本由 `recovery_import.go` 在启动时一次性非破坏导入：从 `recovery.legacy`/`recovery.legacy.*` 旧 store 目录和遗留 MyGo Documents 布局 `Recovery/Markdown-Document-md` 读取仍与磁盘匹配、合法且与磁盘不同的文件型草稿，写入当前 `<userData>/recovery` store（已存在 key 跳过），并写 `recovery.imported` 标记；旧目录不改名不删除。恢复/导入失败只记日志，没有恢复提示弹窗。
 
 ### 3.11 异步任务、版本守卫与缓存
 
@@ -1630,7 +1630,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 恢复副本随保存/另存/放弃/关闭清除或更新；Save As 到新路径后 keeper 与文件监听切到新路径并移除旧路径副本。只读/冲突/已删除但已有路径的标签仍可保留恢复副本。
 - 崩溃、断电或强杀后，下次启动 `restoreRecovery` 重新打开满足以下条件的草稿标签：原文件仍存在且大小/修改时间匹配副本、缓冲内容与磁盘不同、内容为有效 UTF-8 且不含 NUL；恢复标签以“已编辑”状态出现并激活，可由用户保存或放弃。不匹配/非法/已打开标签的副本被跳过。
 - 恢复失败的底层错误仅记录到 `log.Printf`（stderr），没有恢复提示弹窗或自动重试界面；恢复顺序/多标签恢复/物理强杀的真实桌面验证仍待人工执行（见 18.5）。
-- 从旧版升级时，启动前会把旧 `<userData>/recovery/` 中仍与磁盘文件匹配的副本一次性迁移到 `internal/recovery` store，并把旧目录重命名为 `recovery.legacy` 备份（不删除内容）；同时一次性导入遗留 `Recovery/Markdown-Document-md` 中有效的文件型草稿（标记 `recovery.imported`），跳过不匹配/非法/已存在的标签。
+- 从旧版升级时，启动会一次性扫描 `recovery.legacy`/`recovery.legacy.*` 旧 store 目录和遗留 `Recovery/Markdown-Document-md` 布局，把仍匹配磁盘、内容合法且与磁盘不同的文件型草稿复制进当前 `<userData>/recovery` store（已存在 key 跳过），并写入 `recovery.imported` 标记；旧目录不改名、不删除；Untitled MyGo 草稿不导入。
 - **Untitled 草稿没有崩溃恢复**：无路径标签不启动 keeper，也不在恢复范围内；需要保护时先 Save As。
 
 ### 15.5 外部变化、冲突、只读、删除与 Revert
@@ -1641,7 +1641,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
   - **已编辑文档**：标记冲突且不会自动写盘（以恢复副本保护当前编辑），状态栏显示 `File changed on disk — Save asks or use File > Revert`。保存时若磁盘戳已变化，弹出 `File changed on disk` 确认（Cancel / Overwrite）；取消不改磁盘，没有自动合并。可先 File > Revert 放弃本地修改再重载。
 - **删除**：已打开文件在磁盘被删除时标记删除并显示 `File deleted on disk — Save writes it again`；保留内存编辑与恢复副本，保存时重新写出文件（若戳变化仍先确认）。
 - **只读**：文件不可写时显示 `Read-only file — Save asks for another file`；Save 转为 Save As 另存，取消则不写。
-- **File > Revert**：无路径 Untitled 显示 `Not saved: the document has no path`；已编辑文档先弹原生确认（Cancel / Revert），未编辑文档直接重载。确认后从磁盘读取精确快照并 `Reload`：重置缓冲区、清空活动单元格/表格选区/行记录的表格 UI 状态并**清空撤销历史**，清除冲突/删除/只读状态与恢复副本，状态 `Reverted`（失败 `Revert failed: <错误>`）。
+- **File > Revert**：无路径 Untitled 显示 `Not saved: the document has no path`；已编辑文档先弹原生确认（Cancel / Revert），未编辑文档直接重载。确认后从磁盘读取精确快照并 `Reload`：重置缓冲区、清空活动单元格/表格选区/行记录的表格 UI 状态并**清空撤销历史**，清除冲突/删除状态与恢复副本，状态 `Reverted`（`ReadOnly` 标志保持打开时状态，成功 Save/Save As 后才清除；失败 `Revert failed: <错误>`）。
 - **文档重命名/移动/复制**：单窗口标签工作台的 File 菜单不提供 Duplicate/Rename/Move To 文档角色（ADR 0042）；需要新路径时使用 File > Save As…。文件树自己的 `Rename`/`Delete` 是独立文件系统操作；若操作对象是已打开的文档标签，文件监听会随后更新路径/冲突/删除状态。
 - 原子写（`writeSnapshotAtomic`）、保存冲突确认、Revert 与恢复副本清除由 workbench 负责；外部监听使用 `mygo.WatchFiles`，对话框使用 MyGo 原生对话框；Paper 把状态呈现在标签/状态栏、及时重排相对资源，并在重载时保持“源缓冲区是唯一权威内容”。
 
@@ -1682,9 +1682,10 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 | 消息 | 触发位置 | 含义 / 处理 |
 |---|---|---|
-| `Saved` | 状态栏 | File > Save 或 shell/宿主保存成功（Save As/Revert 等 MyGo 角色可能只更新脏标记与状态而不显示此消息） |
+| `Saved` | 状态栏 | File > Save、File > Save As… 或关闭/退出提示中选择保存成功 |
+| `Reverted` | 状态栏 | File > Revert 成功从磁盘重载（失败显示 `Revert failed: <错误>`） |
 | `Not saved` | 状态栏 | 保存对话框/提示被取消 |
-| `Not saved: <原因>` | 状态栏（独立 document 路径） | 无路径、文件删除或磁盘变化等保护拒绝（桌面应用主要由 MyGo 提示处理） |
+| `Not saved: <原因>` | 状态栏（独立 document 路径） | 无路径等保护拒绝（未绑定宿主的独立 document/测试路径；桌面工作台由原生提示与状态处理） |
 | `Save failed: <错误>` | 状态栏 | 写入/另存失败；原文件未被截断，内存编辑保留 |
 | `File changed on disk — Save asks or use File > Revert` | 状态栏文件通知 | 已编辑文档的磁盘文件被外部修改；保存会询问或使用 File > Revert |
 | `File deleted on disk — Save writes it again` | 状态栏文件通知 | 打开/保存后磁盘文件被删除 |
@@ -1927,7 +1928,7 @@ go build -o paper . && ./paper all-features.md
 
 按 `docs/TESTING.md` 的 Manual UI matrix 执行；以下项目尚未自动化或必须真实桌面/OS 验证：
 
-1. 原生菜单与对话框：File/Edit/View/Workspace/Window 菜单各平台展开、自定义跨平台 File 菜单（New/Open 多选/Open Recent/Save/Save As…/Revert/Export/Close Tab/Quit；macOS 无 Duplicate/Rename/Move To）、macOS 应用菜单；原生打开/保存/文件夹/确认/警告对话框回退与取消。
+1. 原生菜单与对话框：File/Edit/View/Workspace/Window 菜单各平台展开、自定义跨平台 File 菜单（New/Open 多选/Open Recent/Save/Save As…/Revert/Export/Close Tab/Quit；任何平台都无 Duplicate/Rename/Move To 文档角色）、macOS 应用菜单；原生打开/保存/文件夹/确认/警告对话框回退与取消。
 2. 文档生命周期：无后台自动保存（暂停/失焦不写盘）、逐个标签关闭/退出提示（保存/放弃/取消）、Untitled Save As、只读另存、冲突 Cancel/Overwrite 与 File > Revert、外部修改/删除/重命名监听、File > Revert 重置撤销历史与表格临时状态、崩溃/强杀后有路径文件标签的恢复副本重开（Untitled 不恢复）。
 3. 真实系统剪贴板：表格 TSV 剪切/复制/粘贴/粘贴纯文本、剪贴板 PNG 粘贴（PNG 与文本并存优先 PNG、纯文本回落、损坏 PNG）、系统菜单 Copy/Cut/Paste。
 4. 真实 OS 文件拖放：拖入 .md/.markdown 打开/聚焦、同窗口图片单/多图插入（一步撤销）、混合拖放、缺失/目录/不支持类型提示；拖入其它窗口不串扰。

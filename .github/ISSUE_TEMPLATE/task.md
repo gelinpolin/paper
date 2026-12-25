@@ -30,11 +30,11 @@ Describe observable behavior. For research tasks, list the questions that must b
 
 ### In scope
 
-- 
+-
 
 ### Out of scope
 
-- 
+-
 
 ## Technical Notes
 

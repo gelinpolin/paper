@@ -133,9 +133,9 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, opts.files...)
 	mygo.App.SetName("Paper")
 	mygo.App.SetVersion(version)
-	// Load persistent view preferences before MyGo's document controller
-	// starts, so the first window mounts with the saved workspace, sidebar
-	// and zoom. A bad file logs and falls back to defaults.
+	// Load persistent view preferences before the workbench/window is created,
+	// so the first window mounts with the saved workspace, sidebar and zoom.
+	// A bad file logs and falls back to defaults.
 	settingsPath := ""
 	userDataDir := ""
 	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {

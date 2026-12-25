@@ -481,18 +481,18 @@ quadrantChart
 
 ![这张图不存在](docs/images/no-such-file.png)
 
-单行原始 HTML `<img>` 块（读取 `src` / `alt` / `title`；其它属性如 `width` 会被忽略）：
+单行原始 HTML `<img>` 块（支持 `src` / `alt` / `title`、`width`/`height` 属性、内联 `style` 宽高/百分比/`max-width` 以及 `align` 左/中/右；不支持的属性忽略）：
 
-<img src="docs/images/code-syntax-highlighting.png" width="200" alt="指定宽度的 HTML 图片（width 不生效）">
+<img src="docs/images/code-syntax-highlighting.png" width="200" alt="指定宽度的 HTML 图片">
 
 **该看到**：四张本地 Markdown 块图、一张 HTML `<img>` 块图和一张 `data:` 内嵌图正常显示并保持宽高比；第二张带标题 tooltip；第三张点击打开外链；
-缺失图片显示占位；HTML `<img>` 显示为图片块但宽度不按 `width=200` 生效（保持原比例适配）。
+缺失图片显示占位；HTML `<img>` 块按 `width=200` 缩放显示（高度按原比例适配，默认居中）。
 
 **插入、粘贴与拖放**：`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）打开原生图片选择器（PNG/JPEG/GIF，单选），文档目录内的图片就地相对引用，目录外复制到 `<文档目录>/assets/` 并追加唯一后缀；插入 `![词干](相对路径)`，一步撤销。`Ctrl/Cmd+V` 粘贴剪贴板 PNG（同时有 PNG 与文本时优先 PNG，导入 `assets/pasted image.png`，alt 为 `pasted image`）；活动表格单元格仍走单元格粘贴，表格网格选区仍走 TSV 粘贴，不会触发图片粘贴。把 PNG/JPEG/GIF 拖到窗口会按当前选区插入（多图合为一步撤销），拖入 `.md/.markdown` 会打开/聚焦文档；缺失/目录/不支持类型报状态。Untitled 文档需先 Save As 才能插入或粘贴图片；撤销或失败不会清理已复制的 `assets/` 文件。
 
 限制：只支持 PNG / JPEG（按 EXIF 方向）/ GIF（首帧）；不访问网络，远程 URL 显示占位；
 源图单边超过 16384 px 或超过 64 Mi 像素会被拒绝，解码最长边限制 4096 px；导入上限 32 MiB；
-与文字混排的行内图片、标题内图片、表格单元格内图片保持源码；文件刷新为请求驱动（默认 2 秒冷却）。
+与文字混排的行内图片、标题/列表/引用/强调/链接内图片以及单行 raw HTML `<img>` 渲染为受单行高度限制的内联图片对象（远程/缺失显示 alt 占位）；非活动表格单元格渲染 Markdown/引用式/链接包裹/独立 HTML 图片，活动单元格保持源码；独立 raw HTML 块 `<img>` 支持尺寸/对齐，右对齐且后接单个顶层段落时左文右图浮动。文件刷新为请求驱动（默认 2 秒冷却）。
 没有 SVG/WebP、远程下载、图片缩放/裁剪/字幕 UI、按落点拖放定位、资源管理或孤儿清理；导入后 Save As 只影响后续插入。
 
 ---
@@ -603,10 +603,10 @@ details 内容也会作为原生块显示。
 - `<pre>` 保留重复空格和换行。
 - `<script>` 不执行；`javascript:` URL、事件处理器、`expression()`、`url()`、`@import` 被忽略；
   不加载外部 CSS；`<details>` 不实现交互折叠，`align="center"` 等 HTML 布局属性不作为 CSS 使用。
-- `br`、`hr`、`img`、`input`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`style` 等行内标签仍属于“保持源码”集合，
-  并会让其后子树的标签保持源码直到匹配的关闭标签（可选结束标签可能延长上下文）。
+- `br`、`hr`、`input`、`audio`、`video`、`svg`、`picture`、`object`、`script`、`style` 等行内标签仍属于“保持源码”集合，
+  并会让其后子树的标签保持源码直到匹配的关闭标签（可选结束标签可能延长上下文）。`<img>` 是例外：非 source-only 容器内 `src` 非空且单行的完整 `<img ...>` 走行内图片路径（见第 9 节）；空 `src`、跨行或 source-only 容器内仍保持源码。
 - 块 HTML 注释整块隐藏；上面示例是本节唯一的块注释。行内注释同样隐藏（写法如 `<!-- 行内注释 -->`）。
-- 单独一行的完整 `<img src alt title>` 原始 HTML 块是特例：会作为块级图片渲染（见第 9 节）。
+- 单独一行的完整 `<img ...>` 原始 HTML 块也是特例：会作为块级图片渲染，支持 `width`/`height`/`align`/`style` 尺寸与对齐属性（见第 9 节）。
 
 ---
 
@@ -683,7 +683,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 14. 任务复选框、图片、Mermaid、数学公式：点击任务框切换源码 `[ ]`↔`[x]`；
     点击未链接图片行可进入源码编辑；点击 Mermaid 图表一次揭示其围栏源码；
     光标进入数学公式块时公式保持可见且下方显示 TeX 源码。
-15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存，暂停编辑或窗口失焦不会写盘。关闭已编辑标签或退出应用时逐个标签弹出原生保存/放弃/取消提示；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留所有标签，最后一个标签关闭即关闭窗口。File 菜单提供 New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit（没有 Duplicate/Rename/Move To 角色）。标签后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。崩溃/强杀后仅**有路径**的文件标签由 `internal/recovery` 恢复副本在下次启动重新打开（原文件戳需匹配）；Untitled 无崩溃恢复。
+15. 保存与文档生命周期：`Ctrl/Cmd+S` 或 File > Save 写回逐行原行尾、不补末尾换行、不规范化 Markdown；没有后台自动保存，暂停编辑或窗口失焦不会写盘。关闭已编辑标签或退出应用时逐个标签弹出原生保存/放弃/取消提示；Untitled 选择保存时弹原生 Save As 对话框；取消会中止关闭/退出并保留所有标签，最后一个标签关闭即关闭窗口。File 菜单提供 New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit（任何平台都没有 Duplicate/Rename/Move To 文档角色）。标签后的 ` •` 表示未保存修改；外部修改/删除/只读通过状态栏通知与保存提示处理（见 `docs/USER_MANUAL.md` 第 15 节）。崩溃/强杀后仅**有路径**的文件标签由 `internal/recovery` 恢复副本在下次启动重新打开（原文件戳需匹配）；Untitled 无崩溃恢复。
 16. 表格完整交互（单击编辑、Tab/Enter、加删行列、拖拽排序/调宽、内部滚动、多选清空、
     撤销与外部变更回退）见第 8 节；数学公式见第 16 节；Mermaid 见第 7 节。
 17. 段落/格式快捷键：`Ctrl/Cmd+1…6`/`0` 设置标题/段落，`Ctrl/Cmd+=`/`-` 提升/降低标题级别，`Ctrl+Shift+Q`（macOS `Cmd+Alt+Q`）引用，`Ctrl+Shift+[`/`]`（macOS `Cmd+Alt+O/U`）列表，`Ctrl+Shift+K`/`M`（macOS `Cmd+Alt+C`/`B`）代码围栏/数学块，`Ctrl+T`（macOS `Cmd+Alt+T`）插入表格；`Ctrl/Cmd+/` 切换 Source Code Mode。
@@ -700,7 +700,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | 脚注、告警 `[!NOTE]`、提及、issue 引用 | 没有专属预览/交互 | 解析器扩展不自动等于渲染特性，按普通文本或源码显示 |
 | 原始 HTML 块（`details` / `div` / `pre` 等） | 原生渲染 + 基础 CSS；编辑时只显示源码 | 支持简单选择器与基础属性；无完整 HTML/CSS 引擎，`details` 不折叠、无 JS/事件处理器 |
 | HTML 内联/块 CSS | 原生渲染 + CSS 子集 | 支持标签/类/ID/复合/后代/子/兄弟/逗号、属性选择器（可选 i）、结构伪类与受限 :not()、!important 级联、首字体族继承、行内根边框/圆角；不支持 :hover 等状态伪类、伪元素、媒体查询、外部 CSS、完整 grid/flex、行内 width/height/flex 或换行、嵌套行内边框与属性 s 标志 |
-| 行内 `br` / `hr` / `img` / `input` / 媒体 / `svg` 等 | 保持源码并可能延续子树的源码上下文 | 可见效果无法用当前原生预览正确绘制 |
+| 行内 `br` / `hr` / `input` / 媒体 / `svg` 等（`<img>` 例外，见下一行） | 保持源码并可能延续子树的源码上下文 | 可见效果无法用当前原生预览正确绘制 |
 | `<mark>` 颜色属性 | 固定黄色背景 | 入口只用固定背景色；`color`/`style` 属性不解析 |
 | 表格单元格内数学公式 | 保持 `$...$` 源码 | 主投影与单元格投影都跳过表格内数学 |
 | 缩进代码块（4 空格） | 普通 Markdown 源码 | 没有 `CodeBlock` 节点、围栏隐藏、底色或高亮 |
@@ -713,7 +713,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 | 表格自定义列宽 | 会话内派生布局状态 | 不写入 Markdown；行移动/列数变化后重置 |
 | 未知代码语言或含填充制表符的围栏 | 普通等宽字体 + 底色 | 无语法 token 颜色 |
 | 引用软换行的第二视觉行 | 左边框只画在源码行第一视觉行 | MyGo beta.14 `wrapIndent` 不读取替换宽度 |
-| 应用内打开/另存/设置/主题切换/多标签 | 单窗口文档标签（顶部标签栏、关闭 `×` 与新建 `+` 按钮）；自定义跨平台 File 菜单（New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit；macOS 无 Duplicate/Rename/Move To）；设置写入 `settings.json` | 无通用分屏（仅 Mermaid 全屏左右源码/预览分栏）、独立文档切换器/Quick Open、主题切换 UI/偏好窗口/快捷键自定义/字号 UI；主题跟随 MyGo 窗口主题 |
+| 应用内打开/另存/设置/主题切换/多标签 | 单窗口文档标签（顶部标签栏、关闭 `×` 与新建 `+` 按钮）；自定义跨平台 File 菜单（New/Open/Open Recent/Save/Save As…/Revert/Export to HTML…/Export to PDF…/Close Tab/Quit；任何平台都不提供 Duplicate/Rename/Move To 文档角色，需要新路径用 Save As，文件树操作负责重命名/删除文件）；设置写入 `settings.json` | 无通用分屏（仅 Mermaid 全屏左右源码/预览分栏）、独立文档切换器/Quick Open、主题切换 UI/偏好窗口/快捷键自定义/字号 UI；主题跟随 MyGo 窗口主题 |
 | 换行保真与复制 | 保存逐字节保留行尾；复制使用 LF 快照 | CRLF/CR 文件复制结果会被规范化为 LF |
 
 已经实现且在本文件覆盖的能力：源码唯一权威的 Live Preview、span 级揭示、粗体/斜体/删除线及任意组合/行内代码、
@@ -767,7 +767,7 @@ $$
 这一节核对 MyGo 桌面集成与最近批次新增的用户可见行为（实现细节见 `docs/USER_MANUAL.md` 与 ADR 0030/0032/0035/0036/0037/0038/0039/0041/0018 修正案）。
 
 - **CLI 与单窗口标签**：`./paper -h/--help`、`-v/--version` 输出用法/版本；未知选项退出码 2；缺失文件、目录、非 `.md/.markdown` 在启动前报错（退出码 1）；`./paper a.md b.md` 在同一窗口内打开两个文档标签（已打开文件聚焦现有标签）；没有参数打开一个 Untitled 文档标签。
-- **File/Edit/View/Workspace/Window 菜单**：File 为 Paper 自定义跨平台菜单：New、Open…（原生多选 `.md/.markdown`）、Open Recent（含 Clear Recent）、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit（macOS 不提供 Duplicate/Rename/Move To）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle Sidebar（无快捷键）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Toggle Files（`Ctrl/Cmd+Shift+E`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）；Workspace 为 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）。
+- **File/Edit/View/Workspace/Window 菜单**：File 为 Paper 自定义跨平台菜单：New、Open…（原生多选 `.md/.markdown`）、Open Recent（含 Clear Recent）、Save、Save As…、Revert、Export to HTML…、Export to PDF…、Close Tab、Quit（任何平台都不提供 Duplicate/Rename/Move To 文档角色；需要新路径用 Save As，文件树操作用于重命名/删除）；Edit 为 MyGo 默认角色并接入表格/单元格路由；View 为 Toggle Sidebar（无快捷键）、Toggle Outline（`Ctrl/Cmd+Shift+L`）、Toggle Files（`Ctrl/Cmd+Shift+E`）、Zoom In（`Ctrl/Cmd+Shift+=`）、Zoom Out（`Ctrl/Cmd+Shift+-`）、Actual Size（`Ctrl/Cmd+Shift+0`）、Toggle Full Screen（Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）；Workspace 为 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（均无快捷键）。
 - **保存与退出提示**：仅显式 `Ctrl/Cmd+S` / File > Save 或关闭/退出提示中选择保存才写盘；停止编辑或失焦不会自动保存。关闭已编辑标签或退出应用时 `workbench` 对每个已编辑标签逐个弹原生提示（保存/放弃/取消）；Untitled 选择保存时弹 Save As 对话框；取消中止关闭/退出并保留所有标签与恢复副本。外部修改/删除/只读分别显示 `File changed on disk — Save asks or use File > Revert`、`File deleted on disk — Save writes it again`、`Read-only file — Save asks for another file`；File > Revert 确认后重新读取磁盘、重置缓冲区和撤销历史并清空表格临时状态；崩溃/强杀后仅**有路径**的文件标签由 `internal/recovery` 恢复副本在下次启动重新打开（原文件戳需匹配、内容与磁盘不同），保存/放弃/Revert 后清除；Untitled 无恢复副本。
 - **文件树**：单一 220 DIP 侧栏内用标签区分 `Outline` / `Files`，状态栏只有一个 `Sidebar` 开关（记住当前标签）；Files 标签内只显示工作区基名、空/错误提示与 `Files` 树（无操作按钮）。未选工作区显示 `Open a folder to browse files`；缺失/错误工作区显示对应提示；Workspace 菜单提供 `Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`（按窗口在 UI 线程派发；Open Folder 选中文件夹后/其它操作在有工作区时显示 Files 标签，取消保持原状态；无工作区或未选条目保留状态提示）。只显示非隐藏 `.md/.markdown` 与目录，跳过隐藏项、符号链接目录、`.git`/`node_modules`，深度上限 32；无 watcher，需 Refresh；Delete 弹出确认（Cancel/破坏性 Delete）并用 `os.RemoveAll` 永久删除，无撤销；New File/Rename 用窗口内输入面板（Enter 提交、Esc 取消），名称校验与工作区包含检查；文件树操作不改文档源/选区/撤销；绑定文档高亮并展开祖先目录。
 - **视图偏好与缩放**：缩放范围 0.5–3，档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3，Actual Size 为 1；写入 MyGo 用户数据目录的 `settings.json`（`workspace`、`sidebarVisible`、`sidebarTab`（`outline`/`files`）、`zoom`，以及兼容保留的 `fontSize`）；旧 `outlineVisible`/`fileTreeVisible` 仅在加载时迁移（任一为 true 则侧栏显示并选择对应标签，两者同时为 true 时 files 优先）且保存时清除旧字段。缺失文件用默认值，损坏 JSON 记录日志并回退默认但不阻止启动；保存为原子替换（0600 文件/0700 目录）；变化实时广播到其它打开窗口。没有独立偏好窗口、主题选择器、字号 UI 或快捷键自定义。

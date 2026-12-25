@@ -42,7 +42,7 @@ All parser, projection and layout output is derived state. The buffer is authori
 - `layout/`: only custom layout behavior not already supplied by MyGo.
 - `storage/`: load/save, atomic replacement where supported, recovery and external-change handling (implemented by `main`'s `workbench.go`, `internal/recovery`, `internal/settings`, `internal/workspace`, `internal/assets` and export paths in `internal/export`).
 
-The exact package layout changed during implementation; the responsibilities above map to the packages listed in `docs/USER_MANUAL.md` section 3.2 and are guarded by `internal/boundary`.
+The exact package layout changed during implementation; the responsibilities above map to the packages listed in `docs/USER_MANUAL.md` section 3.2. `internal/boundary` checks import separation for the UI-generation boundary, the parser boundary and Untie/goja confinement (markdown, projection, document, editing, mermaid, math and export); it does not enforce every responsibility listed here.
 
 ## 3. MyGo Integration Strategy
 

@@ -109,7 +109,7 @@ shasum -a 256 -c checksums.txt    # macOS
 - 推送匹配 `v*` 的标签（例如 `git tag v0.1.0 && git push origin v0.1.0`）；
 - 手动 `workflow_dispatch`，填写版本标签（例如 `v0.1.0`）和是否预发布。
 
-工作流在 Ubuntu 上运行 gofmt、`go mod tidy -diff`、vet、完整测试与 race，调用 `scripts/build.sh` 构建全部六个目标，上传工作流 artifact，并创建/更新对应的 GitHub Release，附上归档和 `checksums.txt`。
+工作流在 Ubuntu 上运行 gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race，调用 `scripts/build.sh` 构建全部六个目标，上传工作流 artifact，并创建/更新对应的 GitHub Release，附上归档和 `checksums.txt`。
 
 **当前发布产物是未签名的普通可执行文件归档：**
 
