@@ -1,4 +1,4 @@
-# ADR 0046: File Tree Watcher, Row Context Menus, Guarded Moves and Native Trash
+# ADR 0049: File Tree Watcher, Row Context Menus, Guarded Moves and Native Trash
 
 - Status: Accepted (2026-12-25)
 - Date: 2026-12-25
@@ -44,10 +44,20 @@ manager reveal, and clipboard text.
 - `workspaceWatchOptions` uses `Recursive: true`, `Debounce: 150ms`,
   `MaxDelay: 500ms`, `PollInterval: 2s` (MyGo falls back to polling where the
   OS has no watch), and MyGo's default entry limit. `workspaceWatchIgnore`
-  mirrors existing tree filters: hidden names (including `.git`) at any depth,
-  `node_modules` subtrees and non-Markdown files are skipped; directories stay
-  watched so new folders and Markdown files appear. A watch that fails (for
-  example `ErrWatchLimit`) logs and leaves manual Refresh working.
+  mirrors existing tree filters: hidden names (including `.git`) at any depth
+  and non-Markdown files are skipped; directories stay watched so new folders
+  and Markdown files appear. A `node_modules` directory row itself stays
+  tracked (case-insensitive, matching `workspace.tree`) so creating/removing
+  the row the tree renders refreshes it, while everything below
+  `node_modules` is skipped and never watched/descended. A watch that fails
+  (for example `ErrWatchLimit`) logs and leaves manual Refresh working; a
+  runtime `Next` error with an uncancelled context is logged too.
+- A finished watch (closed `done` channel: root removed, runtime error) is
+  treated as stopped rather than running by `syncWorkspaceWatch`. Manual
+  Refresh (via `workspaceEdited`/`syncWorkspaceTrees`), a same-root
+  preferences update, a new tab or remount therefore restarts a fresh watch on
+  the same root after it was recreated; stopping always cancels and waits for
+  the old goroutine.
 - `RefreshWorkspaceTree` re-reads `workspace.Tree` without changing sidebar
   visibility/tab, status text, preferences, selection or document buffers. It
   keeps expansion state, preserves the chosen row while it still exists
@@ -68,10 +78,12 @@ manager reveal, and clipboard text.
   routing opens the chosen row's menu with the context-menu key or Shift+F10,
   and right-click selects no unrelated row for single selection.
 - Actions capture the clicked row (background menu acts on the current
-  selection): Open (files), New File…/New Folder… (folder or root rows, and
-  workspace root for the background menu), Rename…, Move to…, Delete…,
-  Refresh, Copy Path, Reveal in File Manager, and Open Folder… on root/panel
-  menus. Delete is marked danger in in-window menus.
+  selection) in the menu's actual order: Open (files), New File…/New Folder…
+  (folder or root rows, and workspace root for the background menu), Rename…,
+  Delete…, Move to…, Copy Path, Reveal in File Manager, Refresh, and Open
+  Folder… on root/panel menus. Delete… is marked with `MenuItem.Danger()` in
+  the header ellipsis popover and the row/panel context menus; MyGo's Danger
+  color applies only to menus drawn in the window, not native system menus.
 - Unavailable actions are disabled with explanatory tooltips: no workspace,
   no selection, root row (rename/delete/move), host without trash (Delete),
   host without clipboard/path-copy (Copy Path), host without reveal (Reveal in
@@ -107,6 +119,13 @@ manager reveal, and clipboard text.
   `renameTabPaths`) so open tabs, recovery sidecars, keepers, file watchers,
   session and reopen stack follow the moved file/folder, and calls
   `workspaceEdited` so sibling tabs reload. No document buffer is rewritten.
+- The retarget keeps an open tab's Conflict/Deleted flags and pre-move saved
+  stamp baseline: moving a file or its folder never clears an unresolved
+  external change or deletion, so Save still prompts "File changed on disk"
+  (Cancel writes nothing; Overwrite writes only after confirmation) and a
+  missing file stays marked Deleted. Recovery sidecar migration updates the
+  new key before removing the old key; if `Store.Save` fails, the old sidecar
+  is kept (and the failure logged) as the only copy of the draft.
 
 ### 4. Delete moves to native trash
 
@@ -132,10 +151,14 @@ manager reveal, and clipboard text.
 - The watcher refreshes the whole recursive tree (depth 32) per debounced
   batch; very large trees may hit MyGo's entry limit (`ErrWatchLimit`) or OS
   watch limits, in which case the failure is logged and manual Refresh remains
-  available. Root deletion ends the watch until the workspace changes or the
-  view remounts; a recreated root is picked up by manual Refresh (or a
-  workspace switch). Symlink creation/removal at the root may not be reported
-  independently, matching the tree's symlink filtering.
+  available. Root deletion logs the runtime watch end and closes the watch
+  goroutine; a recreated root needs a same-root resync (manual Refresh,
+  workspace preferences update, new tab or remount) to restart the watch,
+  which `syncWorkspaceWatch` now does because a closed `done` channel counts
+  as stopped. Symlink creation/removal at the root may not be reported
+  independently, matching the tree's symlink filtering. `node_modules` rows
+  are watched only as directory entries (their children are ignored), so
+  churn inside `node_modules` stays off the refresh path.
 - Context menus are verified headlessly through the native menu fake; actual
   platform menu placement, tooltips on native menus and screen-reader
   announcement of the menu items still need real-window checks.
@@ -172,10 +195,15 @@ manager reveal, and clipboard text.
   badge while leaving source/status intact.
 - Root package: real temp-dir `WatchFiles` refresh with debounce, external
   create/rename/modify/delete, expansion/selection/current badge preservation,
-  ignored hidden/node_modules/.git/non-Markdown and symlink changes, workspace
-  switch/clear stopping and restarting without leaks, watch failure with
-  manual Refresh fallback, and UI move retargeting open tabs, recovery
-  sidecars, keepers, session and reopen stack without rewriting disk/source.
+  ignored hidden/.git/non-Markdown and symlink changes plus `node_modules`
+  row create/remove refresh with ignored child changes (lower and mixed
+  case), workspace switch/clear stopping and restarting without leaks, root
+  deletion runtime-error logging and same-root resync after manual Refresh,
+  watch failure with manual Refresh fallback, retarget preservation of
+  Conflict/Deleted flags and stamp baseline with Save Cancel/Overwrite prompt
+  checks, retention of the old recovery sidecar when migration Save fails, and
+  UI move retargeting open tabs, recovery sidecars, keepers, session and
+  reopen stack without rewriting disk/source.
 - Commands/results are recorded in docs/TESTING.md (gofmt, headless build/vet,
   go mod tidy -diff, full `go test -count=1 ./...` and `-race`, `git diff
   --check`).
