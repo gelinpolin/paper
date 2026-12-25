@@ -41,6 +41,7 @@ const (
 	menuNewFileID       = "workspace.new-file"
 	menuNewFolderID     = "workspace.new-folder"
 	menuRenameID        = "workspace.rename"
+	menuMoveID          = "workspace.move"
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
 	menuSettingsID      = "file.settings"
@@ -73,6 +74,7 @@ type menuActions struct {
 	newFile          func(*mygo.Window)
 	newFolder        func(*mygo.Window)
 	renameEntry      func(*mygo.Window)
+	moveEntry        func(*mygo.Window)
 	deleteEntry      func(*mygo.Window)
 	refreshWorkspace func(*mygo.Window)
 	zoomIn           func(*mygo.Window)
@@ -142,6 +144,7 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			{ID: menuNewFolderID, Label: "New Folder…", Click: click(actions.newFolder)},
 			mygo.Separator(),
 			{ID: menuRenameID, Label: "Rename…", Click: click(actions.renameEntry)},
+			{ID: menuMoveID, Label: "Move to…", Click: click(actions.moveEntry)},
 			{ID: menuDeleteID, Label: "Delete…", Click: click(actions.deleteEntry)},
 			mygo.Separator(),
 			{ID: menuRefreshID, Label: "Refresh", Click: click(actions.refreshWorkspace)},
@@ -288,6 +291,9 @@ func makeMenuActions() menuActions {
 		},
 		renameEntry: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.RenameSelected() })
+		},
+		moveEntry: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.MoveSelected() })
 		},
 		deleteEntry: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.DeleteSelected() })

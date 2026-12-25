@@ -64,10 +64,25 @@ type appWorkbench struct {
 
 	store   *recovery.Store
 	closing bool
+	mounted bool
+
+	// workspaceWatch is the running workspace root watcher (nil when stopped);
+	// it exists only while the view is mounted and a workspace is configured.
+	// watchWorkspace and postFn are test seams: tests inject the real MyGo
+	// watcher and a queue that marshals background updates onto the test
+	// goroutine. Production leaves watchWorkspace nil and uses MyGo.WatchFiles.
+	workspaceWatch *workspaceWatch
+	watchWorkspace func(ctx context.Context, root string, opts mygo.FileWatchOptions) (*mygo.FileWatcher, error)
+	postFn         func(func())
 
 	// promptClose asks whether an edited tab closes with Save or Don't Save;
 	// nil uses the native message dialog. Tests replace it.
 	promptClose func(tab *docTab) closeDecision
+
+	// promptOverwrite asks whether Save may overwrite a file changed on disk
+	// since it was opened or saved; nil uses the native "File changed on disk"
+	// dialog. Tests replace it to exercise conflict/deleted save prompts.
+	promptOverwrite func(tab *docTab, target string) bool
 
 	// chooseSavePath asks where Save As writes; nil uses the native save
 	// dialog. Tests replace it to exercise Save As headlessly.
@@ -258,6 +273,10 @@ func (wb *appWorkbench) ActiveApp() *shell.App {
 }
 
 func (wb *appWorkbench) post(fn func()) {
+	if wb.postFn != nil {
+		wb.postFn(fn)
+		return
+	}
 	if wb.win != nil {
 		wb.win.Update(fn)
 		return
@@ -340,6 +359,7 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 	}
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
+	wb.syncWorkspaceWatch()
 }
 
 func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
@@ -403,6 +423,7 @@ func (wb *appWorkbench) addTabWithKey(path, untitledName, untitledKey string, sn
 	wb.shellWin.Register(id, app)
 	wb.startWatch(tab)
 	wb.startKeeper(tab)
+	wb.syncWorkspaceWatch()
 	return tab
 }
 
@@ -498,6 +519,186 @@ func (wb *appWorkbench) startWatch(tab *docTab) {
 			wb.post(func() { wb.checkTabDisk(tab) })
 		}
 	}()
+}
+
+const (
+	// workspaceWatchDebounce coalesces bursts of external changes before the
+	// workspace tree refreshes; MaxDelay bounds how long steady changes wait.
+	workspaceWatchDebounce   = 150 * time.Millisecond
+	workspaceWatchMaxDelay   = 500 * time.Millisecond
+	workspaceWatchPollPeriod = 2 * time.Second
+)
+
+// workspaceWatch is one running watch of a workspace root and the goroutine
+// signals that stop it and wait for its exit.
+type workspaceWatch struct {
+	root   string
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// workspaceWatchOptions configures the workspace tree watch: recursive and
+// debounced, bounded by MyGo's entry limit, polling where the OS watch is
+// unsupported, and ignoring what the tree filters out (hidden names, .git,
+// node_modules, non-Markdown files) so huge workspaces stay cheap.
+func workspaceWatchOptions() mygo.FileWatchOptions {
+	return mygo.FileWatchOptions{
+		Recursive:    true,
+		Ignore:       workspaceWatchIgnore,
+		Debounce:     workspaceWatchDebounce,
+		MaxDelay:     workspaceWatchMaxDelay,
+		PollInterval: workspaceWatchPollPeriod,
+	}
+}
+
+// workspaceWatchIgnore reports whether the tree watcher may skip rel, a
+// slash-separated path relative to the workspace root. It mirrors file-tree
+// filters: hidden names at any depth and non-Markdown files are skipped while
+// directories stay watched so new folders and Markdown files still appear. A
+// node_modules directory entry itself stays watched so creating/removing the
+// row refreshes the tree (the tree lists the row but never descends into it);
+// everything below node_modules is skipped, and the name matches
+// case-insensitively like workspace.tree's descent filter.
+func workspaceWatchIgnore(rel string, isDir bool) bool {
+	if rel == "" || rel == "." {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+		if strings.EqualFold(part, "node_modules") {
+			if i < len(parts)-1 || !isDir {
+				// A path inside a node_modules subtree, or a plain file
+				// named node_modules: never watched/reported.
+				return true
+			}
+			// The directory row itself is tracked so its creation/removal
+			// reports; its children hit the branch above when listed.
+			return false
+		}
+	}
+	if !isDir && !work.MarkdownExt(rel) {
+		return true
+	}
+	return false
+}
+
+// normalizeWatchRoot returns the cleaned absolute workspace root used to
+// compare watcher roots, or "" when unset.
+func normalizeWatchRoot(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(p)
+}
+
+// stopped reports whether the watch goroutine has exited (its done channel
+// is closed), so a finished watch is never mistaken for a running one.
+func (ww *workspaceWatch) stopped() bool {
+	if ww == nil {
+		return true
+	}
+	select {
+	case <-ww.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// syncWorkspaceWatch starts, keeps or stops the workspace root watcher to
+// match the configured workspace. It runs only while the view is mounted,
+// not closing, and either the window exists (production) or a test injected
+// watchWorkspace; headless tests without an injected watcher stay inert. A
+// watcher whose goroutine already exited (root removed, runtime error, watch
+// limit) is treated as stopped so a same-root resync restarts it.
+func (wb *appWorkbench) syncWorkspaceWatch() {
+	root := ""
+	if wb.mounted && !wb.closing {
+		root = normalizeWatchRoot(wb.currentWorkspace())
+	}
+	if root != "" && wb.workspaceWatch != nil && wb.workspaceWatch.root == root && !wb.workspaceWatch.stopped() {
+		return
+	}
+	wb.stopWorkspaceWatch()
+	if root == "" {
+		return
+	}
+	watch := wb.watchWorkspace
+	if watch == nil {
+		if wb.win == nil {
+			return
+		}
+		watch = mygo.WatchFiles
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ww := &workspaceWatch{root: root, cancel: cancel, done: make(chan struct{})}
+	wb.workspaceWatch = ww
+	go func() {
+		defer close(ww.done)
+		w, err := watch(ctx, root, workspaceWatchOptions())
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("paper: watch workspace %s: %v", root, err)
+			}
+			return
+		}
+		defer w.Close()
+		for {
+			events, err := w.Next(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("paper: watch workspace %s: %v", root, err)
+				}
+				return
+			}
+			if len(events) == 0 {
+				continue
+			}
+			// Events are hints to re-read the tree; the watch already
+			// debounced and coalesced a burst into this batch.
+			wb.post(func() { wb.workspaceDiskChanged(ww) })
+		}
+	}()
+}
+
+// stopWorkspaceWatch cancels the running workspace watch and waits for its
+// goroutine (and MyGo's watcher Close) to finish, so no watcher goroutine or
+// handle outlives a workspace switch, window close or teardown.
+func (wb *appWorkbench) stopWorkspaceWatch() {
+	ww := wb.workspaceWatch
+	wb.workspaceWatch = nil
+	if ww == nil {
+		return
+	}
+	ww.cancel()
+	<-ww.done
+}
+
+// workspaceDiskChanged refreshes every tab's file tree after the workspace
+// root watcher reported external changes. It ignores stale watchers and never
+// reloads or edits a document buffer; file tabs keep their existing conflict
+// and reload rules. Expansion and surviving selection are preserved.
+func (wb *appWorkbench) workspaceDiskChanged(ww *workspaceWatch) {
+	if ww == nil || wb.workspaceWatch != ww || wb.closing || !wb.mounted {
+		return
+	}
+	if normalizeWatchRoot(wb.currentWorkspace()) != ww.root {
+		return
+	}
+	for _, t := range wb.tabs {
+		if t.app != nil {
+			t.app.RefreshWorkspaceTree()
+		}
+	}
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
 }
 
 // startup restores the previous session when no CLI files are given, matching
@@ -816,6 +1017,10 @@ func (wb *appWorkbench) syncWorkspaceTrees(source *docTab) {
 	}
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
+	// A manual Refresh or tree edit is also a cheap resync point: if the
+	// workspace watcher stopped (for example the root was removed and
+	// recreated), start it again for the current root.
+	wb.syncWorkspaceWatch()
 }
 
 // newUntitledKey picks an untitled draft key not used by an open tab or an
@@ -1207,6 +1412,29 @@ func (wb *appWorkbench) revertActive() {
 	wb.refreshTabs()
 }
 
+// confirmOverwrite asks whether Save may overwrite target after the file
+// changed on disk since it was opened or saved. promptOverwrite is a test
+// seam; production shows MyGo's native Cancel / Overwrite warning dialog.
+func (wb *appWorkbench) confirmOverwrite(tab *docTab, target string) bool {
+	if wb.promptOverwrite != nil {
+		return wb.promptOverwrite(tab, target)
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             wb.win,
+		Type:               mygo.MessageWarning,
+		Title:              "File changed on disk",
+		Message:            fmt.Sprintf("%q changed on disk since it was opened. Overwrite it?", tab.title()),
+		Buttons:            []string{"Cancel", "Overwrite"},
+		DefaultButton:      0,
+		CancelButton:       0,
+		DestructiveButtons: []int{1},
+	})
+	if err != nil {
+		return false
+	}
+	return res.Button == 1
+}
+
 func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	if tab == nil {
 		return errors.New("no document")
@@ -1270,20 +1498,8 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	// or saved, ask before replacing it.
 	if target == tab.path && tab.path != "" {
 		now := stampOf(target)
-		if !now.same(tab.host.stamp) {
-			res, err := mygo.Dialog.Message(mygo.MessageOptions{
-				Parent:             wb.win,
-				Type:               mygo.MessageWarning,
-				Title:              "File changed on disk",
-				Message:            fmt.Sprintf("%q changed on disk since it was opened. Overwrite it?", tab.title()),
-				Buttons:            []string{"Cancel", "Overwrite"},
-				DefaultButton:      0,
-				CancelButton:       0,
-				DestructiveButtons: []int{1},
-			})
-			if err != nil || res.Button != 1 {
-				return shell.ErrSaveCanceled
-			}
+		if !now.same(tab.host.stamp) && !wb.confirmOverwrite(tab, target) {
+			return shell.ErrSaveCanceled
 		}
 	}
 	if err := writeSnapshotAtomic(target, tab.host.snap); err != nil {
@@ -1719,6 +1935,7 @@ func (wb *appWorkbench) closeAll() bool {
 		}
 	}
 	wb.closing = true
+	wb.stopWorkspaceWatch()
 	if wb.explicitLastClose {
 		// The user explicitly closed the only tab (which closes the window);
 		// that tab is removed from the saved session.
@@ -1840,9 +2057,9 @@ func (wb *appWorkbench) chooseQuickOpen(id string) {
 	}
 }
 
-// renameTabPaths follows a Files-panel rename of a file or folder: any open
-// tab at the old path (or under the old folder) is retargeted, and the session
-// and closed-tab stack record the new path.
+// renameTabPaths follows a Files-panel rename or move of a file or folder:
+// any open tab at the old path (or under the old folder) is retargeted, and
+// the session and closed-tab stack record the new path.
 func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
 	oldAbs, err1 := filepath.Abs(oldPath)
 	newAbs, err2 := filepath.Abs(newPath)
@@ -1882,8 +2099,12 @@ func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
 	}
 }
 
-// retargetTab moves a file-backed tab to newPath after a rename, migrating
-// any recovery sidecar and restarting its watcher and keeper on the new path.
+// retargetTab moves a file-backed tab to newPath after a rename or move,
+// migrating any recovery sidecar and restarting its watcher and keeper on the
+// new path. The saved stamp baseline and any Conflict/Deleted flags are
+// preserved: moving a file or its folder must not erase an unresolved external
+// change or deletion, so Save still prompts (and a missing file stays marked
+// deleted). Only a successful save/reload updates the baseline.
 func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
 	if tab == nil || tab.path == "" || filepath.Clean(newPath) == filepath.Clean(tab.path) {
 		return
@@ -1896,25 +2117,29 @@ func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
 	tab.app.FlushPending()
 	wb.stopTab(tab)
 	if wb.store != nil {
-		if text, entry, ok := wb.store.Load(recovery.Key(oldPath)); ok {
+		oldKey := recovery.Key(oldPath)
+		newKey := recovery.Key(newPath)
+		if text, entry, ok := wb.store.Load(oldKey); ok {
 			st := recovery.StampOf(newPath)
 			entry.Path = newPath
 			entry.Size = st.Size
 			entry.Mod = st.Mod
-			if err := wb.store.Save(recovery.Key(newPath), text, entry); err != nil {
-				log.Printf("paper: recovery rename: %v", err)
+			if err := wb.store.Save(newKey, text, entry); err != nil {
+				// Keep the old sidecar: it is the only copy of the draft. A
+				// later save/reload or retry can migrate it.
+				log.Printf("paper: recovery rename: %v (old sidecar kept: %s)", err, oldPath)
+			} else if oldKey != newKey {
+				if err := wb.store.Remove(oldKey); err != nil {
+					log.Printf("paper: recovery rename: remove old sidecar: %v", err)
+				}
 			}
 		}
-		_ = wb.store.Remove(recovery.Key(oldPath))
 	}
 	tab.path = newPath
 	tab.name = filepath.Base(newPath)
 	tab.host.state.Name = tab.name
 	tab.host.state.Path = newPath
-	tab.host.state.Deleted = false
-	tab.host.state.Conflict = false
 	tab.host.state.ReadOnly = isReadOnlyPath(newPath)
-	tab.host.stamp = stampOf(newPath)
 	tab.app.UpdateFileState(tab.host.State())
 	wb.startKeeper(tab)
 	wb.startWatch(tab)
@@ -1931,9 +2156,13 @@ func (wb *appWorkbench) flushAll() {
 // window teardown) are released without discarding recovery copies.
 func (wb *appWorkbench) Mount() {
 	ui.OnCleanup(func() {
+		wb.stopWorkspaceWatch()
+		wb.mounted = false
 		for _, tab := range append([]*docTab(nil), wb.tabs...) {
 			wb.releaseTab(tab)
 		}
 	})
+	wb.mounted = true
 	wb.shellWin.Mount()
+	wb.syncWorkspaceWatch()
 }

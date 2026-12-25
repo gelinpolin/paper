@@ -1,8 +1,10 @@
 package shell
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +16,9 @@ import (
 type internalWorkspaceHost struct {
 	confirmCalls []string
 	confirm      bool
+	trashDir     string
+	trashErr     error
+	trashed      []string
 }
 
 func (f *internalWorkspaceHost) ChooseFolder() (string, error) { return "", nil }
@@ -22,6 +27,21 @@ func (f *internalWorkspaceHost) ConfirmDelete(path, name string) bool {
 	return f.confirm
 }
 func (f *internalWorkspaceHost) OpenFile(path string) {}
+
+func (f *internalWorkspaceHost) TrashItem(path string) error {
+	if f.trashErr != nil {
+		return f.trashErr
+	}
+	if err := os.MkdirAll(f.trashDir, 0o755); err != nil {
+		return err
+	}
+	dest := filepath.Join(f.trashDir, filepath.Base(path))
+	if err := os.Rename(path, dest); err != nil {
+		return err
+	}
+	f.trashed = append(f.trashed, dest)
+	return nil
+}
 
 func TestNormalizeAndContainment(t *testing.T) {
 	root := t.TempDir()
@@ -60,7 +80,7 @@ func TestWorkspaceRootAndOutsideOperationsRefused(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("o"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	host := &internalWorkspaceHost{confirm: true}
+	host := &internalWorkspaceHost{confirm: true, trashDir: t.TempDir()}
 	app := New(document.New(filepath.Join(root, "sub", "note.md"), "n"))
 	app.SetWorkspaceHost(host)
 	app.SetPreferences(Preferences{Workspace: root, SidebarVisible: true, SidebarTab: SidebarTabFiles, Zoom: 1})
@@ -94,6 +114,12 @@ func TestWorkspaceRootAndOutsideOperationsRefused(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "sub", "note.md")); !os.IsNotExist(err) {
 		t.Fatal("confirmed inside file still exists")
 	}
+	if len(host.trashed) != 1 {
+		t.Fatalf("trash calls = %d, want 1", len(host.trashed))
+	}
+	if got, err := os.ReadFile(host.trashed[0]); err != nil || string(got) != "n" {
+		t.Fatalf("trashed content = %q %v, want original bytes", got, err)
+	}
 }
 
 func TestZoomUsesNativeContext(t *testing.T) {
@@ -112,5 +138,57 @@ func TestZoomUsesNativeContext(t *testing.T) {
 	app.ResetZoom()
 	if app.ctx.Zoom() != 1 {
 		t.Fatalf("after ResetZoom context zoom = %v", app.ctx.Zoom())
+	}
+}
+
+func TestDeleteEntryRefusesSymlinkAndKeepsSourceOnTrashFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(base, "outside.md")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link.md")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	real := filepath.Join(root, "real.md")
+	if err := os.WriteFile(real, []byte("real"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := &internalWorkspaceHost{confirm: true, trashDir: t.TempDir()}
+	app := New(document.New(filepath.Join(root, "real.md"), "real"))
+	app.SetWorkspaceHost(host)
+	app.SetPreferences(Preferences{Workspace: root, SidebarVisible: true, SidebarTab: SidebarTabFiles, Zoom: 1})
+
+	if err := app.deleteEntry(link, "link.md"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("delete symlink err = %v, want symbolic link refusal", err)
+	}
+	if len(host.confirmCalls) != 0 || len(host.trashed) != 0 {
+		t.Fatalf("symlink delete reached host: confirm=%q trashed=%q", host.confirmCalls, host.trashed)
+	}
+	if data, err := os.ReadFile(outside); err != nil || string(data) != "outside" {
+		t.Fatalf("symlink delete damaged target: %q %v", data, err)
+	}
+
+	// A host trash failure leaves the real file and tree in place.
+	host.trashErr = errors.New("trash full")
+	if err := app.deleteEntry(real, "real.md"); err == nil || !strings.Contains(err.Error(), "trash full") {
+		t.Fatalf("trash failure err = %v", err)
+	}
+	if data, err := os.ReadFile(real); err != nil || string(data) != "real" {
+		t.Fatalf("failed trash lost real.md: %q %v", data, err)
+	}
+	if len(host.confirmCalls) != 1 || len(host.trashed) != 0 {
+		t.Fatalf("failed trash host state: confirm=%q trashed=%q", host.confirmCalls, host.trashed)
+	}
+	if findEntry(app.treeRoots, normalizePath(real)) == nil {
+		t.Fatalf("failed trash removed tree row: %+v", app.treeRoots)
 	}
 }
