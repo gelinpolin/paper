@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -41,6 +42,7 @@ func (a *App) insertImageWithPicker() {
 	}
 	path, err := a.media.PickImage()
 	if err != nil {
+		log.Printf("paper: image insert: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return
 	}
@@ -50,6 +52,7 @@ func (a *App) insertImageWithPicker() {
 	}
 	markdown, err := imageFileMarkdown(a.doc.Path(), path)
 	if err != nil {
+		log.Printf("paper: image insert: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return
 	}
@@ -74,6 +77,7 @@ func (a *App) InsertImageFiles(paths []string) {
 	for _, path := range paths {
 		markdown, err := imageFileMarkdown(docPath, path)
 		if err != nil {
+			log.Printf("paper: image insert: %v", err)
 			a.status.Set(statusInsertImageFailed + err.Error())
 			return
 		}
@@ -131,6 +135,7 @@ func (a *App) pasteClipboardImage() bool {
 	}
 	rel, err := assets.ImportBytes(a.doc.Path(), "pasted image.png", png)
 	if err != nil {
+		log.Printf("paper: image paste: %v", err)
 		a.status.Set(statusInsertImageFailed + err.Error())
 		return true
 	}

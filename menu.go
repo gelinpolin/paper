@@ -32,6 +32,8 @@ const (
 	menuRenameID        = "workspace.rename"
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
+	menuOpenLogID       = "view.open-log-folder"
+	menuCopyDiagID      = "view.copy-diagnostics"
 )
 
 // menuActions are the menu actions resolved against the window whose menu
@@ -60,6 +62,8 @@ type menuActions struct {
 	resetZoom        func(*mygo.Window)
 	exportHTML       func(*mygo.Window)
 	exportPDF        func(*mygo.Window)
+	openLogFolder    func(*mygo.Window)
+	copyDiagnostics  func(*mygo.Window)
 }
 
 // appMenuTemplate is the application menu template. RoleFileMenu keeps every
@@ -100,6 +104,9 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			{ID: "view.actual-size", Label: "Actual Size", Accelerator: accelActualSize, Click: click(actions.resetZoom)},
 			mygo.Separator(),
 			{ID: "view.fullscreen", Label: "Toggle Full Screen", Role: mygo.RoleToggleFullScreen},
+			mygo.Separator(),
+			{ID: menuOpenLogID, Label: "Open Log Folder", Click: click(actions.openLogFolder)},
+			{ID: menuCopyDiagID, Label: "Copy Diagnostics", Click: click(actions.copyDiagnostics)},
 		}},
 		// The Files sidebar's former buttons live here: workspace folder and
 		// file operations act on the Files tab without adding controls to the
@@ -260,6 +267,12 @@ func makeMenuActions() menuActions {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportPDFWindow(win, a)
 			})
+		},
+		openLogFolder: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })
+		},
+		copyDiagnostics: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { appDiagnostics.CopyDiagnostics(a.SetStatus) })
 		},
 	}
 }

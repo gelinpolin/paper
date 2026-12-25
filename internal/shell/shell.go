@@ -9,6 +9,7 @@ package shell
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"runtime"
 	"slices"
@@ -1781,6 +1782,7 @@ func (a *App) Save() {
 				a.status.Set("Not saved")
 				return
 			}
+			log.Printf("paper: save: %v", err)
 			a.status.Set("Save failed: " + err.Error())
 			return
 		}
@@ -1796,6 +1798,7 @@ func (a *App) Save() {
 		return
 	}
 	if err := a.doc.Save(); err != nil {
+		log.Printf("paper: save: %v", err)
 		a.status.Set("Save failed: " + err.Error())
 		return
 	}

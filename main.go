@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"unicode/utf8"
 
@@ -110,6 +111,14 @@ func checkFiles(files []string) error {
 }
 
 func main() {
+	// Log any unrecovered panic before re-panicking so the stack reaches the
+	// local diagnostics file even when Windows hides stderr.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("paper: panic: %v\n%s", r, debug.Stack())
+			panic(r)
+		}
+	}()
 	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "paper: %v\n", err)
@@ -133,16 +142,32 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, opts.files...)
 	mygo.App.SetName("Paper")
 	mygo.App.SetVersion(version)
+	// Local diagnostics live beside the user's other Paper data. Redirecting
+	// the standard logger keeps existing failure logs while making them
+	// retrievable when a GUI launch hides stderr (for example Windows
+	// -H=windowsgui).
+	userDataDir := ""
+	var userDataErr error
+	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
+		userDataErr = err
+	} else {
+		userDataDir = dir
+	}
+	logSink, logErr := initLogging(userDataDir)
+	defer logSink.Close()
+	if userDataErr != nil {
+		log.Printf("paper: settings directory: %v", userDataErr)
+	}
+	if logErr != nil {
+		log.Printf("paper: diagnostics: %v", logErr)
+	}
+	logStartup(version, userDataDir, logSink.Path())
 	// Load persistent view preferences before MyGo's document controller
 	// starts, so the first window mounts with the saved workspace, sidebar
 	// and zoom. A bad file logs and falls back to defaults.
 	settingsPath := ""
-	userDataDir := ""
-	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
-		log.Printf("paper: settings directory: %v", err)
-	} else {
-		userDataDir = dir
-		settingsPath = filepath.Join(dir, "settings.json")
+	if userDataDir != "" {
+		settingsPath = filepath.Join(userDataDir, "settings.json")
 	}
 	prefs, err := loadPreferences(settingsPath)
 	if err != nil {
@@ -179,9 +204,7 @@ func main() {
 				return
 			}
 			win.Update(func() {
-				if err := workbench.OpenFile(path); err != nil {
-					log.Printf("paper: open %s: %v", path, err)
-				}
+				_ = workbench.OpenFile(path)
 			})
 		})
 	})
@@ -208,9 +231,7 @@ func main() {
 		})
 		workbench.restoreRecovery()
 		for _, f := range opts.files {
-			if err := workbench.OpenFile(f); err != nil {
-				log.Printf("paper: open %s: %v", f, err)
-			}
+			_ = workbench.OpenFile(f)
 		}
 		if len(workbench.tabs) == 0 {
 			workbench.NewDocument()
@@ -225,6 +246,7 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+	logShutdown()
 }
 
 // readSnapshot saves the exact bytes of the file: per-line endings and all

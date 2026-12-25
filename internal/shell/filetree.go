@@ -2,6 +2,7 @@ package shell
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -460,6 +461,7 @@ func (a *App) loadWorkspace() {
 	}
 	if errMsg != "" {
 		a.treeExpanded.Clear()
+		log.Printf("paper: workspace %s: %s", root, errMsg)
 	}
 	if root != "" && errMsg == "" {
 		// The synthetic root row is open by default so the workspace
@@ -500,6 +502,7 @@ func (a *App) openFolderDialog() {
 	}
 	dir, err := a.workspaceHost.ChooseFolder()
 	if err != nil {
+		log.Printf("paper: open folder: %v", err)
 		a.SetStatus("Open folder failed: " + err.Error())
 		return
 	}
@@ -621,6 +624,7 @@ func (a *App) promptFail(op string, err error) {
 	if err == nil {
 		return
 	}
+	log.Printf("paper: %s failed: %v", op, err)
 	a.promptError.Set(err.Error())
 	a.SetStatus(op + " failed: " + err.Error())
 }

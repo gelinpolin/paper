@@ -63,6 +63,7 @@ Source Code Mode：Ctrl/Cmd + /
 Files 标签：    Ctrl/Cmd+Shift+E        （已显示 Files 标签时隐藏侧栏）
 Outline 标签：  Ctrl+Shift+1（macOS Cmd+Ctrl+1）或 Ctrl/Cmd+Shift+L（已显示 Outline 标签时隐藏侧栏）
 Workspace 菜单：Open Folder… / New File… / New Folder… / Rename… / Delete… / Refresh（无快捷键）
+诊断日志：      View > Open Log Folder / Copy Diagnostics（无快捷键）
 缩放：          Ctrl/Cmd+Shift+= / - / 0（Zoom In / Zoom Out / Actual Size）
 全屏：          F11（Linux/Windows）或 Ctrl+Cmd+F（macOS）
 选择/删除词：   Ctrl/Cmd + D / Shift+D
@@ -135,7 +136,7 @@ go run . path/to/note.md     # 开发期直接运行
   3. 提示/状态：优先显示鼠标悬停链接的目标；否则在文件有冲突/删除/只读状态时显示对应通知（见 15.5/16.1）；否则显示最近状态消息。
   4. 右侧：最右端的绑定文档名（无路径时 `Untitled`；未保存修改时末尾 ` •`）。
   5. **开关样式**：`Sidebar` 是仅图标按钮，悬停/选中只改变图标颜色、不绘制背景；与普通小号弱化状态文本区分，点击不改变编辑器键盘焦点。
-- **原生菜单栏**：File / Edit / View / Workspace / Window（macOS 还显示应用菜单）。File 由 Paper 自定义（New、Open…、Open Recent、Save、Save As…、Revert、Export to HTML…/PDF…、Close Tab、Quit）；Edit/Window 由 MyGo 角色展开；View 由 Paper 自定义，含 Toggle Sidebar、Toggle Outline、Toggle Files、Zoom In、Zoom Out、Actual Size、Toggle Full Screen；Workspace 由 Paper 自定义，含 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（原 Files 侧栏操作）。详见 14.3 与 15 节。
+- **原生菜单栏**：File / Edit / View / Workspace / Window（macOS 还显示应用菜单）。File 由 Paper 自定义（New、Open…、Open Recent、Save、Save As…、Revert、Export to HTML…/PDF…、Close Tab、Quit）；Edit/Window 由 MyGo 角色展开；View 由 Paper 自定义，含 Toggle Sidebar、Toggle Outline、Toggle Files、Zoom In、Zoom Out、Actual Size、Toggle Full Screen、Open Log Folder、Copy Diagnostics；Workspace 由 Paper 自定义，含 Open Folder…、New File…、New Folder…、Rename…、Delete…、Refresh（原 Files 侧栏操作）。详见 14.3 与 15 节。
 
 ### 2.3 多文档标签模型
 
@@ -161,9 +162,9 @@ go run . path/to/note.md     # 开发期直接运行
 ### 3.2 包边界与职责
 
 ```text
-main.go / menu.go / preferences.go / workspace_host.go / media.go
-  └─ CLI 解析与校验、MyGo Documents 生命周期、应用菜单（File/Edit/View/Window）、
-     settings.json 偏好存储与跨窗口广播、聊天/文件夹/保存对话框宿主、文件拖放分类与派发
+main.go / menu.go / diagnostics.go / preferences.go / workspace_host.go / media.go
+  └─ CLI 解析与校验、本地诊断日志初始化与菜单动作、应用菜单（File/Edit/View/Window）、
+     settings.json 偏好存储与跨窗口广播、原生文件夹/保存对话框宿主、文件拖放分类与派发
 
 internal/document      唯一编辑缓冲区封装、逐行行尾快照、快照比较/重置辅助（文件读写由 MyGo 回调驱动）
 internal/markdown      MyGo 解析器的唯一使用处；输出只含本地类型（Kind/Node/Doc/Table/Item…）与字节区间
@@ -175,6 +176,7 @@ internal/mermaid       Pele + goja 后端中立边界；输出 SVG 字节与稳�
 internal/assets        图片验证、导入与 Markdown 图片语法（文档目录内相对引用、assets/ 唯一命名）
 internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS；PDF 用 fpdf + 嵌入字体回退栈（Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji、多语 Droid Sans 脚本字体、NanumGothic）及非 BMP 码点 BMP PUA 重映射；复用 `internal/htmlcss` 做块级/行内 HTML/CSS 排版，数学经 `internal/math` 生成向量路径，完整表格分页（含行内原子行高）、PDF 书签大纲与 `#标题` 内部跳转、代码高亮回调、本地/`data:` 图片（块级与行内）；只依赖标准库、markdown、htmlcss、math、fpdf、x/image sfnt
 internal/settings      settings.json 值类型、规范化/夹取、读取与原子保存（缺省/损坏回退默认）
+internal/diag          本地诊断日志（<userData>/logs/paper.log）：线程安全、stderr 镜像、1 MiB 上限与 .1 轮转、失败回退；无网络/遥测
 internal/workspace     工作区目录列举（Markdown 过滤、深度上限）与受保护的创建/重命名/删除操作
 internal/shell         唯一导入 MyGo ui/style/editor.View 的包：挂载编辑器、执行投影、快捷键、表格/图片/图表/公式/大纲/文件树/图片插入/生命周期桥接/查找等交互
 internal/recovery      遗留恢复包（Store/Keeper/Restore）；生产已改由 MyGo Documents 管理，代码与测试保留但不接线
@@ -435,6 +437,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0041 | 标签式侧栏、单一 Sidebar 开关与 Workspace 菜单 |
 | 0042 | 单窗口文档标签、侧栏底部等宽标签、Files 面板与工作区隔离 |
 | 0043 | 本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与文档标签图标对齐 |
+| 0044 | 本地诊断日志（<userData>/logs/paper.log，轮转/上限、stderr 镜像、隐私）与 View 菜单 Open Log Folder / Copy Diagnostics |
 
 ---
 ## 4. 编辑基础操作
@@ -1395,7 +1398,7 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 ### 12.5 视图偏好、缩放、全屏与 settings.json
 
 - **菜单**（`menu.go` 的自定义原生菜单）：
-  - **View**：`Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）。
+  - **View**：`Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）、再分隔线后 `Open Log Folder` 与 `Copy Diagnostics`（均无快捷键；本地诊断日志见 16.3）。
   - **Workspace**：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Delete…`、`Refresh`（均无快捷键，带分隔线；经窗口注册表在 UI 线程调用 shell 动作）。
   - 侧栏/大纲/文件树与缩放快捷键同时注册为 `ui.Shortcut` 并在 `handleShortcutKey` 处理，保证未绑定/独立窗口同样可用；均为 Shift 组合，不与 `Cmd/Ctrl+0`（段落）、`Cmd/Ctrl+=`/`-`（标题级别）或 `Cmd/Ctrl+Shift+1`（Outline）冲突。
 - **缩放**：`ui.Context.SetZoom` / `Zoom` 作用于窗口内容（矢量布局缩放，不是位图缩放）。`Zoom In`/`Zoom Out` 在档位 **0.5、0.67、0.75、0.8、0.9、1、1.1、1.25、1.5、1.75、2、2.5、3** 间步进；`Actual Size` 回到 1；范围夹在 **0.5–3**；当前缩放持久化并在每个新窗口挂载前应用。
@@ -1629,7 +1632,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 恢复副本由 `internal/recovery`（用户数据目录内的 sidecar store）管理；每个**有路径**的文档标签启动独立 keeper，持续保存未保存缓冲，不修改原 `.md` 文件。
 - 恢复副本随保存/另存/放弃/关闭清除或更新；Save As 到新路径后 keeper 与文件监听切到新路径并移除旧路径副本。只读/冲突/已删除但已有路径的标签仍可保留恢复副本。
 - 崩溃、断电或强杀后，下次启动 `restoreRecovery` 重新打开满足以下条件的草稿标签：原文件仍存在且大小/修改时间匹配副本、缓冲内容与磁盘不同、内容为有效 UTF-8 且不含 NUL；恢复标签以“已编辑”状态出现并激活，可由用户保存或放弃。不匹配/非法/已打开标签的副本被跳过。
-- 恢复失败的底层错误仅记录到 `log.Printf`（stderr），没有恢复提示弹窗或自动重试界面；恢复顺序/多标签恢复/物理强杀的真实桌面验证仍待人工执行（见 18.5）。
+- 恢复失败的底层错误仅记录到本地诊断日志（`log.Printf` → stderr 与 `<userData>/logs/paper.log`，见 16.3），没有恢复提示弹窗或自动重试界面；恢复顺序/多标签恢复/物理强杀的真实桌面验证仍待人工执行（见 18.5）。
 - 从旧版升级时，启动前会把旧 `<userData>/recovery/` 中仍与磁盘文件匹配的副本一次性迁移到 `internal/recovery` store，并把旧目录重命名为 `recovery.legacy` 备份（不删除内容）；同时一次性导入遗留 `Recovery/Markdown-Document-md` 中有效的文件型草稿（标记 `recovery.imported`），跳过不匹配/非法/已存在的标签。
 - **Untitled 草稿没有崩溃恢复**：无路径标签不启动 keeper，也不在恢复范围内；需要保护时先 Save As。
 
@@ -1708,6 +1711,8 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | `Open a folder first` / `Select a file or folder to rename` / `Select a file or folder to delete` | 状态栏 | 文件树操作缺少前置条件 |
 | `New File failed: <错误>` / `New Folder failed: <错误>` / `Rename failed: <错误>` / `Delete failed: <错误>` / `Rename: <错误>` / `Name failed: <错误>` | 状态栏（并显示在面板内） | 文件树操作/名称校验失败 |
 | `Exported to <文件名>` / `Export failed: <错误>` | 状态栏（File > Export to HTML… / Export to PDF…） | 独立 HTML / PDF 导出成功/失败 |
+| `Opened log folder` / `Open log folder failed: <错误>` | 状态栏（View > Open Log Folder） | 打开本地日志目录成功/失败（目录不存在/宿主不可用/系统 opener 错误） |
+| `Diagnostics copied` / `Copy diagnostics failed: <错误>` | 状态栏（View > Copy Diagnostics） | 复制诊断摘要到剪贴板成功/失败 |
 | 链接目标 URL | 状态栏（悬停时替换消息） | 鼠标所在链接的目标；移开后恢复 |
 | 无消息（空） | 状态栏 | 初始/无待显示消息 |
 
@@ -1750,6 +1755,18 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 找不到替换入口 | 平台快捷键不同 | Typora 键位 `Ctrl+H`（macOS `Cmd+H`）已接入；另有 `Ctrl/Cmd+Alt+F`；macOS 也可 `Option+Cmd+F` 或 `Cmd+Shift+H` |
 | 查找结果包含看不到的标记 | 查找在源缓冲区文本上执行 | 预期行为；搜索定位时通过选择/揭示显示源码 |
 | 找不到主题切换/偏好窗口/快捷键设置 | 当前没有这些 UI | 主题跟随 MyGo/平台；视图偏好通过 View 菜单、状态栏开关与 `settings.json`；无自定义快捷键 |
+| 启动/保存/导出/恢复失败但看不到错误 | Windows GUI 构建（`-H=windowsgui`）隐藏 stderr；瞬时状态消息已消失 | 查看 `<userData>/logs/paper.log`，或使用 View > Open Log Folder 打开日志目录、View > Copy Diagnostics 复制版本/OS/日志路径摘要；详见 16.3 |
+
+### 16.3 本地诊断日志
+
+- **位置**：`<userData>/logs/paper.log`，其中 `<userData>` 是 MyGo 的 `PathUserData`（与 `settings.json` 同一用户数据目录；Linux/Windows 通常为 `<UserConfigDir>/Paper`，macOS 为 `~/Library/Application Support/Paper`）。POSIX 平台上日志目录尽量收紧为 `0700`、文件为 `0600`（Windows 不强制这些模式位）。
+- **轮转与上限**：单个日志文件上限 **1 MiB**；下一次写入会超过上限时，当前文件重命名为 `paper.log.1` 并新建当前日志，只保留这一个备份（目录总计约 2 MiB）。单条超过上限的日志会截断到上限。目标文件无法重命名时退化为截断当前文件。
+- **写入方式**：标准库 `log` 输出被重定向到内部线程安全 logger，每条日志同时写入 **stderr** 与日志文件，因此原有失败日志仍出现在终端，同时可在日志文件中找回。启动时记录一行构建版本、OS/架构、数据目录与日志路径；正常退出记录 `paper: exit`；主流程未捕获 panic 会先记录 `paper: panic` 与堆栈再重新抛出（便于 Windows 隐藏 stderr 时保留堆栈）。
+- **会记录的失败**：恢复 keeper/store/restore 及恢复副本导入失败、打开/读取失败、保存/Save As 失败、HTML/PDF 导出失败、图片选择/导入/粘贴失败、设置读写失败、诊断菜单动作失败。记录的是错误文本与相关路径，不包含文档源文本/缓冲区内容、剪贴板内容或密钥。
+- **不联网**：日志仅保存在本机，没有遥测、上传或自动错误报告；需要反馈问题时由用户手动从 View > Open Log Folder 获取日志或从 View > Copy Diagnostics 复制摘要。
+- **不可写时**：日志目录/文件无法创建或打开、或写入中途失败时，logger 关闭文件写入并继续仅输出到 stderr，不阻塞启动或编辑；`Copy Diagnostics` 会显示日志状态为 unavailable 及原因。
+- **菜单入口**：View 菜单末尾（Toggle Full Screen 之后的独立分隔线后）提供 `Open Log Folder`（经 `mygo.Shell.OpenPath` 打开日志目录；成功状态 `Opened log folder`，失败 `Open log folder failed: <原因>` 并记录日志）与 `Copy Diagnostics`（经 `mygo.Clipboard.Write` 复制纯文本摘要：应用版本、OS、架构、Go 版本、日志文件路径与日志状态；成功 `Diagnostics copied`，失败 `Copy diagnostics failed: <原因>` 并记录日志）。两者均无快捷键，不包含工作区路径、已打开文档名或文档内容。
+- **Windows GUI**：`-H=windowsgui` 构建仍隐藏控制台/stderr，但日志文件照常写入，可用 View > Open Log Folder 打开；真实 Windows 窗口下的菜单/文件管理器/剪贴板行为仍需人工验证（见 `docs/TESTING.md`）。
 
 ---
 
@@ -1765,6 +1782,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出、原生打印或应用内打印预览。
 - PDF 导出限制：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（`AutosaveOff` + `AskOnQuit`）、冲突/只读/删除提示与恢复副本均归 MyGo `Documents` 管理，提示文案/时机与恢复存储布局不在 Paper 控制内；`internal/recovery` 仅用于遗留恢复副本的启动迁移与包测试。
+- 本地诊断日志为纯文本（标准 `log` 时间戳），只保留当前文件与一个 `paper.log.1` 备份，无应用内日志查看器、日志级别、按日轮转或额外保留策略；日志写入失败时回退为仅 stderr，不阻塞启动。日志只写本机（无网络/遥测），不包含文档内容、剪贴板内容或密钥，但会包含文件路径与错误文本；分享日志前请自行检查路径等本地信息。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
 - 发布物是普通未签名 Go 构建（`mygo.json` 仅提供名称/标识/版本/图标等元数据）；没有安装器、签名/公证或 `.app` bundle。真实 macOS/Windows 菜单、对话框、剪贴板/拖放行为未在本次环境逐项手测。
 
@@ -1855,6 +1873,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 18.1 历史验证记录与本次文档更新说明
 
+- 本次会话（2026-12-25，worktree `feat/local-diagnostics` 基于 `9ed18a0`，ADR 0044：本地诊断日志与 View 菜单 Open Log Folder / Copy Diagnostics）实际运行：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./... -run 'Log|Diag|Menu|Workbench'`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...`（17 个包全部 ok，root 0.739s、diag 0.009s、export 1.797s、shell 3.583s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（17 个包全部 ok，root 7.705s、diag 1.043s、export 14.855s、shell 25.472s）、`go mod tidy -diff`（无差异）、`git diff --check`（干净）。新增测试：`internal/diag` 的 `TestRotationAndCapDeterministic`、`TestOversizedEntryTruncatedToCap`、`TestPermissionsWhenPortable`、`TestOpenAndWriteFailureFallsBackToStderr`、`TestConcurrentWritesAndStderrMirror`、`TestNilLoggerAndCloseSafety`；根包 `TestInitLoggingTempDataDirStartupAndShutdown`、`TestInitLoggingUnwritableFallsBackWithoutBlocking`、`TestWorkbenchFailuresLoggedWithoutDocumentContent`、`TestDiagnosticsMenuActions`、`TestViewMenuDiagnosticsItemsAndDispatch`。真实窗口的 Open Log Folder/剪贴板/Windows GUI 日志可见性仍待人工验证。
 - 后续修复（2026-12-24，Ctrl/Cmd 悬停链接整条标签下划线；代码提交 `d93f216`）：实际运行 `gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`（退出码 0）、`go mod tidy -diff`（无差异）、`git diff --check`（干净）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...`（16 个包全部 ok，root 0.755s、export 1.784s、shell 3.555s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok，root 7.331s、export 14.659s、shell 23.514s）。新增测试：`TestCtrlHoverUnderlinesWholeLink`（多词链接悬停整条下划线像素覆盖到第二词、分段宽/高/位置、源码不变）、`TestLinkUnderlineRectsWholeLabelForms`（格式化标签相邻 Link run 合并、raw HTML 锚点、CJK 标签）。真实窗口下划线视觉仍需人工验证。
 - 后续修复（2026-12-24，Ctrl/Cmd 悬停链接手型指针；代码提交 `4a5e105`）：实际运行 `gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`（退出码 0）、`go mod tidy -diff`（无差异）、`git diff --check`（干净）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...`（16 个包全部 ok，root 1.302s、export 2.876s、shell 5.450s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok，root 10.292s、export 20.508s、shell 30.085s）。新增/更新测试：`TestCtrlHoverShowsLinkPointerCursor`（Markdown 链接、raw HTML 锚点、CJK 链接在 Ctrl 按下/移动/释放时的手型与 I-beam，源码不变）、`TestSemanticTokensPreserveCodeComboColour`（斜体+删除线+代码组合颜色保持）、`TestLinkSemanticTokensAndThemeColor`/`TestProseThemeCombinesFaces`（`TokenLink` 主题颜色与链接蓝一致）。真实窗口手型指针/下划线视觉仍需人工验证。
 - 本次会话（2026-12-24，ADR 0043：本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与文档标签关闭/新建图标对齐；代码提交 `46589c6`）实际运行：`gofmt -l .`（无输出）、`env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`（退出码 0）、`env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`（退出码 0）、`go mod tidy -diff`（无差异）、`git diff --check`（干净）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...`（16 个包全部 ok，root 0.757s、export 1.769s、shell 3.497s）、`env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...`（16 个包全部 ok，root 7.091s、export 14.558s、shell 23.771s）。新增/更新测试：`TestLocalLinkTarget`、`TestCtrlClickLocalFileLinkUsesHost`、`TestLocalFileLinkFailuresReportStatus`、`TestWorkbenchLocalMarkdownLinkOpensTabAndAnchor`、`TestWorkbenchLocalNonMarkdownAndMissingLinks`、`TestLinkLabelRuns`、`TestLinkLabelStaysColouredWhenRevealed`、`TestLinkSemanticTokensAndThemeColor`、`TestLinkLabelsRenderBlue`、`TestFloatRightImageWrapsFollowingParagraph`、`TestFloatRightImageNeedsImmediateParagraph`、`TestFloatRightImageMultiLineParagraphTextRange`、`TestHTMLImageFloatRightTextLeft`、`TestHTMLImageFloatRightMissingPlaceholderAndReveal`、`TestDocumentTabButtonsCenterIcons`，以及默认展开适配的 `TestTableExpandCollapseOption`、`TestTallTableScrollsInsideBlock`、`TestTableExpandKeepsHorizontalScroll`、`TestTableTallMultiLineRowsScroll`、`TestTableKeyboardScrollsFocusIntoView`、`TestTableImageTallTableScrollsAndKeepsSource`、`TestTableImageExpandedTableLayout`。无头 README 渲染检查确认 128×128 图标右浮动、首段左文右图、链接蓝色、表格单元格图片与默认展开；真实窗口的本地链接打开、默认展开/折叠点击、右浮动点击揭示、标签图标视觉与多平台差异仍需人工验证。

@@ -16,6 +16,13 @@ go test -count=1 ./...
 go test -race -count=1 ./...
 ```
 
+Local diagnostics (ADR 0044) focused checks:
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/diag -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'InitLogging|WorkbenchFailuresLogged|DiagnosticsMenuActions|ViewMenuDiagnostics' -v
+```
+
 Focused and exploratory runs:
 
 ```sh
@@ -67,6 +74,8 @@ Latest recorded run (2026-12-24, repo root on `main` at `46589c6`, UX polish bat
 Latest recorded run (2026-12-24, repo root on `main` at `4a5e105`, link hand pointer follow-up): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`, `go mod tidy -diff` (no diff) and `git diff --check` clean; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 1.302s, export 2.876s, shell 5.450s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 10.292s, export 20.508s, shell 30.085s). New/updated tests: `TestCtrlHoverShowsLinkPointerCursor` (hand over Markdown, raw HTML anchor and CJK link labels while Ctrl is held; I-beam over prose and after release; source bytes unchanged), `TestSemanticTokensPreserveCodeComboColour` (italic+strikethrough+code keeps code colour outside link labels), updated `TestLinkSemanticTokensAndThemeColor` and `TestProseThemeCombinesFaces` (`TokenLink` theme colour matches link blue). Real-window pointer/underline visual checks remain pending.
 
 Latest recorded run (2026-12-24, repo root on `main` at `d93f216`, whole-link underline follow-up): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...`, `go mod tidy -diff` (no diff) and `git diff --check` clean; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 16 packages ok (root 0.755s, export 1.784s, shell 3.555s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 16 packages ok (root 7.331s, export 14.659s, shell 23.514s). New tests: `TestCtrlHoverUnderlinesWholeLink` (multi-word label underline spans the second word at the painted pixel row; segment geometry and source fidelity) and `TestLinkUnderlineRectsWholeLabelForms` (formatted label merging adjacent Link runs, raw HTML anchor, CJK label). Real-window underline visuals remain pending.
+
+Latest recorded run (2026-12-25, worktree `feat/local-diagnostics` on base `9ed18a0`, ADR 0044 local diagnostics): `gofmt -l .` no output; `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...`, `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./... -run 'Log|Diag|Menu|Workbench'`, targeted `./internal/diag . ./internal/shell` runs exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` all 17 packages ok (root 0.739s, diag 0.009s, export 1.797s, shell 3.583s); `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` all 17 packages ok (root 7.705s, diag 1.043s, export 14.855s, shell 25.472s); `go mod tidy -diff` no diff; `git diff --check` clean. New tests: `internal/diag` rotation/cap (`TestRotationAndCapDeterministic`), oversized truncation (`TestOversizedEntryTruncatedToCap`), portable modes (`TestPermissionsWhenPortable`), open/write failure stderr fallback (`TestOpenAndWriteFailureFallsBackToStderr`), concurrent stderr mirroring (`TestConcurrentWritesAndStderrMirror`), nil/close safety (`TestNilLoggerAndCloseSafety`); root `TestInitLoggingTempDataDirStartupAndShutdown`, `TestInitLoggingUnwritableFallsBackWithoutBlocking`, `TestWorkbenchFailuresLoggedWithoutDocumentContent`, `TestDiagnosticsMenuActions`, `TestViewMenuDiagnosticsItemsAndDispatch`. Real-window Open Log Folder/Clipboard/Windows GUI checks remain pending.
 
 The code highlighting tests cover `Node.CodeLines` offsets, language and alias token kinds across
 Go/Rust/Python/JavaScript/TypeScript/JSON/HTML/CSS/SQL/YAML/TOML/Bash, multi-line tokenizer state,
@@ -280,6 +289,41 @@ request:
 PAPER_SCREENSHOT=1 go test ./internal/shell -run TestMathScreenshot
 ```
 
+## Local diagnostics (ADR 0044)
+
+- **Automated coverage:** `internal/diag` tests deterministic size-cap rotation
+  (`paper.log` → `paper.log.1` with one backup, replacement on later rotation), oversized
+  entry truncation, POSIX 0700 directory / 0600 file (and rotated file) modes where portable,
+  open failure fallback (a directory blocking `paper.log`, empty dir), runtime write-failure
+  fallback (closed handle, no panic, stderr continues), concurrent writes with stderr mirroring
+  (race-safe), and nil/close safety. Root tests cover `initLogging` with a temporary user-data
+  directory (path `<temp>/logs/paper.log`, startup version/OS/data/log line, exit line, file/
+  dir modes), an unwritable `logs` path falling back to stderr without blocking startup and
+  reporting `log status: unavailable` in diagnostics summary, workbench save/open/export
+  failures logged to the file **without** a sentinel document body/export source, and the View
+  menu's injected `OpenLogFolder`/`CopyDiagnostics` status messages on success and failure
+  (missing log folder, opener error, clipboard error) plus the copied summary fields. Menu tests
+  pin the two View items (IDs, labels, no accelerators/roles, click dispatch, inert nil actions)
+  and `makeMenuActions` wiring. Existing shell failure tests now also emit failure lines
+  through the standard logger.
+- **Manual checks (pending on Linux/macOS/Windows real windows):** open a document, trigger a
+  failure (e.g. save to a read-only path, export to a unwritable path, insert an unsupported
+  image) and confirm `<userData>/logs/paper.log` contains the error and timestamp while stderr
+  (when attached) mirrors it; launch with `-H=windowsgui` or equivalent release build and
+  confirm the file still appears; create >1 MiB of log entries and confirm rotation restores a
+  fresh `paper.log` with one `paper.log.1` and bounded directory size; on POSIX verify
+  `0700` directory/`0600` file; make the logs directory unwritable (or replace it with a
+  file) and confirm startup/editing continue and stderr still shows logs; choose View > Open Log
+  Folder (system file manager opens the log directory; status `Opened log folder`; inject/fail
+  opener to see `Open log folder failed: …`); choose View > Copy Diagnostics and paste into a
+  text field (version/OS/arch/Go/log path/status only — no workspace, document name, buffer or
+  clipboard content); verify Edit/View accelerators and dialogs are unaffected.
+- **Limits:** local plain-text log only; one `.1` backup, no daily rotation, log levels, in-app
+  viewer or retention UI; best-effort writes can lose entries on abnormal termination; logs
+  include error text and paths (inspect before sharing); rotation/file-open failures degrade to
+  stderr-only; top-level panic logging covers the main goroutine only (runtime panics in other
+  goroutines still print to stderr, hidden under `-H=windowsgui`).
+
 ## Production-readiness batch coverage (2026-12-22)
 
 The desktop-hardening batch adds root-package and pure-Go tests plus headless shell tests:
@@ -444,6 +488,7 @@ platform with a display before marking them complete.
 |---|---|
 | Native File/Edit/View/Workspace menus | Launch `./paper` and a file; inspect the native menu bar and platform accelerators. File exposes New, Open, Open Recent, Save, Save As/Revert/Close/Quit as appropriate (macOS DocumentGroup layout also shows Duplicate, Rename, Move To, and the Window/App menus); Edit uses the platform default; View shows Toggle Sidebar (no accelerator), Toggle Outline (`CmdOrCtrl+Shift+L`), Toggle Files (`CmdOrCtrl+Shift+E`), Zoom In (`CmdOrCtrl+Shift+=`), Zoom Out (`CmdOrCtrl+Shift+-`), Actual Size (`CmdOrCtrl+Shift+0`) and Toggle Full Screen (native role); Workspace shows Open Folder…, New File…, New Folder…, Rename…, Delete… and Refresh (all without accelerators). Menu commands affect the focused window only; Save has one path (no double save/prompt); View chords do not shadow heading (`Cmd/Ctrl+0…6`), paragraph, outline or Source Code Mode shortcuts, including Shift+= on symbol/layout variants. |
 | Document lifecycle, prompts, recovery | With a saved writable file, edit and pause ≥2 s, then blur the window: **no background autosave** — the file and its mtime stay unchanged while the dirty mark remains. Press Ctrl/Cmd+S (or File > Save): the file writes in place with exact source bytes, status shows `Saved`, and the dirty mark clears. Undo back to the saved text clears edited state without rewriting. Open a second file (separate window); re-open an already open file in-process (focuses it, no duplicate window). Untitled new window: Save/Save As uses the native save dialog; closing the window or quitting with edited documents (saved or untitled) prompts Save / Discard / Cancel (Untitled Save goes to Save As; multiple docs offer Save All / Don't Save / Cancel); Cancel keeps the window open, Discard discards unsaved edits, Save writes and closes/quits. Unedited documents close without a prompt. Read-only file save prompts or asks for another path; externally modified file shows the conflict prompt and handles Save/Revert/Cancel without silent loss; a file deleted on disk prompts or saves again; File > Revert restores exact bytes, clears undo and active table state. Kill/crash with unsaved edits and relaunch: recovery copy restores the edits with the `.md` unchanged; save/discard/Revert clear the recovery copy. On macOS, closing all windows keeps the app running and Dock activation makes an untitled window. Verify on Linux, macOS and Windows. |
+| Local diagnostics (ADR 0044) | Trigger open/save/export/image-import/settings/recovery failures and inspect `<userData>/logs/paper.log` (stderr mirrored when attached); confirm no document source, clipboard contents or secrets appear; grow over 1 MiB and verify rotation to one `paper.log.1` and bounded sizes; on POSIX check 0700 directory/0600 file; block the logs path (file instead of directory or unwritable) and verify the app still starts/edits and stderr logging continues; View > Open Log Folder opens the directory in the system file manager (success `Opened log folder`, failure `Open log folder failed: …`); View > Copy Diagnostics copies only version/OS/arch/Go/log path/status (`Diagnostics copied`, failure `Copy diagnostics failed: …`); no network/telemetry traffic; existing View/Workspace/File accelerators and dialogs unchanged; Windows `-H=windowsgui` still writes the log file. |
 | Native OS dialogs | File > Open (Markdown filter, cancel, invalid/missing path), Save As (default name/folder, overwrite prompt, cancel), Open Folder for the workspace (directory picker, cancel), image picker (PNG/JPEG/GIF filter, single select, cancel), and Delete confirmation (Cancel vs destructive Delete) each attach to the correct window; cancel leaves state/source unchanged; errors appear in the status bar or native error dialog. |
 | OS open-with and drag-drop | Packaged with MyGo CLI (`fileAssociations`): Finder/Explorer/Linux desktop lists Paper for `.md`/`.markdown`; opening a file launches/focuses the document window. Dropping `.md` files opens/focuses documents; dropping one/multiple images inserts Markdown at the selection in the dropping window (one undo for multiple), mixed docs+images do both, unsupported files/folders/missing paths report status and leave source unchanged; dropping on another window never edits the wrong document. Plain `go build` binaries do not register file associations. |
 | OS clipboard PNG paste | Copy a real PNG from a browser/image editor and paste into a saved document: `<docDir>/assets/pasted image.png` (unique name) plus Markdown image at the caret as one undo, status `Image pasted`. Clipboard containing both PNG and text prefers PNG; text-only clipboard pastes text normally; untitled document reports save-first status; corrupt/oversized PNG reports failure and leaves source unchanged; live table selection and active table cell paste remain table TSV/cell paste, not image paste. Test platform Edit/Paste as well as Cmd/Ctrl+V. |
@@ -619,6 +664,13 @@ platform with a display before marking them complete.
   HTML-block/multi-paragraph/another-image cases do not float). Document tab close/new
   buttons are fixed 22×22/24×24 centered targets with 11/13 icons. Real-window checks for
   these remain pending.
+- ADR 0044: local diagnostics log at `<userData>/logs/paper.log` with 1 MiB cap, single
+  `.1` backup rotation, oversized-entry truncation, POSIX 0700/0600 best-effort modes, stderr
+  mirroring and stderr-only fallback on open/write failure; standard `log` calls (existing and
+  new key failure paths) persist, startup/exit/panic lines are written, and View > Open Log
+  Folder / Copy Diagnostics report status. No telemetry/network and no document, clipboard or
+  secret content logged; no in-app viewer/level/retention UI. Real-window menu/file-manager/
+  clipboard/Windows GUI checks remain in the pending manual matrix.
 - Rendered copy through the app uses the LF buffer snapshot, so a CRLF/CR file's
   copy is LF-normalized; direct `editing` tests cover CRLF/CR preservation.
 - The outline's expanded/scroll presentation is session state and its rows are visually
