@@ -17,7 +17,7 @@ func TestImageOpenOptions(t *testing.T) {
 	if len(opts.Filters) != 1 {
 		t.Fatalf("filters = %+v, want one image filter", opts.Filters)
 	}
-	want := []string{"png", "jpg", "jpeg", "gif"}
+	want := []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}
 	if got := opts.Filters[0].Extensions; !reflect.DeepEqual(got, want) {
 		t.Fatalf("filter extensions = %q, want %q", got, want)
 	}
@@ -37,6 +37,8 @@ func TestClassifyDropPaths(t *testing.T) {
 	upper := write("photo.PNG")
 	jpeg := write("pic.jpeg")
 	gif := write("anim.gif")
+	webp := write("photo.webp")
+	svg := write("icon.SVG")
 	txt := write("notes.txt")
 	folder := filepath.Join(dir, "folder")
 	if err := os.Mkdir(folder, 0o755); err != nil {
@@ -48,11 +50,11 @@ func TestClassifyDropPaths(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing.png")
 
-	batch := classifyDropPaths([]string{note, folder, upper, txt, moved, jpeg, gif, missing, folderNamedMD}, os.Stat)
+	batch := classifyDropPaths([]string{note, folder, upper, txt, moved, jpeg, gif, webp, svg, missing, folderNamedMD}, os.Stat)
 	if got, want := batch.documents, []string{note, moved}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("documents = %q, want %q", got, want)
 	}
-	if got, want := batch.images, []string{upper, jpeg, gif}; !reflect.DeepEqual(got, want) {
+	if got, want := batch.images, []string{upper, jpeg, gif, webp, svg}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("images = %q, want %q", got, want)
 	}
 	wantRejected := []dropRejection{

@@ -31,7 +31,25 @@ const (
 	mathPlaceholderHeight float32 = 72
 	mathInlineSize        float32 = documentFontSize
 	mathDisplaySize       float32 = 20
+	mathDisplayScale              = mathDisplaySize / documentFontSize
 )
+
+// mathInlineSizeFor is the inline formula size at the document body size
+// body: inline math matches body text so formulas sit on its baseline.
+func mathInlineSizeFor(body float32) float32 {
+	if body <= 0 {
+		return mathInlineSize
+	}
+	return body
+}
+
+// mathDisplaySizeFor scales display formula geometry from the body size.
+func mathDisplaySizeFor(body float32) float32 {
+	if body <= 0 {
+		body = documentFontSize
+	}
+	return body * mathDisplayScale
+}
 
 type mathView struct {
 	status mathStatus
@@ -395,29 +413,28 @@ func (a *App) mathInlineReplacement(mi projection.MathInline, view mathView) edi
 			if result == nil {
 				return
 			}
+			size := a.bodyFontSize()
 			e.Draw(func(p *ui.Painter, r ui.Rect) {
-				baseline := r.Y + mathInlineBaseline(r.H)
+				baseline := r.Y + mathInlineBaselineFor(r.H, size)
 				a.drawMathResult(p, result, r.X, baseline)
 			})
 		},
 	}
 }
 
-var (
-	mathInlineOnce    sync.Once
-	mathInlineAscent  float32
-	mathInlineDescent float32
-)
-
 // mathInlineBaseline is the surrounding editor text's baseline within a row
-// of rowH DIPs. The editor uses documentFontSize text and the default 1.5
-// line height; ui.Font.Metrics gives the same ascent/descent it uses.
+// of rowH DIPs at the default body size.
 func mathInlineBaseline(rowH float32) float32 {
-	mathInlineOnce.Do(func() {
-		m := (ui.Font{Family: "monospace", Size: mathInlineSize}).Metrics()
-		mathInlineAscent, mathInlineDescent = m.Ascent, m.Descent
-	})
-	return (rowH-(mathInlineAscent+mathInlineDescent))/2 + mathInlineAscent
+	return mathInlineBaselineFor(rowH, mathInlineSize)
+}
+
+// mathInlineBaselineFor is the editor text's baseline within a row of rowH
+// DIPs for body-size text. The editor uses body-size text and the default 1.5
+// line height; ui.Font.Metrics gives the same ascent/descent it uses.
+func mathInlineBaselineFor(rowH, body float32) float32 {
+	size := mathInlineSizeFor(body)
+	m := (ui.Font{Family: "monospace", Size: size}).Metrics()
+	return (rowH-(m.Ascent+m.Descent))/2 + m.Ascent
 }
 
 func (a *App) mathBlockFor(mb projection.MathBlock, view mathView, height float32) editor.Block {

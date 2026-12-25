@@ -9,8 +9,9 @@ import (
 )
 
 // desktopWorkspaceHost implements shell.WorkspaceHost with MyGo's native
-// dialogs and the workbench's tab opener. Opening a file from the tree/footer
-// never changes the workspace folder; it opens or focuses a tab.
+// dialogs, system trash, file manager reveal, clipboard and the workbench's
+// tab opener. Opening a file from the tree/footer never changes the workspace
+// folder; it opens or focuses a tab.
 type desktopWorkspaceHost struct {
 	wb *appWorkbench
 }
@@ -38,9 +39,9 @@ func (h *desktopWorkspaceHost) ConfirmDelete(path, name string) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             h.wb.win,
 		Type:               mygo.MessageWarning,
-		Title:              "Delete " + name + "?",
-		Message:            fmt.Sprintf("Delete %q? This cannot be undone.", name),
-		Buttons:            []string{"Cancel", "Delete"},
+		Title:              "Move " + name + " to Trash?",
+		Message:            fmt.Sprintf("Move %q to the Trash? You can restore it from the system Trash or Recycle Bin.", name),
+		Buttons:            []string{"Cancel", "Move to Trash"},
 		DefaultButton:      0,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
@@ -50,6 +51,32 @@ func (h *desktopWorkspaceHost) ConfirmDelete(path, name string) bool {
 		return false
 	}
 	return res.Button == 1
+}
+
+// TrashItem moves a workspace entry to the system Trash/Recycle Bin. It fails
+// without deleting anything when the system cannot trash the item.
+func (h *desktopWorkspaceHost) TrashItem(path string) error {
+	if !mygo.App.IsReady() {
+		return fmt.Errorf("trash is unavailable")
+	}
+	return mygo.Shell.TrashItem(path)
+}
+
+// RevealItem selects a workspace entry in the system file manager.
+func (h *desktopWorkspaceHost) RevealItem(path string) error {
+	if !mygo.App.IsReady() {
+		return fmt.Errorf("file manager is unavailable")
+	}
+	return mygo.Shell.RevealItem(path)
+}
+
+// CopyPath puts the entry's absolute path on the clipboard.
+func (h *desktopWorkspaceHost) CopyPath(path string) error {
+	if !mygo.App.IsReady() {
+		return fmt.Errorf("clipboard is unavailable")
+	}
+	mygo.Clipboard.WriteText(path)
+	return nil
 }
 
 func (h *desktopWorkspaceHost) OpenFile(path string) {

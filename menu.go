@@ -23,6 +23,7 @@ const (
 	accelReopenClosed  = "CmdOrCtrl+Shift+T"
 	accelNextTab       = "Ctrl+Tab"
 	accelPreviousTab   = "Ctrl+Shift+Tab"
+	accelSettings      = "CmdOrCtrl+,"
 )
 
 // Menu item IDs for the sidebar and workspace controls.
@@ -40,8 +41,10 @@ const (
 	menuNewFileID       = "workspace.new-file"
 	menuNewFolderID     = "workspace.new-folder"
 	menuRenameID        = "workspace.rename"
+	menuMoveID          = "workspace.move"
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
+	menuSettingsID      = "file.settings"
 	menuOpenLogID       = "view.open-log-folder"
 	menuCopyDiagID      = "view.copy-diagnostics"
 )
@@ -71,6 +74,7 @@ type menuActions struct {
 	newFile          func(*mygo.Window)
 	newFolder        func(*mygo.Window)
 	renameEntry      func(*mygo.Window)
+	moveEntry        func(*mygo.Window)
 	deleteEntry      func(*mygo.Window)
 	refreshWorkspace func(*mygo.Window)
 	zoomIn           func(*mygo.Window)
@@ -78,6 +82,7 @@ type menuActions struct {
 	resetZoom        func(*mygo.Window)
 	exportHTML       func(*mygo.Window)
 	exportPDF        func(*mygo.Window)
+	settings         func(*mygo.Window)
 	openLogFolder    func(*mygo.Window)
 	copyDiagnostics  func(*mygo.Window)
 }
@@ -139,6 +144,7 @@ func appMenuTemplate(actions menuActions) []*mygo.MenuItem {
 			{ID: menuNewFolderID, Label: "New Folder…", Click: click(actions.newFolder)},
 			mygo.Separator(),
 			{ID: menuRenameID, Label: "Rename…", Click: click(actions.renameEntry)},
+			{ID: menuMoveID, Label: "Move to…", Click: click(actions.moveEntry)},
 			{ID: menuDeleteID, Label: "Delete…", Click: click(actions.deleteEntry)},
 			mygo.Separator(),
 			{ID: menuRefreshID, Label: "Refresh", Click: click(actions.refreshWorkspace)},
@@ -203,6 +209,8 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 		mygo.Separator(),
 		&mygo.MenuItem{ID: "file.close", Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: click(actions.closeTab)},
 		&mygo.MenuItem{ID: menuReopenClosedID, Label: "Reopen Closed Tab", Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
+		mygo.Separator(),
+		&mygo.MenuItem{ID: menuSettingsID, Label: "Settings…", Accelerator: accelSettings, Click: click(actions.settings)},
 		mygo.Separator(),
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
@@ -284,6 +292,9 @@ func makeMenuActions() menuActions {
 		renameEntry: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.RenameSelected() })
 		},
+		moveEntry: func(win *mygo.Window) {
+			withWindowApp(win, func(a *shell.App) { a.MoveSelected() })
+		},
 		deleteEntry: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { a.DeleteSelected() })
 		},
@@ -308,6 +319,9 @@ func makeMenuActions() menuActions {
 			withWindowAndApp(win, func(win *mygo.Window, a *shell.App) {
 				runExportPDFWindow(win, a)
 			})
+		},
+		settings: func(win *mygo.Window) {
+			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenSettings() })
 		},
 		openLogFolder: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolder(a.SetStatus) })

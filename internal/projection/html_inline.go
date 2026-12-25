@@ -42,7 +42,11 @@ func excludedInlineTag(tag string) bool {
 // their raw snippets and computes styles from the collected rules. Only
 // elements with a style attribute or at least one matched rule become
 // descriptors, so existing inline HTML behavior is untouched otherwise.
-func prepareHTMLInlines(doc *markdown.Doc, rules []htmlcss.Rule, tableRanges []markdown.Range, sels []Selection, mode Mode, runs []Run) []HTMLInline {
+func prepareHTMLInlines(doc *markdown.Doc, rules []htmlcss.Rule, tableRanges []markdown.Range, sels []Selection, mode Mode, runs []Run, baseFontSize ...float32) []HTMLInline {
+	base := float32(htmlcss.DefaultFontSize)
+	if len(baseFontSize) > 0 && baseFontSize[0] > 0 {
+		base = baseFontSize[0]
+	}
 	headings := make(map[int]int)
 	for _, n := range doc.Nodes() {
 		if n.Kind == markdown.Heading {
@@ -113,9 +117,9 @@ func prepareHTMLInlines(doc *markdown.Doc, rules []htmlcss.Rule, tableRanges []m
 			continue
 		}
 		line := doc.LineOf(open.start)
-		var baseSize float32 = htmlcss.DefaultFontSize
+		baseSize := base
 		if level := headings[line]; level > 0 {
-			baseSize = HeadingFontSize(level)
+			baseSize = HeadingFontSizeFor(base, level)
 		}
 		htmlcss.ComputeInline(root, rules, baseSize)
 		if revealed(doc, markdown.Node{
