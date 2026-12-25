@@ -8,6 +8,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -42,6 +44,10 @@ type appWorkbench struct {
 	// nil uses the native message dialog. Tests replace it.
 	promptClose func(tab *docTab) closeDecision
 
+	// chooseSavePath asks where Save As writes; nil uses the native save
+	// dialog. Tests replace it to exercise untitled Save As headlessly.
+	chooseSavePath func(defaultPath string) (string, error)
+
 	// openPathExternally hands a non-Markdown local link (or directory) to
 	// the system. Tests replace it to observe local link routing.
 	openPathExternally func(path string) error
@@ -64,6 +70,10 @@ type docTab struct {
 	app  *shell.App
 	host *tabDocumentHost
 
+	// untitledKey is the stable sidecar key for an untitled draft; empty for
+	// file-backed tabs, whose copy key is recovery.Key(path).
+	untitledKey string
+
 	keeper      *recovery.Keeper
 	watchCancel context.CancelFunc
 }
@@ -79,6 +89,15 @@ func (t *docTab) title() string {
 		return "Untitled"
 	}
 	return t.name
+}
+
+// recoveryKey names this tab's sidecar copy: the path hash once the tab is
+// file-backed, or its stable untitled key while it has no path.
+func (t *docTab) recoveryKey() string {
+	if t.path != "" {
+		return recovery.Key(t.path)
+	}
+	return t.untitledKey
 }
 
 // tabDocumentHost implements shell.FileHost for one tab.
@@ -218,6 +237,19 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 }
 
 func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
+	key := ""
+	if path == "" {
+		key = wb.newUntitledKey()
+	}
+	return wb.addTabWithKey(path, untitledName, key, snap, saved, stamp)
+}
+
+// addTabWithKey builds one tab with its recovery identity. For restored
+// drafts the saved snapshot is the buffer's saved baseline and the draft is
+// applied as an unsaved edit, so the buffer's modified flag agrees with the
+// tab's Edited state and the keeper clears the copy when the edit is undone
+// back to the saved baseline.
+func (wb *appWorkbench) addTabWithKey(path, untitledName, untitledKey string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
 	id := wb.nextID
 	wb.nextID++
 	name := untitledName
@@ -227,7 +259,15 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 	if name == "" {
 		name = "Untitled"
 	}
-	doc := document.NewFromSnapshot(path, snap)
+	doc := document.NewFromSnapshot(path, saved)
+	if !snapshotsEqual(snap, saved) {
+		var b bytes.Buffer
+		_, _ = snap.WriteTo(&b)
+		// EditWithLineEndings keeps the draft's exact per-line endings on top
+		// of the saved baseline, unlike Set which follows the old buffer's
+		// endings for lines that already exist.
+		doc.Buffer().EditWithLineEndings(editor.Edit{Start: 0, End: doc.Buffer().Len(), Text: b.String()})
+	}
 	app := shell.New(doc)
 	app.SetViewReusable(true)
 	host := &tabDocumentHost{
@@ -238,6 +278,9 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 		state: shell.FileState{Name: name, Path: path, Edited: !snapshotsEqual(snap, saved), ReadOnly: isReadOnlyPath(path)},
 	}
 	tab := &docTab{id: id, name: name, path: path, app: app, host: host}
+	if path == "" {
+		tab.untitledKey = untitledKey
+	}
 	host.tab = tab
 	app.Bind(host)
 	app.SetPreferences(wb.preferences())
@@ -256,10 +299,19 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 }
 
 func (wb *appWorkbench) startKeeper(tab *docTab) {
-	if wb.store == nil || tab.path == "" || tab.keeper != nil {
+	if wb.store == nil || tab.keeper != nil {
 		return
 	}
-	k := recovery.NewKeeper(wb.store, recovery.Key(tab.path), tab.app.Document().Buffer(), tab.path)
+	key := tab.recoveryKey()
+	if key == "" {
+		return
+	}
+	var k *recovery.Keeper
+	if tab.path == "" {
+		k = recovery.NewUntitledKeeper(wb.store, key, tab.name, tab.app.Document().Buffer())
+	} else {
+		k = recovery.NewKeeper(wb.store, key, tab.app.Document().Buffer(), tab.path)
+	}
 	k.OnError(func(err error) { log.Printf("paper: recovery: %v", err) })
 	k.Start()
 	tab.keeper = k
@@ -298,8 +350,10 @@ func (wb *appWorkbench) discardRecovery(tab *docTab) {
 	if tab.keeper != nil {
 		tab.keeper.Discard()
 	}
-	if wb.store != nil && tab.path != "" {
-		_ = wb.store.Remove(recovery.Key(tab.path))
+	if wb.store != nil {
+		if key := tab.recoveryKey(); key != "" {
+			_ = wb.store.Remove(key)
+		}
 	}
 }
 
@@ -335,8 +389,10 @@ func (wb *appWorkbench) startWatch(tab *docTab) {
 	}()
 }
 
-// restoreRecovery reopens file-backed drafts whose original file still
-// matches the sidecar copy's size and modification time, as unsaved edits.
+// restoreRecovery reopens recovered drafts as unsaved edits: file-backed
+// copies whose original file still matches the sidecar's size and
+// modification time, then untitled draft copies with valid, bounded text.
+// Existing open tabs are never duplicated, and malformed sidecars are skipped.
 func (wb *appWorkbench) restoreRecovery() {
 	if wb.store == nil {
 		return
@@ -346,8 +402,16 @@ func (wb *appWorkbench) restoreRecovery() {
 		log.Printf("paper: recovery: %v", err)
 		return
 	}
+	empty := editor.NewBuffer("").Snapshot()
+	var untitled []recovery.Copy
 	for _, c := range copies {
-		if c.Entry.Path == "" || !recovery.Matches(c.Entry, c.Entry.Path) {
+		if c.Entry.Path == "" {
+			if recovery.IsUntitledKey(c.Key) {
+				untitled = append(untitled, c)
+			}
+			continue
+		}
+		if recovery.IsUntitledKey(c.Key) || !recovery.Matches(c.Entry, c.Entry.Path) {
 			continue
 		}
 		if !utf8.Valid(c.Text) || bytes.IndexByte(c.Text, 0) >= 0 {
@@ -381,6 +445,62 @@ func (wb *appWorkbench) restoreRecovery() {
 		}
 		st := stampOf(abs)
 		tab := wb.addTab(abs, "", draft, saved, st)
+		if tab.keeper != nil {
+			tab.keeper.NoteExistingCopy()
+		}
+		tab.host.state.Edited = true
+		wb.activate(tab)
+	}
+	wb.restoreUntitled(untitled, empty)
+}
+
+// restoreUntitled restores untitled drafts after file-backed drafts. They are
+// ordered by their original name (Untitled, Untitled 2, ...) with the sidecar
+// key as a deterministic tie-break. Each keeps its stored name when it is
+// still valid and free; otherwise it receives the next unique Untitled name.
+func (wb *appWorkbench) restoreUntitled(copies []recovery.Copy, empty editor.Snapshot) {
+	if len(copies) == 0 {
+		return
+	}
+	sort.SliceStable(copies, func(i, j int) bool {
+		ri, rj := untitledNameRank(copies[i].Entry.Name), untitledNameRank(copies[j].Entry.Name)
+		if ri != rj {
+			return ri < rj
+		}
+		if copies[i].Entry.Name != copies[j].Entry.Name {
+			return copies[i].Entry.Name < copies[j].Entry.Name
+		}
+		return copies[i].Key < copies[j].Key
+	})
+	for _, c := range copies {
+		if !recovery.ValidUntitledDraft(c.Text) {
+			continue
+		}
+		draft, err := readSnapshot(bytes.NewReader(c.Text))
+		if err != nil {
+			continue
+		}
+		if snapshotsEqual(draft, empty) {
+			continue
+		}
+		duplicate := false
+		for _, t := range wb.tabs {
+			if t.path == "" && t.untitledKey == c.Key {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			continue
+		}
+		name := c.Entry.Name
+		if !validUntitledName(name) || wb.untitledNameTaken(name) {
+			name = wb.uniqueUntitledName()
+		}
+		tab := wb.addTabWithKey("", name, c.Key, draft, empty, fileStamp{})
+		if tab.keeper != nil {
+			tab.keeper.NoteExistingCopy()
+		}
 		tab.host.state.Edited = true
 		wb.activate(tab)
 	}
@@ -397,19 +517,80 @@ func (wb *appWorkbench) syncWorkspaceTrees(source *docTab) {
 	}
 }
 
-func (wb *appWorkbench) uniqueUntitledName() string {
-	taken := map[string]bool{}
-	for _, t := range wb.tabs {
-		if t.path == "" {
-			taken[t.name] = true
+// newUntitledKey picks an untitled draft key not used by an open tab or an
+// existing sidecar. It returns "" only if the OS random source fails.
+func (wb *appWorkbench) newUntitledKey() string {
+	for i := 0; i < 4; i++ {
+		key, err := recovery.NewUntitledKey()
+		if err != nil {
+			log.Printf("paper: recovery: %v", err)
+			return ""
+		}
+		taken := false
+		for _, t := range wb.tabs {
+			if t.path == "" && t.untitledKey == key {
+				taken = true
+				break
+			}
+		}
+		if !taken && wb.store != nil {
+			if _, _, ok := wb.store.Load(key); ok {
+				taken = true
+			}
+		}
+		if !taken {
+			return key
 		}
 	}
-	if !taken["Untitled"] {
+	return ""
+}
+
+// validUntitledName accepts the names uniqueUntitledName generates.
+func validUntitledName(name string) bool {
+	if name == "Untitled" {
+		return true
+	}
+	const prefix = "Untitled "
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	digits := strings.TrimPrefix(name, prefix)
+	if len(digits) == 0 || digits[0] == '0' {
+		return false
+	}
+	n, err := strconv.Atoi(digits)
+	return err == nil && n >= 2 && strconv.Itoa(n) == digits
+}
+
+// untitledNameRank orders Untitled before Untitled 2, Untitled 3, ... and
+// puts malformed names last.
+func untitledNameRank(name string) int {
+	if !validUntitledName(name) {
+		return int(^uint(0) >> 1)
+	}
+	if name == "Untitled" {
+		return 1
+	}
+	n, _ := strconv.Atoi(strings.TrimPrefix(name, "Untitled "))
+	return n
+}
+
+func (wb *appWorkbench) untitledNameTaken(name string) bool {
+	for _, t := range wb.tabs {
+		if t.path == "" && t.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (wb *appWorkbench) uniqueUntitledName() string {
+	if !wb.untitledNameTaken("Untitled") {
 		return "Untitled"
 	}
 	for n := 2; ; n++ {
 		name := fmt.Sprintf("Untitled %d", n)
-		if !taken[name] {
+		if !wb.untitledNameTaken(name) {
 			return name
 		}
 	}
@@ -721,12 +902,18 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 				defaultPath = name
 			}
 		}
-		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent:      wb.win,
-			Title:       "Save As",
-			DefaultPath: defaultPath,
-			Filters:     markdownFilters(),
-		})
+		var dest string
+		var err error
+		if wb.chooseSavePath != nil {
+			dest, err = wb.chooseSavePath(defaultPath)
+		} else {
+			dest, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:      wb.win,
+				Title:       "Save As",
+				DefaultPath: defaultPath,
+				Filters:     markdownFilters(),
+			})
+		}
 		if err != nil {
 			return err
 		}
@@ -768,9 +955,11 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 		return err
 	}
 	oldPath := tab.path
+	oldKey := tab.recoveryKey()
 	changedPath := target != oldPath
 	tab.path = target
 	tab.name = filepath.Base(target)
+	tab.untitledKey = ""
 	tab.host.saved = tab.host.snap
 	tab.host.stamp = stampOf(target)
 	tab.host.state.Name = tab.name
@@ -781,8 +970,8 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 	tab.host.state.ReadOnly = false
 	if changedPath {
 		wb.stopTab(tab)
-		if wb.store != nil && oldPath != "" {
-			_ = wb.store.Remove(recovery.Key(oldPath))
+		if wb.store != nil && oldKey != "" {
+			_ = wb.store.Remove(oldKey)
 		}
 		wb.startKeeper(tab)
 		wb.startWatch(tab)
