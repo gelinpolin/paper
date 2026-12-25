@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/shell"
@@ -369,8 +370,9 @@ func TestPrintPreviewRealPDFAndBoundedPruning(t *testing.T) {
 	}
 }
 
-// The print preview's default source is ExportSource: preparing it must not
-// modify the document, version, dirty flag or undo history.
+// The print preview's default source is ExportSource: without an active table
+// cell, preparing it must not modify the document, version, dirty flag or undo
+// history.
 func TestPrintPreviewSourceInvariants(t *testing.T) {
 	const src = "# Invariant\n\nBody text.\n"
 	doc := document.New("Invariant.md", src)
@@ -399,5 +401,67 @@ func TestPrintPreviewSourceInvariants(t *testing.T) {
 	}
 	if doc.Version() != ver || doc.Modified() || doc.Buffer().CanUndo() {
 		t.Fatalf("print source changed version/dirty/undo: ver=%d modified=%v canUndo=%v", doc.Version(), doc.Modified(), doc.Buffer().CanUndo())
+	}
+}
+
+// With an active table cell holding pending typed text, print preview follows
+// App.ExportSource (same as Save/PDF export): the pending cell text is
+// committed as an ordinary undoable edit, the snapshot includes it, and the
+// print action itself performs no further document mutation.
+func TestPrintPreviewActiveCellFlushesPendingText(t *testing.T) {
+	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
+	doc := document.New("Table.md", src)
+	app := shell.New(doc)
+	tr := ui.NewTester(app.Mount, 900, 700)
+	t.Cleanup(tr.Close)
+	tr.Frame()
+	app.Apply()
+	tr.Frame()
+	if err := tr.Click("1"); err != nil {
+		t.Fatalf("click cell: %v", err)
+	}
+	tr.Frame()
+	tr.Type("9")
+	tr.Frame()
+	selBefore := app.State().Selection()
+	verBefore := doc.Version()
+
+	root := t.TempDir()
+	var got shell.ExportData
+	var status string
+	startPrintPreviewAction(printPreviewAction{
+		source:   app.ExportSource,
+		tempRoot: root,
+		write: func(dest string, snap shell.ExportData) (string, error) {
+			got = snap
+			if err := os.WriteFile(dest, []byte("%PDF-1.7\n"), 0o600); err != nil {
+				return "", err
+			}
+			return dest, nil
+		},
+		open:      func(string) error { return nil },
+		setStatus: func(s string) { status = s },
+	}, nil)
+	if !strings.Contains(got.Source, "19") {
+		t.Fatalf("print snapshot omitted active cell text: %q", got.Source)
+	}
+	if !strings.Contains(doc.Buffer().String(), "19") {
+		t.Fatalf("buffer lacks active cell text after print snapshot: %q", doc.Buffer().String())
+	}
+	if !strings.Contains(status, "Print preview PDF opened") {
+		t.Fatalf("status = %q", status)
+	}
+	if app.State().Selection() != selBefore {
+		t.Fatalf("print snapshot changed main selection: %+v -> %+v", selBefore, app.State().Selection())
+	}
+	// The print action only flushed the cell (if the UI had not already); a
+	// second snapshot is strictly read-only.
+	verAfter := doc.Version()
+	again := app.ExportSource()
+	if again.Source != got.Source || doc.Version() != verAfter {
+		t.Fatal("follow-up print snapshot mutated the document")
+	}
+	if verBefore == 0 {
+		t.Fatal("fixture version unexpectedly zero")
 	}
 }

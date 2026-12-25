@@ -8,6 +8,7 @@ type DocumentCommands struct {
 	NextTab         func()
 	PreviousTab     func()
 	ReopenClosedTab func()
+	OpenSettings    func()
 	// OverlayOpen reports whether a window-level overlay such as Quick Open
 	// is showing, so editor modes can leave the viewport and caret alone.
 	OverlayOpen func() bool

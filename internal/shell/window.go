@@ -86,6 +86,24 @@ type Window struct {
 	// commands are the window-level document tab shortcuts for when focus is
 	// outside a document editor.
 	commands DocumentCommands
+
+	// settings is the in-window preferences dialog. The window owns its open
+	// state; the workbench supplies the current values and persists/applies
+	// changes from the controls.
+	settingsOpen      *ui.Signal[bool]
+	settingsFont      *ui.Signal[float64]
+	settingsFontText  *ui.Signal[string]
+	settingsFontErr   *ui.Signal[string]
+	settingsZoom      *ui.Signal[float64]
+	settingsZoomText  *ui.Signal[string]
+	settingsZoomErr   *ui.Signal[string]
+	settingsTheme     *ui.Signal[string]
+	settingsSidebar   *ui.Signal[bool]
+	settingsWorkspace *ui.Signal[string]
+	settingsSession   *ui.Signal[string]
+	settingsLoad      func() SettingsValues
+	settingsApply     func(SettingsValues)
+	settingsSnapshot  SettingsValues
 }
 
 // NewDocumentWindow returns a tabbed document window whose callbacks receive
@@ -99,15 +117,26 @@ func NewDocumentWindow(onSelect, onClose func(int), onNew func()) *Window {
 	quick.Width = 560
 	quick.Height = 300
 	return &Window{
-		tabs:     ui.NewSignalFunc[[]TabInfo](nil, slices.Equal),
-		active:   ui.NewSignal(0),
-		apps:     make(map[int]*App),
-		tabEls:   make(map[int]ui.Element),
-		quick:    quick,
-		quickRev: ui.NewSignal[uint64](0),
-		onSelect: onSelect,
-		onClose:  onClose,
-		onNew:    onNew,
+		tabs:              ui.NewSignalFunc[[]TabInfo](nil, slices.Equal),
+		active:            ui.NewSignal(0),
+		apps:              make(map[int]*App),
+		tabEls:            make(map[int]ui.Element),
+		quick:             quick,
+		quickRev:          ui.NewSignal[uint64](0),
+		onSelect:          onSelect,
+		onClose:           onClose,
+		onNew:             onNew,
+		settingsOpen:      ui.NewSignal(false),
+		settingsFont:      ui.NewSignal(float64(documentFontSize)),
+		settingsFontText:  ui.NewSignal("16"),
+		settingsFontErr:   ui.NewSignal(""),
+		settingsZoom:      ui.NewSignal[float64](1),
+		settingsZoomText:  ui.NewSignal("1"),
+		settingsZoomErr:   ui.NewSignal(""),
+		settingsTheme:     ui.NewSignal(ThemeSystem),
+		settingsSidebar:   ui.NewSignal(false),
+		settingsWorkspace: ui.NewSignal(""),
+		settingsSession:   ui.NewSignal(""),
 	}
 }
 
@@ -180,6 +209,12 @@ func (w *Window) Mount() {
 	// Quick Open is a modal palette over the window; it never touches the
 	// document buffers and closes on choose, Escape or a press outside.
 	command.Palette(w.quick, w.quickCommandItems, w.chooseQuickOpen)
+	w.showSettings()
+	// Closing a window-level overlay (Quick Open or Settings) releases the
+	// Typewriter Mode guard; wake the apps so they recenter on the next frame
+	// even when no source or selection changed.
+	ui.Watch(func() bool { return w.quick.Open.Get() }, w.wakeTypewriterAfterOverlay)
+	ui.Watch(func() bool { return w.settingsOpen.Get() }, w.wakeTypewriterAfterOverlay)
 	// Keep the active tab reachable when the strip overflows.
 	ui.Effect(func() {
 		w.tabs.Get()
@@ -189,6 +224,18 @@ func (w *Window) Mount() {
 			return struct{}{}
 		})
 	})
+}
+
+// wakeTypewriterAfterOverlay wakes the window's apps when Quick Open or the
+// Settings dialog closes (open true -> false), so Typewriter Mode can recenter
+// immediately after the overlay guard ends.
+func (w *Window) wakeTypewriterAfterOverlay(open, was bool) {
+	if !was || open {
+		return
+	}
+	for _, app := range w.apps {
+		app.wakeTypewriter()
+	}
 }
 
 func (w *Window) bindShortcuts() {
@@ -210,6 +257,13 @@ func (w *Window) bindShortcuts() {
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
 		if w.commands.PreviousTab != nil {
 			w.commands.PreviousTab()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
+		if w.commands.OpenSettings != nil {
+			w.commands.OpenSettings()
+		} else {
+			w.OpenSettings()
 		}
 	})
 }

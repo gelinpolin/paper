@@ -1,6 +1,6 @@
 # Paper 用户操作说明书与内核设计（100% 当前实现版）
 
-> 适用基线：本地 `main` 分支（2026-12-25 工作树，含 MyGo `v1.0.0-beta.14`、ADR 0042 单窗口文档标签、ADR 0044 会话恢复/Quick Open/标签溢出拖动重开、ADR 0045 本地诊断日志、ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片、ADR 0024/0034 修正案的 Mermaid 全屏左右分栏源码编辑/实时预览）
+> 适用基线：本地 `main` 分支（2026-12-25 工作树，含 MyGo `v1.0.0-beta.14`、ADR 0042 单窗口文档标签、ADR 0044 会话恢复/Quick Open/标签溢出拖动重开、ADR 0045 本地诊断日志、ADR 0046 图片升级（WebP/SVG 渲染、块级/浮动图片查看器、批次回滚与 Untitled Save As 插图）、ADR 0047 独立 HTML 导出渲染一致性（安全 raw HTML/CSS、数学/Mermaid 静态 SVG、代码高亮）、ADR 0048 设置/主题/正文字号（Appearance、Body font size、Zoom、侧栏开关与只读摘要）、ADR 0049 文件树工作区监听/上下文菜单/受保护树内移动/系统回收站删除、ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片、ADR 0024/0034 修正案的 Mermaid 全屏左右分栏源码编辑/实时预览）
 > 文档标签页生命周期（单窗口多标签、会话恢复文件型标签、Quick Open、Ctrl+Tab 文档切换、标签溢出/拖动/重开、File 菜单 New/Open/Open Recent/Quick Open/Reopen Closed Tab/Save As/Revert/Export/Close Tab、关闭/退出保存提示与恢复副本；无后台自动保存）、
 > 工作区文件树与持久化视图偏好、图片选择/剪贴板粘贴/文件拖放、图片渲染（块级/行内/表格/右浮动 HTML 图）、HTML/CSS 选择器与
 > `!important`/`font-family` 扩展、表格键盘网格选区与默认展开、
@@ -68,6 +68,7 @@ Outline 标签：  Ctrl+Shift+1（macOS Cmd+Ctrl+1）或 Ctrl/Cmd+Shift+L（已�
 Workspace 菜单：Open Folder… / New File… / New Folder… / Rename… / Move to… / Delete… / Refresh（无快捷键）
 诊断日志：      View > Open Log Folder / Copy Diagnostics（无快捷键）
 缩放：          Ctrl/Cmd+Shift+= / - / 0（Zoom In / Zoom Out / Actual Size）
+设置：          Ctrl/Cmd+,（File > Settings…；外观/正文字号/缩放/侧栏）
 全屏：          F11（Linux/Windows）或 Ctrl+Cmd+F（macOS）
 选择/删除词：   Ctrl/Cmd + D / Shift+D
 选择行/作用域： Ctrl/Cmd + L / E       （L 为 MyGo 默认 SelectLine）
@@ -139,7 +140,7 @@ go run . path/to/note.md     # 开发期直接运行
   3. 提示/状态：优先显示鼠标悬停链接的目标；否则在文件有冲突/删除/只读状态时显示对应通知（见 15.5/16.1）；否则显示最近状态消息。
   4. 右侧：最右端的绑定文档名（无路径时 `Untitled`；未保存修改时末尾 ` •`）。
   5. **开关样式**：`Sidebar` 是仅图标按钮，悬停/选中只改变图标颜色、不绘制背景；与普通小号弱化状态文本区分，点击不改变编辑器键盘焦点。
-- **原生菜单栏**：File / Edit / View / Workspace / Window（macOS 还显示应用菜单）。File 由 Paper 自定义（New、Open…、Open Recent、Quick Open…、Save、Save As…、Revert、Export to HTML…/PDF…、Close Tab、Reopen Closed Tab、Quit）；Edit/Window 由 MyGo 角色展开；View 由 Paper 自定义，含 Next Tab、Previous Tab、Move Tab Left、Move Tab Right、Toggle Sidebar、Toggle Outline、Toggle Files、Zoom In、Zoom Out、Actual Size、Toggle Full Screen、Open Log Folder、Copy Diagnostics；Workspace 由 Paper 自定义，含 Open Folder…、New File…、New Folder…、Rename…、Move to…、Delete…、Refresh（原 Files 侧栏操作）。详见 14.3 与 15 节。
+- **原生菜单栏**：File / Edit / View / Workspace / Window（macOS 还显示应用菜单）。File 由 Paper 自定义（New、Open…、Open Recent、Quick Open…、Save、Save As…、Revert、Export to HTML…/PDF…、Print (PDF Preview)…（`CmdOrCtrl+Shift+P`）、Close Tab、Reopen Closed Tab、Settings…（`CmdOrCtrl+,`）、Quit）；Edit/Window 由 MyGo 角色展开；View 由 Paper 自定义，含 Next Tab、Previous Tab、Move Tab Left、Move Tab Right、Focus Mode（`F8`）、Typewriter Mode（`F9`）、Toggle Sidebar、Toggle Outline、Toggle Files、Zoom In、Zoom Out、Actual Size、Toggle Full Screen、Open Log Folder、Copy Diagnostics；Workspace 由 Paper 自定义，含 Open Folder…、New File…、New Folder…、Rename…、Move to…、Delete…、Refresh（原 Files 侧栏操作）。详见 14.3 与 15 节。
 
 ### 2.3 多文档标签模型
 
@@ -149,11 +150,11 @@ go run . path/to/note.md     # 开发期直接运行
 - **文档切换与重开**：`Ctrl+Tab` 激活下一个标签、`Ctrl+Shift+Tab` 激活上一个标签（首尾循环；少于两个标签不动），更新会话活动索引。`Ctrl/Cmd+Shift+T` 或 File > Reopen Closed Tab 从有界 20 条 LIFO 栈重开最近关闭的文件型标签；已打开则聚焦，缺失/不可读候选逐个记录日志并跳过，仅当全部剩余候选都失败时显示 `Reopen failed: <错误>`，空栈显示 `No closed tab to reopen`。Untitled 标签不记录、不可重开（关闭时若有其它标签仍打开，显示 `Closed untitled tab (cannot be reopened)`）；编辑中的 Untitled 草稿由 `internal/recovery` 在崩溃/强杀后恢复（≤1 MiB，见 15.4）。
 - **Quick Open**（`Cmd/Ctrl+P` 或 File > Quick Open…）：原生模态对话框（MyGo `ui/command.Palette`），输入框保持焦点，↑/↓/PageUp/PageDown 移动、Enter 选择、Esc 或点击外部关闭并恢复编辑器焦点。候选先列所有打开标签（包括 Untitled 标签；已编辑标签标题带与标签栏一致的 ` •` 脏标记），再列工作区中尚未打开且未超过 200 个上限的 Markdown 文件（`workspace.MarkdownFiles`：跳过隐藏项、`.git`、`node_modules`、符号链接；排序确定）；达到上限时末尾显示禁用的 `Showing first 200 workspace files` 提示。选择打开标签仅聚焦，选择工作区文件用 `OpenFile` 打开并更新会话；Quick Open 绝不修改源码、选区、撤销历史或脏状态，键盘输入在关闭后回到编辑器并继续生效；工作区列表不是实时 watcher（每次打开/失效后刷新）。
 - **会话恢复与持久化**：`settings.json` 新增 `sessionTabs`（文件型标签绝对路径，按标签顺序）与 `sessionActive`（活动标签索引）。未保存缓冲区文本**不**写入设置；Untitled 标签不进入会话（若活动标签是 Untitled，保存最近的左侧优先否则右侧文件型标签为活动索引）。打开/激活/关闭/重排/Save As/Files 面板重命名都会通过原子 `preferencesStore.ApplySession` 保持会话最新；普通关窗/退出保留当前文件型标签会话，显式关闭标签从会话移除，显式关闭最后一个标签并确认关窗后清空会话（取消则保持）。启动规则见 15.1/15.8。
-- **File 菜单**（Paper 自定义，跨平台一致）：New（`Cmd/Ctrl+N`，新 Untitled 标签）、Open…（`Cmd/Ctrl+O`，多选 `.md`/`.markdown`）、Open Recent（含 Clear Recent）、Quick Open…（`Cmd/Ctrl+P`）、Save（`Cmd/Ctrl+S`）、Save As…（`Cmd/Ctrl+Shift+S`）、Revert、Export to HTML…、Export to PDF…、Close Tab（`Cmd/Ctrl+W`）、Reopen Closed Tab（`Cmd/Ctrl+Shift+T`）、Quit。Open Recent 由 MyGo `App.RecentDocuments` 维护；任何平台都不提供 Duplicate/Rename/Move To 文档角色（需要新路径用 Save As；文件树操作负责重命名/删除文件）。
-- **View 菜单**：Next Tab（`Ctrl+Tab`）、Previous Tab（`Ctrl+Shift+Tab`）、Move Tab Left / Move Tab Right（无快捷键）、Toggle Sidebar（无快捷键）、Toggle Outline（`Cmd/Ctrl+Shift+L`）、Toggle Files（`Cmd/Ctrl+Shift+E`）、Zoom In / Zoom Out / Actual Size、Toggle Full Screen、Open Log Folder、Copy Diagnostics（诊断入口均无快捷键）。
+- **File 菜单**（Paper 自定义，跨平台一致）：New（`Cmd/Ctrl+N`，新 Untitled 标签）、Open…（`Cmd/Ctrl+O`，多选 `.md`/`.markdown`）、Open Recent（含 Clear Recent）、Quick Open…（`Cmd/Ctrl+P`）、Save（`Cmd/Ctrl+S`）、Save As…（`Cmd/Ctrl+Shift+S`）、Revert、Export to HTML…、Export to PDF…、Print (PDF Preview)…（`Cmd/Ctrl+Shift+P`）、Close Tab（`Cmd/Ctrl+W`）、Reopen Closed Tab（`Cmd/Ctrl+Shift+T`）、Settings…（`Cmd/Ctrl+,`）、Quit。Open Recent 由 MyGo `App.RecentDocuments` 维护；任何平台都不提供 Duplicate/Rename/Move To 文档角色（需要新路径用 Save As；文件树操作负责重命名/删除文件）。
+- **View 菜单**：Next Tab（`Ctrl+Tab`）、Previous Tab（`Ctrl+Shift+Tab`）、Move Tab Left / Move Tab Right（无快捷键）、Focus Mode（勾选项，`F8`）、Typewriter Mode（勾选项，`F9`）、Toggle Sidebar（无快捷键）、Toggle Outline（`Cmd/Ctrl+Shift+L`）、Toggle Files（`Cmd/Ctrl+Shift+E`）、Zoom In / Zoom Out / Actual Size、Toggle Full Screen、Open Log Folder、Copy Diagnostics（诊断入口均无快捷键）。
 - **Edit 菜单**：MyGo 默认 Cut/Copy/Paste/Select All/Undo/Redo 等角色，与编辑器、活动单元格和表格选区路由集成。
 - **打开方式**：CLI 位置参数；File > New/Open/Open Recent；OS 文件管理器打开文件（MyGo `OnOpenFile`）；本地 Markdown 文件链接；把 `.md`/`.markdown` 拖到窗口；文件树点击。已打开的文件被再次打开时聚焦已有标签。
-- **视图偏好**：工作区路径、侧栏可见性与当前标签（`sidebarVisible`/`sidebarTab`）、缩放和文件型标签会话（`sessionTabs`/`sessionActive`）持久化在 MyGo 用户数据目录的 `settings.json`，所有标签共享并实时广播（见 12.5）。没有独立偏好设置窗口或主题切换面板；主题/调色板来自 MyGo 当前窗口主题，当 MyGo 窗口主题变化时，图表与公式按新调色板重绘。
+- **视图偏好与 Settings 对话框**：工作区路径、侧栏可见性与当前标签（`sidebarVisible`/`sidebarTab`）、缩放、正文字号（`fontSize`，10–32 DIP，默认 16）、外观主题（`theme`：`system`/`light`/`dark`，默认 `system`）和文件型标签会话（`sessionTabs`/`sessionActive`）持久化在 MyGo 用户数据目录的 `settings.json`，所有标签共享并实时广播（见 12.5）。`File > Settings…` 或 `Cmd/Ctrl+,` 打开原生模态设置对话框（ADR 0048）：Appearance 选择器（System/Light/Dark）、Body font size 文本+步进按钮（校验 10–32）、Zoom 文本+步进按钮（校验 0.5–3）、Show sidebar 开关，以及只读的 Workspace/Session 摘要；表单可滚动、标题与 Close 页脚固定，Tab 在对话框内循环、Esc/点击背景/Close 关闭并把焦点还给编辑器。修改立即持久化并应用到所有标签：字体与主题实时重绘正文、标题、表格、公式、HTML/CSS、图片几何与 Mermaid，且不修改任何源码、选区或撤销历史。主题由 MyGo `Context.SetTheme`/`SetThemes` 驱动（LightTheme/DarkTheme/跟随系统）；没有自定义配色、字体族或快捷键编辑器。
 - **关闭/退出**：关闭有未保存修改的标签/退出时提示保存、放弃或取消；关闭当前标签按历史聚焦栈切回最近标签，没有历史时切到相邻标签；最后一个标签关闭即关闭窗口（见第 15 节）。恢复副本覆盖文件型与 Untitled 标签（Untitled 使用稳定 key；保存/另存/放弃/关闭时清理；详见 15.4）；关窗/退出保留文件型会话路径，显式关闭移除该标签，显式关闭最后一个标签并确认关窗清空会话。
 
 ## 3. 内核设计：源码唯一事实来源
@@ -182,7 +183,7 @@ internal/editing       源码级编辑命令：加粗切换、列表缩进、块
 internal/htmlcss       纯样式层：HTML 片段与 CSS 子集解析、选择器/优先级/继承/!important/字体族计算
 internal/math          Untie 后端中立边界（Engine/Request/Result）；内嵌 STIX Two Math 字体；唯一导入 Untie 的包
 internal/mermaid       Pele + goja 后端中立边界；输出 SVG 字节与稳定错误码；唯一导入 goja 的包
-internal/assets        图片验证、导入与 Markdown 图片语法（文档目录内相对引用、assets/ 唯一命名）
+internal/assets        图片验证/导入与 Markdown 图片语法（PNG/JPEG/GIF/WebP/SVG 校验、SVG 安全/嵌套 data URL 检查、文档目录内相对引用、assets/ 唯一命名与失败批次回滚）
 internal/export        独立 HTML 与 A4 PDF 导出纯 Go 渲染器：HTML 安全转义/嵌入 CSS/无 JS，复用 `internal/htmlcss` 输出白名单标签与计算后内联样式，数学经 `internal/math` 输出静态无脚本 SVG，闭合 Mermaid 围栏经 `internal/mermaid` 输出静态 SVG（失败回退转义源码），围栏代码用 MyGo 纯 Go `ui/syntax` 分词器高亮（ADR 0047）；PDF 用 fpdf + 嵌入字体回退栈（Droid Sans 常规/粗体、Droid Sans Fallback CJK、Liberation Mono、DejaVu Sans、Noto Sans Symbols/Symbols 2、Noto Emoji、多语 Droid Sans 脚本字体、NanumGothic）及非 BMP 码点 BMP PUA 重映射；复用 `internal/htmlcss` 做块级/行内 HTML/CSS 排版，数学经 `internal/math` 生成向量路径，完整表格分页（含行内原子行高）、PDF 书签大纲与 `#标题` 内部跳转、代码高亮回调、本地/`data:` 图片（块级与行内）；只依赖标准库、markdown、htmlcss、math、mermaid、MyGo ui/syntax、fpdf、x/image sfnt
 internal/settings      settings.json 值类型、规范化/夹取、读取与原子保存（缺省/损坏回退默认）
 internal/diag          本地诊断日志（<userData>/logs/paper.log）：线程安全、stderr 镜像、1 MiB 上限与 .1 轮转、失败回退；无网络/遥测
@@ -298,7 +299,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 - `doc *document.Document`：文件 + 缓冲区；`st *editor.State`：MyGo 编辑器状态（绑定同一 `Buffer`，`SoftWrap: true`、`LineNumbersOff`）。
 - `host FileHost`、`hostState FileState`：绑定 workbench 标签宿主的保存/状态桥（名称、路径、Edited、ReadOnly、Conflict、Deleted；生产由 `main` 包 `tabDocumentHost` 实现）；未绑定宿主时 shell 走独立的 `internal/document` 路径（测试/旧用）。
 - `media MediaHost`：原生图片选择器回调（未绑定时 Insert Image 回退为 `![]()` 占位）。
-- `workspaceHost WorkspaceHost` 与文件树状态（工作区根、树快照、展开/选中行、内嵌命名对话框）；`prefs` 共享视图偏好（工作区、侧栏可见性、缩放）。
+- `workspaceHost WorkspaceHost` 与文件树状态（工作区根、树快照、展开/选中行、内嵌命名对话框）；`prefs` 共享视图偏好（工作区、侧栏可见性、缩放、正文字号、外观主题）。
 - `parsed *markdown.Doc`、`parsedVersion/parsedValid`、`runs`、`codeTokens/codeCache`、`defsText`、`quoteLines`、`markRanges` 等派生缓存；`sourceMode bool` 是 Source Code Mode 的纯派生 UI 状态（不改源）；进入源码模式会清空/失效表格多单元格选区，源码模式下的复制/剪切/粘贴/删除与菜单都作用于可见源码编辑器。
 - 查找、大纲、链接悬停、表格单元格、表格网格选区、图片/图表/数学加载器、滚动状态、尺寸效应等交互状态。
 
@@ -309,7 +310,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 3. 注册 Typora 对齐快捷键（格式/段落/编辑/视图，详见 14.3），并通过 `ui.Shortcut` 提供编辑器外焦点回退；`App.handleShortcutKey` 在 `onInput` 与 `cellInput` 最前面拦截与 MyGo 默认键位冲突的 Typora 键位并消费事件。
 4. 建立两个 `ui.Effect`：一个跟踪活动单元格编辑器；一个跟踪主编辑器 `Version/Selections` 并调用 `Apply`（单元格激活期间仅重解析派生数据）。
 5. 布局：`Column(workspace Row[outline (可显隐), editorCol Column[editor, statusBar]])`；设置 `OnInput`、`OnDefinition`、`NoDefinitionLink`、右键菜单和焦点。
-6. 监听窗口尺寸变化：编辑器高度/宽度变化时重建投影并 `Relayout`（单元格激活时暂缓重建，避免丢焦点）；图表主题签名变化时重绘。
+6. 监听窗口尺寸变化：编辑器高度/宽度变化时重建投影并 `Relayout`（单元格激活时暂缓重建，避免丢焦点）；图表主题签名变化时重绘；正文字号变化时更新编辑器/单元格字体、重建投影并 `Relayout`，不改源码或选区。
 
 `Apply` 的职责：解析（必要时）→ `projection.Build` → 请求异步图片/图表/公式 → 组装 `editor.Replacement`、`editor.Block`、`editor.LineStyle`、`editor.LineBackground`、`TextBackground`、token runs → 交给 MyGo 编辑器。它**只读**缓冲区。
 
@@ -378,7 +379,7 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 
 ### 3.12 渲染子系统要点
 
-- **排版**：默认正文字号 16 DIP（`shell.documentFontSize`，主编辑器、表格单元格、行内公式共用）；标题 H1–H6 行内字号 `32/28/24/21/18/16` DIP、字重 700（`shell.headingSize`）；`<sup>/<sub>` 与表格单元格脚本按正文 0.72× 缩放。
+- **排版**：正文字号来自 `fontSize` 设置（默认 16 DIP、范围 10–32 DIP；`shell.documentFontSize` 为默认值），主编辑器、表格单元格、行内公式与脚本共用；标题 H1–H6 行内字号按正文的 `2.0/1.75/1.5/1.3125/1.125/1.0` 倍缩放（默认 `32/28/24/21/18/16` DIP）、字重 700（`projection.HeadingFontSizeFor`）；`<sup>/<sub>` 与表格单元格脚本按正文 0.72× 缩放，上标基线 +0.30×、下标 −0.18×；显示公式 1.25× 正文（默认 20 DIP），行内图片行高与 alt chip、浮动图片段落高度、链接下划线与 HTML/CSS 根字号同源缩放。
 - **行内 face**：`Strong/Emphasis/Strikethrough/Code/Underline` 通过每行 `projection.Run` 的 `Style` 位掩码转为 token；`resolveRuns` 合并所有覆盖同一区间的 face，粗体/斜体/删除线/行内代码可任意组合（15 种非下划线组合分别占用 `TokenStrong`、`TokenEmphasis`、`TokenVariable`、`TokenPunctuation`、`TokenConstant`、`TokenNumber`、`TokenString`、`TokenCode`、`TokenEscape`、`TokenOperator`、`TokenTag`、`TokenAttribute`、`TokenMeta`、`TokenLink`、`TokenInserted`；主题模板用 `Palette.Text` 或行内代码色（`TokenLink` 用链接色并由 `TokenCode` 语义覆盖保持斜体+删除线+代码组合的代码色）并打开对应 Bold/Italic/Strikethrough/Font 设置）。`TokenDeleted` 恢复 MyGo 默认 diff 红色；围栏代码高亮在 `codeTokenKind` 中把语法 token 归并到保留默认颜色的类别槽（Text/Keyword/Type/Function/Property/Code/Regexp/Comment/Heading/Deleted/Strong/Emphasis），避免与组合 face 冲突。`<u>/<ins>` 下划线节点使用唯一备用槽 `TokenInvalid`（主题为 `Palette.Text` + Underline）；由于 MyGo 只有 25 个 `TokenKind`，下划线与其它 face 的组合无法全部同时呈现（详见 17.3 与 ADR 0005/0029 修订）。`<mark>` 用文本背景色 `rgba(255,214,0,0.35)` 自绘，链接悬停高亮用 `Palette.Accent` 18% alpha。Source Code Mode 时 `Apply` 清空 replacements/blocks/行样式/背景/runs/token，不改源码。
 - **引用**：引用前缀 `>` 隐藏，换成左侧 4 DIP 边框 + 15 DIP 内边距（总替换宽 19 DIP），逐层嵌套逐条绘制；引用内普通文本使用 `TokenComment` 基础 face 变弱（代码行/围栏/缩进代码除外）。
 - **列表**：无序列表 marker 隐藏并显示 `• `；有序列表数字保留源码原样（不自动重排编号）；嵌套缩进保留；任务列表 marker 换成 14×14 复选框（20 DIP 占位），可点击切换源。
@@ -451,7 +452,9 @@ p := parser.New(parser.Default | parser.ExtDollarMath)
 | 0043 | 本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与文档标签图标对齐 |
 | 0044 | 文件型标签会话恢复（`sessionTabs`/`sessionActive`）、Quick Open、`Ctrl+Tab` 文档切换、标签溢出/拖动/重开（ADR 0042/0036/0041 修正案） |
 | 0045 | 本地诊断日志（<userData>/logs/paper.log，轮转/上限、stderr 镜像、隐私）与 View 菜单 Open Log Folder / Copy Diagnostics |
+| 0046 | 图片升级：本地 WebP/SVG（安全校验与 alt 回退）、块级/浮动图片原生查看器（指针/AT press 激活、极小图片隐藏按钮、窗口缩放重新适配）、多图批次回滚与 Untitled Save As 插图（含 ADR 0013/0026/0032/0037 修正） |
 | 0047 | 独立 HTML 导出渲染一致性：复用 htmlcss 的安全 raw HTML/CSS 子集、数学/Mermaid 静态 SVG（严格 SVG 白名单清洗）、MyGo 纯 Go 分词器代码高亮、`Options.Lang` |
+| 0048 | 设置对话框与外观/主题/正文字号：原生模态 Settings（Appearance System/Light/Dark、Body font size 10–32 DIP、Zoom 0.5–3、Sidebar 开关与只读 Workspace/Session 摘要）、实时共享偏好与标题/脚本/行内公式等比缩放 |
 | 0049 | 文件树工作区监听（防抖/过滤/生命周期）、行/面板上下文菜单与禁用态、受保护树内移动（拖动与 Move to… 提示）以及 Delete 移入系统回收站（MyGo `Shell.TrashItem`，无应用内回收站） |
 | 0051 | 编辑器视图模式（Focus Mode F8 语义色弱化、Typewriter Mode F9 光标行居中）与打印预览回退（File > Print (PDF Preview)…，临时 A4 PDF + 系统查看器）；通用分屏延期评估 |
 
@@ -631,7 +634,7 @@ Setext 二级
 
 - **ATX**：1–6 个 `#` 后跟空格/制表符（或行尾）。开头 `#` 串及其后一个空格、结尾成对的闭合 `#` 串作为 marker 隐藏；行应用标题字号与粗体。
 - **Setext**：标题文本下一行的 `===…`（1 级）或 `---…`（2 级）作为下划线行隐藏；标题行仍按级别显示；`---` 在无前置标题文字时才是分隔线，解析按 CommonMark/MyGo 规则区分。
-- 字号（`shell.headingSize`）：H1 `32`、H2 `28`、H3 `24`、H4 `21`、H5 `18`、H6 `16` DIP；字重 700；正文字号为 16 DIP。
+- 字号（`projection.HeadingFontSizeFor`）：H1–H6 默认 `32/28/24/21/18/16` DIP（分别 2.0/1.75/1.5/1.3125/1.125/1.0 × 正文字号）；字重 700；正文字号默认 16 DIP，可由 Settings 设为 10–32 DIP 并实时缩放。
 - 标题级别变化、增删标题后，大纲在同一帧更新（`doc.Outline()` 由同一解析结果派生）。
 - 光标进入标题结构时显示原始 `#`/下划线；标题行文字可在源码中继续编辑。
 - 大纲标签从解析节点构造：去掉 `#`/闭合哈希/下划线/链接括号与目标/强调分隔符/HTML 标签，图片用 alt，实体用解码字符，折叠多余空白；空标题显示 `(empty heading)`。
@@ -1145,26 +1148,28 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 ### 9.2 渲染与布局
 
-- 显示宽度：Markdown 图片与未指定尺寸的 raw HTML `<img>` 使用位图像素尺寸按 1 px = 1 DIP，按比例缩小到不超过 `min(640, 编辑器内容宽度)` DIP，不放大；垂直方向随之缩放。raw HTML `<img>` 的 `width`/`height` 属性（px 数值或百分比）、内联 `style` 的 `width`/`height`/`max-width`（百分比相对编辑器列宽）覆盖自然尺寸：只给一边时按自然宽高比推导另一边，显式尺寸限制在编辑器列宽内并保持比例缩放；`align="left|center|right"` 或 `text-align` 控制水平对齐，缺省居中。
+- 显示宽度：Markdown 图片与未指定尺寸的 raw HTML `<img>` 使用位图像素尺寸（SVG 使用其 width/height 或 viewBox 的自然尺寸）按 1 px = 1 DIP，按比例缩小到不超过 `min(640, 编辑器内容宽度)` DIP，不放大；垂直方向随之缩放。raw HTML `<img>` 的 `width`/`height` 属性（px 数值或百分比）、内联 `style` 的 `width`/`height`/`max-width`（百分比相对编辑器列宽）覆盖自然尺寸：只给一边时按自然宽高比推导另一边，显式尺寸限制在编辑器列宽内并保持比例缩放；`align="left|center|right"` 或 `text-align` 控制水平对齐，缺省居中。
 - 居中在文本列，行块高 = 显示高 + 上下各 8 DIP 内边距；占位状态固定高 96 DIP。可渲染 HTML 块内的 `<img>` 同样按属性/样式与自然宽高比计算显示尺寸，加载中/失败/缺失/远程/不支持的 data URL 显示 alt 文本回退（计入块高测量），异步加载完成后刷新块高度。
 - **右浮动布局（ADR 0043）**：仅右对齐独立 raw HTML `<img>` 后紧跟一个顶层段落时，图片行与段落行隐藏为派生块，左侧显示段落 `RichText`、右侧显示图片/占位（16 DIP 间隔，至少 160 DIP 文字宽）；图片按 HTML/样式尺寸等比缩放，占位按 width/height 或 96×96。段落只读、内部链接蓝色但不可点击；点击或选区触及会一起揭示图片行和整段源码。若后续块是标题/列表/引用/表格/代码块/HTML 块、多个段落或另一块图，则不浮动，按普通块图/源码处理。
-- 块标签使用去掉首尾空白的 `alt`（空时 `Image`），无障碍可读到；有 `title` 时图片外框设置原生 tooltip。
+- 块标签使用去掉首尾空白的 `alt`（空时 `Image`），无障碍可读到（就绪块以命名分组暴露带 alt 的图片与查看器按钮）；有 `title` 时图片外框设置原生 tooltip。
 - 图块本身在**没有链接**时是非交互的：点击/指针事件穿透到编辑器，使光标进入该源行，源码显示出来供修改。
-- **带链接的图片**（外层链接目标非空）：块为交互式，指针形状变为手型，点击图片调用系统打开链接目标（http/https/mailto 等可打开地址；不写源、不移动选区、不揭示源码）。
+- **带链接的图片**（外层链接目标非空）：块为交互式，指针形状变为手型，点击图片调用系统打开链接目标（http/https/mailto 等可打开地址；不写源、不移动选区、不揭示源码）；右上角查看器按钮仍独立打开查看器。
+- **图片查看器（ADR 0046）**：就绪的块级图片（Markdown、独立 raw HTML `<img>`，以及右浮动 HTML 图片的右侧图片；位图或 SVG）在**图片自身右上角**显示紧凑 `⤢` 按钮——图片被包在图片尺寸的相对容器中并随左/中/右对齐移动（左对齐图片的按钮不会停在编辑器最右端）；无障碍名称 `Open image viewer: <alt>`，为 `RoleButton`，**仅通过指针点击或辅助技术 press 操作激活**（指针激活后保持正文焦点）；没有专用全局快捷键，Tab/Enter/Space 在编辑时仍由编辑器处理，不构成可用的按钮键盘聚焦/回车激活路径。**极小图片例外**：显示尺寸任一边 **<20 DIP**（如 16×16 图标）隐藏该按钮，点击图片中心仍按上一条揭示源码/打开链接；20 DIP 起显示按钮。图片本身仍按上一条点击中心穿透/打开链接，不会因新增按钮而误揭示源码。点击按钮打开原生模态对话框 `Image viewer`：标题显示 alt 与可选 title，图片视口带 alt 可访问名称并自动聚焦；提供 `Zoom out image` / `Zoom in image` / `Reset image zoom to fit`（Fit/重置）/ `Close image viewer` 按钮与 0.5–4× 缩放百分比；视口聚焦时 `+`/`=` 放大、`-` 缩小、`0` 适配、方向键平移，拖拽平移、双击在适配/2× 切换、Ctrl/Cmd+滚轮或捏合围绕指针缩放、普通滚轮/Shift+滚轮平移；Esc、Close 或点击背景关闭并恢复正文焦点。查看器打开期间观察舞台尺寸信号：窗口缩放时若处于 Fit（100%）立即重新测量并重新适配/居中图片，放大状态下保持缩放并钳制平移；查看操作只改派生缩放/平移状态，不修改 Markdown 源、正文选区或撤销历史，不产生撤销条目。查看器只覆盖块级与浮动块图片，不含行内图片、表格单元格图片或 HTML 块内 `<img>`。
 - **行内图片**（非块级 Markdown/raw HTML `<img>`）：替换范围绘制为单个编辑器行高的原生对象（MyGo 行内 `editor.Replacement` 只有一行高）；位图按行高等比缩小，自然高度小于行高时保持自然尺寸，raw HTML `width`/`height`/`max-width` 作为最大上界；不放大、不扩行高、不换行。加载中/缺失/坏图/远程/无文档路径/不支持显示 alt chip 占位；加载完成经既有 `Apply`+`Relayout` 刷新宽度/布局。alt 为无障碍名称，`title` 为原生 tooltip；链接包裹的行内图片可点击打开链接，普通行内图片非交互并让点击穿透到文本/光标。**限制**：行内图片高度被 MyGo 行高硬性限制（正文 24 DIP，标题按级别更高），高图会缩小；极宽图宽度可超过行高；不参与块级 640 DIP/列宽适配。
 
 ### 9.3 加载、解码与刷新
 
 - 加载完全在专用后台 worker 中进行：UI 帧只查缓存并读取快照，不在 UI 线程 stat/read/decode。
-- 支持的本地格式：PNG、JPEG（解码时按 EXIF 方向旋转）、GIF（首帧）。不支持 WebP/BMP/TIFF/SVG 作为 Markdown 图片（会显示占位）。
-- 源尺寸保护：解码前检查图像头部尺寸，单边超过 **16384 px** 或总像素超过 **64 Mi px** 拒绝解码并显示占位；解码时最长边缩小到 **4096 px** 以内。
+- 支持的本地格式：PNG、JPEG（解码时按 EXIF 方向旋转）、GIF（首帧）、WebP（使用现有 `golang.org/x/image/webp` 解码器）与 SVG（MyGo `ui.ParseSVG` 原生矢量解析，通过 `ui.Image` 绘制，不执行脚本、不联网）。不支持 BMP/TIFF（会显示占位）。
+- SVG 安全与限制：导入与加载都会校验 XML/SVG——仅接受 UTF-8（拒绝旧式 ISO-8859-1 声明/字节），拒绝 `<script>`、`foreignObject`、iframe/object/embed、事件属性（`on*`）、DOCTYPE/非 XML 处理指令、`</svg>` 后的尾随内容/第二个根。URL/样式检查仅作用于 `<style>` 文本、`style` 属性、`href`/`src`（含 `xlink:href`）与绘制/引用属性（`fill`、`stroke`、`clip-path`、`mask`、`filter`、`marker*`、`cursor`、`color-profile`、`shape-inside`、`offset-path`）：拒绝外部 URL（`http:`/`https:`/`file:`/`//` 等）、`@import`、`javascript:`/`vbscript:`/`expression(` 以及所有**非片段 `url(...)`**（只允许 `#id`；样式里的 `url(data:...)` 也拒绝）。普通文本/标题/描述与不承载 URL 的属性不受影响，因此 `<text>url(foo)</text>`、`<title>@import url(http://...)</title>`、`id="data:x"`、`aria-label="url(foo) https://example.com"` 可正常通过并渲染。XML 实体先由解析器解码再检查，因此实体编码的 `javascript:`/外部 URL 同样被拒。`data:image/svg+xml` 的 URI/样式属性值（base64 或百分号编码）会解码并按同一规则递归校验（共享 4 MiB 预算、嵌套深度上限 4；嵌套 script/外部引用/畸形文档会拒绝整个 SVG）；开头的栅格 `data:image/png|jpeg|gif|webp` 在验证层允许（MyGo 不绘制 `<image>`，加载时回退 alt），其他 data 类型拒绝。文档大小上限 **4 MiB**，元素/深度有界。MyGo 报告不支持的特性（如 filter/pattern/外部 `<image>`）会让该 SVG 回退 alt 占位，不会只画一半；数据 URL `data:image/svg+xml;base64,...` 同样适用。导入时 SVG 文件名扩展名规范为 `.svg`；SVG 的 MyGo 默认尺寸（缺少 width/height/viewBox 时为默认画布）与位图一样受尺寸上限约束。
+- 源尺寸保护：解码前检查图像头部尺寸，单边超过 **16384 px** 或总像素超过 **64 Mi px** 拒绝解码并显示占位；解码时最长边缩小到 **4096 px** 以内（SVG 检查其自然尺寸且不缩放位图）。
 - 路径解析（`imageTarget`）：
   - 去掉目标首尾空白；
-  - `data:` URL：仅支持包含 `;base64` 的 base64 数据（标准或原始编码）；非 base64 的 data URL 视为不可用；
+  - `data:` URL：仅支持包含 `;base64` 的 base64 数据（标准或原始编码），内容可为 PNG/JPEG/GIF/WebP/SVG；非 base64 的 data URL 视为不可用；
   - 带 scheme 的远程地址（`http:`、`https:`、`file:`、`//…` 等）**不读取、不联网**，显示占位；Windows 盘符（`C:\…`）不被误判为 scheme；
   - 本地路径做百分号解码（`%20` 等）；相对路径相对**当前文档所在目录**解析；绝对路径直接使用；无路径的 Untitled 文档无法解析相对路径；
   - 路径/`data:` 转为缓存 key（`file:<clean path>` 或 `data:<sha256>`）。
-- 读取/解码失败（不存在、无权限、不是图片、格式不支持）会缓存失败状态并显示带 alt 的占位卡片；不会循环重试。
+- 读取/解码失败（不存在、无权限、不是图片、格式不支持、不安全或不支持的 SVG）会缓存失败状态并显示带 alt 的占位卡片；不会循环重试。
 - 文件变化刷新（ADR 0026）：
   - worker 在读取时 stat 文件；文件存在性/大小/修改时间变化（或缺失→重新出现）会重新读取/解码；
   - 对于“同尺寸、同修改时间”的重写，经过 `recheckEvery`（默认 2 秒冷却）后的后续请求会重新读文件并 SHA-256 比对字节；内容变了才重新解码，字节相同只更新元数据不重绘；
@@ -1176,23 +1181,24 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 
 ### 9.4 插入、粘贴与拖放图片
 
-- **Insert Image（Windows/Linux `Ctrl+Shift+I`；macOS `Cmd+Ctrl+I`）**：在桌面窗口打开原生图片选择器（单选，过滤器 `png`/`jpg`/`jpeg`/`gif`，标题 `Insert Image`）。取消是静默 no-op（保留上一条状态消息）；选择成功后：
+- **Insert Image（Windows/Linux `Ctrl+Shift+I`；macOS `Cmd+Ctrl+I`）**：在桌面窗口打开原生图片选择器（单选，过滤器 `png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`，标题 `Insert Image`）。取消是静默 no-op（保留上一条状态消息）；选择成功后：
   - 若图片已在当前文档文件夹内（含子目录），以正斜杠相对路径就地引用，不复制；
-  - 否则校验并复制到 `<文档目录>/assets/`，保留原文件名，重名时追加 `-2`、`-3`…（最多 1000 次），扩展名按实际检测格式规范为 `.png/.jpg/.gif`；
+  - 否则校验并复制到 `<文档目录>/assets/`，保留原文件名，重名时追加 `-2`、`-3`…（最多 1000 次），扩展名按实际检测格式规范为 `.png/.jpg/.gif/.webp/.svg`；
   - 在选区处插入 `![文件名词干](相对路径)`（alt 中的 `]`/`\` 转义；目标含空格/括号/换行时用 `<...>` 包裹），光标落在插入内容之后，整个操作一步撤销；
-  - 状态：成功 `Image inserted`；无路径 Untitled 报 `Save the document before inserting images` 且不改源；不支持/不可读/超限/复制失败报 `Insert image failed: <错误>` 且源不变。未绑定 MediaHost 的独立 shell（测试/旧用）回退为插入 `![]()` 占位。
+  - **Untitled 先走 Save As**：绑定工作台的 Untitled 标签在导入前调用正常保存流程（原生 Save As）；保存成功取得文档目录后继续导入，取消保存报 `Save the document before inserting images` 且不打开选择器、不改源，保存失败保留 `Save failed: <错误>` 且不改源。未绑定宿主的独立 shell（测试/旧用）仍报 save-first 并回退到原有占位行为；
+  - 状态：成功 `Image inserted`；不支持/不可读/超限/不安全 SVG/复制失败报 `Insert image failed: <错误>` 且源不变。
   - 活动表格单元格激活时，插入通过同一行内编辑路由写入当前单元格的本地缓冲区并提交到单元格源范围；活动单元格外仍作用于主编辑器选区。
 - **剪贴板粘贴 PNG**：在编辑器粘贴（`Cmd/Ctrl+V`、菜单 Paste / Paste and Match Style、平台 `paste` 命令）时，shell 在默认文本粘贴前读取剪贴板的 PNG 与 Text 表示：
   - 同时提供 PNG 与文本时**优先 PNG**（浏览器复制图片常附带文本）；没有 PNG 或读取 PNG 失败时落回普通文本粘贴；
-  - 有效 PNG 导入为 `<文档目录>/assets/pasted image.png`（重名追加 `-N`），以 alt `pasted image` 插入，一步撤销，状态 `Image pasted`；Untitled 报 `Save the document before pasting images` 并消费事件、不改源；损坏/非法/超限 PNG 报 `Insert image failed: <错误>`；
+  - 有效 PNG 导入为 `<文档目录>/assets/pasted image.png`（重名追加 `-N`），以 alt `pasted image` 插入，一步撤销，状态 `Image pasted`；绑定工作台的 Untitled 标签先走 Save As：保存成功再导入，取消报 `Save the document before pasting images` 并消费事件、不改源，保存失败保留 `Save failed: <错误>`；无宿主仍报 `Save the document before pasting images`。损坏/非法/超限 PNG 报 `Insert image failed: <错误>`；
   - **表格路由优先**：有活动表格单元格时粘贴仍走单元格粘贴；有活动的表格网格选区时粘贴仍走表格 TSV 范围粘贴/清理；这两种情况都不触发图片粘贴，`Cmd/Ctrl+V` 也不会先被图片路径消费；
   - 限制：只读取剪贴板 PNG 表示，不读取 JPEG/GIF 剪贴板格式作为回退（由系统是否提供 PNG 决定），不从 HTML/URL 提取或下载图片。
 - **文件拖放到窗口**：每个文档窗口注册 MyGo `Window.OnFileDrop`：
   - `.md`/`.markdown` 文件通过 `workbench.OpenFile` 在当前窗口打开为标签；已打开时聚焦已有标签；
-  - `.png/.jpg/.jpeg/.gif` 图片插入到当前活动标签的编辑器选区（不是拖放坐标）：多个图片先全部导入，再以换行分隔作为一个源事务/一步撤销插入；单图状态 `Image inserted`，多图 `N images inserted`；任一失败则源保持不变并报 `Insert image failed: <错误>`（失败前已复制的先前图片会留在磁盘）；
+  - `.png/.jpg/.jpeg/.gif/.webp/.svg` 图片插入到当前活动标签的编辑器选区（不是拖放坐标）：多个图片先全部导入，再以换行分隔作为一个源事务/一步撤销插入；单图状态 `Image inserted`，多图 `N images inserted`；任一失败则源保持不变并报 `Insert image failed: <错误>`，并回滚本批新复制到 `assets/` 的文件（原地引用与批次前已有文件不受影响）；若回滚本身也失败，状态在原始错误后追加 `; cleanup failed: <错误>` 而不掩盖任一失败。绑定工作台的 Untitled 标签在导入前先走 Save As（取消/保存失败不改源，保存错误保留）；
   - 缺失路径、目录、不支持类型分别报 `File not found: <路径>`、`Folders are not supported: <路径>`、`Unsupported file type: <路径>`；打开文档失败报 `Open failed: <错误>`；多个拒绝/错误以 `; ` 合并在拖放窗口状态栏；
   - 混合拖放先处理文档打开，再处理图片插入，最后汇总拒绝；只修改当前窗口的活动标签，不触碰其它标签。
-- **资源限制与清理**：导入上限 32 MiB、单边 16384 px、总像素 64M，只接受 PNG/JPEG/GIF；撤销插入或部分失败不会删除已复制的 `assets/` 文件，应用没有资源管理/孤儿清理 UI；没有图片缩放、裁剪、字幕/alt 编辑 UI 或按落点定位；Save As 会更新文档路径，后续插入按新目录解析。
+- **资源限制与清理**：导入上限 32 MiB（SVG 4 MiB）、单边 16384 px、总像素 64M，接受 PNG/JPEG/GIF/WebP/SVG；多图批次部分失败会回滚本批新复制的 `assets/` 文件（仅删除 O_EXCL 新建且位于文档 `assets/` 内的普通文件，原地引用与已有文件绝不删除，空 `assets/` 目录可能保留）；回滚错误以 `; cleanup failed: ...` 追加在原始 `Insert image failed` 状态后。撤销/重做不会删除已复制文件：自动孤儿清理需要跨标签引用跟踪与 redo 恢复，当前不实现，避免重做后图片丢失或误删用户文件；应用没有资源管理/孤儿清理 UI。没有图片裁剪、字幕/alt 编辑 UI或按落点定位；块级图片查看器见 9.2（不含行内/表格/HTML 块图片）；Save As 会更新文档路径，后续插入按新目录解析。
 
 ---
 
@@ -1215,13 +1221,13 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 - 引擎：`internal/math` 封装 Untie `v0.5.1`；内嵌未经修改的 `STIXTwoMath-Regular.otf`（SIL OFL 1.1，许可证随包嵌入 `STIX-OFL-1.1.txt`）；无系统字体回退链。渲染器身份 `untie@v0.5.1/stix-two-math@2.13b171` 进入缓存 key。
 - 显示块：
   - 在块首行上方创建一个 `editor.Block`（`Above: true`），高 = 排版结果高度 + 上下各 10 DIP 内边距；初始/未就绪高 72 DIP；
-  - 字号按显示模式 20 DIP，居中对齐；布局宽度为编辑器内容列宽，超宽公式自动折行；窗口宽度变化时以新 `MaxWidth` 重新请求排版并重排；
+  - 字号按显示模式 1.25× 正文字号（默认 20 DIP），居中对齐；布局宽度为编辑器内容列宽，超宽公式自动折行；窗口宽度变化时以新 `MaxWidth` 重新请求排版并重排；
   - 就绪时用 MyGo `Painter`/`Path` 直接绘制扁平的绝对路径/线段命令，不经过 SVG 中转；
   - 编辑/移动公式时，在异步新结果到达前保留该行/该源码的上一次渲染高度，页面不塌陷；
   - 光标/选区进入块内任意行：公式块仍显示，其下方显示精确的 TeX 源码行；一个透明 shield 覆盖公式块吸收按压，防止点击公式把光标移入源码内部；
   - 排版失败或引擎初始化失败：移除该块和整块替换，直接露出可编辑源码；没有错误卡片/原始错误文本。
 - 行内公式：
-  - 在公式就绪前保持源码可见（不隐藏）；就绪后用一个带测量宽度和无障碍标签的 `editor.Replacement` 对象替换整个 `$…$`/`\(…\)` 区间，绘制在编辑器的文本基线上（字号 16 DIP，与正文一致）；
+  - 在公式就绪前保持源码可见（不隐藏）；就绪后用一个带测量宽度和无障碍标签的 `editor.Replacement` 对象替换整个 `$…$`/`\(…\)` 区间，绘制在编辑器的文本基线上（字号与正文一致，默认 16 DIP，随正文字号设置缩放）；
   - 光标/选区触及时恢复显示源定界符+TeX，伙伴公式保持渲染；
   - 加载期间/失败时保持源码可编辑；相邻文本/公式正常布局；
   - 行内公式不增加行高：高公式仍占单行，可能向上/下溢出（限制）。
@@ -1417,23 +1423,26 @@ MyGo `parser.Default` 还启用脚注（`[^1]` 与定义）、GitHub 告警（`>
 ### 12.5 视图偏好、缩放、全屏与 settings.json
 
 - **菜单**（`menu.go` 的自定义原生菜单）：
+  - **File**：除文档工作流项外，`Print (PDF Preview)…`（`CmdOrCtrl+Shift+P`）生成临时 A4 PDF 后用系统 PDF 查看器打开打印（不是原生打印对话框，见 15.9 与 ADR 0051），`Settings…`（`CmdOrCtrl+,`）打开原生模态设置对话框（见下）。
   - **View**：`Next Tab`（`Ctrl+Tab`）、`Previous Tab`（`Ctrl+Shift+Tab`）、`Move Tab Left` / `Move Tab Right`（无快捷键）、分隔线后 `Focus Mode`（勾选项，`F8`）、`Typewriter Mode`（勾选项，`F9`）、`Toggle Sidebar`（无快捷键，切换当前标签的侧栏显示）、`Toggle Outline`（`CmdOrCtrl+Shift+L`）、`Toggle Files`（`CmdOrCtrl+Shift+E`）、`Zoom In`（`CmdOrCtrl+Shift+=`）、`Zoom Out`（`CmdOrCtrl+Shift+-`）、`Actual Size`（`CmdOrCtrl+Shift+0`）、分隔线后 `Toggle Full Screen`（MyGo `RoleToggleFullScreen`；Linux/Windows `F11`，macOS `Ctrl+Cmd+F`）、再分隔线后 `Open Log Folder` 与 `Copy Diagnostics`（均无快捷键；本地诊断日志见 16.3）。
   - **Workspace**：`Open Folder…`、`New File…`、`New Folder…`、`Rename…`、`Move to…`、`Delete…`、`Refresh`（均无快捷键，带分隔线；经窗口注册表在 UI 线程调用 shell 动作；Delete… 确认后移入系统回收站）。
   - 侧栏/大纲/文件树与缩放快捷键同时注册为 `ui.Shortcut` 并在 `handleShortcutKey` 处理，保证未绑定/独立窗口同样可用；均为 Shift 组合，不与 `Cmd/Ctrl+0`（段落）、`Cmd/Ctrl+=`/`-`（标题级别）或 `Ctrl+Shift+1`/macOS `Cmd+Ctrl+1`（Outline）冲突。
 - **缩放**：`ui.Context.SetZoom` / `Zoom` 作用于窗口内容（矢量布局缩放，不是位图缩放）。`Zoom In`/`Zoom Out` 在档位 **0.5、0.67、0.75、0.8、0.9、1、1.1、1.25、1.5、1.75、2、2.5、3** 间步进；`Actual Size` 回到 1；范围夹在 **0.5–3**；当前缩放持久化并在窗口挂载前应用。
-- **Focus Mode（`F8` / View > Focus Mode）**：默认关闭。View 菜单项为勾选项；键盘快捷键与菜单切换都写入 `focusMode` 并广播到其它标签。只有当前选区/光标所在（或触及）的 Markdown 叶块（段落、标题、引用、列表项、围栏代码、表格、数学/HTML 块等）扩展到整行后保持正常对比度，其余文本通过 MyGo `SemanticTokens` 叠加复用 `TokenDeleted` 槽的弱化 token（专用 Focus 主题中为 `Palette.Text` 的 38% 不透明度，随明暗主题解析）。光标在空行时取最近叶块（距离相同取前一个）；多光标保留每个选区触及的块；跨块选区保留所有触及块。Source Code Mode 下同样生效（只输出活动块补集的弱化 token）。不改源码、选区、版本、撤销/复制/查找/IME；活动块内链接保持链接蓝色，块外链接语义色被弱化 token 取代。**限制**：只改变字形颜色——图片、Mermaid/数学块、任务复选框等嵌入控件不弱化；活动块内 fenced diff 代码的删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；固定 38% 透明度，无句子级聚焦、无主题/强度设置。
-- **Typewriter Mode（`F9` / View > Typewriter Mode）**：默认关闭，路由/持久化同上（`typewriter`）。挂载后两个 effect 分别跟踪源码版本/选区（移动、输入、粘贴、撤销/重做、IME 提交后通过共享 `motionScroll` 动画居中）与编辑器布局尺寸（resize 立即居中并取消旧动画）；减少动态效果时直接跳到居中位置。活动表格单元格或表格网格选区、IME 组合中、Mermaid 全屏弹窗、窗口内提示弹窗（New File/Rename 等）或 Quick Open 打开时不移动视口；组合结束/提交后恢复正常。关闭模式会停止当前居中动画并恢复 MyGo 普通的最小揭示滚动。不改源码、选区或撤销历史。**限制**：居中受滚动边界夹取（文档首尾可能无法居中）；空格/指针拖动滚动不会强制回中；活动表格单元格/网格选区结束后才恢复。实现见 ADR 0051。
+- **Focus Mode（`F8` / View > Focus Mode）**：默认关闭。View 菜单项为勾选项；键盘快捷键与菜单切换都写入 `focusMode` 并广播到其它标签。只有当前选区/光标所在（或触及）的 Markdown 叶块（段落、标题、引用、列表项、围栏代码、表格、数学/HTML 块等）以及链接引用定义行（`Definition` 节点，含多行 title/destination 续行与仅含定义的文档）扩展到整行后保持正常对比度，其余**编辑器文本**通过 MyGo `SemanticTokens` 叠加复用 `TokenDeleted` 槽的弱化 token（专用 Focus 主题中为 `Palette.Text` 的 38% 不透明度，随明暗主题解析）。光标在空行时取最近候选（距离相同取前一个）；多光标保留每个选区触及的块；跨块选区保留所有触及块。Source Code Mode 下同样生效（只输出活动块补集的弱化 token）。不改源码、选区、版本、撤销/复制/查找/IME；活动块内链接保持链接蓝色，块外链接语义色被弱化 token 取代。**限制**：只改变编辑器字形颜色——表格与原生 HTML 块由 `editor.Blocks` 控件绘制，和图片、Mermaid/数学块、任务复选框等嵌入控件一样不弱化、保持完整对比度；活动块内 fenced diff 代码的删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；固定 38% 透明度，无句子级聚焦、无主题/强度设置。
+- **Typewriter Mode（`F9` / View > Typewriter Mode）**：默认关闭，路由/持久化同上（`typewriter`）。挂载后两个 effect 分别跟踪源码版本/选区/唤醒信号（移动、输入、粘贴、撤销/重做、IME 提交以及守卫解除后通过共享 `motionScroll` 动画居中）与编辑器布局尺寸（resize 立即居中并取消旧动画）；减少动态效果时直接跳到居中位置。活动表格单元格、表格网格选区、IME 组合中、Mermaid 全屏/图片查看器/设置/窗口提示弹窗或 Quick Open 打开时不移动视口；**结束单元格（`endCell`）、清除表格网格选区、关闭这些弹窗/Quick Open/设置后通过唤醒信号在下一帧立即恢复居中**，不需要下一次输入或选区变化。关闭模式会停止当前居中动画并恢复 MyGo 普通的最小揭示滚动。不改源码、选区或撤销历史。**限制**：居中受滚动边界夹取（文档首尾可能无法居中）；空格/指针拖动滚动不会强制回中；活动表格单元格/网格选区结束后自动恢复。实现见 ADR 0051。
 - **持久化文件**：`settings.json` 位于 MyGo 用户数据目录（`mygo.App.Path(mygo.PathUserData)/settings.json`）。字段：
   - `workspace`：文件树工作区绝对路径（空为未选择）；
   - `sidebarVisible`：侧栏是否显示；
   - `sidebarTab`：当前侧栏标签（`outline` 默认 / `files`）；
   - 旧字段 `outlineVisible`、`fileTreeVisible` 仅在加载时兼容读取：未指定 `sidebarTab` 且任一为 true 时设置 `sidebarVisible=true` 并迁移到对应标签（两者同时为 true 时 files 优先，否则 outline），随后清除旧字段且不再写入；
   - `zoom`：窗口内容缩放，默认 1，夹在 0.5–3；
+  - `fontSize`：正文字号（DIP，默认 16，允许 10–32；缺失/NaN/0 回退 16，越界夹取）；Settings 对话框实时应用并持久化，并驱动标题、表格、公式、HTML/CSS、图片几何与脚本缩放；
+  - `theme`：外观（`system` 默认 / `light` / `dark`；空白/未知值规范化为 `system`，大小写/首尾空白被裁剪并小写化，如 `"  DARK "` → `dark`；旧文件无此字段按 `system` 加载）；由 MyGo `Context.SetTheme`/`SetThemes` 实时切换窗口、菜单、对话框、编辑器与图表/公式配色；
   - `typewriter`：Typewriter Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
-  - `focusMode`：Focus Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false；
-  - `fontSize`：历史正文字号字段（默认 16，允许 10–32），仅保留兼容并在保存其它偏好时保持不被覆盖；当前没有字号设置 UI。
-- **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`。侧栏/缩放/工作区变化通过 `OnPreferencesChanged` 立即保存，并同步到其它标签；应用偏好时用静默 `SetPreferences` 避免回环。
-- 没有独立偏好设置窗口、主题选择器、字体大小控件或快捷键自定义；视图偏好通过 View/Workspace 菜单、状态栏 Sidebar 按钮与侧栏标签修改。
+  - `focusMode`：Focus Mode 开关（bool，默认 false，省略不写）；旧文件缺省为 false。
+- **保存/加载行为**：启动时先读取设置再创建 workbench 与主窗口，使窗口挂载前应用工作区/侧栏/缩放/字号/主题。缺失文件按默认值处理；JSON 损坏或不可读时记录 `paper: settings: ... (using defaults)` 日志并回退默认值，应用仍能启动。保存使用同目录临时文件 + `fsync` + `rename` 原子替换，文件权限 `0600`、目录 `0700`；保存失败保留旧文件并清理临时文件。侧栏/缩放/工作区/字号/主题/Focus Mode/Typewriter Mode 变化通过 `OnPreferencesChanged` 或 Settings 对话框回调立即保存，并同步到所有标签；应用偏好时用静默 `SetPreferences` 避免回环。
+- **Settings 对话框**（`shell.Window` 的 `ui.Dialog`，ADR 0048）：菜单 `File > Settings…` 或 `Cmd/Ctrl+,`（`handleShortcutKey` 与窗口 `ui.Shortcut` 双路径）打开；控件加载当前值，不因打开而写盘。Appearance 为 MyGo `ui.SelectNamed`（System/Light/Dark），Body font size 与 Zoom 为带唯一名称步进按钮的文本输入（非法/越界显示错误并把控件标为 invalid，保留最后有效值），Sidebar 为 `ui.Switch`，Workspace/Session 为只读摘要；表单在可滚动区域中、标题与 Close 页脚固定，2×/3× 缩放与 500×450 窗口仍可用；控件具备可见标签与无障碍名称。Tab 在对话框内循环，Esc、点击背景或 Close 关闭并恢复编辑器焦点。打开前先 flush 并结束活动表格单元格；字体/主题重建在单元格激活期间跳过块重建，活动单元格视图仅在首次绘制时聚焦。对话框修改只更新偏好与派生 UI，绝不修改任何文档缓冲区、选区或撤销历史，也不触发恢复副本写入。
+- 没有自定义主题色板、字体族或快捷键编辑器；主题受 MyGo LightTheme/DarkTheme/系统跟随能力限制。
 
 ### 12.6 链接导航与锚点
 
@@ -1613,7 +1622,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 #### 未实现的 Typora 快捷键 / 功能（本应用无对应功能）
 
-- **File**：Quick Open（`Ctrl/Cmd+P`）以 Paper 的 `File > Quick Open…` 实现（过滤打开标签与最多 200 个工作区 Markdown 文件）；Reopen Closed Tab（`Ctrl/Cmd+Shift+T`）已实现（20 条会话内栈，仅文件型标签）；Preference（`Ctrl/Cmd+,`）仍未实现；Print 以 `File > Print (PDF Preview)…`（`CmdOrCtrl+Shift+P`）回退实现——后台生成临时 A4 PDF 后用系统查看器打开打印，不是 OS 原生打印对话框（见 15.9 与 ADR 0051）；没有单独的 New Window；`New`（`Ctrl/Cmd+N`）在单窗口内创建新的 Untitled 标签；`Open…`、`Open Recent`、`Save`、`Save As…`、`Revert`、`Close Tab`（`Ctrl/Cmd+W`）、`Quit` 与 HTML/PDF 导出由 Paper 自定义 File 菜单提供。
+- **File**：Quick Open（`Ctrl/Cmd+P`）以 Paper 的 `File > Quick Open…` 实现（过滤打开标签与最多 200 个工作区 Markdown 文件）；Reopen Closed Tab（`Ctrl/Cmd+Shift+T`）已实现（20 条会话内栈，仅文件型标签）；Preference 以 `File > Settings…`（`CmdOrCtrl+,`）实现（ADR 0048）；Print 以 `File > Print (PDF Preview)…`（`CmdOrCtrl+Shift+P`）回退实现——后台生成临时 A4 PDF 后用系统查看器打开打印，不是 OS 原生打印对话框（见 15.9 与 ADR 0051）；没有单独的 New Window；`New`（`Ctrl/Cmd+N`）在单窗口内创建新的 Untitled 标签；`Open…`、`Open Recent`、`Save`、`Save As…`、`Revert`、`Close Tab`（`Ctrl/Cmd+W`）、`Quit` 与 HTML/PDF 导出由 Paper 自定义 File 菜单提供。
 - **View**：Switch Between Opened Documents 由 Paper 的 `Ctrl+Tab` / `Ctrl+Shift+Tab`（以及 View > Next Tab / Previous Tab、Move Tab Left/Right）实现，不是 Typora 的 macOS `Cmd+反引号`；Focus Mode（`F8`）与 Typewriter Mode（`F9`）已按 Typora 键位实现（见 12.5 与 ADR 0051）；Articles 面板（`Ctrl+Shift+2` / macOS `Cmd+Ctrl+2`）、Toggle DevTools（`Shift+F12`）仍未实现。本应用没有 Articles 面板或 DevTools 集成。File Tree 已实现，但使用 `Ctrl/Cmd+Shift+E` 与 View 菜单（不是 Typora 的 `Ctrl+Shift+3`）。
 - 这些未实现项没有注册空快捷键，也没有用同名近似的空动作假装支持；没有快捷键自定义 UI，需要时直接在源码中编辑 Markdown。
 
@@ -1701,10 +1710,10 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - **内容映射**：标题（1–6 级字号，1–2 级下方分隔线）、段落、粗体、斜体、删除线、下划线、链接（下划线 + http/https/mailto/ftp PDF 链接注释与同文档 `#锚点` 内部跳转，相对链接只保留文本）、行内代码（等宽 + 灰底）、实体、上下标、引用（缩进 + 左侧竖线）、无序/有序/任务列表（`•`、`1.`、`[ ]`/`[x]`）、分隔线、围栏代码块（等宽灰底代码面板、MyGo 分词器语法高亮、自动折行与跨页续排；未知语言纯等宽）、缩进代码块（等宽灰底、无高亮）、数学（通过 `internal/math`/Untie 排版为向量路径：块级居中并自动折行/分页，行内公式按基线嵌入文本行并含宽高溢出；排版失败回退代码块）、Mermaid。
   - **HTML/CSS 排版**（复用 `internal/htmlcss`）：块级 HTML 按与编辑器相同的计算样式布局——块流与匿名行内段落、颜色/字号/字重/斜体/下划线/删除线/对齐、背景色与透明度、padding/margin（含 `auto` 水平居中）、宽高、solid/dashed 边框、圆角、`display:flex` 行列/reverse/`justify-content`/`align-items`/`gap`、等宽 `font-family`、`<pre>` 保留重复空格/换行（HTML 规则忽略 `<pre>`/`<listing>`/`<textarea>` 起始的单个换行）、`<br>`/`<hr>`/`<img>`、`display:none` 跳过；只含 `<style>`/元数据的块跳过，不可渲染的非样式块（如 `<script>`）回退可读代码面板。块内与文档其它位置（包括引用/列表内）的 `<style>` 规则统一参与级联；长 HTML 盒按页切片背景/边框并分页续排。
   - **行内 HTML**：成对标签带内联 `style`、命中 CSS 规则或属于语义标签（`strong/b/em/i/cite/var/dfn/del/s/strike/mark/code/kbd/samp/tt/a[href]`）时，按计算样式绘制为行内原子盒（含内层 Markdown：粗体/斜体/代码/链接/图片/换行/嵌套标签会转换成对应 HTML 后再计算样式，不再输出字面 `**` 等标记）；普通无样式成对标签隐藏标签并正常渲染内部 Markdown；`<u>/<ins>` 下划线、`<br>` 换行与简单 `<sup>/<sub>` 沿用语义；无法配对或保持源码的标签保留字面文本。
-  - **图片**：单独成段与段落内的 Markdown 图片、HTML `<img>` 都支持本地相对路径 PNG/JPEG/GIF（≤64 MiB；GIF 取首帧转 PNG）与 base64 `data:image/png|jpeg|gif` 内嵌 URL（≤64 MiB），按 CSS/属性宽高或自然尺寸等比缩放并适配内容区/页面高度（CSS `max-width` 同样限制宽度并按自然宽高比缩放）；行内图片作为原子盒参与折行、行高与表格行高。缺失、远程 URL、非普通文件、畸形 data URL 或解码失败时显示 `[image: alt]`（块级 Markdown 图与行内图均回退占位文本）。
+  - **图片**：单独成段与段落内的 Markdown 图片、HTML `<img>` 都支持本地相对路径 PNG/JPEG/GIF/WebP（≤64 MiB；GIF 取首帧、WebP 解码后转 PNG）与 base64 `data:image/png|jpeg|gif|webp` 内嵌 URL（≤64 MiB），所有栅格图在完整解码/嵌入前先检查单边 ≤16384 px、总像素 ≤64M（超限按缺失回退 `[image: alt]`，包括仅头部声明超大尺寸的 WebP），按 CSS/属性宽高或自然尺寸等比缩放并适配内容区/页面高度（CSS `max-width` 同样限制宽度并按自然宽高比缩放）；行内图片作为原子盒参与折行、行高与表格行高。SVG 不嵌入 PDF（回退 `[image: alt]`）；缺失、远程 URL、非普通文件、畸形 data URL 或解码失败时显示 `[image: alt]`（块级 Markdown 图与行内图均回退占位文本）。
 - **表格完整展开**：表格独立于编辑器的折叠/滚动限制排版。先测量所有单元格的自然列宽（含 `<br>` 与多行），再按可用宽度拟合列宽（最窄列宽 9 mm，超宽表按比例收缩）；每个单元格按词/CJK/长串折行，行高取最高单元格；表格跨页自动分页，每页重复表头行；单行过高时按行块跨页续排，不裁剪内容。保留列对齐（左/中/右）、表头灰底、网格边框、行内样式、公式与链接。
 - **Mermaid 完整显示**：Mermaid 围栏经现有 Pele 引擎（浅色主题、`MaxWidth: 1200`、SVG、8 秒超时）渲染，MyGo `ui.ParseSVG` 解析后以 8× 逻辑尺寸栅格化为白底 PNG（每边最多 3600 px），再嵌入 PDF 并按内容区宽度与页面可用高度等比缩放、居中；在 2.5× 显示上限下约为 307 DPI，适配 A4 宽度时超过 500 DPI。若当前页剩余高度不足则换页，保证整张图不被裁剪。同一导出内按源码缓存渲染结果；引擎缺失、渲染失败或不支持的 SVG 回退为可读代码块，不丢内容。
-- **限制**：只生成 A4 纵向 PDF，无原生打印对话框/纸张尺寸/方向/批量导出；HTML/CSS 只覆盖编辑器 `htmlcss` 子集：无外部样式表、媒体查询、`:hover`/状态伪类、伪元素、完整 CSS grid/绝对定位、`flex-wrap`，HTML 表格按块流而非表格布局，`<details>` 不交互，脚本不执行、不安全值忽略；超过一页高的单个行内样式盒不跨页拆分（块级 HTML 盒会切片分页）；不联网、不嵌入远程图片，`data:` 仅支持 base64 PNG/JPEG/GIF，未保存的 Untitled 文档没有基准目录，相对图片回退 alt；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写、从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示，emoji 为单色矢量而非彩色位图）；未内嵌字体覆盖的字符（如大部分 CJK 扩展 B 区）显示 `?`，重映射的非 BMP 字符复制/抽取时得到 PUA；拉丁粗体为真实粗体、其它粗体为描边模拟、斜体为剪切变换、代码高亮依赖 MyGo 内置语言分词（未知语言无高亮）；Mermaid 为 8× 栅格图而非矢量（极大图会略软）；PDF 大纲只覆盖 Markdown 标题（原始 HTML 标题不生成书签），没有可见/印刷目录页，缺失 `#锚点` 不产生内部链接注释；发送对话框仍在 UI 线程，但渲染与写盘在后台执行。
+- **限制**：只生成 A4 纵向 PDF，无原生打印对话框/纸张尺寸/方向/批量导出；HTML/CSS 只覆盖编辑器 `htmlcss` 子集：无外部样式表、媒体查询、`:hover`/状态伪类、伪元素、完整 CSS grid/绝对定位、`flex-wrap`，HTML 表格按块流而非表格布局，`<details>` 不交互，脚本不执行、不安全值忽略；超过一页高的单个行内样式盒不跨页拆分（块级 HTML 盒会切片分页）；不联网、不嵌入远程图片，`data:` 仅支持 base64 PNG/JPEG/GIF/WebP（SVG 回退 alt），未保存的 Untitled 文档没有基准目录，相对图片回退 alt；不做 GSUB/GPOS 整形或双向重排（阿拉伯/印度等复杂文字不连写、从右向左文字不重排，emoji ZWJ/家庭/国旗/肤色序列按组件字形显示，emoji 为单色矢量而非彩色位图）；未内嵌字体覆盖的字符（如大部分 CJK 扩展 B 区）显示 `?`，重映射的非 BMP 字符复制/抽取时得到 PUA；拉丁粗体为真实粗体、其它粗体为描边模拟、斜体为剪切变换、代码高亮依赖 MyGo 内置语言分词（未知语言无高亮）；Mermaid 为 8× 栅格图而非矢量（极大图会略软）；PDF 大纲只覆盖 Markdown 标题（原始 HTML 标题不生成书签），没有可见/印刷目录页，缺失 `#锚点` 不产生内部链接注释；发送对话框仍在 UI 线程，但渲染与写盘在后台执行。
 
 ### 15.8 会话/标签恢复、Quick Open 与标签栏操作
 
@@ -1723,10 +1732,10 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 > MyGo v1.0.0-beta.14 只提供 WebView 的 `Page.Print()`，原生 `ui/editor` 没有打印 API/打印对话框；Paper 不引入 WebView，因此以现有纯 Go A4 PDF 导出管线实现安全的临时 PDF 预览/打开回退（ADR 0051）。该菜单项**不是 OS 原生打印对话框**，真正的打印发生在系统 PDF 查看器自己的打印对话框中。
 
 - **入口与快捷键**：File 菜单 `Print (PDF Preview)…`，快捷键 `CmdOrCtrl+Shift+P`（`CmdOrCtrl+P` 已被 Quick Open 占用，避免冲突）；菜单项 tooltip 明确写明生成临时 A4 PDF 并用系统查看器打开。没有应用内打印预览窗格、页面设置、份数/纸张/方向选项或批量打印。
-- **快照与异步**：点击时在 UI 线程通过 `App.ExportSource()` 读取当前源（先刷出活动表格单元格，与 Save/PDF 导出一致；只读，不改缓冲区、版本、选区、撤销历史或脏标记）。随后在后台 goroutine 调用现有 `writePDFForDocument`（`export.PDF` + 字体/Mermaid/代码高亮管线）把 PDF 写入 `os.TempDir()/paper-print-*/preview.pdf`（每次新建 `0700` 临时目录），完成后调用 `mygo.Shell.OpenPath` 交给系统默认 PDF 查看器打开；状态消息经 `Window.Update` 回到 UI 线程。
+- **快照与异步**：点击时在 UI 线程通过 `App.ExportSource()` 读取当前源（先刷出活动表格单元格，与 Save/PDF 导出一致）。**无活动表格单元格时快照只读**（不改缓冲区、版本、选区、撤销历史或脏标记）；**若存在带挂起文本的活动表格单元格，`flushCell` 会先把该单元格文本提交为一个普通可撤销编辑**（缓冲区/版本/撤销条目随之变化，主选区不变），然后才取只读快照——打印预览不会写入额外内容，但这次提交与 Save/PDF 导出语义相同。随后在后台 goroutine 调用现有 `writePDFForDocument`（`export.PDF` + 字体/Mermaid/代码高亮管线）把 PDF 写入 `os.TempDir()/paper-print-*/preview.pdf`（每次新建 `0700` 临时目录），完成后调用 `mygo.Shell.OpenPath` 交给系统默认 PDF 查看器打开；状态消息经 `Window.Update` 回到 UI 线程。
 - **状态消息**：成功 `Print preview PDF opened: preview.pdf (print from the system PDF viewer)`；渲染/写盘/打开失败 `Print preview failed: <错误>`（同时写入本地诊断日志）。
 - **失败/清理/保留**：没有可取消的对话框；渲染、写入（包括返回空路径）或系统打开器失败时立即删除本次临时目录，不留下半成品。成功后文件保留供外部 PDF 查看器读取；之后每次成功打印会清理 `paper-print-*` 临时目录中超过 24 小时或超过最新 8 份（含当前份）的旧快照，不触碰无关临时目录。若外部查看器在保留窗口之后仍未读取文件则不保证仍可打开。
-- **输出限制**：完全继承 15.7 的 A4 PDF 导出限制（仅 A4 纵向；HTML/CSS 子集；本地 PNG/JPEG/GIF 与 base64 `data:` 图片，无远程图片；无 GSUB/GPOS/bidi；未覆盖字形 `?`；Mermaid 8× 栅格；大纲仅 Markdown 标题等）。系统打开器不可用（如无桌面会话）时报告失败并清理；不会回退到网络、WebView 或 JavaScript。
+- **输出限制**：完全继承 15.7 的 A4 PDF 导出限制（仅 A4 纵向；HTML/CSS 子集；本地 PNG/JPEG/GIF/WebP 与 base64 `data:` 图片，SVG 回退 alt，无远程图片；无 GSUB/GPOS/bidi；未覆盖字形 `?`；Mermaid 8× 栅格；大纲仅 Markdown 标题等）。系统打开器不可用（如无桌面会话）时报告失败并清理；不会回退到网络、WebView 或 JavaScript。
 
 ---
 
@@ -1758,7 +1767,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | `Image pasted` | 状态栏 | 剪贴板 PNG 粘贴成功 |
 | `Save the document before inserting images` | 状态栏 | Untitled 文档选择/拖放图片被拒绝，源未改 |
 | `Save the document before pasting images` | 状态栏 | Untitled 文档粘贴图片被拒绝，源未改 |
-| `Insert image failed: <错误>` | 状态栏 | 图片选择/粘贴/拖放失败；源不变（多图失败前复制过的文件会留在 assets） |
+| `Insert image failed: <错误>` | 状态栏 | 图片选择/粘贴/拖放失败；源不变；多图部分失败已回滚本批新复制的 assets 文件 |
 | `File not found: <路径>` / `Folders are not supported: <路径>` / `Unsupported file type: <路径>` | 状态栏 | 拖放被拒绝的路径；多条以 `; ` 合并 |
 | `Open failed: <错误>` | 状态栏 | 拖放的 Markdown 文件打开失败，或本地文件链接缺失/Untitled 相对路径/无 host/系统 opener 失败（`Open failed: local file links are unavailable`、`Open failed: document has no path` 等）；源与选区不变 |
 | `Opened <文件夹名>` / `Open folder failed: <错误>` / `Open folder is unavailable` | 状态栏 | 文件树选择工作区成功/失败/无宿主 |
@@ -1791,7 +1800,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | 文件树不显示外部新文件 | 只看非隐藏的 `.md/.markdown`，且在视图挂载并配置工作区时最多延迟约 150–500 ms 防抖刷新；隐藏目录/`.git`/`node_modules` 子项、非 Markdown 文件与符号链接不显示；监听失败或超过 MyGo 条目上限时仅记录日志 | 等防抖结束后重试；点 `Refresh`（监听失败/超大目录的回退）；确认扩展名正确且不在隐藏目录/超过 32 层；`node_modules` 只显示目录行不展开 |
 | 文件树删除后找不到文件 | 删除经确认后调用 MyGo `Shell.TrashItem` 移入系统回收站/废纸篓，不提供应用内回收站或撤销 | 在系统回收站/废纸篓中恢复；若状态显示 `Delete failed: ...`，条目仍在原处，检查系统回收站是否可用 |
 | 文件树无法移动/重命名/删除 | 工作区根、越界、符号链接条目或目标、文件夹移入自身/后代、非 Markdown 文件会被拒绝；宿主缺少回收站/文件管理器/剪贴板能力时对应菜单项禁用；树内移动只允许拖到文件夹/根行 | 查看状态栏或提示面板错误（如 `Move failed: ...`、`Move: ...`、`Rename: ...`）；用 Move to… 输入工作区相对文件夹路径；同名冲突会生成 ` 2`… 而不覆盖；回收站/文件管理器/剪贴板在真实桌面宿主中可用 |
-| 图片插入/粘贴/拖放无反应 | Untitled 文档、未选文件、剪贴板无 PNG、表格单元格/网格选区拥有粘贴，或文件超限/格式不支持 | Untitled 先 Save As；看状态栏 `Save the document before...`/`Insert image failed: ...`；表格内粘贴走单元格/TSV；仅 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素 |
+| 图片插入/粘贴/拖放无反应 | Untitled 保存被取消/失败、未选文件、剪贴板无 PNG、表格单元格/网格选区拥有粘贴，或文件超限/格式不支持/不安全 SVG | Untitled 先 Save As（取消看 `Save the document before...`，保存失败看 `Save failed: ...`）；看状态栏 `Insert image failed: ...`；表格内粘贴走单元格/TSV；支持 PNG/JPEG/GIF/WebP/SVG，≤32 MiB（SVG 4 MiB）、单边 16384 px、64M 像素 |
 | 表格方向键没移动选区 | 没有有效网格选区、主编辑器选区已移动、或正在单元格编辑/源码模式 | 在单元格按 Esc 留下单格选区，或 Shift+单击/拖动；用 Shift+方向键扩展（7.8） |
 | PDF 大纲为空或锚点跳转没反应 | PDF 阅读器未打开目录/大纲侧栏；文档没有 Markdown 标题；`#锚点` 不匹配任何 Markdown 标题（重名需 `-1` 等后缀），或目标只是原始 HTML 标题 | 在阅读器打开大纲/书签面板；用 Markdown `#`/Setext 标题；核对锚点文本或 GitHub 风格 slug（CJK/百分号编码可用）；缺失锚点设计为不产生可点击注释 |
 | 导出找不到/失败 | 保存对话框取消/路径不可写/渲染失败 | File > Export to HTML… / Export to PDF…（均无快捷键）弹原生保存对话框，默认 `<文档名>.html` / `<文档名>.pdf`（Untitled 为 `Untitled.html` / `Untitled.pdf`）；取消不写文件，失败显示 `Export failed: <错误>`。PDF 中公式应显示为排版后公式（排版失败或不可渲染 HTML 回退灰底代码块）；块级/行内 HTML 按背景、边框、圆角、flex、`<pre>`、链接与图片排版，带样式行内 HTML 内的 Markdown 显示格式化文本；emoji 以单色矢量显示（ZWJ/国旗/肤色序列按组件），多个脚本/稀有字符有字形，仅未覆盖字符（如大部分 CJK 扩展 B 区）显示 `?`；缺失/远程图片显示 `[image: alt]`，`data:` 需 base64 PNG/JPEG/GIF；Mermaid 失败时回退源码；导出在后台进行，完成后状态栏才更新 |
@@ -1813,7 +1822,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 | Mermaid 最后一个围栏没渲染 | 闭合围栏是文件最后字节且无尾随换行（MyGo beta.14 无法隐藏未终止末行） | 在文件末尾加一个换行后预览；应用不会自动改源 |
 | 找不到替换入口 | 平台快捷键不同 | Typora 键位 `Ctrl+H`（macOS `Cmd+H`）已接入；另有 `Ctrl/Cmd+Alt+F`；macOS 也可 `Option+Cmd+F` 或 `Cmd+Shift+H` |
 | 查找结果包含看不到的标记 | 查找在源缓冲区文本上执行 | 预期行为；搜索定位时通过选择/揭示显示源码 |
-| 找不到主题切换/偏好窗口/快捷键设置 | 当前没有这些 UI | 主题跟随 MyGo/平台；视图偏好通过 View 菜单、状态栏开关与 `settings.json`；无自定义快捷键 |
+| 自定义主题色板/字体族/快捷键设置 | 当前没有这些 UI | 原生 Settings 对话框提供 System/Light/Dark 主题、正文字号 10–32 DIP、缩放、侧栏与工作区/会话摘要；主题限于 MyGo LightTheme/DarkTheme/跟随系统；无自定义快捷键 |
 | 启动/保存/导出/恢复失败但看不到错误 | Windows GUI 构建（`-H=windowsgui`）隐藏 stderr；瞬时状态消息已消失 | 查看 `<userData>/logs/paper.log`，或使用 View > Open Log Folder 打开日志目录、View > Copy Diagnostics 复制版本/OS/日志路径摘要；详见 16.3 |
 
 ### 16.3 本地诊断日志
@@ -1835,14 +1844,13 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 ### 17.1 应用、文件与桌面集成
 
-- 单窗口文档标签页已实现（顶部标签栏横向滚动 + `All Tabs` 溢出菜单、拖动重排与 View > Move Tab Left/Right、关闭 `×` 与新建 `+` 固定居中按钮）；会话仅保存文件型标签路径与活动索引（不保存未保存缓冲区文本），Untitled 标签不进入会话、不可重开（编辑中的 Untitled 草稿由 `internal/recovery` 崩溃恢复，≤1 MiB）；CLI 文件参数优先并覆盖旧会话；Quick Open 每次最多扫描 200 个工作区 Markdown 文件且不监视目录；重开栈最多 20 条且不跨启动保留；拖动没有拖影/落点线；Save As 与文件树文件重命名强制 Markdown 扩展名并拒绝重复打开路径。没有分屏、跨窗口标签或标签拖出成新窗口；侧栏的 Outline/Files 标签是侧栏面板而非文档标签。
-- 没有通用分屏（Mermaid 全屏查看器的左右源码/预览分栏是唯一分屏；双窗格协调、活动窗格路由、会话/恢复身份与各交互子系统适配属于较大的架构改动，ADR 0051 记录其延期评估）。
-- **Focus Mode / Typewriter Mode 限制**（已实现，`F8`/`F9`，持久化 `focusMode`/`typewriter`，旧文件默认关闭）：Focus Mode 只通过 `SemanticTokens` 改变字形颜色（固定 38% 不透明度，无句子级聚焦/强度设置）；图片、Mermaid/数学块、任务复选框等嵌入控件不弱化；活动块内 fenced diff 删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；Source Code Mode 只输出弱化补集、没有语法着色；链接语义色只保留在活动块内。Typewriter Mode 受滚动边界夹取（文档首尾可能无法居中），在活动表格单元格/网格选区、IME 组合期间、Mermaid 全屏弹窗、窗口内提示弹窗与 Quick Open 打开时暂停居中；滚动/指针拖动不会强制回中；关闭时停止当前居中动画并恢复普通最小揭示滚动；两种模式都不修改源码、选区、撤销、复制/查找或 IME 文本。
-- 没有自定义主题/配色选择器；没有字号设置 UI（只有窗口内容缩放 0.5–3 与 `settings.json` 中兼容保留的 `fontSize`）；没有快捷键自定义；没有独立偏好设置窗口（只有 View/Workspace 菜单、状态栏 Sidebar 按钮、侧栏标签与 `settings.json`）。
+- 单窗口文档标签页已实现（顶部标签栏横向滚动 + `All Tabs` 溢出菜单、拖动重排与 View > Move Tab Left/Right、关闭 `×` 与新建 `+` 固定居中按钮）；会话仅保存文件型标签路径与活动索引（不保存未保存缓冲区文本），Untitled 标签不进入会话、不可重开（编辑中的 Untitled 草稿由 `internal/recovery` 崩溃恢复，≤1 MiB）；CLI 文件参数优先并覆盖旧会话；Quick Open 每次最多扫描 200 个工作区 Markdown 文件且不监视目录；重开栈最多 20 条且不跨启动保留；拖动没有拖影/落点线；Save As 与文件树文件重命名强制 Markdown 扩展名并拒绝重复打开路径。没有通用分屏（仅 Mermaid 全屏查看器的左右源码/预览分栏；双窗格协调、活动窗格路由、会话/恢复身份与各交互子系统适配属于较大的架构改动，ADR 0051 记录其延期评估）、跨窗口标签或标签拖出成新窗口；侧栏的 Outline/Files 标签是侧栏面板而非文档标签。
+- **Focus Mode / Typewriter Mode 限制**（已实现，`F8`/`F9`，持久化 `focusMode`/`typewriter`，旧文件默认关闭）：Focus Mode 只通过 `SemanticTokens` 改变**编辑器文本**的字形颜色（固定 38% 不透明度，无句子级聚焦/强度设置）；表格与原生 HTML 块由 `editor.Blocks` 控件绘制，和图片、Mermaid/数学块、任务复选框等嵌入控件一样不弱化、保持完整对比度；活动块内 fenced diff 删除行与弱化 token 共用 `TokenDeleted` 槽而显得弱化；Source Code Mode 只输出弱化补集、没有语法着色；链接语义色只保留在活动块内；链接引用定义行与仅含定义文档按 `Definition` 节点整行保持活动。Typewriter Mode 受滚动边界夹取（文档首尾可能无法居中），在活动表格单元格/网格选区、IME 组合期间、Mermaid 全屏/图片查看器/设置/窗口提示弹窗与 Quick Open 打开时暂停居中；结束单元格、清除表格网格选区或关闭这些弹窗/Quick Open/设置后通过唤醒信号在下一帧自动恢复居中（不需要下一次输入/选择）；滚动/指针拖动不会强制回中；关闭时停止当前居中动画并恢复普通最小揭示滚动；两种模式都不修改源码、选区、撤销、复制/查找或 IME 文本。
+- 没有自定义主题色板、字体族或快捷键编辑器；主题由原生 Settings 对话框在跟随系统/浅色/深色间切换（MyGo LightTheme/DarkTheme，无自定义配色）；有原生 Settings 对话框（`Cmd/Ctrl+,` 或 File > Settings…）设置外观、正文字号 10–32 DIP、缩放 0.5–3 与侧栏开关，并持久化到 `settings.json`；没有独立窗口的分屏或每窗口偏好。
 - 没有应用内回收站/文件系统撤销：Workspace/上下文菜单的 Delete… 经原生确认（Move to Trash）后调用 MyGo `Shell.TrashItem` 移入系统回收站/废纸篓，恢复需使用系统回收站；宿主不支持或回收站失败时保持原状并报告 `Delete failed: ...`，不会回退到永久删除。文件树是递归快照（深度上限 32、无懒加载），工作区监听只在视图挂载且配置工作区时运行（150 ms 防抖，忽略隐藏项/.git/node_modules 子项/非 Markdown，符号链接不跟随，但 node_modules 目录行本身仍被监听且大小写不敏感），超大目录或监听失败时仍需手动 Refresh；工作区根被删除后监听结束并记录日志，重建根后需通过手动 Refresh/同根偏好更新/新标签/重新挂载重启监听；移动/重命名保留未解决的 Conflict/Deleted 状态与保存基线（Save 仍弹覆盖确认），恢复副本迁移失败时保留旧 sidecar；不支持多选/批量移动或删除、应用内回收站列表或跨文件系统移动；树内拖动仅指针拖动（无自定义拖影/落点动画，只有目标文件夹行高亮），键盘替代为 Move to… 提示；原生 Workspace 菜单无动态禁用态（缺少工作区/选中条目时在状态栏报告），右键/面板上下文菜单提供禁用态与说明。
-- 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出或 OS 原生打印对话框。File > Print (PDF Preview)…（`CmdOrCtrl+Shift+P`）是打印预览回退（15.9）：后台生成临时 A4 PDF 后交给系统 PDF 查看器打开打印，不是原生打印对话框；没有应用内预览窗格/纸张/方向/份数/批量打印选项，输出继承 15.7/17.1 的全部 PDF 限制；失败删除临时目录，成功保留供查看器读取，之后成功打印按 24 小时/最多 8 份清理 `paper-print-*` 临时目录（不触碰其他目录）；系统 opener 不可用时失败并清理，且不会改用网络/WebView/JS。
+- 导出只有独立 HTML 与 A4 PDF（File > Export to HTML… / Export to PDF…，均无快捷键）；没有 Markdown/图片导出或 OS 原生打印对话框。File > Print (PDF Preview)…（`CmdOrCtrl+Shift+P`）是打印预览回退（15.9）：后台生成临时 A4 PDF 后交给系统 PDF 查看器打开打印，不是原生打印对话框；没有应用内预览窗格/纸张/方向/份数/批量打印选项，输出继承 15.7/17.1 的全部 PDF 限制；无活动单元格时快照只读，存在带挂起文本的活动表格单元格时先按 Save/PDF 导出语义提交为一个普通可撤销编辑再取只读快照；失败删除临时目录，成功保留供查看器读取，之后成功打印按 24 小时/最多 8 份清理 `paper-print-*` 临时目录（不触碰其他目录）；系统 opener 不可用时失败并清理，且不会改用网络/WebView/JS。
 - HTML 导出限制：复用 `internal/htmlcss` 子集但只输出白名单标签/属性与计算后内联样式（不输出用户 `<style>` 文本；不支持/活动标签回退转义源码；跨独立行内 HTML span 的后代选择器不匹配；行内块级标签带样式时映射为 `span`；默认 `display:block/inline` 省略以保留列表/表格浏览器布局；`mark`/`sup`/`sub`/`u`/`ins` 不应用计算样式）；`data:` 图片 URL 仍被拒绝，raw HTML 图片不内嵌；数学可恢复诊断显示为错误/占位字形而非回退 TeX，空显示公式输出空 `code` 的 `math-error` 回退，未闭合/末尾无换行的显示公式保持转义源码，无 MathML；Mermaid 为固定浅色主题静态 SVG（不随暗色模式切换），经严格 SVG 白名单清洗，失败/不支持/超时/超限/末尾无换行（含引用/列表内）回退转义围栏源码；代码高亮仅覆盖 MyGo 分词器已知语言；`lang` 默认 `en` 不自动检测（API 可用 `Options.Lang`）；不包含原生打印/图片导出、模板/主题选项或批量导出。
-- PDF 导出限制（Print (PDF Preview)… 复用同一 A4 管线，同样受这些限制）：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片仅支持本地 PNG/JPEG/GIF 与 base64 `data:` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
+- PDF 导出限制（Print (PDF Preview)… 复用同一 A4 管线，同样受这些限制）：HTML/CSS 只支持编辑器 `internal/htmlcss` 子集（无外部 CSS/媒体查询/状态伪类/伪元素/完整 grid/绝对定位/flex-wrap，HTML 表格按块流，`<details>` 不交互，脚本不执行；超过一页高的行内样式盒不拆分；不可渲染非样式块回退代码块）；图片支持本地 PNG/JPEG/GIF/WebP 与 base64 `data:image/png|jpeg|gif|webp` URL（块级与行内 Markdown 图片、HTML `<img>` 均嵌入；栅格源统一先检查单边 ≤16384 px/总像素 ≤64M，超限回退 alt；SVG 不嵌入，回退 alt），远程 URL、未保存文档的相对路径或畸形/缺失图片显示 `[image: alt]`；不做 GSUB/GPOS 整形或双向重排，阿拉伯/印度等复杂文字不连写、从右向左文字不重排、emoji ZWJ/家庭/国旗/肤色序列按组件字形显示（ZWJ/变体选择符丢弃），emoji 为单色矢量；未覆盖字符（如大部分 CJK 扩展 B 区）替换为 `?`，非 BMP 重映射字符抽取为 PUA；拉丁粗体为真实字形、其它粗体为描边模拟、斜体为倾斜变换，代码高亮仅覆盖 MyGo 内置分词语言（未知语言纯等宽）；Mermaid 以 8× 高分辨率栅格 PNG 居中缩放嵌入（非矢量）并在失败时回退代码块；A4 固定版面，无纸张/方向/打印对话框/批量导出选项；PDF 大纲/书签只覆盖 Markdown 标题（原始 HTML `<h1>`–`<h6>` 不书签），没有印刷目录页，缺失 `#锚点` 不产生跳转注释；内部跳转只支持同文档 `#fragment`，相对文件链接在 PDF 中不动作（编辑器本地文件链接规则见 6.4）；渲染与写盘在后台执行，但保存对话框仍在 UI 线程。
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（无后台自动保存；`workbench` 对每个已编辑标签逐个弹保存/放弃/取消）、冲突/只读/删除提示与恢复副本由单窗口 `workbench` 与 `internal/recovery` 管理（ADR 0042/0044）；MyGo `Documents` 多窗口控制器不再使用；恢复副本覆盖文件型标签与已编辑 Untitled 草稿（Untitled 上限 1 MiB，空/未修改/非法草稿不存，变为不可存储时下一次 keeper tick（≤200 ms）清除旧副本）；`internal/recovery` 同时负责旧版恢复副本的启动一次性导入。
 - 本地诊断日志为纯文本（标准 `log` 时间戳），只保留当前文件与一个 `paper.log.1` 备份，无应用内日志查看器、日志级别、按日轮转或额外保留策略；日志写入失败时回退为仅 stderr，不阻塞启动。日志只写本机（无网络/遥测），不包含文档内容、剪贴板内容或密钥，但会包含文件路径与错误文本；分享日志前请自行检查路径等本地信息。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
@@ -1882,11 +1890,11 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 ### 17.5 图片
 
 - 仅独占一行段落的图片或单图片链接成为块图；混排行内、标题/列表/引用文本内、强调内和链接包裹的图片作为行内图片显示为单个编辑器行高的原生对象（不放大、按行高缩小、raw HTML `width`/`height`/`max-width` 只作上界；高图被行高限制，极宽图宽度可超过行高；不换行）；标题行内图片使用标题行高。行内图片的加载中/缺失/远程/不支持占位为 alt chip，链接包裹可点击打开链接，普通行内图片点击穿透到文本/光标；光标触及源码区间显示精确源码。表格非活动单元格内的 Markdown/独立 HTML 图片显示为原生单元格图片，活动单元格中仍为源码；单个 raw HTML `<img>` 行块支持 `width`/`height`/`align`/`style`/内联 `max-width`，右对齐时对紧随的一个顶层段落做左文右图浮动（见 9.2），可渲染 HTML 块内的 `<img>` 也原生绘制并共享 loader/缓存/重查；行内 `<img>` 的空 `src`/跨行/source-only 容器形式保持源码。
-- 渲染格式仅 PNG/JPEG/GIF（首帧）；不支持 WebP/BMP/TIFF/SVG；不联网，远程 URL 显示占位；`data:` 仅 base64。源尺寸上限 16384 px/边、64 Mi 像素；解码最长边 4096 px；超限/坏图显示占位。
+- 渲染格式支持 PNG/JPEG/GIF（首帧）/WebP 与 SVG；不支持 BMP/TIFF；SVG 由 MyGo 原生解析并先经 `ValidateSVG`：仅 UTF-8，拒绝 script/foreignObject/事件属性/外部 URL/非片段 `url(...)`/尾随内容/第二个根，递归校验嵌套 `data:image/svg+xml`（深度 4、共享 4 MiB），MyGo 不支持的特性回退 alt；不联网，远程 URL 显示占位；`data:` 仅 base64（可含 WebP/SVG）。源尺寸上限 16384 px/边、64 Mi 像素；解码最长边 4096 px；超限/坏图/不安全或不支持的 SVG 显示占位。PDF 导出同样对栅格图（含 WebP）执行 16384/边与 64M 像素上限。
 - 图片缓存是进程生命周期；文件变化依赖请求驱动的 stamp 检查（同尺寸同 mtime 需 2 秒冷却后的后续请求做 SHA-256 校验）；无文件系统 watcher，空闲窗口不轮询；`data:` 不重查。
-- 带链接图片点击打开链接而不是揭示源码；无链接图片点击才进入源码编辑；窗口很窄时按编辑器列宽适配（单元格编辑期间暂缓重排）；没有缩放/查看器。HTML 块内图片加载中/缺失/不支持/远程显示 alt 文本回退，不支持浮动/文字环绕或点击打开链接；HTML 块源码揭示时只显示源码，不叠加图片。
+- 带链接图片点击打开链接而不是揭示源码；无链接图片点击才进入源码编辑；窗口很窄时按编辑器列宽适配（单元格编辑期间暂缓重排）。就绪块级与右浮动块图片在图片自身右上角有紧凑 `⤢` 查看器按钮（不改变图片中心点击行为/链接）；按钮仅通过指针点击或 AT press 操作激活（Tab/Enter 仍由编辑器处理，无专用快捷键），显示尺寸任一边 <20 DIP 的极小图片隐藏按钮；查看器支持缩放（0.5–4×）/Fit/平移/滚轮/捏合/双击/键盘与 Esc/Close/背景关闭（见 9.2），窗口缩放时 Fit 视图自动重新适配；只覆盖块级与浮动块图片，不含行内、表格单元格或 HTML 块内图片；查看操作不改源、选区或撤销历史。HTML 块内图片加载中/缺失/不支持/远程显示 alt 文本回退，不支持浮动/文字环绕或点击打开链接；HTML 块源码揭示时只显示源码，不叠加图片。
 - 右浮动仅支持右对齐独立 raw HTML 块 `<img>`（`align="right"` 或内联 `text-align:right`）后仅隔空行紧跟一个顶层普通段落；左/居中对齐、后续是标题/列表/引用/表格/围栏/HTML 块、多个段落或另一块图均不浮动。浮动段落是派生只读 `RichText`（内部链接蓝色但不可点击），点击/选区触及一起揭示图片行与整段源码；图片加载前按请求尺寸或 96×96 占位，加载后重排，最小保留 160 DIP 文字宽与 16 DIP 间隔。
-- 插入/粘贴/拖放限制：只能 PNG/JPEG/GIF，≤32 MiB、单边 16384 px、64M 像素；剪贴板只读 PNG 表示、无 JPEG/GIF 回退、不从 HTML/URL 提取；拖放图片插入当前选区而非落点坐标；Untitled 必须先保存；撤销或失败不清理 `assets/` 中已复制文件；没有图片缩放/裁剪/字幕/alt 编辑 UI、资源管理或孤儿清理；没有拖到文件树；相对路径在 Save As 后跟随新文档路径（新插入时解析）。
+- 插入/粘贴/拖放限制：支持 PNG/JPEG/GIF/WebP/SVG，≤32 MiB（SVG 4 MiB）、单边 16384 px、64M 像素；剪贴板只读 PNG 表示、无 JPEG/GIF/WebP 回退、不从 HTML/URL 提取；拖放图片插入当前选区而非落点坐标；绑定工作台的 Untitled 先走 Save As 取得路径（取消/失败不改源；无宿主报 save-first）；多图部分失败回滚本批新复制的 `assets/` 文件（回滚错误追加到状态），撤销/重做保留已复制文件（无自动孤儿清理）；没有图片裁剪/字幕/alt 编辑 UI、资源管理或孤儿清理 UI；没有拖到文件树；相对路径在 Save As 后跟随新文档路径（新插入时解析）。
 
 ### 17.6 数学
 
@@ -2015,9 +2023,9 @@ go build -o paper . && ./paper all-features.md
 2. 文档生命周期：无后台自动保存（暂停/失焦不写盘）、逐个标签关闭/退出提示（保存/放弃/取消）、Untitled Save As、只读另存、冲突 Cancel/Overwrite 与 File > Revert、外部修改/删除/重命名监听、File > Revert 重置撤销历史与表格临时状态、崩溃/强杀后文件型标签与已编辑 Untitled 草稿的恢复副本重开及清理（Untitled 超过 1 MiB 需 Save As；不可存储草稿在下一次 keeper tick 后不恢复旧副本）。
 3. 真实系统剪贴板：表格 TSV 剪切/复制/粘贴/粘贴纯文本、剪贴板 PNG 粘贴（PNG 与文本并存优先 PNG、纯文本回落、损坏 PNG）、系统菜单 Copy/Cut/Paste。
 4. 真实 OS 文件拖放：拖入 .md/.markdown 打开/聚焦、同窗口图片单/多图插入（一步撤销）、混合拖放、缺失/目录/不支持类型提示；拖入其它窗口不串扰。
-5. 图片选择器：PNG/JPEG/GIF 过滤、文档目录内相对引用、目录外复制 assets、重名编号、Untitled/取消/超限/不支持提示。
+5. 图片选择器：PNG/JPEG/GIF/WebP/SVG 过滤、文档目录内相对引用、目录外复制 assets、重名编号、Untitled 先 Save As（取消/保存失败/成功）、取消/超限/不支持/不安全 SVG 提示、多图失败回滚（保留原地引用与已有文件；模拟回滚失败时状态保留原错误并追加 `cleanup failed`）。
 6. 文件树：侧栏 Outline/Files 标签切换与状态栏单一 Sidebar 开关（记住标签）、Workspace/标题/右键菜单 Open Folder/New File/New Folder/Rename/Move to…/Delete 确认（移入系统回收站，可在系统回收站恢复）/Copy Path/Reveal in File Manager/Refresh（不可用项禁用与说明）、无侧栏操作按钮、空/错误状态、选择工作区、目录展开/折叠、点击打开/聚焦、当前文件高亮与祖先展开、深度 32 与隐藏/.git/node_modules 子项/非 Markdown 过滤（node_modules 目录行本身仍显示并在创建/移除时刷新，大小写不敏感，不展开子项）、路径越界/符号链接/根目录保护；真实外部创建/重命名/删除/修改触发防抖自动刷新并保留展开/选中/当前高亮且不改源；工作区根被删除后重建并通过手动 Refresh 等同步点重启监听；树内拖动与 Move to… 提示移动（冲突自动追加 ` 2` 不覆盖、自身/后代/符号链接拒绝、打开标签/恢复副本/会话跟随，移动前已冲突/已删除的标签保留状态且 Save 仍弹覆盖确认，恢复副本迁移失败保留旧 sidecar）；外部 OS 文件拖放仍打开 Markdown/插入图片。
-7. 缩放/全屏/设置：View 菜单与快捷键 0.5–3 档位、Actual Size、F11/Ctrl+Cmd+F 原生全屏、`settings.json` 跨重启持久化与打开窗口内即时同步、损坏设置回退、`fontSize` 兼容保留、窗口缩放后的布局清晰度与状态栏可见性。
+7. 缩放/全屏/设置：View 菜单与快捷键 0.5–3 档位、Actual Size、F11/Ctrl+Cmd+F 原生全屏、`settings.json` 跨重启持久化与打开窗口内即时同步、损坏设置回退、Settings 对话框（外观/正文字号 10–32/缩放/侧栏/摘要、校验、Tab/Esc/背景/Close 与焦点恢复、2×/3× 与 500×450 下可滚动且 Close 固定）、字体/主题实时应用与活动表格单元格/选区/撤销保护、窗口缩放后的布局清晰度与状态栏可见性。
 8. 真实 IME：正文、表格活动单元格、Mermaid 揭示块内与 Mermaid 全屏左栏 CJK IME 组合；输入法候选/组合期间不误触格式或网格快捷键。
 9. 屏幕阅读器与辅助技术：侧栏标签列表（Sidebar/Outline/Files 角色与选中态）、大纲层级、文件树树形/层级、任务框/图片/图表/公式/查找栏/状态栏 Sidebar 按钮/表格工具栏/网格选区与原生 View/Workspace 菜单名称与状态。
 10. 表格键盘网格：Esc 起始单格选区、方向键/Tab/Home/End/Shift 扩展、Ctrl/Cmd+A 整表、Enter 编辑、Esc 清除、Delete/Backspace 清空、Ctrl/Cmd+C/X/V TSV、滚动焦点入视口、主选区移动/编辑/源码模式后的失效回落、表格内粘贴不触发图片粘贴。
@@ -2026,6 +2034,7 @@ go build -o paper . && ./paper all-features.md
 13. 明暗主题切换与极窄窗口：文本、引用、代码高亮、Mermaid、数学、表格、图片、HTML 预览；Linux/macOS/Windows 各自键盘修饰键与菜单差异。
 14. PDF 导出与导航：File > Export to PDF… 原生保存对话框、默认 `<文档名>.pdf` / `Untitled.pdf` 与取消/失败提示；用系统 PDF 阅读器核对 A4 页眉页脚/页码、中文与英文、真实拉丁粗体与斜体、CJK 粗体、等宽语法高亮代码块分页、行内/块级向量数学、长表格跨页与每页重复表头/超高行续排、Mermaid 8× 整图清晰居中且不裁剪、本地与 `data:` 图片嵌入及缺失/远程占位、HTML/CSS 块级与行内排版（背景/边框/圆角/flex/pre/图片/带样式 span 内 Markdown）、emoji 单色矢量与多语言/稀有字符（含缺字形 `?` 边界）、链接可点击；打开 PDF 阅读器的大纲/书签面板核对 Markdown 标题层级与跳转，点击 Markdown/HTML/表格里的 `#标题` 锚点跳到对应标题，确认缺失锚点不可点、外部链接仍可点击；编辑器内核对大纲点击、Markdown 锚点与原始 HTML `<a href>` 的 Ctrl/Cmd+单击/F12 跳转；导出期间窗口仍可交互且完成后状态栏更新；检查源缓冲区、撤销历史与脏标记未被改动。
 15. Mermaid 全屏左右分栏（ADR 0024/0034 修正案）：点击 `⤢` 打开后左侧为完整围栏源码（含开闭围栏/列表/引用前缀）且聚焦，右侧实时预览；在左栏输入普通文本/CJK IME/`+`、`-`、`0`、`=`/方向键只编辑/移动源码不触发缩放平移（macOS/Windows 真实键盘确认未处理字符键仍能插入文本）；`Ctrl/Cmd+A` 只选中可见围栏源；输入/删除多行、编辑/删除/恢复围栏时未编辑字节与 CRLF/混合行尾/缺失末尾换行保持不变；在隐藏尾行边界按 Ctrl/Cmd+End、点击空白处、Copy/Cut/DeleteLine/DeleteToLineStart/DeleteToLineEnd/MoveLines/JoinLines/按词删除及多光标选择时剪贴板和源缓冲区均不含隐藏文本；把可见窗口删空（隐藏尾行、EOF 隐藏前缀/单换行前缀及 CRLF/混合行尾）后所有非插入编辑/剪贴板/行命令、InputCommand 与上下文菜单 Cut/Copy 均不触碰隐藏字节，继续输入/粘贴/撤销/重做恢复窗口与预览，左栏上下文菜单只显示经守卫项且 Esc 仍关闭；4/6 空格嵌套列表与引用+列表内的 Mermaid 围栏编辑后预览正常更新；左栏可访问 `Value` 不含隐藏字节并随编辑/撤销/重做更新，`SelStart`/`SelEnd` 以窗口 Value 的 rune 偏移报告（含 CJK/反向选区；LineBoxes 不报告、TextForRange 上游仍读全缓冲区）；撤销/重做与关闭后正文编辑共享历史，关闭保留修改与脏状态，重开反映修改；单击预览后焦点移到预览，`+`/`-`/`0`/方向键/滚轮/双击/捏合作用于右栏舞台（`Fit` 只适配右栏）；语法/渲染错误显示稳定错误卡且不泄漏 goja/Pele 原文，修复后恢复；破坏围栏显示不可用卡片且不请求渲染；打开/关闭/缩放/平移/Fit 不改源码、正文光标/选区、不产生撤销条目；Esc/Close 恢复正文焦点；窗口级应用快捷键在模态期间不触发。
+16. 图片查看器（ADR 0046）：就绪块图（Markdown/独立 raw HTML/右浮动图片）在**图片自身右上角**显示紧凑 `⤢`（无障碍名称 `Open image viewer: <alt>`，仅指针点击或 AT press 激活；Tab/Enter/Space 仍作用于编辑器而非按钮，无专用快捷键）；左/中/右对齐图片的按钮随图片移动并保持在图片右上角内，点击图片中心仍揭示源码或打开链接；显示尺寸任一边 <20 DIP 的极小图片（如 16×16）不显示按钮，中心点击仍揭示源码/打开链接；点击按钮打开 `Image viewer` 模态框，焦点落在带 alt 名称的图片视口；百分比在 100% 初始，Zoom in/Zoom out/Fit 按钮与视口内 `+`/`−`/`0`/方向键、拖拽平移、Ctrl/Cmd+滚轮/捏合、双击 2×/适配均可用并钳制 0.5–4×；窗口在查看器打开时缩小/放大（含小窗口打开后放大）且处于 Fit 时图片自动重新适配并完整显示在窗口内；Esc/Close/点击背景关闭并恢复正文焦点；SVG 与位图块图都可用；打开/缩放/平移/Fit/关闭不改源字节/版本/正文选区/不新增撤销条目（一次撤销仍回到查看前编辑），CRLF/CJK 保持逐字节不变；行内/表格/HTML 块内图片不显示查看器按钮；键盘/AT 行为与真实窗口手势需平台手测。
 
 ---
 
@@ -2051,14 +2060,14 @@ go build -o paper . && ./paper all-features.md
 | `internal/shell/lifecycle.go` | `FileHost`/`FileState`/`Bind`/`pushSnapshot`/`UpdateFileState`/`Reload`、`fileStateNotice`、`ErrSaveCanceled` |
 | `internal/shell/filetree.go` | `WorkspaceHost`（可选 `WorkspaceTrasher`/`WorkspaceRevealer`/`WorkspacePathCopier`）、`FileTreeVisible/ToggleFileTree`、`fileTreeView/fileTreeRow`（仅标题/提示/树，无操作按钮；行/面板 `ContextMenu`、树内 `Drag`/`OnDrop`/`OnDragOver`）、`fileTreeRowMenu/fileTreeBackgroundMenu/buildFileTreeMenu`、`OpenFolder/NewFile/NewFolder/RenameSelected/MoveSelected/DeleteSelected/RefreshWorkspace`、`RefreshWorkspaceTree`、`moveEntry`、`promptMoveEntry/confirmMovePrompt`、`OpenFolder/NewFile...` 提示与路径包含守卫、`deleteEntry` 回收站路径 |
 | `internal/shell/preferences.go` | `Preferences`（`SidebarVisible`/`SidebarTab` 标签常量）、`SetPreferences/Preferences/OnPreferencesChanged`、`Zoom/ZoomIn/ZoomOut/ResetZoom` 与档位/夹取 |
-| `internal/shell/imageinsert.go` | `MediaHost`、`BindMedia`、`insertImageWithPicker`、`InsertImageFiles`、`pasteClipboardImage`、`insertMarkdownAtSelection`、状态文案 |
+| `internal/shell/imageinsert.go` | `MediaHost`、`BindMedia`、`prepareImageInsert`（Untitled 先 Save As）、`insertImageWithPicker`、`InsertImageFiles`（批次回滚）、`pasteClipboardImage`、`insertMarkdownAtSelection`、状态文案 |
 | `internal/shell/table.go` | `tableCursor/tableSelection`、表格网格/工具栏绘制、`beginCell/activateCursor/endCell/flushCell`、`cellInput`、`tableOp/tableMenu`、拖拽/滚动/多选/清空/TSV、选区有效性与失效 |
 | `internal/shell/tablekeys.go` | `newTableSelection`、`handleTableSelectionKey`（方向/Tab/Home/End/全选/Enter/Esc/Delete/X/V/C）、`moveTableSelection`、`selectAllTableSelection`、`scrollTableFocusIntoView` |
-| `internal/shell/images.go` / `float_image.go` / `mermaid.go` / `math.go` / `highlight.go` | 图片加载/重验证与右浮动左文右图块、Mermaid 加载/交互/错误/主题、数学加载/缓存/回退、代码 token 缓存与类别归并 |
+| `internal/shell/images.go` / `image_viewer.go` / `float_image.go` / `mermaid.go` / `math.go` / `highlight.go` | 图片加载/重验证（位图与 SVG）、块级图片原生查看器、右浮动左文右图块、Mermaid 加载/交互/错误/主题、数学加载/缓存/回退、代码 token 缓存与类别归并 |
 | `internal/shell/locallinks.go` | `LocalLinkOpener`、`SetLocalLinkOpener`、`localLinkTarget`（本地路径解析/`file://`/百分号解码/fragment 分离） |
-| `internal/settings/settings.go` | `Values`（fontSize/sidebarVisible/sidebarTab/workspace/zoom；旧 outlineVisible/fileTreeVisible 仅加载迁移）、`Default/Normalize/ValidFontSize/Load/Save` |
+| `internal/settings/settings.go` | `Values`（fontSize/theme/sidebarVisible/sidebarTab/workspace/zoom；旧 outlineVisible/fileTreeVisible 仅加载迁移）、`Default/Normalize/ValidFontSize/ValidTheme/Load/Save` |
 | `internal/workspace/workspace.go` | `MarkdownExt/ListDir/Tree/ValidateName/CreateMarkdownFile/CreateFolder/Rename/Remove/UniquePath`、`Entry` |
-| `internal/assets/assets.go` | `MaxImageBytes/MaxImagePixels/MaxImageSide`、`Validate/AssetsDir/RelativePath/ImportBytes/ImportFile/WriteStream/MarkdownImage` |
+| `internal/assets/assets.go` | `MaxImageBytes/MaxSVGBytes/MaxImagePixels/MaxImageSide`、`Validate/ValidateSVG/AssetsDir/RelativePath/ImportBytes/ImportBytesTracked/ImportFile/ImportFileTracked/RemoveCreated/WriteStream/MarkdownImage` |
 | `internal/export/` | `export.go`（`Options/HTML/documentCSS`）、`block.go`、`inline.go`（转义、`safeURL`、HTML/数学/Mermaid 回退、块/行内渲染） |
 | `internal/math/math.go` | `Version`、`Mode/Align/PaintRole/Engine/Request/Result`、`Key`、内嵌字体、Untie 适配 |
 | `internal/mermaid/engine.go`、`mermaid.go`、`theme.go` | `Engine/Render/Request/Result/Limits/Theme`、Pele bundle、goja runtime、SVG 提取、错误码映射、主题变量 |
@@ -2070,19 +2079,19 @@ go build -o paper . && ./paper all-features.md
 |---|---|---|
 | 窗口默认尺寸 | 900×700 | `main.go` |
 | 大纲 | 宽 220；级别缩进步长 12；基础内边距 8 | `shell.go` |
-| 正文字号 | 主编辑器、表格单元格、行内公式默认 16 DIP；`<sup>/<sub>` 0.72× 基准字号 | `shell.go` / `table.go` |
+| 正文字号 | `fontSize` 设置 10–32 DIP（默认 16）；主编辑器、标题、表格单元格、行内/显示公式（1.25×）、HTML/CSS 根字号、行内图片与脚本按比例缩放；`<sup>/<sub>` 0.72× 基准字号 | `shell.go` / `table.go` / `projection` |
 | 标题字号 | H1–H6 = 32/28/24/21/18/16 DIP；字重 700 | `shell.go` |
 | 引用条 | 边框宽 4 DIP；替换宽 19 DIP（15 内边距）；引用文本 `TokenComment` 变弱 | `shell.go` / `projection.go` |
 | 任务框 | 复选框 14×14；占位 20 DIP；标签 `Done`/`Not done` | `shell.go` |
 | 脚本 `<sup>/<sub>` | 字号 ×0.72（以正文 16 DIP 为基准）；上标基线 +0.30×字号；下标 −0.18×字号 | `shell.go` / `table.go` |
 | 代码 token 缓存 | 64 项 / 32 MiB；key 语言+行前缀+内容 SHA-256 | `highlight.go` |
-| 图片 | 最大显示宽 640 DIP；占位高 96；上下内边距 8；解码最长边 4096；源上限 16384/边、64 Mi 像素；重查冷却 2 秒；支持 PNG/JPEG/GIF | `images.go` |
+| 图片 | 最大显示宽 640 DIP；占位高 96；上下内边距 8；解码最长边 4096；源上限 16384/边、64 Mi 像素；重查冷却 2 秒；支持 PNG/JPEG/GIF/WebP/SVG；查看器缩放 0.5–4×（步进 1.25、双击 2×、键盘平移步长 40） | `images.go` / `image_viewer.go` |
 | Mermaid | 最大显示宽 640；高 ≤ 视口 55%；占位高 96；错误卡 64；缓存 64 项/32 MiB；缩放 0.5–4，步进 1.25，双击切换 2×，键盘平移步长 40；内联放大增高、宽超列宽才横向裁切；全屏为左右分栏（左栏编辑共享源缓冲区的完整围栏源码，右栏预览铺满右侧舞台并作为 Fit 预算/测量画布，专用 loader 槽位 -1 合并排队请求，`mermaid-full-lead/tail` 替换标签跟踪可见窗口）；按缩放尺寸重新栅格化 SVG，单边 4096 设备像素封顶；源码 ≤ 100 KiB、边 ≤ 5000、SVG ≤ 4 MiB、≤ 16M 像素、超时 2s | `mermaid.go` / `engine.go` |
 | 数学 | 缓存 128 项；占位块高 72；显示内边距 10；显示字号 20；行内字号 16；支持 `$$…$$`/`\[…\]` 与 `$…$`/`\(…\)`；字体 STIX Two Math | `math.go` / `math.go` (shell) |
 | 表格 | 行最小高 28（随多行内容增长）；初始工具栏估算 38；默认网格视口最大高 280（可按表完全展开）；槽宽 18；默认最小列宽 88；最大拖拽列宽 1200；行拖拽按实际渲染行边界映射 | `table.go` |
-| 设置与缩放 | 默认 fontSize 16、zoom 1；fontSize 10–32；zoom 0.5–3；档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3；settings.json 文件 0600、目录 0700；`sessionTabs` 去空/去重，`sessionActive` 夹到有效索引 | `settings.go` / `preferences.go` |
+| 设置与缩放 | 默认 fontSize 16、zoom 1、theme system；fontSize 10–32（负值夹到 10，0/NaN 回退 16）；zoom 0.5–3；档位 0.5/0.67/0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2/2.5/3；settings.json 文件 0600、目录 0700；`theme` 规范化；`sessionTabs` 去空/去重，`sessionActive` 夹到有效索引 | `settings.go` / `preferences.go` |
 | 文件树 | 侧栏宽 220；递归深度上限 32；仅显示 `.md/.markdown`；重名导入/资源命名唯一化；移动用 `UniquePath` 追加 ` 2`… 防覆盖；删除经确认移入系统回收站（MyGo `Shell.TrashItem`）；工作区监听防抖 150 ms/最大延迟 500 ms/轮询 2 s | `filetree.go` / `workspace.go` / `workbench.go` |
-| 图片导入 | 最大 32 MiB；单边 16384 px；总像素 64M；支持 PNG/JPEG/GIF；导入到 `<docDir>/assets/`，重名追加 `-2`…`-1000` | `assets.go` / `imageinsert.go` |
+| 图片导入 | 最大 32 MiB（SVG 4 MiB）；单边 16384 px；总像素 64M；支持 PNG/JPEG/GIF/WebP/SVG；导入到 `<docDir>/assets/`，重名追加 `-2`…`-1000`；多图失败回滚本批新建文件（回滚错误追加到状态） | `assets.go` / `imageinsert.go` |
 | 生命周期 | 单窗口标签工作台（自定义 File/View 菜单；标签切换/关闭提示保存/放弃/取消；会话恢复文件型标签与活动索引；Quick Open 工作区扫描上限 200；重开栈上限 20）；窗口 900×700；文件型与 Untitled 标签由 `internal/recovery` 保存恢复副本（Untitled 上限 1 MiB，key `untitled-<16 hex>`）；旧 recovery 副本启动时一次性导入 | `main.go` / `workbench.go` |
 
 ### 19.3 代码与术语表
@@ -2103,12 +2112,12 @@ go build -o paper . && ./paper all-features.md
 
 ### 19.4 ADR 索引
 
-全部 48 篇已接受 ADR 位于 `docs/decisions/0001…0051`（编号并非连续），主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
+全部 50 篇已接受 ADR 位于 `docs/decisions/0001…0051`（编号并非连续），主题摘要见第 3.14 节。新增/修改架构决策应写新 ADR 并在此文档同步；本手册不改变任何已接受 ADR。
 
 ### 19.5 文档可信度与已知过期内容
 
 - **权威顺序**：源码 + 测试 > `docs/decisions/` ADR > `docs/PROJECT_STATE.md` / `docs/ROADMAP.md` / `docs/TESTING.md` > 根目录演示/历史文档。
-- 本手册已按 2026-12-25 工作树更新：覆盖 Focus Mode（F8）/Typewriter Mode（F9）与打印预览回退 File > Print (PDF Preview)…（ADR 0051）、文件型标签会话恢复、Quick Open、Ctrl+Tab 文档切换与标签溢出/拖动/重开（ADR 0044，含 ADR 0042/0036/0041 修正），以及本地诊断日志与 View 菜单 Open Log Folder / Copy Diagnostics（ADR 0045）、Mermaid 全屏左右分栏源码编辑/实时预览（ADR 0024/0034 修正案）、单窗口文档标签（ADR 0042）、本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与标签图标对齐（ADR 0043），并保留既有 PDF/HTML 导出、工作区文件树与持久化偏好、图片渲染、HTML/CSS、表格选区、数学与 Mermaid 限制。
+- 本手册已按 2026-12-25 工作树更新：覆盖 Focus Mode（F8）/Typewriter Mode（F9）与打印预览回退 File > Print (PDF Preview)…（ADR 0051）、文件型标签会话恢复、Quick Open、Ctrl+Tab 文档切换与标签溢出/拖动/重开（ADR 0044，含 ADR 0042/0036/0041 修正），本地诊断日志与 View 菜单 Open Log Folder / Copy Diagnostics（ADR 0045）、图片升级（ADR 0046：WebP/SVG 安全渲染、块级/浮动图片查看器、批次回滚与 Untitled Save As 插图）、独立 HTML 导出渲染一致性（ADR 0047）、设置对话框与外观主题/正文字号缩放（ADR 0048）、文件树工作区监听/上下文菜单/树内移动/系统回收站删除（ADR 0049）、Mermaid 全屏左右分栏源码编辑/实时预览（ADR 0024/0034 修正案）、单窗口文档标签（ADR 0042）、本地文件链接、链接标签蓝色、表格默认展开、右浮动 HTML 图片与标签图标对齐（ADR 0043），并保留既有 PDF/HTML 导出、工作区文件树与持久化偏好、图片渲染、HTML/CSS、表格选区、数学与 Mermaid 限制。
 - `all-features.md` 同步更新为当前实现的特性演示与回归语料（新增桌面集成/交互自检，修正 Mermaid EOF、HTML/CSS、表格键盘与图片/文件能力描述）；用 `./paper all-features.md` 或 File > Open… 打开。它与 `docs/TESTING.md` 的人工矩阵配合使用。
 - 历史 ADR 中仍保留的旧语料片段（例如 GPUI 链接示例、旧 Mermaid EOF 简述）只反映当时讨论，不代表当前实现；以 ADR 修正案/新 ADR 和源码为准。`docs/TESTING.md` 若仍含旧版单窗口/无 Ctrl+O 条目，以本手册、源码与 ADR 0035/0036/0037/0032/0030/0018 修正案为准（该文件由另一文档维护任务负责）。
 - `docs/TESTING.md`、`docs/PROJECT_STATE.md` 中的基准数字带有机型条件，不是跨机器性能承诺。第 18.1 节的历史验证记录仅代表当时批次，当前包数/测试数应以实际命令输出为准。
@@ -2117,4 +2126,4 @@ go build -o paper . && ./paper all-features.md
 
 ---
 
-*文档版本：2026-12-25 · 对应工作树（ADR 0051 编辑模式与打印预览回退 + ADR 0044 会话/标签恢复、Quick Open 与标签溢出/拖动/重开 + ADR 0045 本地诊断日志 + ADR 0042 单窗口文档标签 + ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片 + ADR 0024/0034 修正案 Mermaid 全屏左右分栏源码编辑/实时预览）· 维护角色：Architect*
+*文档版本：2026-12-25 · 对应工作树（ADR 0051 编辑模式与打印预览回退 + ADR 0044 会话/标签恢复、Quick Open 与标签溢出/拖动/重开 + ADR 0045 本地诊断日志 + ADR 0046 图片升级（WebP/SVG/查看器/批次回滚/Untitled Save As 插图）+ ADR 0047 独立 HTML 导出渲染一致性 + ADR 0048 设置对话框/外观主题/正文字号缩放 + ADR 0049 文件树工作区监听/上下文菜单/树内移动/系统回收站删除 + ADR 0042 单窗口文档标签 + ADR 0043 本地链接/链接标签蓝色/表格默认展开/右浮动 HTML 图片 + ADR 0024/0034 修正案 Mermaid 全屏左右分栏源码编辑/实时预览）· 维护角色：Architect*

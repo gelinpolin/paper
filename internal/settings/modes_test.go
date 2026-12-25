@@ -40,7 +40,7 @@ func TestEditorModesLegacyDefaultsAndRoundTrip(t *testing.T) {
 	}
 
 	// Saved modes round-trip and Normalize preserves them.
-	values := Values{FontSize: 20, Typewriter: true, FocusMode: true, SidebarTab: SidebarTabFiles, Zoom: 1.25}
+	values := Values{FontSize: 20, Theme: ThemeSystem, Typewriter: true, FocusMode: true, SidebarTab: SidebarTabFiles, Zoom: 1.25}
 	norm := Normalize(values)
 	if !norm.Typewriter || !norm.FocusMode {
 		t.Fatalf("Normalize dropped modes: %+v", norm)

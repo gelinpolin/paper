@@ -61,12 +61,22 @@ are available.
   for the same reason.
 - Guards: no centering while an active table cell exists, a table grid
   selection exists, an IME composition is active (`State.Composing()`),
-  the Mermaid full-screen dialog or the in-window prompt modal is open, or the
-  window-level overlay callback (`DocumentCommands.OverlayOpen`, wired to
-  Quick Open) reports visible. Composition already cancels any glide through
+  the Mermaid full-screen dialog, image viewer or the in-window prompt modal
+  is open, or the window-level overlay callback
+  (`DocumentCommands.OverlayOpen`, wired to Quick Open or the Settings
+  dialog) reports visible. Composition already cancels any glide through
   the existing mount effect. Toggling off cancels the glide and leaves the
   editor's normal reveal-fit scrolling untouched. Resize recenters
   immediately; reduced motion jumps with no animation frames.
+- Guard release resumes without another input: a `typewriterWake` counter
+  signal is bumped by `endCell`, table-grid release paths
+  (`clearTableSelectionKeyboard`, `clearTableSelection`,
+  `dropStaleTableSelection`, paste/drag/delete/table-op releases), and the
+  window's `ui.Watch` on Quick Open and Settings closing. The mount effect
+  tracks the wake signal and re-checks all guards on the next frame, so a
+  guard that is already replaced (for example Escape from a cell into a grid
+  selection) does not cause a transient recenter. Modals tracked by the
+  effect (Mermaid, image viewer, prompt) also re-check on close.
 - Limits: this is a viewport anchor, not a source change. The caret can only
   center when the scroll clamp allows it (start/end of document may clamp);
   drag-scroll/pointer selection does not freeze the anchor, and an active
@@ -80,14 +90,21 @@ are available.
   **Focus Mode** (accelerator `F8`), also registered as
   `ui.Shortcut(0, ui.KeyF8)`; shell methods `FocusMode`, `SetFocusMode`,
   `ToggleFocusMode`; same persistence/broadcast path as Typewriter Mode.
-- `markdown.Doc.LeafBlocks()` exposes the existing leaf block ranges
-  (paragraphs, headings, code/math/HTML blocks, tables and thematic breaks,
-  nested blocks included). The shell expands the leaf block(s) touched by the
-  current selections to whole source lines, so a list bullet or quote marker on
-  the active line keeps full contrast. A caret on a blank line or a selection
-  touching no block marks the nearest leaf block (preferring the earlier block
-  on a tie). Multiple selections/carets keep every touched block active; a
-  selection spanning blocks keeps all of them at full contrast.
+- `markdown.Doc.LeafBlocks()` exposes only true leaf block ranges
+  (Paragraph, Heading, ThematicBreak, CodeBlock, HTMLBlock, Table as one unit,
+  MathBlock and Frontmatter, nested blocks included), excluding containers
+  (Quote/List/Item/FootnoteDefinition) and table sub-row/cell blocks. The
+  shell expands the leaf block(s) touched by the current selections to whole
+  source lines, so a list bullet or quote marker on the active line keeps full
+  contrast. Link reference definitions are consumed by the parser and have no
+  leaf block, so the shell also adds each `Definition` node's full line span
+  (multi-line title/destination continuations included) as a candidate;
+  editing a definition line, including in a definitions-only document, keeps
+  it active, while a caret in an adjacent paragraph dims it. A caret on a blank
+  line or a selection touching no candidate marks the nearest candidate
+  (preferring the earlier block on a tie). Multiple selections/carets keep
+  every touched block active; a selection spanning blocks keeps all of them at
+  full contrast.
 - Dimming is implemented only through supported MyGo editor primitives:
   `SemanticTokens` override every byte outside the active whole-line ranges
   with a dedicated muted token, and link/code-combo semantic overlays are kept
@@ -100,12 +117,16 @@ are available.
 - Invariants: changing mode or moving the caret reconstructs only derived
   state; source bytes, version, selections, undo history, copy/find and IME
   are untouched. Edits in Focus Mode remain ordinary one-step edits.
-- Limits: semantic tokens colour glyphs only. Embedded images, Mermaid
-  diagrams/cards, math blocks, task checkboxes and other block widgets keep
-  their rendered appearance (their text cells/labels dim where they are
-  glyphs); only text is muted. A fenced diff code block's deletion lines share
-  the muted slot and appear muted even inside the active block. The dim alpha
-  is fixed (not a preference). There is no sentence-level focus.
+- Limits (explicit Scheme B): semantic tokens colour editor glyphs only.
+  Table grids/cells, raw HTML blocks, images, Mermaid diagrams/cards, math
+  blocks, task checkboxes and all other `editor.Blocks` widgets are rendered
+  as native controls and are **not dimmed** — they keep full contrast. Only
+  editor text (headings, paragraphs, list/quote text, code glyphs, etc.) is
+  muted. A headless pixel probe locks this: table/HTML regions are
+  pixel-identical before and after Focus Mode while an inactive editor
+  paragraph dims. A fenced diff code block's deletion lines share the muted
+  slot and appear muted even inside the active block. The dim alpha is fixed
+  (not a preference). There is no sentence-level focus.
 
 ### 3. Native printing / print preview fallback
 
@@ -117,9 +138,14 @@ are available.
   `mygo.Shell.OpenPath` in the user's system PDF viewer, where the user can
   print. The label, tooltip, status message and documentation state this
   fallback explicitly. No network, WebView or JavaScript is involved.
-- Flow: on the UI thread `App.ExportSource()` snapshots the source (read-only,
-  flushing an active cell as Save/PDF export do; source/version/dirty/undo
-  unchanged). A background goroutine renders through the existing
+- Flow: on the UI thread `App.ExportSource()` snapshots the source. Without
+  an active table cell this is strictly read-only (source, version, selection,
+  dirty flag and undo unchanged). If an active table cell holds pending text,
+  `ExportSource` calls `flushCell` first, which commits that cell text as an
+  ordinary undoable edit (same semantics as Save/PDF export: the buffer and
+  version change and an undo step exists; the main editor selection is
+  unchanged), and the snapshot then contains the committed text. A background
+  goroutine renders through the existing
   `writePDFForDocument` (`export.PDF` + shared Mermaid/font pipeline) into
   `os.TempDir()/paper-print-*/preview.pdf` with a private directory
   (`0700`), then opens it via `Shell.OpenPath`. Status messages:
@@ -171,18 +197,26 @@ amendment) remains the only split view.
 
 ## Consequences
 
-- Modes and print preview are derived view/IO state only: Markdown source,
-  selection, undo, dirty state and saved files are unchanged; tests assert
-  those invariants.
+- Modes are derived view state only: Markdown source, selection, undo, dirty
+  state and saved files are unchanged. Print preview is also read-only without
+  an active table cell; with pending active-cell text it performs the same
+  single undoable cell commit as Save/PDF export before sampling the snapshot.
+  Tests assert these invariants.
 - No new dependencies, no WebView/JS/network, no MyGo fork.
 - Headless tests cover: settings legacy/round-trip/omission/corrupt; markdown
   leaf blocks; shell Typewriter centering across move/type/undo/IME, guards
-  (modal/Mermaid/cell/grid/Quick Open), resize, reduced motion and toggle off;
-  shell Focus semantic tokens, active block kinds, blank-line/nearest
-  fallback, multi-block selection, Source Mode, theme persistence and rendered
-  light/dark pixel contrast; menu items/accelerators/uniqueness/checked sync;
-  workbench persistence/broadcast/restart; print async snapshot, real A4 PDF,
-  bounded pruning, failure cleanup and source invariants. Real-window
+  (modal/Mermaid/image-viewer/cell/grid/Quick Open/Settings), automatic
+  resume on guard release without selection changes, resize, reduced motion
+  and toggle off; markdown `LeafBlocks` true-leaf exclusions; shell Focus
+  semantic tokens, active block kinds, Definition-node lines (single/multi-line
+  and definitions-only), blank-line/nearest fallback, footnote lines,
+  multi-block selection, Source Mode, theme persistence, rendered light/dark
+  pixel contrast, CJK/emoji/CRLF byte offsets and a pixel probe proving
+  table/HTML block widgets stay full contrast; menu
+  items/accelerators/uniqueness/checked sync; workbench
+  persistence/broadcast/restart; print async snapshot, real A4 PDF, bounded
+  pruning, failure cleanup, clean-document invariants and pending-active-cell
+  flush behavior. Real-window
   behavior (native menu check marks, OS PDF viewer opening, real print
   dialogs from the viewer, physical IME/candidates and pointer scrolling)
   remains in the per-platform manual matrix.

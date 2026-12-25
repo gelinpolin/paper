@@ -24,6 +24,16 @@ func (a *App) Typewriter() bool { return a.typewriterMode }
 // FocusMode reports whether Focus Mode is on.
 func (a *App) FocusMode() bool { return a.focusMode }
 
+// wakeTypewriter tells the mount effect that a guard may have been released
+// (active table cell ended, grid selection cleared, modal/overlay closed). The
+// effect re-checks the guard and recenters on the next frame if Typewriter Mode
+// is on and no guard remains, even when no source or selection changed.
+func (a *App) wakeTypewriter() {
+	if a.typewriterWake != nil {
+		a.typewriterWake.Set(a.typewriterWake.Peek() + 1)
+	}
+}
+
 // SetTypewriter turns Typewriter Mode on or off and reports the change as a
 // preference update. It never edits the source or selection.
 func (a *App) SetTypewriter(on bool) {
@@ -121,6 +131,9 @@ func (a *App) typewriterAllowed() bool {
 	if a.diagramFullOpen != nil && a.diagramFullOpen.Peek() {
 		return false
 	}
+	if a.imageViewerOpen != nil && a.imageViewerOpen.Peek() {
+		return false
+	}
 	if a.promptOpen != nil && a.promptOpen.Peek() {
 		return false
 	}
@@ -160,8 +173,10 @@ func (a *App) typewriterResize(w, h float32) {
 
 // modeSemanticTokens combines the normal semantic overlays with Focus Mode.
 // In Focus Mode, base overlays (links and the code combo) survive only inside
-// an active block; every byte outside the active block gets a dim overlay.
-// Without Focus Mode the base tokens pass through unchanged.
+// an active block; every byte of editor text outside the active block gets a
+// dim overlay. SemanticTokens only colour editor glyphs: block widgets (tables,
+// raw HTML, images, math, Mermaid, task boxes) are not dimmed and keep full
+// contrast. Without Focus Mode the base tokens pass through unchanged.
 func (a *App) modeSemanticTokens(doc *markdown.Doc, sels []editor.Selection, base []editor.SemanticToken) []editor.SemanticToken {
 	if !a.focusMode {
 		return base
@@ -215,26 +230,23 @@ func focusSemanticTokens(doc *markdown.Doc, sels []editor.Selection, base []edit
 	return out
 }
 
-// focusActiveRanges returns the sorted, merged whole-line source ranges of the
-// leaf blocks Focus Mode keeps at full contrast. Every selection marks the leaf
-// blocks its range touches; a caret on an empty line (or a selection that
-// touches no block) marks the nearest leaf block to its head, preferring the
-// earlier block on a tie. The returned ranges include a block's container
-// markers because they cover whole source lines.
+// focusActiveRanges returns the sorted, merged whole-line source ranges Focus
+// Mode keeps at full contrast. Candidates are the true leaf blocks plus raw
+// Definition nodes (link reference definitions are consumed by the parser and
+// have no leaf block, so editing one must still keep its line(s) active). Every
+// selection marks the candidates its range touches; a caret on an empty line
+// (or a selection that touches none) marks the nearest candidate to its head,
+// preferring the earlier one on a tie. Ranges cover whole source lines, so a
+// block's container markers (bullets, quote prefixes) stay at full contrast.
 func focusActiveRanges(doc *markdown.Doc, sels []editor.Selection) []markdown.Range {
 	if doc == nil {
 		return nil
 	}
-	blocks := doc.LeafBlocks()
-	if len(blocks) == 0 {
-		return nil
-	}
-	type lineSpan struct{ first, last int }
-	spans := make([]lineSpan, len(blocks))
 	srcLen := len(doc.Src())
-	for i, b := range blocks {
-		start := max(0, min(b.Start, srcLen))
-		end := max(0, min(b.End, srcLen))
+	type lineSpan struct{ first, last int }
+	spanOf := func(start, end int) lineSpan {
+		start = max(0, min(start, srcLen))
+		end = max(0, min(end, srcLen))
 		if end <= start {
 			end = min(start+1, srcLen)
 		}
@@ -246,12 +258,29 @@ func focusActiveRanges(doc *markdown.Doc, sels []editor.Selection) []markdown.Ra
 		if last < first {
 			last = first
 		}
-		spans[i] = lineSpan{first: first, last: last}
+		return lineSpan{first: first, last: last}
+	}
+	blocks := doc.LeafBlocks()
+	spans := make([]lineSpan, 0, len(blocks)+4)
+	for _, b := range blocks {
+		spans = append(spans, spanOf(b.Start, b.End))
+	}
+	// A link reference definition is consumed by the parser and has no leaf
+	// block; its Node covers every line of the definition (title/destination
+	// continuations included). Without this, editing a definition line would
+	// fall through to the nearest-block fallback and dim the line itself.
+	for _, n := range doc.Nodes() {
+		if n.Kind == markdown.Definition {
+			spans = append(spans, spanOf(n.Start, n.End))
+		}
+	}
+	if len(spans) == 0 {
+		return nil
 	}
 	if len(sels) == 0 {
 		sels = []editor.Selection{{}}
 	}
-	chosen := make([]bool, len(blocks))
+	chosen := make([]bool, len(spans))
 	for _, sel := range sels {
 		start, end := sel.Start(), sel.End()
 		firstLine := doc.LineOf(max(0, start))
@@ -286,7 +315,7 @@ func focusActiveRanges(doc *markdown.Doc, sels []editor.Selection) []markdown.Ra
 			chosen[best] = true
 		}
 	}
-	lines := make([]lineSpan, 0, len(blocks))
+	lines := make([]lineSpan, 0, len(spans))
 	for i, sp := range spans {
 		if chosen[i] {
 			lines = append(lines, sp)

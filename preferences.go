@@ -55,7 +55,10 @@ func (s *preferencesStore) Modify(fn func(*settings.Values)) error {
 }
 
 // ApplyShellPreferences copies the shell-owned preferences into the settings,
-// keeping FontSize and any future fields untouched.
+// keeping future fields untouched. A zero FontSize or empty Theme leaves the
+// stored value unchanged so partial callers carrying only older view fields
+// do not reset typography or appearance; shell.App.SetPreferences applies a
+// full snapshot where zero/empty normalize to the defaults (16 DIP, system).
 func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 	return s.Modify(func(v *settings.Values) {
 		v.Workspace = p.Workspace
@@ -64,6 +67,14 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 		v.Zoom = p.Zoom
 		v.Typewriter = p.Typewriter
 		v.FocusMode = p.FocusMode
+		// Zero values leave the existing typography and appearance alone, so
+		// callers that only carry older view fields do not reset them.
+		if p.FontSize != 0 {
+			v.FontSize = p.FontSize
+		}
+		if p.Theme != "" {
+			v.Theme = p.Theme
+		}
 	})
 }
 
@@ -87,6 +98,8 @@ func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 		SidebarVisible: v.SidebarVisible,
 		SidebarTab:     v.SidebarTab,
 		Zoom:           v.Zoom,
+		FontSize:       v.FontSize,
+		Theme:          v.Theme,
 		Typewriter:     v.Typewriter,
 		FocusMode:      v.FocusMode,
 	}

@@ -236,6 +236,7 @@ func (a *App) activateTableSelectionFocus() bool {
 	if a.cell == nil {
 		a.Apply()
 	}
+	a.wakeTypewriter()
 	return true
 }
 
@@ -250,6 +251,7 @@ func (a *App) clearTableSelectionKeyboard() bool {
 	if a.mounted {
 		a.editor.Focus()
 	}
+	a.wakeTypewriter()
 	return true
 }
 

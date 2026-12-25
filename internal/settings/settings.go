@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -29,6 +30,14 @@ const (
 	SidebarTabFiles   = "files"
 )
 
+// Appearance choices persisted as the Theme setting. "system" follows the
+// desktop's light/dark appearance; an empty or unknown value falls back to it.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
 const (
 	minFontSize float32 = 10
 	maxFontSize float32 = 32
@@ -41,6 +50,9 @@ const (
 type Values struct {
 	// FontSize is the document body size in DIPs, or 0 for DefaultFontSize.
 	FontSize float32 `json:"fontSize,omitempty"`
+	// Theme is the appearance choice: ThemeSystem, ThemeLight or ThemeDark.
+	// An empty or unknown value normalizes to ThemeSystem.
+	Theme string `json:"theme,omitempty"`
 	// SidebarVisible remembers whether the tabbed sidebar is open.
 	SidebarVisible bool `json:"sidebarVisible,omitempty"`
 	// SidebarTab remembers the open sidebar tab ("outline" or "files").
@@ -57,8 +69,9 @@ type Values struct {
 	// Typewriter keeps the caret's line at a vertical anchor (the viewport
 	// center) as it moves or the text is edited. It is off by default.
 	Typewriter bool `json:"typewriter,omitempty"`
-	// FocusMode dims every block except the one holding the caret, so the
-	// active paragraph stands out. It is off by default.
+	// FocusMode dims editor text outside the block holding the caret, so the
+	// active paragraph stands out. Embedded block widgets (tables, HTML,
+	// images, math, Mermaid) keep full contrast. It is off by default.
 	FocusMode bool `json:"focusMode,omitempty"`
 	// SessionTabs are the file-backed document tabs to reopen at startup, in
 	// tab order. Untitled drafts and unsaved buffer text are never stored
@@ -71,7 +84,7 @@ type Values struct {
 
 // Default returns the built-in preferences.
 func Default() Values {
-	return Values{FontSize: DefaultFontSize, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
+	return Values{FontSize: DefaultFontSize, Theme: ThemeSystem, SidebarTab: SidebarTabOutline, Zoom: DefaultZoom}
 }
 
 // Normalize clamps and fills a loaded value so callers never see zero or
@@ -95,6 +108,12 @@ func Normalize(v Values) Values {
 	}
 	if v.Zoom > maxZoom {
 		v.Zoom = maxZoom
+	}
+	switch theme := strings.ToLower(strings.TrimSpace(v.Theme)); theme {
+	case ThemeLight, ThemeDark, ThemeSystem:
+		v.Theme = theme
+	default:
+		v.Theme = ThemeSystem
 	}
 	switch v.SidebarTab {
 	case SidebarTabFiles:
@@ -144,6 +163,15 @@ func Normalize(v Values) Values {
 func ValidFontSize(size float32) bool {
 	f := float64(size)
 	return !math.IsNaN(f) && !math.IsInf(f, 0) && size >= minFontSize && size <= maxFontSize
+}
+
+// ValidTheme reports whether theme is one of the persisted appearance choices.
+func ValidTheme(theme string) bool {
+	switch theme {
+	case ThemeSystem, ThemeLight, ThemeDark:
+		return true
+	}
+	return false
 }
 
 // Load reads preferences from path. A missing file yields Default with no

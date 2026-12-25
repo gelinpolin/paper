@@ -154,7 +154,7 @@ type Doc struct {
 	htmlLinks []htmlAnchorLink // paired raw <a href> spans for link navigation
 	items     []Item
 	tables    []Table
-	blocks    []Range // every leaf block of the parse, for definition detection
+	blocks    []Range // every true leaf block of the parse, for definition detection
 	paras     []Range // top-level paragraph blocks, for floated HTML image layout
 	quotes    []quoteBlock
 	indented  []Range // indented code blocks, which have no Node
@@ -168,14 +168,14 @@ func Parse(src string) *Doc {
 	p.Set(src)
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
-		if b.Kind != parser.Root {
-			switch b.Kind {
-			case parser.Quote, parser.List, parser.Item:
-				// Containers cover their children but do not make a
-				// definition line parsed content; a leaf block does.
-			default:
-				d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
-			}
+		// Only true leaf blocks: containers (Quote, List, Item,
+		// FootnoteDefinition) and table sub-rows/cells are excluded. Table
+		// is kept as one leaf unit because the projection draws it as one
+		// grid and callers need its whole range.
+		switch b.Kind {
+		case parser.Paragraph, parser.Heading, parser.ThematicBreak, parser.CodeBlock,
+			parser.HTMLBlock, parser.Table, parser.MathBlock, parser.Frontmatter:
+			d.blocks = append(d.blocks, Range{Start: b.Start, End: b.End})
 		}
 		switch b.Kind {
 		case parser.Heading:
@@ -221,9 +221,11 @@ func (d *Doc) Src() string { return d.src }
 func (d *Doc) Nodes() []Node { return d.nodes }
 
 // LeafBlocks returns the source ranges of every leaf block in document order:
-// paragraphs, headings, code blocks, tables, math and raw HTML blocks, and
-// thematic breaks, including blocks nested in lists and quotes. Each range is
-// bytes into Src, so a caller may keep or rebuild it after any edit.
+// paragraphs, headings, code blocks, tables (one range per table, not its rows
+// or cells), math and raw HTML blocks, thematic breaks and front matter,
+// including blocks nested in lists, quotes and footnote definitions. Containers
+// themselves are not included. Each range is bytes into Src, so a caller may
+// keep or rebuild it after any edit.
 func (d *Doc) LeafBlocks() []Range { return d.blocks }
 
 // LineOf returns the line holding the byte offset.

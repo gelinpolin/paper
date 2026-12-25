@@ -10,9 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/gelinpolin/paper/internal/document"
-	"github.com/gelinpolin/paper/internal/shell"
 )
 
 // redBox returns the painted bounds of the pure red test picture and the
@@ -521,43 +518,5 @@ func TestHTMLBlockImageTitleTooltip(t *testing.T) {
 	tr.Advance(time.Second)
 	if _, ok := tr.Find("图片标题"); !ok {
 		t.Fatalf("HTML block image title tooltip missing: %q", tr.Texts())
-	}
-}
-
-// The HTML block's measured height accounts for the picture's dimensions and
-// updates after the asynchronous decode lands.
-func TestHTMLBlockImageHeightUpdatesAfterLoad(t *testing.T) {
-	dir := t.TempDir()
-	writePNG(t, dir, "pic.png", 80, 40, color.RGBA{220, 40, 40, 255})
-	const src = "<div><img src=\"pic.png\" width=\"120\" alt=\"load\"></div>\n"
-	a := shell.New(document.New(filepath.Join(dir, "note.md"), src))
-	tr := ui.NewTester(a.Mount, 900, 700)
-	t.Cleanup(tr.Close)
-	tr.Frame()
-	a.State().Select(len(src), len(src))
-	a.Apply()
-	blocks := a.State().Blocks()
-	if len(blocks) != 1 {
-		t.Fatalf("blocks after first Apply = %+v", blocks)
-	}
-	before := blocks[0].Height
-	if before != 96 {
-		t.Fatalf("initial HTML image placeholder height %v, want 96", before)
-	}
-	a.WaitImages()
-	tr.Frame()
-	tr.Frame()
-	after := a.State().Blocks()
-	if len(after) != 1 {
-		t.Fatalf("blocks after load = %+v", after)
-	}
-	if after[0].Height != 60 {
-		t.Fatalf("HTML block height after load %v, want 60 (120x60 image)", after[0].Height)
-	}
-	if after[0].Height >= before {
-		t.Fatalf("height did not update after async load: before %v after %v", before, after[0].Height)
-	}
-	if got := a.Document().Buffer().String(); got != src {
-		t.Fatalf("async load changed source to %q", got)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+
+	"github.com/gelinpolin/paper/internal/assets"
 )
 
 // dialogMediaHost implements shell.MediaHost with MyGo's native open dialog.
@@ -31,7 +33,7 @@ func imageOpenOptions(parent *mygo.Window) mygo.OpenDialogOptions {
 	return mygo.OpenDialogOptions{
 		Parent:   parent,
 		Title:    "Insert Image",
-		Filters:  []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif"}}},
+		Filters:  []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
 		Multiple: false,
 	}
 }
@@ -64,11 +66,7 @@ func isMarkdownFile(path string) bool {
 }
 
 func isImageFile(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif":
-		return true
-	}
-	return false
+	return assets.SupportedExt(path)
 }
 
 // classifyDropPaths sorts dropped paths by what can be done with them. stat

@@ -11,6 +11,20 @@ const (
 	SidebarTabFiles   = "files"
 )
 
+// Appearance preferences shared with the settings package and desktop host.
+// ThemeSystem follows the desktop's light or dark appearance; ThemeLight and
+// ThemeDark force one.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
+const (
+	minBodyFontSize float32 = 10
+	maxBodyFontSize float32 = 32
+)
+
 // sidebar tab indices match the selected signal of ui.Tabs.
 const (
 	sidebarTabOutlineIndex = iota
@@ -31,11 +45,21 @@ type Preferences struct {
 	SidebarTab string
 	// Zoom is the window content zoom, 1 for actual size, clamped to 0.5..3.
 	Zoom float32
+	// FontSize is the document body size in DIPs, clamped to 10..32; 0 is the
+	// default 16 when applied as a full Preferences snapshot. (The desktop
+	// preferences store treats zero as omitted for partial older callers.)
+	// Headings, inline code, tables, math and image geometry scale from it.
+	FontSize float32
+	// Theme is ThemeSystem, ThemeLight or ThemeDark; empty or unknown follows
+	// the system when applied as a full Preferences snapshot. (The store
+	// treats an empty theme as omitted for partial older callers.)
+	Theme string
 	// Typewriter keeps the caret's line at the viewport center as it moves
 	// or the document is edited. It never edits the source.
 	Typewriter bool
-	// FocusMode dims every block except the one holding the caret, so the
-	// active paragraph stands out. It never edits the source.
+	// FocusMode dims editor text outside the block holding the caret, so the
+	// active paragraph stands out; embedded block widgets keep full contrast.
+	// It never edits the source.
 	FocusMode bool
 }
 
@@ -47,6 +71,31 @@ const (
 // zoomSteps are the stops Zoom In and Zoom Out move between. They stay in the
 // settings' 0.5..3 range; a loaded zoom between stops steps to the next one.
 var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3}
+
+func clampFontSize(size float32) float32 {
+	f := float64(size)
+	if math.IsNaN(f) || math.IsInf(f, 0) || size == 0 {
+		return documentFontSize
+	}
+	if size < minBodyFontSize {
+		return minBodyFontSize
+	}
+	if size > maxBodyFontSize {
+		return maxBodyFontSize
+	}
+	return size
+}
+
+func normalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case ThemeLight:
+		return ThemeLight
+	case ThemeDark:
+		return ThemeDark
+	default:
+		return ThemeSystem
+	}
+}
 
 func clampZoom(z float32) float32 {
 	f := float64(z)
@@ -112,6 +161,16 @@ func (a *App) SetPreferences(p Preferences) {
 		a.outlinePressed = ""
 	}
 	a.storeZoom(clampZoom(p.Zoom))
+
+	oldSize, oldTheme := a.bodyFontSize(), a.themePreference()
+	a.fontSize = clampFontSize(p.FontSize)
+	a.theme = normalizeTheme(p.Theme)
+	if a.theme != oldTheme {
+		a.applyThemePreference()
+	}
+	if a.bodyFontSize() != oldSize {
+		a.applyFontSize()
+	}
 	a.setTypewriterMode(p.Typewriter)
 	a.setFocusMode(p.FocusMode)
 }
@@ -123,6 +182,8 @@ func (a *App) Preferences() Preferences {
 		SidebarVisible: a.sidebarVisible.Peek(),
 		SidebarTab:     sidebarTabName(a.sidebarTab.Peek()),
 		Zoom:           a.Zoom(),
+		FontSize:       a.bodyFontSize(),
+		Theme:          a.themePreference(),
 		Typewriter:     a.typewriterMode,
 		FocusMode:      a.focusMode,
 	}

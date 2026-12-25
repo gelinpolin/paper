@@ -28,7 +28,7 @@ type htmlBlockInfo struct {
 // prepareHTMLBlocks parses every raw HTML block once, collects the CSS rules
 // of all <style> elements in document order, and computes each block's styles
 // against the combined rules.
-func prepareHTMLBlocks(doc *markdown.Doc) (map[int]*htmlBlockInfo, []htmlcss.Rule) {
+func prepareHTMLBlocks(doc *markdown.Doc, baseFontSize float32) (map[int]*htmlBlockInfo, []htmlcss.Rule) {
 	infos := make(map[int]*htmlBlockInfo)
 	var rules []htmlcss.Rule
 	for _, n := range doc.Nodes() {
@@ -42,7 +42,7 @@ func prepareHTMLBlocks(doc *markdown.Doc) (map[int]*htmlBlockInfo, []htmlcss.Rul
 		infos[n.Start] = &htmlBlockInfo{root: root}
 	}
 	for _, info := range infos {
-		htmlcss.Compute(info.root, rules, htmlcss.DefaultFontSize)
+		htmlcss.Compute(info.root, rules, baseFontSize)
 		info.renderable = htmlRenderable(info.root)
 		info.styleOnly = !info.renderable && htmlHasStyle(info.root)
 	}
@@ -79,8 +79,15 @@ func htmlRenderable(root *htmlcss.Node) bool {
 // htmlImageStyle computes the CSS style of a standalone raw HTML <img> tag
 // from its attributes and inline style, without document stylesheet rules.
 func htmlImageStyle(raw string) (htmlcss.Style, bool) {
+	return htmlImageStyleBase(raw, htmlcss.DefaultFontSize)
+}
+
+func htmlImageStyleBase(raw string, baseFontSize float32) (htmlcss.Style, bool) {
+	if baseFontSize <= 0 {
+		baseFontSize = htmlcss.DefaultFontSize
+	}
 	root := htmlcss.ParseFragment(raw)
-	htmlcss.Compute(root, nil, htmlcss.DefaultFontSize)
+	htmlcss.Compute(root, nil, baseFontSize)
 	var style htmlcss.Style
 	found := false
 	var walk func(*htmlcss.Node)

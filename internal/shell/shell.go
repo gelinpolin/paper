@@ -112,6 +112,9 @@ type App struct {
 	// media chooses image files natively when bound; nil keeps the inline
 	// image placeholder shortcut behavior.
 	media MediaHost
+	// removeCreated rolls back files copied by a failed image batch; nil uses
+	// assets.RemoveCreated (tests inject a failure to check status wording).
+	removeCreated func(docPath string, created []string) []error
 	// openLocalLink opens local file links through the desktop host; nil
 	// reports a status message instead.
 	openLocalLink LocalLinkOpener
@@ -207,6 +210,8 @@ type App struct {
 	workspaceHost  WorkspaceHost
 	onPrefs        func(Preferences)
 	zoom           float32
+	fontSize       float32
+	theme          string
 	applyingPrefs  bool
 
 	// The in-window name prompt for New File, New Folder and Rename.
@@ -242,6 +247,10 @@ type App struct {
 	diagramStates   map[string]*diagramMotion
 	diagramFullOpen *ui.Signal[bool]
 	diagramFull     diagramFullState
+	// imageViewerOpen and imageViewer hold the modal block-image viewer's
+	// derived zoom/pan state; view operations never edit source or selection.
+	imageViewerOpen *ui.Signal[bool]
+	imageViewer     imageViewerState
 	// hoverDiagram is the inline Mermaid diagram under the pointer, so the
 	// editor's scroll events can scale it on Ctrl/Cmd + wheel.
 	hoverDiagram *diagramMotion
@@ -262,16 +271,20 @@ type App struct {
 	// projection hides markers and styles runs; every change writes the
 	// tracked cell source range through the buffer. cellSeq names the
 	// current activation so stale callbacks cannot act.
-	cell        *tableCursor
-	cellState   *editor.State
-	cellRuns    [][]projection.Run
-	cellEpoch   *ui.Signal[uint64]
-	cellView    ui.Element
-	menuAt      ui.Point
-	cellStart   int
-	cellEnd     int
-	cellWritten string
-	cellSeq     uint64
+	cell      *tableCursor
+	cellState *editor.State
+	cellRuns  [][]projection.Run
+	cellEpoch *ui.Signal[uint64]
+	cellView  ui.Element
+	// cellFocusPending focuses the active cell view only when it is newly
+	// drawn after activation, never on a later rebuild that could steal focus
+	// from a modal dialog.
+	cellFocusPending bool
+	menuAt           ui.Point
+	cellStart        int
+	cellEnd          int
+	cellWritten      string
+	cellSeq          uint64
 	// hoverCell is the table cell under the pointer, which is the target of
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
@@ -310,15 +323,19 @@ type App struct {
 	sourceMode bool
 
 	// typewriterMode keeps the newest caret's line at the viewport center and
-	// focusMode dims blocks other than the active one (and the paragraph
-	// around it). Both are derived view state persisted through Preferences;
-	// neither edits the source. typewriterW/typewriterH remember the viewport
-	// size the typewriter effect last centered for, so a resize recenters
-	// immediately while caret moves and edits keep the glide.
+	// focusMode mutes editor text outside the active block (paragraph/leaf
+	// block around the caret). Both are derived view state persisted through
+	// Preferences; neither edits the source. typewriterW/typewriterH remember
+	// the viewport size the typewriter effect last centered for, so a resize
+	// recenters immediately while caret moves and edits keep the glide.
+	// typewriterWake is bumped when a guard (table cell/grid selection, modal
+	// or overlay) is released so the mount effect re-checks without waiting
+	// for a source or selection change.
 	typewriterMode bool
 	focusMode      bool
 	typewriterW    float32
 	typewriterH    float32
+	typewriterWake *ui.Signal[uint64]
 }
 
 // New returns an app editing doc, revealing syntax a construct at a time.
@@ -345,6 +362,8 @@ func New(doc *document.Document) *App {
 		diagramEpoch:       ui.NewSignal[uint64](0),
 		diagramStates:      make(map[string]*diagramMotion),
 		diagramFullOpen:    ui.NewSignal(false),
+		imageViewerOpen:    ui.NewSignal(false),
+		typewriterWake:     ui.NewSignal[uint64](0),
 		cellEpoch:          ui.NewSignal[uint64](0),
 		tableScroll:        make(map[int]*ui.ScrollState),
 		tableViews:         make(map[int]ui.Element),
@@ -364,6 +383,8 @@ func New(doc *document.Document) *App {
 		treeDropHover:  ui.NewSignal(""),
 		workspaceHost:  nil,
 		zoom:           1,
+		fontSize:       documentFontSize,
+		theme:          ThemeSystem,
 		promptOpen:     ui.NewSignal(false),
 		promptTitle:    ui.NewSignal(""),
 		promptValue:    ui.NewSignal(""),
@@ -409,6 +430,7 @@ func (a *App) suspendView() {
 	a.cellState = nil
 	a.cellRuns = nil
 	a.cellView = ui.Element{}
+	a.cellFocusPending = false
 	a.cellSeq++
 	a.cellWritten = ""
 	a.tableSel = nil
@@ -453,6 +475,10 @@ func (a *App) Mount() {
 	a.ctx = ctx
 	a.mounted = true
 	ui.OnCleanup(a.suspendView)
+	if a.st != nil {
+		a.st.Font.Size = a.bodyFontSize()
+	}
+	a.applyThemePreference()
 	if z := clampZoom(a.zoom); z != 1 {
 		ctx.SetZoom(z)
 	}
@@ -660,6 +686,9 @@ func (a *App) Mount() {
 	ui.DialogBase(a.diagramFullOpen, func(backdrop, panel ui.Element) {
 		a.drawDiagramFullscreen(backdrop, panel)
 	})
+	ui.DialogBase(a.imageViewerOpen, func(backdrop, panel ui.Element) {
+		a.drawImageViewer(backdrop, panel)
+	})
 	ui.DialogBase(a.promptOpen, func(backdrop, panel ui.Element) {
 		a.promptView(backdrop, panel)
 	})
@@ -717,6 +746,12 @@ func (a *App) Mount() {
 			return
 		}
 		themeKey = key
+		if a.cell != nil {
+			// Rebuilding blocks would recreate and refocus the active cell
+			// view; leaving the cell (endCell) applies the new theme and
+			// requests Mermaid renders under the new theme key.
+			return
+		}
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()
@@ -778,10 +813,16 @@ func (a *App) Mount() {
 	ui.Effect(func() {
 		a.st.Version()
 		a.st.Selections()
+		if a.typewriterWake != nil {
+			a.typewriterWake.Get()
+		}
 		// Closing a modal resumes centering; while it is open the guard below
 		// keeps the viewport still.
 		if a.diagramFullOpen != nil {
 			a.diagramFullOpen.Get()
+		}
+		if a.imageViewerOpen != nil {
+			a.imageViewerOpen.Get()
 		}
 		if a.promptOpen != nil {
 			a.promptOpen.Get()
@@ -1128,7 +1169,8 @@ func (a *App) Apply() {
 	for _, sel := range sels {
 		selections = append(selections, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	res := projection.Build(doc, selections, a.mode)
+	bodySize := a.bodyFontSize()
+	res := projection.Build(doc, selections, a.mode, bodySize)
 
 	// Ask for every diagram's render before the replacements reach the editor:
 	// a renderer failure that a card cannot explain reveals its source below
@@ -1165,7 +1207,7 @@ func (a *App) Apply() {
 		if column > 0 {
 			for i, mb := range res.MathBlocks {
 				mathBlockViews[i] = a.math.request(math.Request{
-					Source: mb.Code, Mode: math.Display, Size: mathDisplaySize,
+					Source: mb.Code, Mode: math.Display, Size: mathDisplaySizeFor(bodySize),
 					MaxWidth: column, Align: math.AlignCenter,
 				}, mb.Line)
 			}
@@ -1173,7 +1215,7 @@ func (a *App) Apply() {
 		mathViews = make([]mathView, len(res.MathInline))
 		for i, mi := range res.MathInline {
 			mathViews[i] = a.math.request(math.Request{
-				Source: mi.Code, Mode: math.Inline, Size: mathInlineSize,
+				Source: mi.Code, Mode: math.Inline, Size: mathInlineSizeFor(bodySize),
 			}, -mi.Start-1)
 		}
 		a.math.endFrame()
@@ -1246,7 +1288,7 @@ func (a *App) Apply() {
 		headingLevels[h.Line] = h.Level
 	}
 	for _, ii := range res.ImageInlines {
-		rs = append(rs, a.imageInlineReplacement(ii, inlineRowHeight(headingLevels[ii.Line])))
+		rs = append(rs, a.imageInlineReplacement(ii, a.inlineRowHeight(headingLevels[ii.Line])))
 	}
 	for i, mi := range res.MathInline {
 		if mathViews[i].status != mathReady {
@@ -1280,7 +1322,7 @@ func (a *App) Apply() {
 	for _, h := range res.Headings {
 		styles = append(styles, editor.LineStyle{
 			Line: h.Line,
-			Font: editor.Font{Size: headingSize(h.Level), Weight: 700},
+			Font: editor.Font{Size: headingSizeFor(bodySize, h.Level), Weight: 700},
 		})
 	}
 	for _, c := range res.Code {
@@ -1545,6 +1587,8 @@ func (a *App) handleShortcutKey(ev editor.InputEvent) bool {
 		a.PastePlain()
 	case mods == cmd && key == ui.KeySlash:
 		a.ToggleSourceMode()
+	case mods == ui.Cmd && key == ui.KeyComma && a.docCommands.OpenSettings != nil:
+		a.docCommands.OpenSettings()
 	case mods == ui.Cmd && key == ui.KeyP && a.docCommands.QuickOpen != nil:
 		a.docCommands.QuickOpen()
 	case mods == ui.Cmd|ui.Shift && key == ui.KeyT && a.docCommands.ReopenClosedTab != nil:
@@ -1798,6 +1842,7 @@ func (a *App) ToggleSourceMode() {
 	if a.mounted {
 		a.editor.Relayout()
 	}
+	a.wakeTypewriter()
 }
 
 // JumpToSelection scrolls the caret line into view (Typora's Ctrl/Cmd+J).
@@ -2102,7 +2147,7 @@ func (a *App) toggleTask(start int) {
 // and a reduced size so surrounding text stays aligned; the source bytes stay
 // hidden and revealed by the projection as before.
 func (a *App) scriptReplacement(sc projection.Script) editor.Replacement {
-	size := documentFontSize
+	size := a.bodyFontSize()
 	family := ""
 	if a.ctx != nil {
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
@@ -2144,11 +2189,17 @@ func scriptTextWidth(text, family string, size float32) float32 {
 	return w
 }
 
-// headingSize is the size of a heading's line, by level, scaled above the
-// document body font. The projection package shares the same table so inline
-// CSS relative units resolve against the heading context.
+// headingSize is the size of a heading's line at the default body size, by
+// level, scaled above the document body font. The projection package shares
+// the same table so inline CSS relative units resolve against the heading
+// context.
 func headingSize(level int) float32 {
 	return projection.HeadingFontSize(level)
+}
+
+// headingSizeFor is headingSize scaled from the document body size body.
+func headingSizeFor(body float32, level int) float32 {
+	return projection.HeadingFontSizeFor(body, level)
 }
 
 // faces styles the runs of each line as bold, italic or code, through the
