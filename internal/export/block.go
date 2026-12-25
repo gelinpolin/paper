@@ -85,6 +85,11 @@ type renderer struct {
 	// front matter are document-level constructs that child renderers of
 	// quotes, list items and footnote content must not promote.
 	rootDoc bool
+	// inFootnote marks a renderer (and its nested child renderers) for
+	// footnote definition content. PDF bookmarks follow Doc.Outline, which
+	// excludes headings inside footnote definitions, so these headings draw
+	// without adding a bookmark or heading target.
+	inFootnote bool
 }
 
 func newRenderer(src string, slugs map[string]bool) *renderer {
@@ -243,7 +248,17 @@ func (r *renderer) indexNodes() {
 		case markdown.TableBlock:
 			// Tables are indexed from Doc.Tables below.
 		case markdown.FootnoteDefinition:
-			r.footnoteByLine[r.lineOfDoc(n.Start)] = n
+			// Only a definition starting at its line's content (after
+			// indentation) is skipped at this renderer's level; a definition
+			// nested in a quote or list is handled by that container's child
+			// renderer after its prefix is stripped.
+			if line := r.lineOfDoc(n.Start); line >= 0 && line < len(r.lines) {
+				lineStart := r.lines[line].start
+				if n.Start >= lineStart && n.Start <= len(r.src) &&
+					strings.TrimSpace(r.src[lineStart:n.Start]) == "" {
+					r.footnoteByLine[line] = n
+				}
+			}
 		case markdown.TOC:
 			if r.rootDoc && r.lineOfDoc(n.Start) < len(r.lines) && n.Start < len(r.src) {
 				r.tocByLine[r.lineOfDoc(n.Start)] = n
@@ -327,6 +342,10 @@ func (r *renderer) renderBlocks(out *strings.Builder, tight bool) {
 			i = r.renderTOC(n, out)
 			continue
 		}
+		if n, ok := r.footnoteByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
 		if _, ok := r.rulesByLine[i]; ok || isThematicBreakLine(text) {
 			out.WriteString("<hr>\n")
 			i++
@@ -366,10 +385,6 @@ func (r *renderer) renderBlocks(out *strings.Builder, tight bool) {
 			continue
 		}
 		if n, ok := r.commentByLine[i]; ok {
-			i = r.nodeLastLine(n) + 1
-			continue
-		}
-		if n, ok := r.footnoteByLine[i]; ok {
 			i = r.nodeLastLine(n) + 1
 			continue
 		}

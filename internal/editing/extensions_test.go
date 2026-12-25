@@ -53,6 +53,22 @@ func TestRenderedCopyAlerts(t *testing.T) {
 	}
 }
 
+func TestRenderedCopyUnnumberedFootnotes(t *testing.T) {
+	// Unreferenced definitions and references inside them are unnumbered:
+	// preview shows "*" for the reference and "•" for the definition, and
+	// rendered copy matches.
+	const unref = "[^a]: see[^b]\n\n[^b]: B\n"
+	if got := rendered(unref); got != "• see*\n\n• B\n" {
+		t.Fatalf("rendered unnumbered footnotes = %q, want %q", got, "• see*\n\n• B\n")
+	}
+	// Duplicate definitions: first is numbered, duplicate and its reference
+	// stay unnumbered; normal numbered references keep [n].
+	const dup = "x[^a]\n\n[^a]: first[^b]\n\n[^a]: dup[^b]\n\n[^b]: B\n"
+	if got := rendered(dup); got != "x[1]\n\n1. first[2]\n\n• dup*\n\n2. B\n" {
+		t.Fatalf("rendered duplicate footnotes = %q", got)
+	}
+}
+
 func TestRenderedCopyKeepsFrontMatterAndTOCSource(t *testing.T) {
 	const src = "---\ntitle: Keep\n---\n\n[TOC]\n\nH\n"
 	if got := rendered(src); got != src {

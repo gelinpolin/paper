@@ -381,6 +381,50 @@ func TestHTMLExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
 	)
 }
 
+func TestHTMLExtensionsNestedContainerFootnoteNumbering(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"quote list", "[TOC]\n\n# Top[^b]\n\nx[^a]\n\n> - # Sub[^a]\n\n[^a]: A\n[^b]: B\n"},
+		{"list quote", "[TOC]\n\n# Top[^b]\n\nx[^a]\n\n- > # Sub[^a]\n\n[^a]: A\n[^b]: B\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := body(t, tc.src)
+			links := htmlTOCLinkRe.FindAllStringSubmatch(out, -1)
+			headings := htmlHeadingRe.FindAllStringSubmatch(out, -1)
+			if len(links) != 2 || len(headings) != 2 {
+				t.Fatalf("links=%+v headings=%+v:\n%s", links, headings, out)
+			}
+			if links[0][2] != "top1" || links[0][3] != "Top1" || links[1][2] != "sub2" || links[1][3] != "Sub2" {
+				t.Fatalf("TOC links = %+v, want top1/Top1 and sub2/Sub2", links)
+			}
+			if headings[0][2] != "top1" || headings[1][2] != "sub2" {
+				t.Fatalf("heading ids = %+v, want top1 and sub2", headings)
+			}
+			wantAll(t, out,
+				"<h1 id=\"top1\">Top<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></h1>",
+				"<h1 id=\"sub2\">Sub<sup class=\"footnote-ref\"><a href=\"#fn-2\" id=\"fnref-2-2\" data-footnote-ref>2</a></sup></h1>",
+			)
+		})
+	}
+	// Footnote content nested list/quote headings: excluded from TOC but
+	// rendered with root numbering in the footnote section.
+	for _, src := range []string{
+		"[TOC]\n\n# Top[^b]\n\nx[^a]\n\n[^a]: - # Sub[^a]\n\n[^b]: B\n",
+		"[TOC]\n\n# Top[^b]\n\nx[^a]\n\n[^a]: > # Sub[^a]\n\n[^b]: B\n",
+	} {
+		out := body(t, src)
+		links := htmlTOCLinkRe.FindAllStringSubmatch(out, -1)
+		if len(links) != 1 || links[0][2] != "top1" || links[0][3] != "Top1" {
+			t.Fatalf("footnote-content TOC links = %+v, want only top1:\n%s", links, out)
+		}
+		wantAll(t, out,
+			"<h1 id=\"sub2\">Sub<sup class=\"footnote-ref\"><a href=\"#fn-2\" id=\"fnref-2-2\" data-footnote-ref>2</a></sup></h1>",
+		)
+		if strings.Contains(out, "href=\"#sub2\"") {
+			t.Fatalf("TOC linked a footnote-definition heading:\n%s", out)
+		}
+	}
+}
+
 func TestHTMLExtensionsFrontMatterTitleComments(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"---\ntitle: \"Foo\" # comment\n---\n\n# H\n", "Foo"},

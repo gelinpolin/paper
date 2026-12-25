@@ -555,6 +555,44 @@ func TestFootnoteNumberingMatchesExportOrder(t *testing.T) {
 	}
 }
 
+func TestApplyFootnoteNumbersFromPropagatesNestedFragments(t *testing.T) {
+	root := markdown.Parse("[TOC]\n\n# Top[^b]\n\nx[^a]\n\n> - # Sub[^a]\n\n[^a]: A\n[^b]: B\n")
+	if root.FootnoteNumber("b") != 1 || root.FootnoteNumber("a") != 2 {
+		t.Fatalf("root numbers b=%d a=%d, want 1,2", root.FootnoteNumber("b"), root.FootnoteNumber("a"))
+	}
+	frag := markdown.ParseFragment("# Sub[^a]\n\n[^a]: A\n[^b]: B\n")
+	frag.ApplyFootnoteNumbersFrom(root)
+	if frag.FootnoteNumber("a") != 2 || frag.FootnoteNumber("b") != 1 {
+		t.Fatalf("fragment numbers a=%d b=%d, want 2,1", frag.FootnoteNumber("a"), frag.FootnoteNumber("b"))
+	}
+	for _, n := range frag.Nodes() {
+		if n.Kind == markdown.FootnoteRef && n.Index != frag.FootnoteNumber(n.Label) {
+			t.Fatalf("fragment ref %q Index=%d, FootnoteNumber=%d", n.Label, n.Index, frag.FootnoteNumber(n.Label))
+		}
+	}
+	if outline := frag.Outline(); len(outline) != 1 || outline[0].Text != "Sub2" {
+		t.Fatalf("fragment outline = %+v, want Sub2", outline)
+	}
+	// A nested child fragment inherits the copied map too.
+	grand := markdown.ParseFragment("# Deep[^a]\n\n[^a]: A\n[^b]: B\n")
+	grand.ApplyFootnoteNumbersFrom(frag)
+	if grand.FootnoteNumber("a") != 2 || grand.FootnoteNumber("b") != 1 {
+		t.Fatalf("grandchild numbers a=%d b=%d, want 2,1", grand.FootnoteNumber("a"), grand.FootnoteNumber("b"))
+	}
+	if outline := grand.Outline(); len(outline) != 1 || outline[0].Text != "Deep2" {
+		t.Fatalf("grandchild outline = %+v, want Deep2", outline)
+	}
+	// The root numbering map is not mutated by fragment application.
+	if root.FootnoteNumber("a") != 2 || root.FootnoteNumber("b") != 1 {
+		t.Fatalf("root numbers changed to a=%d b=%d", root.FootnoteNumber("a"), root.FootnoteNumber("b"))
+	}
+	// Nil source is a safe no-op.
+	frag.ApplyFootnoteNumbersFrom(nil)
+	if frag.FootnoteNumber("a") != 2 {
+		t.Fatalf("nil ApplyFootnoteNumbersFrom changed numbers: %d", frag.FootnoteNumber("a"))
+	}
+}
+
 func TestFootnoteNumberingUnreferencedDuplicateAndCycles(t *testing.T) {
 	// Unreferenced definitions and references inside them stay 0.
 	d := markdown.Parse("[^a]: see[^b]\n\n[^b]: B\n\n# H\n")

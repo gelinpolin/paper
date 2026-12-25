@@ -126,7 +126,9 @@ func renderedFill(doc *markdown.Doc, src string, n markdown.Node) string {
 		if n.Index > 0 {
 			return "[" + strconv.Itoa(n.Index) + "]"
 		}
-		return "[^" + n.Label + "]"
+		// Unnumbered references (inside unreferenced or duplicate
+		// definitions) show as "*" in the preview; rendered copy matches.
+		return "*"
 	case markdown.FootnoteDefinition:
 		if n.Index > 0 {
 			return strconv.Itoa(n.Index) + ". "

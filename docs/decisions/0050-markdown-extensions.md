@@ -120,8 +120,10 @@ WebView/JS, and no unnecessary external dependencies.
 
 4. **Copy semantics (`internal/editing`).** `RenderedText` replaces a
    complete `[^label]` reference with `[n]`, a definition prefix with
-   `n. ` (or `• ` when unreferenced), and an alert marker token with its
-   title (`│ Note`). Front matter and `[TOC]` have no markers and keep
+   `n. ` (or `• ` when unreferenced/duplicate), and an alert marker token
+   with its title (`│ Note`). An unnumbered reference (`Index` 0, inside an
+   unreferenced or duplicate definition) renders as `*` in both the preview
+   and rendered copy, matching the preview's unnumbered superscript. Front matter and `[TOC]` have no markers and keep
    their source in rendered copies; source copy (`Cmd/Ctrl+Shift+C`) stays
    byte-exact. Partial selections cutting a construct keep its source, as
    for every other construct.
@@ -152,8 +154,10 @@ WebView/JS, and no unnecessary external dependencies.
      references inside quotes, lists, tables and alert bodies resolve;
      nodes past the fragment source are ignored by indexing. Child
      fragments also inherit the root document's footnote numbers
-     (`ApplyFootnoteNumbersFrom`) so a heading inside footnote content
-     gets the same label/slug number as its visible superscript. Alerts and
+     (`ApplyFootnoteNumbersFrom` copies both node indices and the
+     `footnoteNumbers` map, and nested child renderers propagate it) so a
+     heading inside footnote content or nested quote/list containers gets
+     the same label/slug number as its visible superscript. Alerts and
      TOC are recognized only by the root document renderer, matching the
      parser's top-level rules.
    - PDF: alerts draw an accent-coloured left bar and bold title using the
@@ -163,7 +167,9 @@ WebView/JS, and no unnecessary external dependencies.
      draw as text); footnote references are superscript numbers and
      referenced footnotes are listed at the end after a separator rule,
      iterating the dynamic order so nested references are listed too and
-     paginating through the normal layout. Front matter is skipped in the
+     paginating through the normal layout. Headings inside footnote
+     definitions render in the footnote section without adding a PDF
+     bookmark or heading target, matching `Doc.Outline()`. Front matter is skipped in the
      body and supplies the PDF title fallback. PDF footnote references are
      not clickable and have no backlink annotations.
 
@@ -207,8 +213,10 @@ WebView/JS, and no unnecessary external dependencies.
   (`Index` 0; editor `*`/`•`, export omits them) and never shift the
   numbering of body or referenced footnotes. Headings inside footnote
   definitions are excluded from the document outline/TOC/title and render
-  only in the footnote section; a footnote reference in a heading
-  contributes its number to the outline/TOC/title label.
+  only in the footnote section (and add no PDF bookmark/heading target);
+  a footnote reference in a heading contributes its number to the
+  outline/TOC/title label. Unnumbered references render as `*` in both
+  preview and rendered copy.
 - Alert colours/icons are fixed GitHub-style accents in light/dark themes;
   no custom callout titles.
 - No incremental parsing; the full parse on edit remains (ADR 0016).

@@ -272,8 +272,11 @@ func TestPDFExtensionsHeadingFootnoteRefsAndTOCSlugs(t *testing.T) {
 	if len(p.internalLinks) != 2 || p.internalLinks[0].dest != "#dup" || p.internalLinks[1].dest != "#dup-1" {
 		t.Fatalf("duplicate TOC links = %+v", p.internalLinks)
 	}
-	if len(p.headingTargets) != 3 {
-		t.Fatalf("heading targets = %+v, want 3 (two top-level + footnote heading)", p.headingTargets)
+	// Headings inside footnote definitions are excluded from Doc.Outline and
+	// from PDF bookmarks/heading targets; only the two top-level headings
+	// remain.
+	if len(p.headingTargets) != 2 {
+		t.Fatalf("heading targets = %+v, want 2 top-level headings", p.headingTargets)
 	}
 }
 
@@ -357,8 +360,101 @@ func TestPDFExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
 	for _, ht := range p.headingTargets {
 		labels = append(labels, ht.label)
 	}
-	if len(labels) != 2 || labels[0] != "H1" || labels[1] != "Sub1" {
-		t.Fatalf("nested heading targets = %v, want [H1 Sub1]", labels)
+	// The heading inside footnote content is excluded from Doc.Outline and
+	// PDF bookmarks/targets; only the body heading remains.
+	if len(labels) != 1 || labels[0] != "H1" {
+		t.Fatalf("nested heading targets = %v, want [H1]", labels)
+	}
+}
+
+func TestPDFExtensionsNestedContainerFootnoteNumbering(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"quote list", "[TOC]\n\n# Top[^b]\n\nx[^a]\n\n> - # Sub[^a]\n\n[^a]: A\n[^b]: B\n"},
+		{"list quote", "[TOC]\n\n# Top[^b]\n\nx[^a]\n\n- > # Sub[^a]\n\n[^a]: A\n[^b]: B\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newRenderer(tc.src, make(map[string]bool))
+			outline := root.doc.Outline()
+			if len(outline) != 2 || outline[0].Text != "Top1" || outline[1].Text != "Sub2" {
+				t.Fatalf("outline = %+v, want Top1, Sub2", outline)
+			}
+			p := testPDFEngine(t)
+			p.anchorLabels = []string{outline[0].Text, outline[1].Text}
+			p.renderBlocks(root, pdfCtx{})
+			p.renderFootnotes(root, pdfCtx{})
+			if len(p.internalLinks) != 2 || p.internalLinks[0].dest != "#top1" || p.internalLinks[1].dest != "#sub2" {
+				t.Fatalf("TOC internal links = %+v, want #top1 and #sub2", p.internalLinks)
+			}
+			if len(p.headingTargets) != 2 || p.headingTargets[0].label != "Top1" || p.headingTargets[1].label != "Sub2" {
+				t.Fatalf("heading targets = %+v, want Top1, Sub2", p.headingTargets)
+			}
+			p.finishInternalLinks()
+			out, err := PDF(tc.src, PDFOptions{})
+			if err != nil {
+				t.Fatalf("PDF: %v", err)
+			}
+			if !bytes.Contains(out, pdfUTF16Title("Top1")) || !bytes.Contains(out, pdfUTF16Title("Sub2")) {
+				t.Fatal("PDF bookmarks missing Top1/Sub2")
+			}
+		})
+	}
+	// Footnote content nested list/quote headings are excluded from TOC and
+	// PDF bookmarks/targets, while the body heading remains.
+	for _, src := range []string{
+		"[TOC]\n\n# Top[^b]\n\nx[^a]\n\n[^a]: - # Sub[^a]\n\n[^b]: B\n",
+		"[TOC]\n\n# Top[^b]\n\nx[^a]\n\n[^a]: > # Sub[^a]\n\n[^b]: B\n",
+	} {
+		root := newRenderer(src, make(map[string]bool))
+		outline := root.doc.Outline()
+		if len(outline) != 1 || outline[0].Text != "Top1" {
+			t.Fatalf("footnote-content outline = %+v, want only Top1", outline)
+		}
+		p := testPDFEngine(t)
+		p.anchorLabels = []string{"Top1"}
+		p.renderBlocks(root, pdfCtx{})
+		p.renderFootnotes(root, pdfCtx{})
+		if len(p.internalLinks) != 1 || p.internalLinks[0].dest != "#top1" {
+			t.Fatalf("footnote-content TOC links = %+v, want only #top1", p.internalLinks)
+		}
+		if len(p.headingTargets) != 1 || p.headingTargets[0].label != "Top1" {
+			t.Fatalf("footnote-content heading targets = %+v, want only Top1", p.headingTargets)
+		}
+		out, err := PDF(src, PDFOptions{})
+		if err != nil {
+			t.Fatalf("PDF: %v", err)
+		}
+		if bytes.Contains(out, pdfUTF16Title("Sub2")) {
+			t.Fatal("footnote-content heading became a PDF bookmark")
+		}
+		if !bytes.Contains(out, pdfUTF16Title("Top1")) {
+			t.Fatal("body heading bookmark missing")
+		}
+	}
+}
+
+func TestPDFExtensionsFootnoteDefinitionHeadingsNotBookmarked(t *testing.T) {
+	const src = "# Top\n\nx[^a]\n\n[^a]:\n    # Zzzinside\n"
+	root := newRenderer(src, make(map[string]bool))
+	outline := root.doc.Outline()
+	if len(outline) != 1 || outline[0].Text != "Top" {
+		t.Fatalf("outline = %+v, want only Top", outline)
+	}
+	p := testPDFEngine(t)
+	p.anchorLabels = []string{"Top"}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if len(p.headingTargets) != 1 || p.headingTargets[0].label != "Top" {
+		t.Fatalf("heading targets = %+v, want only Top", p.headingTargets)
+	}
+	out, err := PDF(src, PDFOptions{})
+	if err != nil {
+		t.Fatalf("PDF: %v", err)
+	}
+	if bytes.Contains(out, pdfUTF16Title("Zzzinside")) {
+		t.Fatal("footnote-definition heading became a PDF bookmark")
+	}
+	if !bytes.Contains(out, pdfUTF16Title("Top")) {
+		t.Fatal("body heading bookmark missing")
 	}
 }
 

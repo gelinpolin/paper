@@ -375,19 +375,25 @@ func (d *Doc) FootnoteNumber(label string) int {
 }
 
 // ApplyFootnoteNumbersFrom replaces this fragment document's footnote indices
-// with src's document-wide numbering by label, keeping 0 for labels src did
-// not number. Export uses it for child fragments (quotes, lists, alert bodies
-// and footnote content) so their outline labels and heading slugs agree with
-// the whole document's visible superscript numbers.
+// and numbering map with src's document-wide numbering by label, keeping 0
+// for labels src did not number. Export uses it for child fragments (quotes,
+// lists, alert bodies and footnote content) so their outline labels, heading
+// slugs and nested child fragments agree with the whole document's visible
+// superscript numbers. The source map is copied, never shared mutably.
 func (d *Doc) ApplyFootnoteNumbersFrom(src *Doc) {
 	if src == nil {
 		return
 	}
+	nums := make(map[string]int, len(src.footnoteNumbers))
+	for key, num := range src.footnoteNumbers {
+		nums[key] = num
+	}
+	d.footnoteNumbers = nums
 	for i := range d.nodes {
 		n := &d.nodes[i]
 		switch n.Kind {
 		case FootnoteRef, FootnoteDefinition:
-			n.Index = src.footnoteNumbers[parser.NormalizeLabel(n.Label)]
+			n.Index = nums[parser.NormalizeLabel(n.Label)]
 		}
 	}
 }

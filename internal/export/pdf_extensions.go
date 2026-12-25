@@ -96,6 +96,7 @@ func (p *pdfEngine) renderFootnotes(r *renderer, ctx pdfCtx) {
 				content += "\n"
 			}
 			child := r.childRenderer(content)
+			child.inFootnote = true
 			p.renderBlocks(child, ctx.withIndent(5.0))
 		}
 		p.gap(1.2)

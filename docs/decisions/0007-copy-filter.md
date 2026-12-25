@@ -47,3 +47,13 @@ before the editor's Copy command runs.
   CJK.
 - `internal/shell/copy_test.go`: Cmd+C → `bold`, Cmd+Shift+C → `**bold**`, partial → `**bo`,
   task and quote selections through the real app.
+
+## Amendment (ADR 0050, 2026-12-25)
+
+Markdown extensions add rendered-copy rules for new constructs: a complete
+footnote reference becomes `[n]` (or `*` when unnumbered inside an
+unreferenced/duplicate definition, matching the preview), a footnote
+definition prefix becomes `n. ` (or `• ` when unnumbered), and an alert
+marker token becomes its title (`│ Note`). Front matter and `[TOC]` have
+no markers and keep their source in rendered copies. Source copy remains
+byte-exact and partial selections cutting a construct keep its source.

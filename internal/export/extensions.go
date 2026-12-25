@@ -79,6 +79,7 @@ func (r *renderer) alertInLines(first, last int) (string, int) {
 // reference inside a container resolves with the same labels as the document.
 func (r *renderer) childRenderer(src string) *renderer {
 	child := newRendererWithState(src, r.state)
+	child.inFootnote = r.inFootnote
 	if r.doc != nil {
 		if defs := r.doc.FootnotesText(); defs != "" {
 			combined := src
@@ -183,6 +184,7 @@ func (r *renderer) renderFootnotes(out *strings.Builder) {
 					content += "\n"
 				}
 				child := r.childRenderer(content)
+				child.inFootnote = true
 				child.renderBlocks(&body, false)
 			}
 		}

@@ -26,6 +26,10 @@ func (p *pdfEngine) renderBlocks(r *renderer, ctx pdfCtx) {
 			i = p.renderTOC(r, n, ctx)
 			continue
 		}
+		if n, ok := r.footnoteByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
 		if _, ok := r.rulesByLine[i]; ok || isThematicBreakLine(text) {
 			p.renderRule(ctx)
 			i++
@@ -65,10 +69,6 @@ func (p *pdfEngine) renderBlocks(r *renderer, ctx pdfCtx) {
 			continue
 		}
 		if n, ok := r.commentByLine[i]; ok {
-			i = r.nodeLastLine(n) + 1
-			continue
-		}
-		if n, ok := r.footnoteByLine[i]; ok {
 			i = r.nodeLastLine(n) + 1
 			continue
 		}
@@ -193,7 +193,9 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.gap(2.4)
 		}
 		p.ensureSpace(pdfLineHeight(pt)*1.8 + 2)
-		p.addHeadingAnchor(headingLabel, level, p.y)
+		if !r.inFootnote {
+			p.addHeadingAnchor(headingLabel, level, p.y)
+		}
 		p.renderRuns(runs, ctx, pt, "L", pdfColorBody, true)
 		if level <= 2 {
 			p.ensureSpace(1.5)
@@ -204,7 +206,7 @@ func (p *pdfEngine) renderHeading(r *renderer, n markdown.Node, ctx pdfCtx) int 
 			p.y += 1.1
 		}
 		p.gap(2.2)
-	} else {
+	} else if !r.inFootnote {
 		p.addHeadingAnchor(headingLabel, level, p.y)
 	}
 	last := r.nodeLastLine(n)
