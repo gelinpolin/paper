@@ -1682,7 +1682,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 
 | 消息 | 触发位置 | 含义 / 处理 |
 |---|---|---|
-| `Saved` | 状态栏 | File > Save、File > Save As… 或关闭/退出提示中选择保存成功 |
+| `Saved` | 状态栏 | File > Save 或 File > Save As… 成功 |
 | `Reverted` | 状态栏 | File > Revert 成功从磁盘重载（失败显示 `Revert failed: <错误>`） |
 | `Not saved` | 状态栏 | 保存对话框/提示被取消 |
 | `Not saved: <原因>` | 状态栏（独立 document 路径） | 无路径等保护拒绝（未绑定宿主的独立 document/测试路径；桌面工作台由原生提示与状态处理） |

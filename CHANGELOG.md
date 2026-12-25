@@ -39,7 +39,7 @@ Paper's notable changes, compiled from repository commits and dated history. No 
 
 ## 2026-12-13 to 2026-12-16
 
-- M0 live-preview spike over MyGo (ADR 0001–0004); M1 inline faces, rendered/source copy semantics, link forms/affordance, list continuation and recovery sidecar (ADR 0005–0010); M2 structural Markdown (quotes, tasks, setext, tables, images, HTML/comments/hard breaks/entities) and outline/find-replace (ADR 0011–0015); M4 audit and performance/fuzz foundations (ADR 0016, 0017); Mermaid native SVG preview via Pele/goja (ADR 0018), interactive table editing (ADR 0019) and active-cell embedded editor (ADR 0020).
+- M0 live-preview spike over MyGo (ADR 0001–0004); M1 inline faces, rendered/source copy semantics, link forms/affordance, list continuation and recovery sidecar (ADR 0005–0010); M2 structural Markdown (quotes, tasks, setext, tables, images, HTML/comments/hard breaks/entities) and outline/find-replace (ADR 0011–0015); M3 parser tests, fuzz/property tests and performance (ADR 0016); M4 audit (ADR 0017); Mermaid native SVG preview via Pele/goja (ADR 0018), interactive table editing (ADR 0019) and active-cell embedded editor (ADR 0020).
 
 ## 2026-12-11 to 2026-12-12
 

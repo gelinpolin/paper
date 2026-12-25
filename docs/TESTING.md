@@ -330,8 +330,8 @@ The desktop-hardening batch adds root-package and pure-Go tests plus headless sh
   embedding a PNG in a multipage PDF, 8× high-resolution PNG + cache identity, PDF code
   highlighter token/tone mapping, PDF menu item label/placement/click dispatch, and default
   `.pdf` extension.
-- **`internal/shell` lifecycle tests**: bound status from FileState, path updates (Save As /
-  file-tree rename via disk watch), exact-byte reload resetting undo/table state, snapshot push per source version
+- **`internal/shell` lifecycle tests**: bound status from FileState, path updates from a new FileState path
+  (Save As or external rename), exact-byte reload resetting undo/table state, snapshot push per source version
   (including cell writes and undo), and Save delegation/cancellation.
 - **`internal/shell` file-tree/preferences tests**: filters/sorting, tabbed Outline/Files
   panels and single Sidebar switch, nested folder expand/open via fake host, bound-file
