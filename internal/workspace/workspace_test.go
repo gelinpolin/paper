@@ -296,3 +296,200 @@ func TestMarkdownExt(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveIntoFileFolderCollisionAndNoOp(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "note.md"), "hello")
+	write(t, filepath.Join(root, "docs", "other.md"), "other")
+	write(t, filepath.Join(root, "archive", "note.md"), "existing")
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Moving into the current folder is a no-op with the source path.
+	same, err := MoveInto(root, filepath.Join(root, "note.md"), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same != filepath.Join(root, "note.md") {
+		t.Fatalf("same-folder move = %q", same)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "note.md")); err != nil || string(got) != "hello" {
+		t.Fatalf("no-op changed content: %q %v", got, err)
+	}
+
+	// Moving into a folder keeps bytes and leaves the old path gone.
+	moved, err := MoveInto(root, filepath.Join(root, "note.md"), filepath.Join(root, "docs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, "docs", "note.md")
+	if moved != want {
+		t.Fatalf("moved = %q, want %q", moved, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, "note.md")); !os.IsNotExist(err) {
+		t.Fatalf("source still exists: %v", err)
+	}
+	if got, err := os.ReadFile(want); err != nil || string(got) != "hello" {
+		t.Fatalf("moved content = %q %v", got, err)
+	}
+
+	// Moving back to the workspace root works too.
+	back, err := MoveInto(root, want, root)
+	if err != nil || back != filepath.Join(root, "note.md") {
+		t.Fatalf("move to root = %q, %v", back, err)
+	}
+
+	// A target collision chooses a unique name and never overwrites.
+	unique, err := MoveInto(root, filepath.Join(root, "note.md"), filepath.Join(root, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "archive", "note 2.md"); unique != want {
+		t.Fatalf("collision move = %q, want %q", unique, want)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "archive", "note.md")); err != nil || string(got) != "existing" {
+		t.Fatalf("existing target overwritten: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(unique); err != nil || string(got) != "hello" {
+		t.Fatalf("unique move content = %q %v", got, err)
+	}
+
+	// Folders move with their contents and also get a unique name.
+	if err := os.Mkdir(filepath.Join(root, "archive", "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := MoveInto(root, filepath.Join(root, "docs"), filepath.Join(root, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "archive", "docs 2"); folder != want {
+		t.Fatalf("folder collision move = %q, want %q", folder, want)
+	}
+	if got, err := os.ReadFile(filepath.Join(folder, "other.md")); err != nil || string(got) != "other" {
+		t.Fatalf("moved folder content = %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs")); !os.IsNotExist(err) {
+		t.Fatalf("old folder still exists: %v", err)
+	}
+}
+
+func TestMoveIntoRejectsUnsafeTargets(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	write(t, filepath.Join(root, "a.md"), "a")
+	write(t, filepath.Join(root, "sub", "b.md"), "b")
+	write(t, filepath.Join(root, "notes.txt"), "txt")
+	write(t, filepath.Join(root, "filetarget"), "f")
+	outside := filepath.Join(base, "outside")
+	write(t, filepath.Join(outside, "secret.md"), "secret")
+	file := filepath.Join(root, "a.md")
+	sub := filepath.Join(root, "sub")
+	sep := string(filepath.Separator)
+	if err := os.MkdirAll(filepath.Join(sub, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name           string
+		root, path, to string
+	}{
+		{"empty root", "", file, sub},
+		{"empty path", root, "", sub},
+		{"empty target", root, file, ""},
+		{"parent component", root, file + sep + ".." + sep + "a.md", sub},
+		{"root source", root, root, sub},
+		{"outside source", root, filepath.Join(outside, "secret.md"), sub},
+		{"outside target", root, file, outside},
+		{"missing target", root, file, filepath.Join(root, "missing")},
+		{"target is file", root, file, filepath.Join(root, "filetarget")},
+		{"folder into itself", root, sub, sub},
+		{"folder into descendant", root, sub, filepath.Join(sub, "deep")},
+		{"non-markdown file", root, filepath.Join(root, "notes.txt"), sub},
+		{"missing source", root, filepath.Join(root, "gone.md"), sub},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := MoveInto(tc.root, tc.path, tc.to); err == nil {
+				t.Fatalf("MoveInto(%q, %q, %q) = %q, want error", tc.root, tc.path, tc.to, got)
+			}
+		})
+	}
+	for path, text := range map[string]string{
+		file:                                "a",
+		filepath.Join(sub, "b.md"):          "b",
+		filepath.Join(root, "notes.txt"):    "txt",
+		filepath.Join(outside, "secret.md"): "secret",
+		filepath.Join(root, "filetarget"):   "f",
+	} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != text {
+			t.Fatalf("rejected move damaged %q: %q %v", path, got, err)
+		}
+	}
+}
+
+func TestMoveIntoRefusesSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	write(t, filepath.Join(root, "a.md"), "a")
+	write(t, filepath.Join(root, "sub", "b.md"), "b")
+	outside := filepath.Join(base, "outside")
+	write(t, filepath.Join(outside, "secret.md"), "secret")
+	if err := os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "link.md")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linkdir")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	// A symlinked source entry is refused even though its target exists.
+	if _, err := MoveInto(root, filepath.Join(root, "link.md"), filepath.Join(root, "sub")); err == nil {
+		t.Fatal("moved a symlinked file")
+	}
+	// A symlinked target folder is refused.
+	if _, err := MoveInto(root, filepath.Join(root, "a.md"), filepath.Join(root, "linkdir")); err == nil {
+		t.Fatal("moved into a symlinked folder")
+	}
+	// A path through a symlinked folder cannot reach outside root.
+	if _, err := MoveInto(root, filepath.Join(root, "a.md"), filepath.Join(root, "linkdir", "nested")); err == nil {
+		t.Fatal("moved through a symlinked folder")
+	}
+	if err := os.Mkdir(filepath.Join(outside, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MoveInto(root, filepath.Join(root, "a.md"), filepath.Join(root, "linkdir", "nested")); err == nil {
+		t.Fatal("moved through a symlinked folder to an existing outside dir")
+	}
+	if _, err := MoveInto(root, filepath.Join(root, "linkdir", "secret.md"), filepath.Join(root, "sub")); err == nil {
+		t.Fatal("moved a file reached through a symlinked folder")
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "a.md")); err != nil || string(got) != "a" {
+		t.Fatalf("source damaged: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "secret.md")); err != nil || string(got) != "secret" {
+		t.Fatalf("outside file damaged: %q %v", got, err)
+	}
+}
+
+func TestMoveIntoPermissionFailureKeepsSource(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires a non-root POSIX permission check")
+	}
+	root := t.TempDir()
+	write(t, filepath.Join(root, "note.md"), "keep")
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	if _, err := MoveInto(root, filepath.Join(root, "note.md"), locked); err == nil {
+		t.Fatal("move into read-only folder succeeded")
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "note.md")); err != nil || string(got) != "keep" {
+		t.Fatalf("source lost after failed move: %q %v", got, err)
+	}
+}

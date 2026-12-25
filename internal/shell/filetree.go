@@ -61,13 +61,32 @@ var (
 )
 
 // WorkspaceHost is the desktop integration the file tree needs: native folder
-// selection, destructive-delete confirmation, and opening a Markdown file in
-// the editor's document lifecycle. main implements it with MyGo; tests use
+// selection, delete confirmation, and opening a Markdown file in the
+// editor's document lifecycle. main implements it with MyGo; tests use
 // fakes, so the shell never needs MyGo's app, dialogs or document package.
 type WorkspaceHost interface {
 	ChooseFolder() (string, error)
 	ConfirmDelete(path, name string) bool
 	OpenFile(path string)
+}
+
+// WorkspaceTrasher is the optional host capability that moves a workspace
+// entry to a recoverable trash (the system Trash/Recycle Bin in production).
+// Delete never falls back to permanent removal when the host lacks it.
+type WorkspaceTrasher interface {
+	TrashItem(path string) error
+}
+
+// WorkspaceRevealer is the optional host capability that selects an entry in
+// the system file manager.
+type WorkspaceRevealer interface {
+	RevealItem(path string) error
+}
+
+// WorkspacePathCopier is the optional host capability that copies an entry's
+// absolute path to the clipboard.
+type WorkspacePathCopier interface {
+	CopyPath(path string) error
 }
 
 // SetWorkspaceHost installs the file tree's host integration.
@@ -78,9 +97,10 @@ func (a *App) SetWorkspaceHost(h WorkspaceHost) { a.workspaceHost = h }
 // workspace can reload their own trees.
 func (a *App) SetOnWorkspaceEdit(fn func()) { a.onWorkspaceEdit = fn }
 
-// SetOnWorkspaceRename sets what runs after a successful Files-panel rename,
-// with the old and new absolute paths, so open documents and their session
-// entries follow the renamed file or folder.
+// SetOnWorkspaceRename sets what runs after a successful Files-panel rename
+// or move, with the old and new absolute paths, so open documents, recovery
+// copies and their session entries follow the moved or renamed file or
+// folder.
 func (a *App) SetOnWorkspaceRename(fn func(oldPath, newPath string)) {
 	a.onWorkspaceRename = fn
 }
@@ -100,6 +120,27 @@ func (a *App) ReloadWorkspaceTree() {
 	}
 	a.loadWorkspace()
 	a.syncCurrentFile(a.currentFile())
+}
+
+// RefreshWorkspaceTree re-reads the configured workspace after an external
+// filesystem change reported by the workbench watcher. It preserves expansion
+// state and a chosen row that still exists (clearing a vanished choice),
+// expands the bound document's ancestors, and keeps the current-document
+// highlight derived from host state. It never reveals the Files tab, edits
+// status text, changes preferences or touches a document buffer.
+func (a *App) RefreshWorkspaceTree() {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" {
+		return
+	}
+	a.loadWorkspace()
+	chosen := normalizePath(a.treeChosen.Peek())
+	if chosen != "" && findEntry(a.treeRoots, chosen) == nil {
+		a.treeChosen.Set("")
+	}
+	if cur := a.currentFile(); cur != "" && withinRoot(root, cur) {
+		a.expandAncestors(cur)
+	}
 }
 
 // FileTreeVisible reports whether the Files tab is the shown sidebar panel.
@@ -122,7 +163,8 @@ func (a *App) ToggleFileTree() {
 // workspace folder with a current-file badge, and an Add Folder footer that
 // opens or switches the workspace. The panel never edits the document source.
 func (a *App) fileTreeView() {
-	ui.Column().Style(filePanel).Children(func() {
+	panel := ui.Column().Style(filePanel).ContextMenu(func(m *ui.Menu) { a.fileTreeBackgroundMenu(m) })
+	panel.Children(func() {
 		ui.Row().Style(treeHeader).Children(func() {
 			ui.Text("Files").Style(treeTitle)
 			a.iconButton("New File", filePlusIcon, a.NewFile)
@@ -176,7 +218,8 @@ func (a *App) fileTreeView() {
 				}).
 				Indent(12).
 				Style(treeList).
-				Label("Files")
+				Label("Files").
+				ContextMenu(func(m *ui.Menu) { a.fileTreeBackgroundMenu(m) })
 		})
 		ui.Box().Style(treeRule)
 		ui.Box().Style(addFolderRow).Role(ui.RoleButton).Label("Add Folder").
@@ -204,6 +247,7 @@ func (a *App) workspaceMoreButton(label string) ui.Element {
 			m.Item("New Folder…").OnClick(a.NewFolder)
 			m.Separator()
 			m.Item("Rename…").OnClick(a.RenameSelected)
+			m.Item("Move to…").OnClick(a.MoveSelected)
 			m.Item("Delete…").OnClick(a.DeleteSelected)
 			m.Separator()
 			m.Item("Refresh").OnClick(a.RefreshWorkspace)
@@ -227,15 +271,24 @@ func (a *App) workspaceTitle() string {
 	return root
 }
 
+// treeDrag is the in-app drag value for a file or folder row moved within
+// the tree; external OS file drops keep going to the window handler.
+type treeDrag struct {
+	path string
+}
+
 // fileTreeRow renders one entry: an icon, its name and, for the active
 // document, a rounded highlight and a Current badge. The workspace root also
 // carries an ellipsis workspace-actions button. A single pointer click
 // toggles a folder or opens a Markdown file; the tree's arrow and keyboard
-// keys still expand and collapse.
+// keys still expand and collapse. Rows carry the context menu (also opened
+// by the menu key or Shift+F10 on the chosen row), and non-root entries drag
+// within the tree onto folder/root rows; nothing touches a document buffer.
 func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 	entry := e
 	isRoot := entry.IsDir && normalizePath(entry.Path) == normalizePath(a.workspaceRoot.Peek())
-	r.Element().OnPointer(func(ev ui.PointerEvent) {
+	el := r.Element()
+	el.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind != ui.PointerRelease || ev.Button != 0 || ev.Clicks != 1 {
 			return
 		}
@@ -246,9 +299,25 @@ func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 		}
 		a.activateTreeEntry(entry)
 	})
+	el.ContextMenu(func(m *ui.Menu) { a.fileTreeRowMenu(m, entry, isRoot) })
+	if !isRoot {
+		el.Drag(treeDrag{path: normalizePath(entry.Path)})
+		el.OnDragging(func(on bool) {
+			if !on {
+				a.treeDropHover.Set("")
+			}
+		})
+	}
+	if entry.IsDir {
+		el.OnDragOver(func(d treeDrag, over bool) { a.setTreeDropHover(entry.Path, over) })
+		el.OnDrop(func(d treeDrag, at ui.Point) { a.dropTreeEntry(d, entry) })
+	}
 	ui.Row().Style(s.Of(treeRow, s.Dynamic(func() s.Attr {
 		if a.isCurrentFile(entry.Path) {
 			return s.Of(s.Background(s.Palette.SurfacePressed))
+		}
+		if entry.IsDir && a.treeDropHover.Peek() == normalizePath(entry.Path) {
+			return s.Of(s.Background(s.Palette.SurfaceHover))
 		}
 		return s.Of()
 	}))).Children(func() {
@@ -282,6 +351,210 @@ func (a *App) fileTreeRow(e work.Entry, r ui.TreeRow) {
 				})
 		}
 	})
+}
+
+// treeMenuTarget describes what a file-tree context menu acts on: a clicked
+// row, or the selection (or workspace root when nothing is selected) for the
+// background/panel menu. It never changes document source or undo history.
+type treeMenuTarget struct {
+	entry    work.Entry
+	hasEntry bool
+	row      bool
+	isRoot   bool
+	newDir   string
+}
+
+// fileTreeRowMenu builds the context menu for one row; actions target that
+// clicked row even when another row is currently selected.
+func (a *App) fileTreeRowMenu(m *ui.Menu, entry work.Entry, isRoot bool) {
+	t := treeMenuTarget{entry: entry, hasEntry: true, row: true, isRoot: isRoot}
+	if entry.IsDir {
+		t.newDir = normalizePath(entry.Path)
+	}
+	a.buildFileTreeMenu(m, t)
+}
+
+// fileTreeBackgroundMenu builds the panel/tree background menu. It acts on
+// the selected entry when there is one, otherwise offers disabled actions
+// with explanatory tooltips plus Open Folder… and New File…/New Folder… at
+// the workspace root.
+func (a *App) fileTreeBackgroundMenu(m *ui.Menu) {
+	t := treeMenuTarget{}
+	if sel := a.selectedEntry(); sel != nil {
+		t.entry = *sel
+		t.hasEntry = true
+	}
+	if root := normalizePath(a.workspaceRoot.Peek()); root != "" {
+		if t.hasEntry && t.entry.IsDir {
+			t.newDir = normalizePath(t.entry.Path)
+		} else {
+			t.newDir = a.selectedDirectory()
+		}
+	}
+	a.buildFileTreeMenu(m, t)
+}
+
+// buildFileTreeMenu adds the applicable file-tree actions with disabled
+// states for unavailable ones (no workspace, no selection, root row, or a
+// host without trash/clipboard/file-manager support).
+func (a *App) buildFileTreeMenu(m *ui.Menu, t treeMenuTarget) {
+	root := normalizePath(a.workspaceRoot.Peek())
+	hasWS := root != ""
+	entryPath := ""
+	if t.hasEntry {
+		entryPath = normalizePath(t.entry.Path)
+	}
+	if t.hasEntry && !t.entry.IsDir {
+		entry := t.entry
+		m.Item("Open").OnClick(func() { a.openEntry(entry) })
+		m.Separator()
+	}
+	if !t.row || (t.hasEntry && t.entry.IsDir) {
+		newDir := t.newDir
+		canNew := hasWS && newDir != "" && withinRoot(root, newDir)
+		tip := ""
+		if !hasWS {
+			tip = "Open a folder first"
+		}
+		m.Item("New File…").Disabled(!canNew).Tooltip(tip).OnClick(func() {
+			if canNew {
+				a.promptNewFileIn(newDir)
+			}
+		})
+		m.Item("New Folder…").Disabled(!canNew).Tooltip(tip).OnClick(func() {
+			if canNew {
+				a.promptNewFolderIn(newDir)
+			}
+		})
+		m.Separator()
+	}
+	canManage := hasWS && t.hasEntry && !t.isRoot && entryPath != "" && entryPath != root
+	manageTip := ""
+	switch {
+	case !hasWS:
+		manageTip = "Open a folder first"
+	case !t.hasEntry:
+		manageTip = "Select a file or folder"
+	case t.isRoot || entryPath == root:
+		manageTip = "The workspace folder cannot be modified"
+	}
+	entry := t.entry
+	rename := m.Item("Rename…").Disabled(!canManage).Tooltip(manageTip)
+	if canManage {
+		rename.OnClick(func() { a.promptRenameEntry(&entry) })
+	}
+	_, hasTrash := a.workspaceHost.(WorkspaceTrasher)
+	deleteTip := manageTip
+	if canManage && !hasTrash {
+		deleteTip = "Move to Trash is unavailable"
+	}
+	del := m.Item("Delete…").Danger().Disabled(!canManage || !hasTrash).Tooltip(deleteTip)
+	if canManage && hasTrash {
+		del.OnClick(func() { a.deleteEntryAction(entry) })
+	}
+	move := m.Item("Move to…").Disabled(!canManage).Tooltip(manageTip)
+	if canManage {
+		move.OnClick(func() { a.promptMoveEntry(&entry) })
+	}
+	m.Separator()
+
+	_, canCopy := a.workspaceHost.(WorkspacePathCopier)
+	_, canReveal := a.workspaceHost.(WorkspaceRevealer)
+	hasPath := t.hasEntry && entryPath != ""
+	pathTip := ""
+	switch {
+	case !hasWS:
+		pathTip = "Open a folder first"
+	case !hasPath:
+		pathTip = "Select a file or folder"
+	}
+	copyTip := pathTip
+	if copyTip == "" && !canCopy {
+		copyTip = "Clipboard unavailable"
+	}
+	copyItem := m.Item("Copy Path").Disabled(!hasPath || !canCopy).Tooltip(copyTip)
+	if hasPath && canCopy {
+		copyItem.OnClick(func() { a.copyEntryPath(entryPath) })
+	}
+	revealTip := pathTip
+	if revealTip == "" && !canReveal {
+		revealTip = "File manager unavailable"
+	}
+	revealItem := m.Item("Reveal in File Manager").Disabled(!hasPath || !canReveal).Tooltip(revealTip)
+	if hasPath && canReveal {
+		revealItem.OnClick(func() { a.revealEntryPath(entryPath, entry.Name) })
+	}
+	refreshTip := ""
+	if !hasWS {
+		refreshTip = "Open a folder first"
+	}
+	refresh := m.Item("Refresh").Disabled(!hasWS).Tooltip(refreshTip)
+	if hasWS {
+		refresh.OnClick(a.RefreshWorkspace)
+	}
+	if t.isRoot || !t.row {
+		m.Separator()
+		m.Item("Open Folder…").OnClick(a.OpenFolder)
+	}
+}
+
+// setTreeDropHover records which folder row a tree drag is over, for the
+// subtle drop-target highlight; leaving it clears only its own path.
+func (a *App) setTreeDropHover(path string, over bool) {
+	p := normalizePath(path)
+	if over {
+		a.treeDropHover.Set(p)
+		return
+	}
+	if a.treeDropHover.Peek() == p {
+		a.treeDropHover.Set("")
+	}
+}
+
+// dropTreeEntry handles an in-tree drag dropped on a folder or root row.
+func (a *App) dropTreeEntry(d treeDrag, target work.Entry) {
+	a.treeDropHover.Set("")
+	if !target.IsDir {
+		return
+	}
+	if err := a.moveEntry(d.path, target.Path); err != nil {
+		a.SetStatus("Move failed: " + err.Error())
+	}
+}
+
+// deleteEntryAction runs Delete for a specific context-menu row, reporting a
+// failure in the status bar (the selected-row action reports through
+// DeleteSelected's prompt path too).
+func (a *App) deleteEntryAction(entry work.Entry) {
+	if err := a.deleteEntry(entry.Path, entry.Name); err != nil {
+		a.SetStatus("Delete failed: " + err.Error())
+	}
+}
+
+func (a *App) copyEntryPath(path string) {
+	copier, ok := a.workspaceHost.(WorkspacePathCopier)
+	if !ok {
+		a.SetStatus("Copy path is unavailable")
+		return
+	}
+	if err := copier.CopyPath(path); err != nil {
+		a.SetStatus("Copy path failed: " + err.Error())
+		return
+	}
+	a.SetStatus("Copied path")
+}
+
+func (a *App) revealEntryPath(path, name string) {
+	revealer, ok := a.workspaceHost.(WorkspaceRevealer)
+	if !ok {
+		a.SetStatus("Reveal is unavailable")
+		return
+	}
+	if err := revealer.RevealItem(path); err != nil {
+		a.SetStatus("Reveal failed: " + err.Error())
+		return
+	}
+	a.SetStatus("Revealed " + name)
 }
 
 func (a *App) activateTreeEntry(e work.Entry) {
@@ -583,6 +856,7 @@ const (
 	promptNewFile
 	promptNewFolder
 	promptRename
+	promptMove
 )
 
 func (a *App) openPrompt(mode promptMode, title, confirm, initial, target string) {
@@ -604,9 +878,13 @@ func (a *App) promptView(backdrop, panel ui.Element) {
 	backdrop.Style(s.Of(s.Background(s.RGBA(0, 0, 0, 0.35))))
 	panel.Style(promptPanel)
 	panel.Children(func() {
+		label, placeholder := "Name", "Name"
+		if a.promptMode == promptMove {
+			label, placeholder = "Folder", "Folder path relative to workspace"
+		}
 		ui.Text(func() string { return a.promptTitle.Get() }).Style(promptHeading)
 		ui.TextInput(a.promptValue).
-			Placeholder("Name").
+			Placeholder(placeholder).
 			OnSubmit(a.confirmPrompt).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEscape {
@@ -615,7 +893,7 @@ func (a *App) promptView(backdrop, panel ui.Element) {
 				}
 				return false
 			}).
-			Label("Name").
+			Label(label).
 			Style(promptInput)
 		ui.Show(func() bool { return a.promptError.Get() != "" }, func() {
 			ui.Text(func() string { return a.promptError.Get() }).Style(promptError)
@@ -662,8 +940,8 @@ func (a *App) RenameSelected() {
 	a.promptRename()
 }
 
-// DeleteSelected confirms and deletes the selected tree entry after revealing
-// the Files tab.
+// DeleteSelected confirms and moves the selected tree entry to the trash
+// after revealing the Files tab.
 func (a *App) DeleteSelected() {
 	if a.workspaceRoot.Peek() != "" {
 		a.showSidebarTab(sidebarTabFilesIndex)
@@ -671,24 +949,51 @@ func (a *App) DeleteSelected() {
 	a.promptDelete()
 }
 
-func (a *App) promptNewFile() {
-	if a.workspaceRoot.Peek() == "" {
+// MoveSelected opens the Move to Folder prompt for the selected tree entry
+// and reveals the Files tab. It is the keyboard/menu alternative to dragging
+// a row onto a folder.
+func (a *App) MoveSelected() {
+	if a.workspaceRoot.Peek() != "" {
+		a.showSidebarTab(sidebarTabFilesIndex)
+	}
+	a.promptMove()
+}
+
+func (a *App) promptNewFile() { a.promptNewFileIn(a.selectedDirectory()) }
+
+func (a *App) promptNewFileIn(dir string) {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" {
 		a.SetStatus("Open a folder first")
 		return
 	}
-	a.openPrompt(promptNewFile, "New File", "Create", "", a.selectedDirectory())
+	dir = normalizePath(dir)
+	if dir == "" || !withinRoot(root, dir) {
+		a.SetStatus("New File: target folder is outside the workspace")
+		return
+	}
+	a.openPrompt(promptNewFile, "New File", "Create", "", dir)
 }
 
-func (a *App) promptNewFolder() {
-	if a.workspaceRoot.Peek() == "" {
+func (a *App) promptNewFolder() { a.promptNewFolderIn(a.selectedDirectory()) }
+
+func (a *App) promptNewFolderIn(dir string) {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" {
 		a.SetStatus("Open a folder first")
 		return
 	}
-	a.openPrompt(promptNewFolder, "New Folder", "Create", "", a.selectedDirectory())
+	dir = normalizePath(dir)
+	if dir == "" || !withinRoot(root, dir) {
+		a.SetStatus("New Folder: target folder is outside the workspace")
+		return
+	}
+	a.openPrompt(promptNewFolder, "New Folder", "Create", "", dir)
 }
 
-func (a *App) promptRename() {
-	entry := a.selectedEntry()
+func (a *App) promptRename() { a.promptRenameEntry(a.selectedEntry()) }
+
+func (a *App) promptRenameEntry(entry *work.Entry) {
 	if entry == nil {
 		a.SetStatus("Select a file or folder to rename")
 		return
@@ -700,8 +1005,9 @@ func (a *App) promptRename() {
 	a.openPrompt(promptRename, "Rename", "Rename", entry.Name, normalizePath(entry.Path))
 }
 
-func (a *App) promptDelete() {
-	entry := a.selectedEntry()
+func (a *App) promptDelete() { a.promptDeleteEntry(a.selectedEntry()) }
+
+func (a *App) promptDeleteEntry(entry *work.Entry) {
 	if entry == nil {
 		if a.workspaceRoot.Peek() == "" {
 			a.SetStatus("Open a folder first")
@@ -715,7 +1021,66 @@ func (a *App) promptDelete() {
 	}
 }
 
+func (a *App) promptMove() { a.promptMoveEntry(a.selectedEntry()) }
+
+func (a *App) promptMoveEntry(entry *work.Entry) {
+	if entry == nil {
+		if a.workspaceRoot.Peek() == "" {
+			a.SetStatus("Open a folder first")
+		} else {
+			a.SetStatus("Select a file or folder to move")
+		}
+		return
+	}
+	if _, err := a.checkedWorkspacePath(entry.Path); err != nil {
+		a.SetStatus("Move: " + err.Error())
+		return
+	}
+	root := normalizePath(a.workspaceRoot.Peek())
+	initial := "."
+	if rel, err := filepath.Rel(root, filepath.Dir(normalizePath(entry.Path))); err == nil && rel != "" && rel != "." && !strings.HasPrefix(rel, "..") {
+		initial = filepath.ToSlash(rel)
+	}
+	a.openPrompt(promptMove, "Move to Folder", "Move", initial, normalizePath(entry.Path))
+}
+
+// confirmMovePrompt resolves the Move to Folder prompt's workspace-relative
+// destination and moves the prompt target there.
+func (a *App) confirmMovePrompt() {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" {
+		a.promptFail("Move", errors.New("open a folder first"))
+		return
+	}
+	rel := strings.TrimSpace(a.promptValue.Get())
+	if rel == "" {
+		rel = "."
+	}
+	if filepath.IsAbs(rel) {
+		a.promptFail("Move", errors.New("enter a folder relative to the workspace"))
+		return
+	}
+	target := normalizePath(filepath.Join(root, filepath.FromSlash(rel)))
+	if !withinRoot(root, target) {
+		a.promptFail("Move", errors.New("target folder is outside the workspace"))
+		return
+	}
+	if _, err := a.ensureWorkspaceDir(target); err != nil {
+		a.promptFail("Move", err)
+		return
+	}
+	if err := a.moveEntry(a.promptTarget, target); err != nil {
+		a.promptFail("Move", err)
+		return
+	}
+	a.promptOpen.Set(false)
+}
+
 func (a *App) confirmPrompt() {
+	if a.promptMode == promptMove {
+		a.confirmMovePrompt()
+		return
+	}
 	name := strings.TrimSpace(a.promptValue.Get())
 	if err := work.ValidateName(name); err != nil {
 		a.promptFail("Name", err)
@@ -797,12 +1162,80 @@ func (a *App) renameEntry(oldPath, newName string) error {
 		return err
 	}
 	newPath = normalizePath(newPath)
-	if normalizePath(a.treeChosen.Peek()) == old {
-		a.treeChosen.Set(newPath)
+	if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" {
+		if remapped, ok := remapEntryPath(old, newPath, chosen); ok {
+			a.treeChosen.Set(remapped)
+		}
 	}
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
 	a.SetStatus("Renamed to " + filepath.Base(newPath))
+	if a.onWorkspaceRename != nil {
+		a.onWorkspaceRename(old, newPath)
+	}
+	a.workspaceEdited()
+	return nil
+}
+
+// remapEntryPath maps p when it is oldPath or a descendant of it to the
+// corresponding path under newPath.
+func remapEntryPath(oldPath, newPath, p string) (string, bool) {
+	oldP, newP, cur := normalizePath(oldPath), normalizePath(newPath), normalizePath(p)
+	if cur == "" {
+		return "", false
+	}
+	if cur == oldP {
+		return newP, true
+	}
+	prefix := oldP + string(filepath.Separator)
+	if strings.HasPrefix(cur, prefix) {
+		return filepath.Join(newP, strings.TrimPrefix(cur, prefix)), true
+	}
+	return "", false
+}
+
+// workspaceRelative shows p as a slash-separated path relative to the
+// workspace root, falling back to its base name.
+func (a *App) workspaceRelative(p string) string {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if rel, err := filepath.Rel(root, normalizePath(p)); err == nil && rel != "" && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.Base(p)
+}
+
+// moveEntry moves path into targetDir inside the workspace through
+// workspace.MoveInto (guarded containment, no overwrite, unique-name
+// collision handling). The moved entry's chosen row, open tabs, recovery
+// copies, session and watchers follow via onWorkspaceRename; sibling tabs
+// reload through workspaceEdited. It edits no document buffer.
+func (a *App) moveEntry(path, targetDir string) error {
+	old, err := a.checkedWorkspacePath(path)
+	if err != nil {
+		return err
+	}
+	root := normalizePath(a.workspaceRoot.Peek())
+	target, err := a.ensureWorkspaceDir(targetDir)
+	if err != nil {
+		return err
+	}
+	newPath, err := work.MoveInto(root, old, target)
+	if err != nil {
+		return err
+	}
+	newPath = normalizePath(newPath)
+	if newPath == old {
+		a.SetStatus("Already in " + filepath.Base(target))
+		return nil
+	}
+	if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" {
+		if remapped, ok := remapEntryPath(old, newPath, chosen); ok {
+			a.treeChosen.Set(remapped)
+		}
+	}
+	a.expandAncestors(newPath)
+	a.loadWorkspace()
+	a.SetStatus("Moved to " + a.workspaceRelative(newPath))
 	if a.onWorkspaceRename != nil {
 		a.onWorkspaceRename(old, newPath)
 	}
@@ -818,18 +1251,29 @@ func (a *App) deleteEntry(path, name string) error {
 	if a.workspaceHost == nil {
 		return errors.New("delete is unavailable")
 	}
+	info, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("refusing to delete a symbolic link")
+	}
+	trasher, ok := a.workspaceHost.(WorkspaceTrasher)
+	if !ok {
+		return errors.New("move to trash is unavailable")
+	}
 	if !a.workspaceHost.ConfirmDelete(p, name) {
 		return nil
 	}
-	if err := work.Remove(p); err != nil {
+	if err := trasher.TrashItem(p); err != nil {
 		return err
 	}
-	if normalizePath(a.treeChosen.Peek()) == p {
+	if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" && withinRoot(p, chosen) {
 		a.treeChosen.Set("")
 	}
 	a.treeExpanded.Delete(p)
 	a.loadWorkspace()
-	a.SetStatus("Deleted " + name)
+	a.SetStatus("Moved to Trash: " + name)
 	a.workspaceEdited()
 	return nil
 }

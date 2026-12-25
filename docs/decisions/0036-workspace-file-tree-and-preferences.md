@@ -166,3 +166,19 @@ The sidebar visibility was session-only and reset on every launch.
   `settings.json`; legacy `outlineVisible`/`fileTreeVisible` flags are read and migrated
   (files priority when both true, hidden outline otherwise) and cleared on save. See ADR 0041
   for the full decision, verification and consequences.
+
+
+## Amendment (2026-12-25, ADR 0046): watcher, context menus, guarded moves and native trash
+
+- The limits above are superseded by ADR 0046: the workbench now runs a
+  debounced recursive \`mygo.WatchFiles\` watch while mounted with a configured
+  workspace (ignoring hidden/.git/node_modules/non-Markdown changes, preserving
+  expansion/selection/current highlight and keeping manual Refresh as fallback);
+  rows/panels have context menus (right-click and menu key) with disabled states;
+  files/folders move within the tree via guarded drag/drop and a workspace-
+  relative Move to… prompt (\`workspace.MoveInto\`, UniquePath collisions, no
+  symlink/root/outside/self-descendant traversal); and Delete confirms then moves
+  the entry to the OS Trash/Recycle Bin through MyGo \`Shell.TrashItem\` instead of
+  \`os.RemoveAll\`, with no permanent-delete fallback. The Workspace host interface
+  adds optional trash/reveal/copy-path capabilities; existing containment,
+  prompts, settings persistence and source-first invariants are unchanged.

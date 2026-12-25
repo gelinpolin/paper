@@ -87,6 +87,7 @@ func TestAppMenuTemplateRolesAndViewAccelerators(t *testing.T) {
 		{menuNewFileID, "New File…"},
 		{menuNewFolderID, "New Folder…"},
 		{menuRenameID, "Rename…"},
+		{menuMoveID, "Move to…"},
 		{menuDeleteID, "Delete…"},
 		{menuRefreshID, "Refresh"},
 	}
@@ -294,6 +295,7 @@ func TestAppMenuWorkspaceAndSidebarDispatch(t *testing.T) {
 		newFile:          mark("newFile"),
 		newFolder:        mark("newFolder"),
 		renameEntry:      mark("renameEntry"),
+		moveEntry:        mark("moveEntry"),
 		deleteEntry:      mark("deleteEntry"),
 		refreshWorkspace: mark("refreshWorkspace"),
 	})
@@ -310,6 +312,7 @@ func TestAppMenuWorkspaceAndSidebarDispatch(t *testing.T) {
 		{"newFile", workspace, menuNewFileID},
 		{"newFolder", workspace, menuNewFolderID},
 		{"renameEntry", workspace, menuRenameID},
+		{"moveEntry", workspace, menuMoveID},
 		{"deleteEntry", workspace, menuDeleteID},
 		{"refreshWorkspace", workspace, menuRefreshID},
 	}
@@ -332,7 +335,7 @@ func TestAppMenuWorkspaceAndSidebarDispatch(t *testing.T) {
 	for _, menu := range []string{"View", "Workspace"} {
 		for _, it := range menuSubmenu(t, empty, menu) {
 			if it.ID == menuSidebarID || it.ID == menuOpenFolderID || it.ID == menuNewFileID ||
-				it.ID == menuNewFolderID || it.ID == menuRenameID || it.ID == menuDeleteID ||
+				it.ID == menuNewFolderID || it.ID == menuRenameID || it.ID == menuMoveID || it.ID == menuDeleteID ||
 				it.ID == menuRefreshID {
 				if it.Click == nil {
 					t.Fatalf("nil action %s has no Click handler", it.ID)

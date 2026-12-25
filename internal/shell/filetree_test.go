@@ -1,6 +1,7 @@
 package shell_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,17 @@ type fakeWorkspaceHost struct {
 	confirm      bool
 	confirmCalls []string
 	opened       []string
+
+	// Trash stand-in: confirmed deletes move entries here instead of removing
+	// them, so tests can verify no bytes are lost and restore is possible.
+	trashDir   string
+	trashErr   error
+	trashed    []string
+	trashPaths []string
+	revealErr  error
+	revealed   []string
+	copyErr    error
+	copied     []string
 }
 
 func (f *fakeWorkspaceHost) ChooseFolder() (string, error) {
@@ -35,6 +47,54 @@ func (f *fakeWorkspaceHost) OpenFile(path string) {
 	f.opened = append(f.opened, path)
 }
 
+func (f *fakeWorkspaceHost) TrashItem(path string) error {
+	if f.trashErr != nil {
+		return f.trashErr
+	}
+	if f.trashDir == "" {
+		return fmt.Errorf("trash directory unavailable")
+	}
+	if err := os.MkdirAll(f.trashDir, 0o755); err != nil {
+		return err
+	}
+	dest := filepath.Join(f.trashDir, fmt.Sprintf("%d-%s", len(f.trashed)+1, filepath.Base(path)))
+	if err := os.Rename(path, dest); err != nil {
+		return err
+	}
+	f.trashed = append(f.trashed, path)
+	f.trashPaths = append(f.trashPaths, dest)
+	return nil
+}
+
+func (f *fakeWorkspaceHost) RevealItem(path string) error {
+	if f.revealErr != nil {
+		return f.revealErr
+	}
+	f.revealed = append(f.revealed, path)
+	return nil
+}
+
+func (f *fakeWorkspaceHost) CopyPath(path string) error {
+	if f.copyErr != nil {
+		return f.copyErr
+	}
+	f.copied = append(f.copied, path)
+	return nil
+}
+
+// coreOnlyWorkspaceHost implements only the base WorkspaceHost interface, to
+// exercise disabled trash/reveal/copy-path actions when host capabilities are
+// absent.
+type coreOnlyWorkspaceHost struct {
+	base *fakeWorkspaceHost
+}
+
+func (h *coreOnlyWorkspaceHost) ChooseFolder() (string, error) { return h.base.ChooseFolder() }
+func (h *coreOnlyWorkspaceHost) ConfirmDelete(path, name string) bool {
+	return h.base.ConfirmDelete(path, name)
+}
+func (h *coreOnlyWorkspaceHost) OpenFile(path string) { h.base.OpenFile(path) }
+
 func writeWorkspaceFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -45,7 +105,7 @@ func writeWorkspaceFile(t *testing.T, path, text string) {
 	}
 }
 
-func fileTreeApp(t *testing.T, ws string, host *fakeWorkspaceHost, docPath string) (*shell.App, *ui.Tester) {
+func fileTreeApp(t *testing.T, ws string, host shell.WorkspaceHost, docPath string) (*shell.App, *ui.Tester) {
 	t.Helper()
 	if docPath == "" {
 		docPath = filepath.Join(ws, "active.md")
@@ -54,6 +114,9 @@ func fileTreeApp(t *testing.T, ws string, host *fakeWorkspaceHost, docPath strin
 	app := shell.New(doc)
 	if host == nil {
 		host = &fakeWorkspaceHost{}
+	}
+	if f, ok := host.(*fakeWorkspaceHost); ok && f.trashDir == "" {
+		f.trashDir = t.TempDir()
 	}
 	app.SetWorkspaceHost(host)
 	app.SetPreferences(shell.Preferences{Workspace: ws, SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})

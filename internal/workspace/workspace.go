@@ -313,3 +313,139 @@ func UniquePath(base string) string {
 	}
 	return base
 }
+
+// MoveInto moves the file or folder at path into targetDir, both inside
+// workspace root, and returns the new absolute path. The move is a single
+// rename and never overwrites: when targetDir already holds an entry with the
+// same name, the moved entry gets a unique " 2", " 3", ... name (UniquePath)
+// before its extension. Moving an entry into its current folder is a no-op
+// that returns the normalized source path.
+//
+// It refuses empty paths, paths containing "..", the workspace root itself,
+// paths or target folders outside root, symbolic links (as the entry moved or
+// as targetDir), moving a folder into itself or a descendant, and moving
+// non-Markdown files (the file tree only shows Markdown files and folders).
+// Paths are compared after resolving the workspace and existing folders with
+// EvalSymlinks so a link cannot redirect a move outside root. The existence
+// check and rename are not atomic on filesystems without a no-replace
+// primitive, like Rename.
+func MoveInto(root, path, targetDir string) (string, error) {
+	rootAbs, err := absClean(root)
+	if err != nil {
+		return "", fmt.Errorf("workspace root: %w", err)
+	}
+	srcAbs, err := absClean(path)
+	if err != nil {
+		return "", err
+	}
+	targetAbs, err := absClean(targetDir)
+	if err != nil {
+		return "", err
+	}
+	if srcAbs == rootAbs || !pathWithin(rootAbs, srcAbs) {
+		return "", errors.New("source is outside the workspace")
+	}
+	if !pathWithin(rootAbs, targetAbs) {
+		return "", errors.New("target folder is outside the workspace")
+	}
+	realRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", err
+	}
+	realRoot = filepath.Clean(realRoot)
+
+	srcInfo, err := os.Lstat(srcAbs)
+	if err != nil {
+		return "", err
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("refusing to move a symbolic link")
+	}
+	if !srcInfo.IsDir() && !srcInfo.Mode().IsRegular() {
+		return "", errors.New("can only move files and folders")
+	}
+	if !srcInfo.IsDir() && !MarkdownExt(srcAbs) {
+		return "", errors.New("only Markdown files and folders can be moved")
+	}
+	realSrcParent, err := filepath.EvalSymlinks(filepath.Dir(srcAbs))
+	if err != nil {
+		return "", err
+	}
+	realSrcParent = filepath.Clean(realSrcParent)
+	if !pathWithin(realRoot, realSrcParent) {
+		return "", errors.New("source is outside the workspace")
+	}
+	realSrc := filepath.Join(realSrcParent, filepath.Base(srcAbs))
+	if !pathWithin(realRoot, realSrc) {
+		return "", errors.New("source is outside the workspace")
+	}
+
+	targetInfo, err := os.Lstat(targetAbs)
+	if err != nil {
+		return "", err
+	}
+	if targetInfo.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("refusing to move into a symbolic link")
+	}
+	if !targetInfo.IsDir() {
+		return "", errors.New("target is not a folder")
+	}
+	realTarget, err := filepath.EvalSymlinks(targetAbs)
+	if err != nil {
+		return "", err
+	}
+	realTarget = filepath.Clean(realTarget)
+	if !pathWithin(realRoot, realTarget) {
+		return "", errors.New("target folder is outside the workspace")
+	}
+	if realTarget == realSrcParent {
+		return srcAbs, nil
+	}
+	if realTarget == realSrc || (srcInfo.IsDir() && pathWithin(realSrc, realTarget)) {
+		return "", errors.New("cannot move a folder into itself")
+	}
+
+	dest := filepath.Join(targetAbs, filepath.Base(srcAbs))
+	if dest == srcAbs {
+		return srcAbs, nil
+	}
+	dest = UniquePath(dest)
+	if _, err := os.Lstat(dest); err == nil {
+		return "", fmt.Errorf("destination already exists: %s", filepath.Base(dest))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err := os.Rename(srcAbs, dest); err != nil {
+		return "", err
+	}
+	return filepath.Clean(dest), nil
+}
+
+// absClean returns an absolute cleaned path after refusing empty paths and
+// paths containing a ".." component.
+func absClean(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("path is empty")
+	}
+	if hasParentComponent(path) {
+		return "", errors.New("refusing a path containing ..")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(abs), nil
+}
+
+// pathWithin reports whether path is root or under root. Both must be
+// absolute cleaned paths; ".." never escapes because callers clean first.
+func pathWithin(root, path string) bool {
+	if root == "" || path == "" {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}

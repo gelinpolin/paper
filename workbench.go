@@ -64,6 +64,16 @@ type appWorkbench struct {
 
 	store   *recovery.Store
 	closing bool
+	mounted bool
+
+	// workspaceWatch is the running workspace root watcher (nil when stopped);
+	// it exists only while the view is mounted and a workspace is configured.
+	// watchWorkspace and postFn are test seams: tests inject the real MyGo
+	// watcher and a queue that marshals background updates onto the test
+	// goroutine. Production leaves watchWorkspace nil and uses MyGo.WatchFiles.
+	workspaceWatch *workspaceWatch
+	watchWorkspace func(ctx context.Context, root string, opts mygo.FileWatchOptions) (*mygo.FileWatcher, error)
+	postFn         func(func())
 
 	// promptClose asks whether an edited tab closes with Save or Don't Save;
 	// nil uses the native message dialog. Tests replace it.
@@ -256,6 +266,10 @@ func (wb *appWorkbench) ActiveApp() *shell.App {
 }
 
 func (wb *appWorkbench) post(fn func()) {
+	if wb.postFn != nil {
+		wb.postFn(fn)
+		return
+	}
 	if wb.win != nil {
 		wb.win.Update(fn)
 		return
@@ -286,6 +300,7 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 	}
 	wb.quickFilesCached = false
 	wb.shellWin.InvalidateQuickOpen()
+	wb.syncWorkspaceWatch()
 }
 
 func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
@@ -349,6 +364,7 @@ func (wb *appWorkbench) addTabWithKey(path, untitledName, untitledKey string, sn
 	wb.shellWin.Register(id, app)
 	wb.startWatch(tab)
 	wb.startKeeper(tab)
+	wb.syncWorkspaceWatch()
 	return tab
 }
 
@@ -444,6 +460,153 @@ func (wb *appWorkbench) startWatch(tab *docTab) {
 			wb.post(func() { wb.checkTabDisk(tab) })
 		}
 	}()
+}
+
+const (
+	// workspaceWatchDebounce coalesces bursts of external changes before the
+	// workspace tree refreshes; MaxDelay bounds how long steady changes wait.
+	workspaceWatchDebounce   = 150 * time.Millisecond
+	workspaceWatchMaxDelay   = 500 * time.Millisecond
+	workspaceWatchPollPeriod = 2 * time.Second
+)
+
+// workspaceWatch is one running watch of a workspace root and the goroutine
+// signals that stop it and wait for its exit.
+type workspaceWatch struct {
+	root   string
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// workspaceWatchOptions configures the workspace tree watch: recursive and
+// debounced, bounded by MyGo's entry limit, polling where the OS watch is
+// unsupported, and ignoring what the tree filters out (hidden names, .git,
+// node_modules, non-Markdown files) so huge workspaces stay cheap.
+func workspaceWatchOptions() mygo.FileWatchOptions {
+	return mygo.FileWatchOptions{
+		Recursive:    true,
+		Ignore:       workspaceWatchIgnore,
+		Debounce:     workspaceWatchDebounce,
+		MaxDelay:     workspaceWatchMaxDelay,
+		PollInterval: workspaceWatchPollPeriod,
+	}
+}
+
+// workspaceWatchIgnore reports whether the tree watcher may skip rel, a
+// slash-separated path relative to the workspace root. It mirrors file-tree
+// filters: hidden names at any depth, .git, and node_modules subtrees are
+// skipped completely; non-Markdown files are skipped while directories stay
+// watched so new folders and Markdown files still appear.
+func workspaceWatchIgnore(rel string, isDir bool) bool {
+	if rel == "" || rel == "." {
+		return false
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") || part == "node_modules" {
+			return true
+		}
+	}
+	if !isDir && !work.MarkdownExt(rel) {
+		return true
+	}
+	return false
+}
+
+// normalizeWatchRoot returns the cleaned absolute workspace root used to
+// compare watcher roots, or "" when unset.
+func normalizeWatchRoot(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(p)
+}
+
+// syncWorkspaceWatch starts, keeps or stops the workspace root watcher to
+// match the configured workspace. It runs only while the view is mounted,
+// not closing, and either the window exists (production) or a test injected
+// watchWorkspace; headless tests without an injected watcher stay inert.
+func (wb *appWorkbench) syncWorkspaceWatch() {
+	root := ""
+	if wb.mounted && !wb.closing {
+		root = normalizeWatchRoot(wb.currentWorkspace())
+	}
+	if root != "" && wb.workspaceWatch != nil && wb.workspaceWatch.root == root {
+		return
+	}
+	wb.stopWorkspaceWatch()
+	if root == "" {
+		return
+	}
+	watch := wb.watchWorkspace
+	if watch == nil {
+		if wb.win == nil {
+			return
+		}
+		watch = mygo.WatchFiles
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ww := &workspaceWatch{root: root, cancel: cancel, done: make(chan struct{})}
+	wb.workspaceWatch = ww
+	go func() {
+		defer close(ww.done)
+		w, err := watch(ctx, root, workspaceWatchOptions())
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("paper: watch workspace %s: %v", root, err)
+			}
+			return
+		}
+		defer w.Close()
+		for {
+			events, err := w.Next(ctx)
+			if err != nil {
+				return
+			}
+			if len(events) == 0 {
+				continue
+			}
+			// Events are hints to re-read the tree; the watch already
+			// debounced and coalesced a burst into this batch.
+			wb.post(func() { wb.workspaceDiskChanged(ww) })
+		}
+	}()
+}
+
+// stopWorkspaceWatch cancels the running workspace watch and waits for its
+// goroutine (and MyGo's watcher Close) to finish, so no watcher goroutine or
+// handle outlives a workspace switch, window close or teardown.
+func (wb *appWorkbench) stopWorkspaceWatch() {
+	ww := wb.workspaceWatch
+	wb.workspaceWatch = nil
+	if ww == nil {
+		return
+	}
+	ww.cancel()
+	<-ww.done
+}
+
+// workspaceDiskChanged refreshes every tab's file tree after the workspace
+// root watcher reported external changes. It ignores stale watchers and never
+// reloads or edits a document buffer; file tabs keep their existing conflict
+// and reload rules. Expansion and surviving selection are preserved.
+func (wb *appWorkbench) workspaceDiskChanged(ww *workspaceWatch) {
+	if ww == nil || wb.workspaceWatch != ww || wb.closing || !wb.mounted {
+		return
+	}
+	if normalizeWatchRoot(wb.currentWorkspace()) != ww.root {
+		return
+	}
+	for _, t := range wb.tabs {
+		if t.app != nil {
+			t.app.RefreshWorkspaceTree()
+		}
+	}
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
 }
 
 // startup restores the previous session when no CLI files are given, matching
@@ -1665,6 +1828,7 @@ func (wb *appWorkbench) closeAll() bool {
 		}
 	}
 	wb.closing = true
+	wb.stopWorkspaceWatch()
 	if wb.explicitLastClose {
 		// The user explicitly closed the only tab (which closes the window);
 		// that tab is removed from the saved session.
@@ -1786,9 +1950,9 @@ func (wb *appWorkbench) chooseQuickOpen(id string) {
 	}
 }
 
-// renameTabPaths follows a Files-panel rename of a file or folder: any open
-// tab at the old path (or under the old folder) is retargeted, and the session
-// and closed-tab stack record the new path.
+// renameTabPaths follows a Files-panel rename or move of a file or folder:
+// any open tab at the old path (or under the old folder) is retargeted, and
+// the session and closed-tab stack record the new path.
 func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
 	oldAbs, err1 := filepath.Abs(oldPath)
 	newAbs, err2 := filepath.Abs(newPath)
@@ -1877,9 +2041,13 @@ func (wb *appWorkbench) flushAll() {
 // window teardown) are released without discarding recovery copies.
 func (wb *appWorkbench) Mount() {
 	ui.OnCleanup(func() {
+		wb.stopWorkspaceWatch()
+		wb.mounted = false
 		for _, tab := range append([]*docTab(nil), wb.tabs...) {
 			wb.releaseTab(tab)
 		}
 	})
+	wb.mounted = true
 	wb.shellWin.Mount()
+	wb.syncWorkspaceWatch()
 }

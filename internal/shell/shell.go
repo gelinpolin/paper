@@ -181,10 +181,11 @@ type App struct {
 	sidebarTab         *ui.Signal[int]
 	sidebarTabNotified int
 
-	// onWorkspaceEdit runs when this app creates, renames, deletes or
+	// onWorkspaceEdit runs when this app creates, renames, moves, deletes or
 	// refreshes a workspace entry, so sibling document tabs can reload their
 	// own tree snapshots. onWorkspaceRename hears the old and new path of a
-	// successful workspace rename so open tabs and their sessions follow it.
+	// successful workspace rename or move so open tabs, recovery copies and
+	// their sessions follow it.
 	onWorkspaceEdit   func()
 	onWorkspaceRename func(oldPath, newPath string)
 
@@ -202,6 +203,7 @@ type App struct {
 	treeRoots      []work.Entry
 	treeExpanded   *ui.Set[string]
 	treeChosen     *ui.Signal[string]
+	treeDropHover  *ui.Signal[string]
 	workspaceHost  WorkspaceHost
 	onPrefs        func(Preferences)
 	zoom           float32
@@ -348,6 +350,7 @@ func New(doc *document.Document) *App {
 		treeVersion:    ui.NewSignal[uint64](0),
 		treeExpanded:   ui.NewSet[string](),
 		treeChosen:     ui.NewSignal(""),
+		treeDropHover:  ui.NewSignal(""),
 		workspaceHost:  nil,
 		zoom:           1,
 		promptOpen:     ui.NewSignal(false),
