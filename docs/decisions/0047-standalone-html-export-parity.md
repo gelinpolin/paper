@@ -97,7 +97,10 @@ from ADR 0038.
    unsafe CSS are rejected. `url(...)` is allowed only for local
    `#fragment` references; `style` attributes reject `url()` non-local,
    `expression()`, `@import`, backslashes, control chars and unknown CSS
-   functions. The default `xmlns` is stripped for inline HTML embedding and
+   functions. Safe `color-mix(in <space>, <color> [percent], <color>
+   [percent])` paints/functions (used by Pele subgraph title strokes) are
+   accepted with each component recursively validated and unsafe arguments
+   rejected. The default `xmlns` is stripped for inline HTML embedding and
    an escaped `<title>Mermaid diagram (<kind>)</title>` plus `aria-label`
    are added when absent. Any engine load error, timeout, syntax error,
    unsupported diagram, limit failure or unsafe SVG falls back to escaped

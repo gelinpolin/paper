@@ -860,6 +860,9 @@ func validPaint(value string, depth int) bool {
 	case "none", "currentcolor", "transparent":
 		return true
 	}
+	if strings.HasPrefix(lower, "color-mix(") && strings.HasSuffix(v, ")") {
+		return validColorMix(v, depth)
+	}
 	if strings.HasPrefix(lower, "url(") {
 		return validLocalURLRef(v)
 	}
@@ -925,6 +928,155 @@ func validPaint(value string, depth int) bool {
 	return len(v) <= 32
 }
 
+// validColorMix accepts the CSS color-mix() grammar Pele emits for subgraph
+// title strokes while rejecting unsafe content inside every argument. Each
+// component color is recursively validated as a safe paint (hex, named,
+// rgb/rgba/hsl/hsla, var() with safe fallback, or nested color-mix).
+func validColorMix(value string, depth int) bool {
+	if depth > 4 {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f || r == '\\' || r == '<' || r == '>' || r == '{' || r == '}' || r == '@' {
+			return false
+		}
+	}
+	if !strings.HasPrefix(strings.ToLower(value), "color-mix(") || !strings.HasSuffix(value, ")") {
+		return false
+	}
+	inner := value[len("color-mix(") : len(value)-1]
+	parts, ok := splitTopLevelCSS(inner)
+	if !ok || len(parts) != 3 {
+		return false
+	}
+	spec := strings.Fields(strings.ToLower(strings.TrimSpace(parts[0])))
+	if len(spec) != 2 || spec[0] != "in" || !validColorSpace(spec[1]) {
+		return false
+	}
+	for _, part := range parts[1:] {
+		if !validColorMixComponent(part, depth) {
+			return false
+		}
+	}
+	return true
+}
+
+func validColorSpace(space string) bool {
+	switch space {
+	case "srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb",
+		"rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65",
+		"hsl", "hwb", "lch", "oklch":
+		return true
+	}
+	return false
+}
+
+func splitTopLevelCSS(s string) ([]string, bool) {
+	var parts []string
+	depth := 0
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return nil, false
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if depth != 0 {
+		return nil, false
+	}
+	return append(parts, s[start:]), true
+}
+
+func validColorMixComponent(part string, depth int) bool {
+	t := strings.TrimSpace(part)
+	if t == "" {
+		return false
+	}
+	// Colors such as rgb(1, 2, 3) contain spaces inside parentheses, so only
+	// top-level whitespace can separate the optional trailing percentage.
+	depthParen := 0
+	firstSpace, lastSpace := -1, -1
+	for i := 0; i < len(t); i++ {
+		switch t[i] {
+		case '(':
+			depthParen++
+		case ')':
+			depthParen--
+			if depthParen < 0 {
+				return false
+			}
+		case ' ', '\t':
+			if depthParen == 0 {
+				if firstSpace < 0 {
+					firstSpace = i
+				}
+				lastSpace = i
+			}
+		}
+	}
+	if depthParen != 0 {
+		return false
+	}
+	color := t
+	if firstSpace >= 0 && validMixPercent(strings.TrimSpace(t[lastSpace+1:])) {
+		color = strings.TrimSpace(t[:firstSpace])
+	}
+	if strings.HasPrefix(strings.ToLower(color), "url(") {
+		return false
+	}
+	return validPaint(color, depth+1)
+}
+
+func validMixPercent(s string) bool {
+	if strings.HasSuffix(s, "%") {
+		s = s[:len(s)-1]
+	}
+	if s == "" {
+		return false
+	}
+	dot := false
+	digits := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			digits++
+			continue
+		}
+		if c == '.' && !dot {
+			dot = true
+			continue
+		}
+		return false
+	}
+	return digits > 0
+}
+
+func matchingCSSParen(value string, open int) (int, bool) {
+	depth := 0
+	for i := open; i < len(value); i++ {
+		switch value[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
 func validSVGStyle(value string) bool {
 	if value == "" || len(value) > 8192 {
 		return false
@@ -933,6 +1085,21 @@ func validSVGStyle(value string) bool {
 		if r < 0x20 || r == 0x7f || r == '\\' || r == '<' || r == '>' || r == '{' || r == '}' || r == '@' {
 			return false
 		}
+	}
+	depth := 0
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	if depth != 0 {
+		return false
 	}
 	lower := strings.ToLower(value)
 	for _, bad := range []string{
@@ -963,6 +1130,11 @@ func validSVGStyle(value string) bool {
 		fn := lower[start:i]
 		switch fn {
 		case "var", "rgb", "rgba", "hsl", "hsla", "calc", "min", "max", "clamp":
+		case "color-mix":
+			end, ok := matchingCSSParen(value, i)
+			if !ok || !validColorMix(value[start:end+1], 0) {
+				return false
+			}
 		case "url":
 			end := strings.IndexByte(value[i+1:], ')')
 			if end < 0 {

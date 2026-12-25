@@ -1,6 +1,7 @@
 package export_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -362,6 +363,49 @@ func TestMermaidSanitizerAcceptsRealDiagramFamilies(t *testing.T) {
 			wantNone(t, bodyHTML, "<script", "<foreignObject", "<foreignobject", " href=", "http://", "https://")
 		})
 	}
+}
+
+func TestMermaidSubgraphFlowchartRendersSVG(t *testing.T) {
+	// Canonical flowchart from all-features.md: Pele paints the subgraph title
+	// stroke with color-mix(in srgb, var(--_a) 50%, var(--_bg)), which the
+	// allowlist must accept instead of falling back to language-mermaid.
+	src := fence + "mermaid\nflowchart TD\n  A[开始] --> B{判断}\n  B -->|是| C[结束]\n" +
+		"  B -->|否| D[重试]\n  D --> B\n  subgraph 子系统\n    D --> E[日志]\n  end\n" + fence + "\n"
+	bodyHTML := body(t, src)
+	wantAll(t, bodyHTML,
+		`<div class="mermaid-diagram"><svg`,
+		"<title>Mermaid diagram (flowchart)</title>",
+		`stroke="color-mix(in srgb,var(--_a) 50%,var(--_bg))"`,
+		"子系统",
+	)
+	wantNone(t, bodyHTML,
+		"language-mermaid", "<script", "</script", "<foreignObject", "<foreignobject",
+		" href=", "http://", "https://", "expression(",
+	)
+}
+
+func TestAllFeaturesExportHasNoMermaidFallbackOrUnsafeContent(t *testing.T) {
+	raw, err := os.ReadFile("../../all-features.md")
+	if err != nil {
+		t.Fatalf("read all-features.md: %v", err)
+	}
+	out := render(t, string(raw), export.Options{Title: "all-features"})
+	bodyHTML := body(t, string(raw))
+	wantNone(t, bodyHTML, `<pre><code class="language-mermaid">`)
+	wantDiagrams := strings.Count(string(raw), fence+"mermaid\n")
+	if wantDiagrams == 0 {
+		t.Fatal("all-features.md has no Mermaid blocks")
+	}
+	if n := strings.Count(bodyHTML, `<div class="mermaid-diagram"><svg`); n != wantDiagrams {
+		t.Errorf("all-features export rendered %d of %d Mermaid diagrams (fallback present)", n, wantDiagrams)
+	}
+	wantAll(t, bodyHTML, "子系统", "color-mix(in srgb,var(--_a) 50%,var(--_bg))")
+	wantNone(t, out,
+		"<script", "</script", "<foreignObject", "<foreignobject", "<iframe",
+		`href="javascript:`, `src="javascript:`, `href="vbscript:`, `src="vbscript:`,
+		`href="data:`, `src="data:`, ` onerror="`, ` onload="`, `style="expression(`,
+		"url(http", "url(https", "url(//",
+	)
 }
 
 func between(t *testing.T, s, start, end string) string {
