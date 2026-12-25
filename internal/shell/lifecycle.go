@@ -95,6 +95,7 @@ func (a *App) Reload(snap editor.Snapshot) {
 		a.cellState = nil
 		a.cellRuns = nil
 		a.cellView = ui.Element{}
+		a.cellFocusPending = false
 		a.cellSeq++
 		a.cellWritten = ""
 		a.cellEpoch.Set(a.cellSeq)

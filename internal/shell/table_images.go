@@ -145,7 +145,7 @@ func cellImageRefsBase(text, defs string, baseFontSize float32) []cellImageRef {
 			if !ok {
 				continue
 			}
-			w, h := cellImageNodeHints(n)
+			w, h := cellImageNodeHintsBase(n, baseFontSize)
 			refs = append(refs, cellImageRef{
 				Start: ls, End: le,
 				Alt: n.Alt, Src: n.Dest, Title: n.Title,
@@ -195,6 +195,10 @@ func cellHTMLImageRef(text string, start, end int, info htmlcss.TagInfo, doc *ma
 // <img> Image node (its decoded attributes/style), so inline HTML images in
 // cells keep their sizing now that the parser records them as Image nodes.
 func cellImageNodeHints(n markdown.Node) (w, h cellImageHint) {
+	return cellImageNodeHintsBase(n, documentFontSize)
+}
+
+func cellImageNodeHintsBase(n markdown.Node, baseFontSize float32) (w, h cellImageHint) {
 	if n.Width == "" && n.Height == "" && n.Style == "" {
 		return w, h
 	}
@@ -208,7 +212,7 @@ func cellImageNodeHints(n markdown.Node) (w, h cellImageHint) {
 	if n.Style != "" {
 		attrs["style"] = n.Style
 	}
-	return cellHTMLImageHints(attrs, documentFontSize)
+	return cellHTMLImageHints(attrs, baseFontSize)
 }
 
 // cellHTMLImageHints reads width/height from the tag's attributes and then

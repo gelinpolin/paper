@@ -72,6 +72,17 @@ func (a *App) applyFontSize() {
 	if !a.mounted || a.st == nil {
 		return
 	}
+	if a.cell != nil {
+		// Mirror the resize effects: rebuilding blocks would recreate and
+		// refocus the active cell view, stealing focus from a modal dialog.
+		// Refresh the cell editor's font and leave the projection rebuild
+		// until endCell's Apply.
+		if a.cellState != nil {
+			a.cellState.Refresh()
+		}
+		a.st.Refresh()
+		return
+	}
 	if a.cellState != nil {
 		a.cellState.Refresh()
 	}

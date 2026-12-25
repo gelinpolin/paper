@@ -65,6 +65,7 @@ func TestNormalizeClampsAndFills(t *testing.T) {
 	}{
 		{Values{}, DefaultFontSize},
 		{Values{FontSize: 1}, minFontSize},
+		{Values{FontSize: -4}, minFontSize},
 		{Values{FontSize: 999}, maxFontSize},
 		{Values{FontSize: 17}, 17},
 	}

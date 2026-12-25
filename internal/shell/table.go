@@ -664,8 +664,9 @@ func (a *App) drawTableCellInput(style s.Attr, cur tableCursor) {
 	view.Style(s.Of(style, s.MinHeight(0)))
 	view.OnHover(func(in bool) { a.cellHover(cur, in) })
 	a.cellView = view
-	if a.mounted {
+	if a.mounted && a.cellFocusPending {
 		view.Focus()
+		a.cellFocusPending = false
 	}
 }
 
@@ -1773,6 +1774,7 @@ func (a *App) activateCursor(cur tableCursor) {
 	a.cell = &cur
 	a.cellState = st
 	a.cellRuns = nil
+	a.cellFocusPending = true
 	a.cellStart, a.cellEnd = start, end
 	a.cellWritten = local
 	a.cellSeq = seq
@@ -1838,6 +1840,7 @@ func (a *App) endCell(focusEditor bool) {
 	a.cellState = nil
 	a.cellRuns = nil
 	a.cellView = ui.Element{}
+	a.cellFocusPending = false
 	a.cellSeq++
 	a.cellWritten = ""
 	a.cellEpoch.Set(a.cellSeq)
@@ -1909,6 +1912,7 @@ func (a *App) resyncCellFromSource() {
 	a.cellRuns = nil
 	a.cellSeq++
 	a.cellWritten = ""
+	a.cellFocusPending = false
 	a.cellEpoch.Set(a.cellSeq)
 	a.activateCursor(cur)
 }
@@ -2237,6 +2241,7 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 			a.cell = nil
 			a.cellState = nil
 			a.cellRuns = nil
+			a.cellFocusPending = false
 			a.cellSeq++
 			a.cellWritten = ""
 			a.cellEpoch.Set(a.cellSeq)
@@ -2285,6 +2290,7 @@ func (a *App) tableUndo(redo bool) {
 	a.cellRuns = nil
 	a.cellSeq++
 	a.cellWritten = ""
+	a.cellFocusPending = false
 	a.cellEpoch.Set(a.cellSeq)
 	a.activateCursor(cur)
 }

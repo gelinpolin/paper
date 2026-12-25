@@ -192,6 +192,30 @@ func TestFontSizeClampsAndSourceScriptWidthScales(t *testing.T) {
 	}
 }
 
+func TestFontSizeClampMatchesSettingsNegativeAndZero(t *testing.T) {
+	if got := clampFontSize(-4); got != minBodyFontSize {
+		t.Fatalf("clampFontSize(-4) = %v, want min %v", got, minBodyFontSize)
+	}
+	if got := clampFontSize(0); got != documentFontSize {
+		t.Fatalf("clampFontSize(0) = %v, want default %v", got, documentFontSize)
+	}
+	app := New(document.New("t.md", "body\n"))
+	app.SetPreferences(Preferences{FontSize: 22, Theme: ThemeDark})
+	if app.FontSize() != 22 || app.Theme() != ThemeDark {
+		t.Fatalf("explicit prefs = %+v", app.Preferences())
+	}
+	// A full zero Preferences snapshot normalizes to defaults.
+	app.SetPreferences(Preferences{})
+	if app.FontSize() != documentFontSize || app.Theme() != ThemeSystem {
+		t.Fatalf("zero full snapshot = font %v theme %q, want %v %q", app.FontSize(), app.Theme(), documentFontSize, ThemeSystem)
+	}
+	// Negative font size clamps to the same minimum the settings package uses.
+	app.SetPreferences(Preferences{FontSize: -4, Theme: "  DARK "})
+	if app.FontSize() != minBodyFontSize || app.Theme() != ThemeDark {
+		t.Fatalf("negative/theme prefs = font %v theme %q, want %v dark", app.FontSize(), app.Theme(), minBodyFontSize)
+	}
+}
+
 func TestTableGeometryRemeasuresAfterFontSizeChange(t *testing.T) {
 	doc := document.New("table.md", "| A | B |\n| --- | --- |\n| x | y |\n")
 	app := New(doc)

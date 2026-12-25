@@ -261,16 +261,20 @@ type App struct {
 	// projection hides markers and styles runs; every change writes the
 	// tracked cell source range through the buffer. cellSeq names the
 	// current activation so stale callbacks cannot act.
-	cell        *tableCursor
-	cellState   *editor.State
-	cellRuns    [][]projection.Run
-	cellEpoch   *ui.Signal[uint64]
-	cellView    ui.Element
-	menuAt      ui.Point
-	cellStart   int
-	cellEnd     int
-	cellWritten string
-	cellSeq     uint64
+	cell      *tableCursor
+	cellState *editor.State
+	cellRuns  [][]projection.Run
+	cellEpoch *ui.Signal[uint64]
+	cellView  ui.Element
+	// cellFocusPending focuses the active cell view only when it is newly
+	// drawn after activation, never on a later rebuild that could steal focus
+	// from a modal dialog.
+	cellFocusPending bool
+	menuAt           ui.Point
+	cellStart        int
+	cellEnd          int
+	cellWritten      string
+	cellSeq          uint64
 	// hoverCell is the table cell under the pointer, which is the target of
 	// the editor's context menu when a right-click reaches the editor root.
 	hoverCell    tableCursor
@@ -398,6 +402,7 @@ func (a *App) suspendView() {
 	a.cellState = nil
 	a.cellRuns = nil
 	a.cellView = ui.Element{}
+	a.cellFocusPending = false
 	a.cellSeq++
 	a.cellWritten = ""
 	a.tableSel = nil
@@ -706,6 +711,12 @@ func (a *App) Mount() {
 			return
 		}
 		themeKey = key
+		if a.cell != nil {
+			// Rebuilding blocks would recreate and refocus the active cell
+			// view; leaving the cell (endCell) applies the new theme and
+			// requests Mermaid renders under the new theme key.
+			return
+		}
 		ui.Untrack(func() struct{} {
 			a.Apply()
 			a.editor.Relayout()

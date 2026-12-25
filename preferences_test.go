@@ -94,6 +94,46 @@ func TestPreferencesStoreApplySessionPreservesFields(t *testing.T) {
 	}
 }
 
+func TestPartialStorePreservesTypographyWhileFullShellSnapshotDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatalf("loadPreferences: %v", err)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{
+		Workspace: "/ws", FontSize: 22, Theme: shell.ThemeDark, Zoom: 1.25,
+	}); err != nil {
+		t.Fatalf("initial save: %v", err)
+	}
+	// Partial older callers carrying zero/empty typography preserve stored values.
+	if err := store.ApplyShellPreferences(shell.Preferences{Workspace: "/ws", Zoom: 1.5}); err != nil {
+		t.Fatalf("partial apply: %v", err)
+	}
+	if got := store.Snapshot(); got.FontSize != 22 || got.Theme != settings.ThemeDark || got.Zoom != 1.5 {
+		t.Fatalf("partial apply changed typography: %+v", got)
+	}
+	// Negative font sizes clamp to the settings minimum consistently.
+	if err := store.ApplyShellPreferences(shell.Preferences{FontSize: -4}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Snapshot().FontSize; got != 10 {
+		t.Fatalf("negative font stored as %v, want 10", got)
+	}
+	// A full shell Preferences snapshot normalizes zero/empty to defaults.
+	app := shell.New(document.New("t.md", "body\n"))
+	app.SetPreferences(shell.Preferences{})
+	if got := app.Preferences(); got.FontSize != settings.DefaultFontSize || got.Theme != shell.ThemeSystem {
+		t.Fatalf("full zero shell snapshot = %+v, want default font and system theme", got)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{FontSize: 22, Theme: shell.ThemeDark}); err != nil {
+		t.Fatal(err)
+	}
+	app.SetPreferences(shell.Preferences{FontSize: 22, Theme: shell.ThemeDark})
+	if got := app.Preferences(); got.FontSize != 22 || got.Theme != shell.ThemeDark {
+		t.Fatalf("explicit shell snapshot = %+v", got)
+	}
+}
+
 func TestPreferencesStorePersistsFontSizeAndTheme(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(`{"fontSize":18,"workspace":"/old","sessionTabs":["/old/a.md"],"sessionActive":0}`), 0o600); err != nil {

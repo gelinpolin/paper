@@ -55,7 +55,10 @@ func (s *preferencesStore) Modify(fn func(*settings.Values)) error {
 }
 
 // ApplyShellPreferences copies the shell-owned preferences into the settings,
-// keeping FontSize and any future fields untouched.
+// keeping future fields untouched. A zero FontSize or empty Theme leaves the
+// stored value unchanged so partial callers carrying only older view fields
+// do not reset typography or appearance; shell.App.SetPreferences applies a
+// full snapshot where zero/empty normalize to the defaults (16 DIP, system).
 func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 	return s.Modify(func(v *settings.Values) {
 		v.Workspace = p.Workspace

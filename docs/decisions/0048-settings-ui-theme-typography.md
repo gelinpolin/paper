@@ -1,7 +1,4 @@
-# ADR 0045 — Settings UI, live theme switching, and body font-size scaling
-
-> Branch-local number: this file is numbered 0045 on `feat/settings-theme-ui`.
-> Other unmerged branches may claim 0045 too; renumber on integration if needed.
+# ADR 0048 — Settings UI, live theme switching, and body font-size scaling
 
 ## Status
 
@@ -32,8 +29,10 @@ editor option changes.
 ### 1. Persisted preferences and schema
 
 - Extend `settings.Values` compatibly with `theme` (`system`/`light`/`dark`,
-  default `system`). Old files without `theme` load as `system`; unknown or
-  mixed-case/whitespace values normalize to `system`; no load rewrites files.
+  default `system`). Old files without `theme` load as `system`; mixed-case
+  and surrounding-whitespace values are trimmed and lowercased (`"  DARK "`
+  normalizes to `dark`), while blank or unknown values normalize to `system`.
+  No load rewrites files.
 - `fontSize` keeps its existing 10–32 clamp and is now applied at runtime.
 - `shell.Preferences` carries `FontSize` and `Theme`. The preferences store
   maps both directions; zero font size/empty theme in a partial
@@ -56,6 +55,14 @@ editor option changes.
   `CmdOrCtrl+,` and from `Cmd/Ctrl+,` through both `handleShortcutKey`
   (editor focused) and the window shortcut binding (focus elsewhere). The
   chord is free of existing Typora/editor/Quick Open bindings.
+- The form sits in a vertically scrollable body with the title and Close
+  footer pinned outside it, constrained by max width/height of the dialog
+  backdrop, so controls remain reachable at 2×/3× zoom and in short windows.
+- Opening Settings flushes and ends any active table cell first, returning
+  keyboard focus to the editor so the modal records the editor as its focus
+  to restore. Font/theme rebuilds also mirror the resize-effect active-cell
+  guard, and an active cell view is focused only on its first draw after
+  activation, never on later redraws.
 - The workbench supplies load/apply callbacks: applying a change persists once
   through `preferencesStore.ApplyShellPreferences`, then applies the snapshot
   to every open tab with suppressed preference notifications. Opening the

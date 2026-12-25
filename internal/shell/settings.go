@@ -24,12 +24,15 @@ type SettingsValues struct {
 }
 
 var (
-	settingsPanel = s.Of(s.Width(430), s.MaxWidth(s.Percent(100)), s.MaxHeight(s.Percent(100)), s.Gap(14))
-	settingsTitle = s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-	settingsRow   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6))
-	settingsInput = s.Of(s.Width(96), s.MinWidth(0))
-	settingsRead  = s.Of(s.TextColor(s.Palette.TextMuted), s.Wrap(true))
-	settingsFoot  = s.Of(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8))
+	settingsPanel = s.Of(s.Width(430), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(96)),
+		s.MinHeight(0), s.Direction(s.Vertical), s.Gap(12))
+	settingsTitle  = s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.NoShrink(true))
+	settingsScroll = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+	settingsForm   = s.Of(s.Width(s.Fill), s.MinWidth(0))
+	settingsRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MinWidth(0))
+	settingsInput  = s.Of(s.Width(80), s.MinWidth(0))
+	settingsRead   = s.Of(s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+	settingsFoot   = s.Of(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.NoShrink(true))
 )
 
 // SetSettings installs the callbacks that load the current preference values
@@ -44,6 +47,13 @@ func (w *Window) SetSettings(load func() SettingsValues, apply func(SettingsValu
 func (w *Window) OpenSettings() {
 	if w == nil || w.settingsOpen == nil || w.settingsOpen.Peek() {
 		return
+	}
+	// Flush and leave an active table cell before the modal opens, returning
+	// the keyboard to the editor. The dialog then records the editor as the
+	// focus to restore on close, and rebuilding blocks while typing in the
+	// dialog cannot recreate or refocus the cell.
+	if app := w.apps[w.active.Peek()]; app != nil && app.cell != nil {
+		app.endCell(true)
 	}
 	var v SettingsValues
 	if w.settingsLoad != nil {
@@ -192,50 +202,54 @@ func (w *Window) showSettings() {
 	ui.Dialog(w.settingsOpen, func(panel ui.Element) {
 		panel.Label("Settings").Style(settingsPanel)
 		ui.Text("Settings").Style(settingsTitle)
-		ui.Form(func() {
-			ui.Field("Appearance", func() {
-				ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, settingsThemeName).
-					Label("Appearance")
-			}).Description("Follow the desktop, or force light or dark.")
+		// The form scrolls while the title and Close footer stay pinned, so
+		// every control remains reachable at 2x/3x zoom and in short windows.
+		ui.ScrollView().Style(settingsScroll).Children(func() {
+			ui.Form(func() {
+				ui.Field("Appearance", func() {
+					ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, settingsThemeName).
+						Label("Appearance")
+				}).Description("Follow the desktop, or force light or dark.")
 
-			ui.Field("Body font size", func() {
-				ui.Row().Style(settingsRow).Children(func() {
-					ui.TextInput(w.settingsFontText).Label("Body font size").Style(settingsInput)
-					ui.Button("−").Label("Decrease body font size").OnClick(func() { w.stepFont(-1) })
-					ui.Button("+").Label("Increase body font size").OnClick(func() { w.stepFont(1) })
+				ui.Field("Body font size", func() {
+					ui.Row().Style(settingsRow).Children(func() {
+						ui.TextInput(w.settingsFontText).Label("Body font size").Style(settingsInput)
+						ui.Button("−").Label("Decrease body font size").OnClick(func() { w.stepFont(-1) })
+						ui.Button("+").Label("Increase body font size").OnClick(func() { w.stepFont(1) })
+					})
+				}).Description("10 to 32 DIPs. Headings, inline faces, code, tables, math and images scale with it.").
+					Error(w.settingsFontErr)
+
+				ui.Field("Zoom", func() {
+					ui.Row().Style(settingsRow).Children(func() {
+						ui.TextInput(w.settingsZoomText).Label("Zoom").Style(settingsInput)
+						ui.Button("−").Label("Decrease zoom").OnClick(func() { w.stepZoom(-0.05) })
+						ui.Button("+").Label("Increase zoom").OnClick(func() { w.stepZoom(0.05) })
+					})
+				}).Description("0.5 to 3.0; 1 is actual size.").Error(w.settingsZoomErr)
+
+				ui.Field("Sidebar", func() {
+					ui.Switch(w.settingsSidebar, "Show sidebar")
+				}).Description("Show or hide the Outline and Files sidebar.")
+
+				ui.Field("Workspace", func() {
+					ui.Text(func() string {
+						if p := strings.TrimSpace(w.settingsWorkspace.Get()); p != "" {
+							return p
+						}
+						return "No workspace folder"
+					}).Style(settingsRead)
 				})
-			}).Description("10 to 32 DIPs. Headings, inline faces, code, tables, math and images scale with it.").
-				Error(w.settingsFontErr)
 
-			ui.Field("Zoom", func() {
-				ui.Row().Style(settingsRow).Children(func() {
-					ui.TextInput(w.settingsZoomText).Label("Zoom").Style(settingsInput)
-					ui.Button("−").Label("Decrease zoom").OnClick(func() { w.stepZoom(-0.05) })
-					ui.Button("+").Label("Increase zoom").OnClick(func() { w.stepZoom(0.05) })
+				ui.Field("Session", func() {
+					ui.Text(func() string {
+						if s := strings.TrimSpace(w.settingsSession.Get()); s != "" {
+							return s
+						}
+						return "No session information"
+					}).Style(settingsRead)
 				})
-			}).Description("0.5 to 3.0; 1 is actual size.").Error(w.settingsZoomErr)
-
-			ui.Field("Sidebar", func() {
-				ui.Switch(w.settingsSidebar, "Show sidebar")
-			}).Description("Show or hide the Outline and Files sidebar.")
-
-			ui.Field("Workspace", func() {
-				ui.Text(func() string {
-					if p := strings.TrimSpace(w.settingsWorkspace.Get()); p != "" {
-						return p
-					}
-					return "No workspace folder"
-				}).Style(settingsRead)
-			})
-
-			ui.Field("Session", func() {
-				ui.Text(func() string {
-					if s := strings.TrimSpace(w.settingsSession.Get()); s != "" {
-						return s
-					}
-					return "No session information"
-				}).Style(settingsRead)
-			})
+			}).Style(settingsForm)
 		})
 		ui.Row().Style(settingsFoot).Children(func() {
 			ui.Button("Close").OnClick(func() { w.settingsOpen.Set(false) })
