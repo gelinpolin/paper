@@ -404,10 +404,12 @@ func TestPrintPreviewSourceInvariants(t *testing.T) {
 	}
 }
 
-// With an active table cell holding pending typed text, print preview follows
-// App.ExportSource (same as Save/PDF export): the pending cell text is
-// committed as an ordinary undoable edit, the snapshot includes it, and the
-// print action itself performs no further document mutation.
+// With an active table cell holding pending uncommitted text, print preview
+// follows App.ExportSource (same as Save/PDF export): the pending cell text is
+// committed as an ordinary undoable edit, the snapshot includes it, the main
+// selection stays put, and the print action itself performs no further
+// document mutation. The pending text is written straight into the active cell
+// editor without a frame so the sync effect has not committed it yet.
 func TestPrintPreviewActiveCellFlushesPendingText(t *testing.T) {
 	const src = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n"
 	doc := document.New("Table.md", src)
@@ -421,10 +423,19 @@ func TestPrintPreviewActiveCellFlushesPendingText(t *testing.T) {
 		t.Fatalf("click cell: %v", err)
 	}
 	tr.Frame()
-	tr.Type("9")
-	tr.Frame()
+	cellState := app.ActiveCellState()
+	if cellState == nil {
+		t.Fatal("no active table cell after click")
+	}
 	selBefore := app.State().Selection()
 	verBefore := doc.Version()
+	cellState.Buffer.Set("19")
+	if strings.Contains(doc.Buffer().String(), "19") {
+		t.Fatalf("fixture committed pending cell text before print action: %q", doc.Buffer().String())
+	}
+	if doc.Version() != verBefore || doc.Buffer().CanUndo() {
+		t.Fatalf("pending cell setup mutated document: ver=%d canUndo=%v", doc.Version(), doc.Buffer().CanUndo())
+	}
 
 	root := t.TempDir()
 	var got shell.ExportData
@@ -442,11 +453,17 @@ func TestPrintPreviewActiveCellFlushesPendingText(t *testing.T) {
 		open:      func(string) error { return nil },
 		setStatus: func(s string) { status = s },
 	}, nil)
-	if !strings.Contains(got.Source, "19") {
-		t.Fatalf("print snapshot omitted active cell text: %q", got.Source)
+	if !strings.Contains(got.Source, "| 19 | 2 |") {
+		t.Fatalf("print snapshot omitted pending active cell text: %q", got.Source)
 	}
-	if !strings.Contains(doc.Buffer().String(), "19") {
-		t.Fatalf("buffer lacks active cell text after print snapshot: %q", doc.Buffer().String())
+	if !strings.Contains(doc.Buffer().String(), "| 19 | 2 |") {
+		t.Fatalf("buffer lacks committed active cell text: %q", doc.Buffer().String())
+	}
+	if doc.Version() <= verBefore {
+		t.Fatalf("active-cell flush did not increase version: %d -> %d", verBefore, doc.Version())
+	}
+	if !doc.Buffer().CanUndo() {
+		t.Fatal("active-cell flush did not create an undoable edit")
 	}
 	if !strings.Contains(status, "Print preview PDF opened") {
 		t.Fatalf("status = %q", status)
@@ -454,14 +471,14 @@ func TestPrintPreviewActiveCellFlushesPendingText(t *testing.T) {
 	if app.State().Selection() != selBefore {
 		t.Fatalf("print snapshot changed main selection: %+v -> %+v", selBefore, app.State().Selection())
 	}
-	// The print action only flushed the cell (if the UI had not already); a
-	// second snapshot is strictly read-only.
+	// A second snapshot is strictly read-only.
 	verAfter := doc.Version()
 	again := app.ExportSource()
-	if again.Source != got.Source || doc.Version() != verAfter {
+	if again.Source != got.Source || doc.Version() != verAfter || !doc.Buffer().CanUndo() {
 		t.Fatal("follow-up print snapshot mutated the document")
 	}
-	if verBefore == 0 {
-		t.Fatal("fixture version unexpectedly zero")
+	doc.Buffer().Undo()
+	if restored := doc.Buffer().String(); restored != src {
+		t.Fatalf("undo after print snapshot = %q, want original %q", restored, src)
 	}
 }

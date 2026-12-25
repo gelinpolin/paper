@@ -167,6 +167,124 @@ func TestFocusDefinitionLinesStayActive(t *testing.T) {
 	}
 }
 
+// Alert marker lines ("> [!KIND]") and marker-only footnote definition lines
+// ("[^label]:") belong to container nodes excluded from LeafBlocks. Focus Mode
+// must keep the caret's marker line at full contrast while the alert/footnote
+// body and neighboring paragraphs dim, without making every marker active.
+func TestFocusExtensionMarkerLinesStayActive(t *testing.T) {
+	const alertSrc = "> [!NOTE]\n> Alert body.\n\nNext.\n"
+	alertDoc := markdown.Parse(alertSrc)
+	alertAt := strings.Index(alertSrc, "[!NOTE]")
+	alertSel := []editor.Selection{{Anchor: alertAt, Head: alertAt}}
+	alertLine := alertDoc.LineOf(alertAt)
+	alertActive := focusActiveRanges(alertDoc, alertSel)
+	if len(alertActive) != 1 || alertActive[0].Start != alertDoc.LineStart(alertLine) || alertActive[0].End < alertDoc.LineTextEnd(alertLine) {
+		t.Fatalf("alert marker active = %+v, want line %d", alertActive, alertLine)
+	}
+	alertTokens := focusSemanticTokens(alertDoc, alertSel, nil)
+	if dims := modeDimTokensOver(alertTokens, alertDoc.LineStart(alertLine), alertDoc.LineTextEnd(alertLine)); len(dims) > 0 {
+		t.Fatalf("alert marker line dimmed while edited: %+v", dims)
+	}
+	bodyAt := strings.Index(alertSrc, "Alert body.")
+	nextAt := strings.Index(alertSrc, "Next.")
+	if dims := modeDimTokensOver(alertTokens, bodyAt, bodyAt+len("Alert body.")); len(dims) == 0 {
+		t.Fatalf("alert body not dimmed while editing marker line: %+v", alertTokens)
+	}
+	if dims := modeDimTokensOver(alertTokens, nextAt, nextAt+len("Next.")); len(dims) == 0 {
+		t.Fatalf("paragraph after alert not dimmed: %+v", alertTokens)
+	}
+	// Normal alert body editing stays active and dims the marker line.
+	bodySel := []editor.Selection{{Anchor: bodyAt, Head: bodyAt}}
+	bodyActive := focusActiveRanges(alertDoc, bodySel)
+	if len(bodyActive) != 1 || bodyActive[0].Start > bodyAt || bodyActive[0].End < bodyAt+len("Alert body.") {
+		t.Fatalf("alert body active = %+v", bodyActive)
+	}
+	bodyTokens := focusSemanticTokens(alertDoc, bodySel, nil)
+	if dims := modeDimTokensOver(bodyTokens, bodyAt, bodyAt+len("Alert body.")); len(dims) > 0 {
+		t.Fatalf("alert body dimmed while edited: %+v", dims)
+	}
+	if dims := modeDimTokensOver(bodyTokens, alertDoc.LineStart(alertLine), alertDoc.LineTextEnd(alertLine)); len(dims) == 0 {
+		t.Fatalf("alert marker line not dimmed while editing body: %+v", bodyTokens)
+	}
+
+	const footSrc = "Text[^1]\n\n[^1]:\n    Body.\n\nMore.\n"
+	footDoc := markdown.Parse(footSrc)
+	markerAt := strings.Index(footSrc, "[^1]:")
+	markerSel := []editor.Selection{{Anchor: markerAt, Head: markerAt}}
+	markerLine := footDoc.LineOf(markerAt)
+	markerActive := focusActiveRanges(footDoc, markerSel)
+	if len(markerActive) != 1 || markerActive[0].Start != footDoc.LineStart(markerLine) || markerActive[0].End < footDoc.LineTextEnd(markerLine) {
+		t.Fatalf("footnote marker active = %+v (%+v)", markerActive, footDoc.LineStart(markerLine))
+	}
+	if got := footSrc[markerActive[0].Start:markerActive[0].End]; got != "[^1]:" {
+		t.Fatalf("footnote marker active source = %q, want %q", got, "[^1]:")
+	}
+	markerTokens := focusSemanticTokens(footDoc, markerSel, nil)
+	if dims := modeDimTokensOver(markerTokens, footDoc.LineStart(markerLine), footDoc.LineTextEnd(markerLine)); len(dims) > 0 {
+		t.Fatalf("footnote marker line dimmed while edited: %+v", dims)
+	}
+	footBodyAt := strings.Index(footSrc, "Body.")
+	moreAt := strings.Index(footSrc, "More.")
+	if dims := modeDimTokensOver(markerTokens, footBodyAt, footBodyAt+len("Body.")); len(dims) == 0 {
+		t.Fatalf("footnote body not dimmed while editing marker line: %+v", markerTokens)
+	}
+	if dims := modeDimTokensOver(markerTokens, moreAt, moreAt+len("More.")); len(dims) == 0 {
+		t.Fatalf("paragraph after footnote not dimmed: %+v", markerTokens)
+	}
+	// Footnote body editing stays active and dims the marker line.
+	footBodySel := []editor.Selection{{Anchor: footBodyAt, Head: footBodyAt}}
+	footBodyActive := focusActiveRanges(footDoc, footBodySel)
+	footBodyLine := footDoc.LineOf(footBodyAt)
+	if len(footBodyActive) != 1 || footBodyActive[0].Start != footDoc.LineStart(footBodyLine) || footBodyActive[0].End < footDoc.LineTextEnd(footBodyLine) {
+		t.Fatalf("footnote body active = %+v", footBodyActive)
+	}
+	footBodyTokens := focusSemanticTokens(footDoc, footBodySel, nil)
+	if dims := modeDimTokensOver(footBodyTokens, footBodyAt, footBodyAt+len("Body.")); len(dims) > 0 {
+		t.Fatalf("footnote body dimmed while edited: %+v", dims)
+	}
+	if dims := modeDimTokensOver(footBodyTokens, footDoc.LineStart(markerLine), footDoc.LineTextEnd(markerLine)); len(dims) == 0 {
+		t.Fatalf("footnote marker line not dimmed while editing body: %+v", footBodyTokens)
+	}
+
+	// A same-line definition keeps its whole line active, marker included.
+	const sameSrc = "Text[^1]\n\n[^1]: Body\n\nMore.\n"
+	sameDoc := markdown.Parse(sameSrc)
+	sameAt := strings.Index(sameSrc, "[^1]:")
+	sameSel := []editor.Selection{{Anchor: sameAt, Head: sameAt}}
+	sameActive := focusActiveRanges(sameDoc, sameSel)
+	if len(sameActive) != 1 || sameSrc[sameActive[0].Start:sameActive[0].End] != "[^1]: Body" {
+		t.Fatalf("same-line footnote active = %+v", sameActive)
+	}
+	sameTokens := focusSemanticTokens(sameDoc, sameSel, nil)
+	if dims := modeDimTokensOver(sameTokens, sameAt, sameAt+len("[^1]: Body")); len(dims) > 0 {
+		t.Fatalf("same-line footnote line dimmed: %+v", dims)
+	}
+}
+
+// An empty-line caret's nearest-candidate tie must prefer the earlier source
+// candidate even when it is a Definition node collected after LeafBlocks.
+func TestFocusBlankLineTieUsesSourceOrder(t *testing.T) {
+	const src = "[ref]: /url\n\nPara.\n"
+	doc := markdown.Parse(src)
+	blank := strings.Index(src, "\n\n") + 1
+	sel := []editor.Selection{{Anchor: blank, Head: blank}}
+	rs := focusActiveRanges(doc, sel)
+	if len(rs) != 1 {
+		t.Fatalf("blank-line active = %+v, want one range", rs)
+	}
+	if got := src[rs[0].Start:rs[0].End]; got != "[ref]: /url" {
+		t.Fatalf("blank-line active source = %q, want earlier definition line", got)
+	}
+	toks := focusSemanticTokens(doc, sel, nil)
+	if dims := modeDimTokensOver(toks, 0, len("[ref]: /url")); len(dims) > 0 {
+		t.Fatalf("earlier definition line dimmed: %+v", dims)
+	}
+	paraAt := strings.Index(src, "Para.")
+	if dims := modeDimTokensOver(toks, paraAt, paraAt+len("Para.")); len(dims) == 0 {
+		t.Fatalf("later paragraph not dimmed: %+v", toks)
+	}
+}
+
 // Focus Mode follows UTF-8 byte offsets for CJK/emoji text and CRLF line
 // endings: the active CJK paragraph keeps full contrast while adjacent CJK
 // paragraphs dim, both in SemanticTokens and in the rendered pixels.

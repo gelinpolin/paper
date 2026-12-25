@@ -104,8 +104,9 @@ introducing a second document model.
 
 ## Limits and risks
 
-- PDF bookmarks cover Markdown headings only; headings inside raw HTML blocks
-  are not part of `Doc.Outline()` and therefore not bookmarked. There is no
+- PDF bookmarks cover rendered Markdown headings only; headings inside raw HTML
+  blocks and inside footnote definitions (ADR 0050) are not part of
+  `Doc.Outline()` and therefore not bookmarked. There is no
   separate printed/visible TOC page; the outline is the PDF viewer outline.
 - Internal links are same-document `#fragment` links only. Relative file
   links and non-http(s)/mailto schemes remain inert in both editor and PDF.

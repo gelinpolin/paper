@@ -455,6 +455,11 @@ func (a *App) suspendView() {
 // State returns the editor's state, for the view and for tests.
 func (a *App) State() *editor.State { return a.st }
 
+// ActiveCellState returns the editor state of the active table cell, or nil
+// when no table cell is being edited. A foreground edit may still sit only in
+// this cell editor until the cell commits or ExportSource flushes it.
+func (a *App) ActiveCellState() *editor.State { return a.cellState }
+
 // Document returns the document being edited.
 func (a *App) Document() *document.Document { return a.doc }
 

@@ -231,13 +231,19 @@ func focusSemanticTokens(doc *markdown.Doc, sels []editor.Selection, base []edit
 }
 
 // focusActiveRanges returns the sorted, merged whole-line source ranges Focus
-// Mode keeps at full contrast. Candidates are the true leaf blocks plus raw
-// Definition nodes (link reference definitions are consumed by the parser and
-// have no leaf block, so editing one must still keep its line(s) active). Every
-// selection marks the candidates its range touches; a caret on an empty line
-// (or a selection that touches none) marks the nearest candidate to its head,
-// preferring the earlier one on a tie. Ranges cover whole source lines, so a
-// block's container markers (bullets, quote prefixes) stay at full contrast.
+// Mode keeps at full contrast. Candidates are the true leaf blocks plus lines
+// the parser records on container nodes instead of leaf blocks: raw Definition
+// nodes (link reference definitions are consumed by the parser and have no leaf
+// block, so editing one must still keep its line(s) active), alert marker lines
+// (`Quote.Alert`'s AlertStart..AlertEnd) and footnote definition marker lines
+// (`FootnoteDefinition`'s MarkerStart..MarkerEnd, including marker-only
+// definitions whose body starts on a later line). Candidates are sorted by
+// source line before selection so an empty-line caret's nearest-candidate tie
+// prefers the earlier source candidate. Every selection marks the candidates
+// its range touches; a caret on an empty line (or a selection that touches
+// none) marks the nearest candidate to its head, preferring the earlier one on
+// a tie. Ranges cover whole source lines, so a block's container markers
+// (bullets, quote prefixes, alert/footnote markers) stay at full contrast.
 func focusActiveRanges(doc *markdown.Doc, sels []editor.Selection) []markdown.Range {
 	if doc == nil {
 		return nil
@@ -265,18 +271,36 @@ func focusActiveRanges(doc *markdown.Doc, sels []editor.Selection) []markdown.Ra
 	for _, b := range blocks {
 		spans = append(spans, spanOf(b.Start, b.End))
 	}
-	// A link reference definition is consumed by the parser and has no leaf
-	// block; its Node covers every line of the definition (title/destination
-	// continuations included). Without this, editing a definition line would
-	// fall through to the nearest-block fallback and dim the line itself.
 	for _, n := range doc.Nodes() {
-		if n.Kind == markdown.Definition {
+		switch n.Kind {
+		case markdown.Definition:
+			// A link reference definition is consumed by the parser and has no
+			// leaf block; its Node covers every line of the definition
+			// (title/destination continuations included).
 			spans = append(spans, spanOf(n.Start, n.End))
+		case markdown.Quote:
+			// An alert's "> [!KIND]" marker line is outside the quote's body
+			// leaf blocks; keep the marker line active while it is edited.
+			if n.Alert != "" && n.AlertEnd > n.AlertStart {
+				spans = append(spans, spanOf(n.AlertStart, n.AlertEnd))
+			}
+		case markdown.FootnoteDefinition:
+			// A definition's marker line can stand alone before its indented
+			// body leaf block; keep the marker line active while it is edited.
+			if n.MarkerEnd > n.MarkerStart {
+				spans = append(spans, spanOf(n.MarkerStart, n.MarkerEnd))
+			}
 		}
 	}
 	if len(spans) == 0 {
 		return nil
 	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].first != spans[j].first {
+			return spans[i].first < spans[j].first
+		}
+		return spans[i].last < spans[j].last
+	})
 	if len(sels) == 0 {
 		sels = []editor.Selection{{}}
 	}

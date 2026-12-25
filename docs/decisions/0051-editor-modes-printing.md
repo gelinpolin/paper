@@ -98,13 +98,17 @@ are available.
   source lines, so a list bullet or quote marker on the active line keeps full
   contrast. Link reference definitions are consumed by the parser and have no
   leaf block, so the shell also adds each `Definition` node's full line span
-  (multi-line title/destination continuations included) as a candidate;
-  editing a definition line, including in a definitions-only document, keeps
-  it active, while a caret in an adjacent paragraph dims it. A caret on a blank
-  line or a selection touching no candidate marks the nearest candidate
-  (preferring the earlier block on a tie). Multiple selections/carets keep
-  every touched block active; a selection spanning blocks keeps all of them at
-  full contrast.
+  (multi-line title/destination continuations included) as a candidate.
+  Container-node lines outside leaf blocks are candidates too: alert marker
+  lines (`Quote.Alert` `AlertStart..AlertEnd`) and footnote definition marker
+  lines (`FootnoteDefinition` `MarkerStart..MarkerEnd`, including marker-only
+  definitions whose body starts on a later line and same-line definitions).
+  Candidates are sorted by source line before selection, so a caret on a blank
+  line or a selection touching no candidate marks the nearest candidate and a
+  tie prefers the earlier source candidate (not collection order); all marker
+  candidates remain selection-driven and are not permanently active. Multiple
+  selections/carets keep every touched block active; a selection spanning
+  blocks keeps all of them at full contrast.
 - Dimming is implemented only through supported MyGo editor primitives:
   `SemanticTokens` override every byte outside the active whole-line ranges
   with a dedicated muted token, and link/code-combo semantic overlays are kept
@@ -209,8 +213,9 @@ amendment) remains the only split view.
   resume on guard release without selection changes, resize, reduced motion
   and toggle off; markdown `LeafBlocks` true-leaf exclusions; shell Focus
   semantic tokens, active block kinds, Definition-node lines (single/multi-line
-  and definitions-only), blank-line/nearest fallback, footnote lines,
-  multi-block selection, Source Mode, theme persistence, rendered light/dark
+  and definitions-only), alert marker and footnote-definition marker lines
+  (marker-only and same-line), source-order blank-line ties, nearest fallback,
+  footnote body lines, multi-block selection, Source Mode, theme persistence, rendered light/dark
   pixel contrast, CJK/emoji/CRLF byte offsets and a pixel probe proving
   table/HTML block widgets stay full contrast; menu
   items/accelerators/uniqueness/checked sync; workbench

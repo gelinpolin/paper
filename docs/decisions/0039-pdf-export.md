@@ -245,9 +245,10 @@ document model.
   display cap and >500 DPI when fitted to A4 width) rather than embedded as
   vector PDF; very large diagrams may be softer.
 - PDF is fixed A4 portrait; there are no page-size/orientation/print-dialog
-  options and no batch export. PDF bookmarks cover Markdown headings only
-  (HTML `<h1>`–`<h6>` inside HTML blocks are not bookmarked), and there is
-  no printed TOC page; missing `#fragment` targets create no annotation.
+  options and no batch export. PDF bookmarks cover rendered Markdown headings
+  only (headings inside footnote definitions and HTML `<h1>`–`<h6>` inside raw
+  HTML blocks are not bookmarked; see ADR 0050), and there is no printed TOC
+  page; missing `#fragment` targets create no annotation.
 - Native save dialogs and the real menu click path are covered by headless
   tests/fakes; per-platform real-window manual verification remains pending.
 
@@ -309,3 +310,16 @@ document model.
   against the containing width, scaling height by the natural aspect ratio the same way the
   editor does (for example `style="width: 240px; max-width: 120px"` exports at 120 px wide).
   Evidence: `internal/export` `TestPDFHTMLImageMaxWidth`.
+
+## Amendment (2026-12-25): active-cell flush before snapshot
+
+- `shell.App.ExportSource` flushes an active table cell with pending text
+  before sampling the source: that flush commits the cell text as an ordinary
+  undoable edit (buffer and version change, an undo step exists; the main
+  editor selection is unchanged) and the resulting snapshot includes it,
+  matching Save and print preview. Without an active table cell (or with an
+  unchanged active cell) the snapshot is read-only: source, version,
+  selection, undo and dirty state are unchanged. This clarifies point 2 above.
+  Regression: `TestExportSourceFlushesActiveCell`,
+  `TestPrintPreviewSnapshotFlushesActiveCell`,
+  `TestPrintPreviewActiveCellFlushesPendingText`.
