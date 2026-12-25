@@ -5,6 +5,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 )
 
 // TabInfo is one document tab shown in the window's tab strip.
@@ -22,7 +23,12 @@ var (
 		s.Height(34), s.NoShrink(true), s.Padding(4, 6, 0, 6), s.Gap(2),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	docTab = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2),
+	// docTabScroll keeps every tab reachable when the strip is wider than the
+	// window; the active tab is scrolled into view on tab changes.
+	docTabScroll = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0),
+		s.Height(s.Fill), s.Overflow(s.ScrollX))
+	docTabList = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true))
+	docTab     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2),
 		s.Padding(2, 4, 2, 4), s.Radius(5), s.MinWidth(0), s.NoShrink(true),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
@@ -40,6 +46,10 @@ var (
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	// docTabsMenuButton is the compact overflow menu listing every open tab.
+	docTabsMenuButton = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(4), s.NoShrink(true),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 )
 
 // Window is the single application window's UI: a row of document tabs above
@@ -50,24 +60,78 @@ type Window struct {
 	active *ui.Signal[int]
 	apps   map[int]*App
 
-	onSelect func(id int)
-	onClose  func(id int)
-	onNew    func()
+	onSelect  func(id int)
+	onClose   func(id int)
+	onNew     func()
+	onReorder func(id, to int)
+
+	// tabEls maps tab ids to their row elements for drag hit-testing and
+	// scrolling the active tab into view.
+	tabEls map[int]ui.Element
+	// dragTab, dragStart, dragActive and dragTarget track a pointer drag of
+	// one tab; the strip reorders on release without touching any document.
+	dragTab    int
+	dragStart  ui.Point
+	dragActive bool
+	dragTarget int
+
+	// quick is the in-window Quick Open palette. quickItems provides the
+	// candidate rows (open tabs and workspace files); quickChoose receives the
+	// chosen item id. quickRev bumps when candidates change while it is open.
+	quick       *command.State
+	quickRev    *ui.Signal[uint64]
+	quickItems  func() []QuickOpenItem
+	quickChoose func(id string)
+
+	// commands are the window-level document tab shortcuts for when focus is
+	// outside a document editor.
+	commands DocumentCommands
 }
 
 // NewDocumentWindow returns a tabbed document window whose callbacks receive
 // the chosen/closed tab id; onNew has no tab id. Callbacks run for user
 // actions on the tab strip; nil callbacks are safe.
 func NewDocumentWindow(onSelect, onClose func(int), onNew func()) *Window {
+	quick := command.NewState()
+	quick.Label = "Quick Open"
+	quick.Placeholder = "Search open tabs and workspace files"
+	quick.EmptyText = "No matching documents"
+	quick.Width = 560
+	quick.Height = 300
 	return &Window{
 		tabs:     ui.NewSignalFunc[[]TabInfo](nil, slices.Equal),
 		active:   ui.NewSignal(0),
 		apps:     make(map[int]*App),
+		tabEls:   make(map[int]ui.Element),
+		quick:    quick,
+		quickRev: ui.NewSignal[uint64](0),
 		onSelect: onSelect,
 		onClose:  onClose,
 		onNew:    onNew,
 	}
 }
+
+// SetTabReorder sets what runs when a tab is dragged to a new strip index.
+func (w *Window) SetTabReorder(fn func(id, to int)) { w.onReorder = fn }
+
+// SetQuickOpen installs the Quick Open item provider and choice callback.
+func (w *Window) SetQuickOpen(items func() []QuickOpenItem, choose func(id string)) {
+	w.quickItems = items
+	w.quickChoose = choose
+}
+
+// SetDocumentCommands installs the window-level shortcut callbacks.
+func (w *Window) SetDocumentCommands(c DocumentCommands) { w.commands = c }
+
+// OpenQuickOpen shows the Quick Open palette; it is safe to call when already
+// open or without a provider.
+func (w *Window) OpenQuickOpen() { w.quick.Open.Set(true) }
+
+// QuickOpenVisible reports whether the Quick Open palette is showing.
+func (w *Window) QuickOpenVisible() bool { return w.quick.Open.Peek() }
+
+// InvalidateQuickOpen tells the palette its provider's items changed.
+func (w *Window) InvalidateQuickOpen() { w.quickRev.Set(w.quickRev.Peek() + 1) }
 
 // Register adds or replaces app for tab id.
 func (w *Window) Register(id int, app *App) {
@@ -80,6 +144,10 @@ func (w *Window) Register(id int, app *App) {
 // Unregister drops a tab's app after its tab was closed.
 func (w *Window) Unregister(id int) {
 	delete(w.apps, id)
+	delete(w.tabEls, id)
+	if w.dragTab == id {
+		w.dragTab, w.dragActive, w.dragTarget = 0, false, -1
+	}
 }
 
 // SetTabs updates the tab strip and the active document. Register the active
@@ -98,6 +166,7 @@ func (w *Window) SetActive(id int) { w.active.Set(id) }
 // Mount builds the window content. It runs once from the window's Content
 // view; the active tab branch remounts as the active id changes.
 func (w *Window) Mount() {
+	w.bindShortcuts()
 	ui.Column().Style(windowRoot).Children(func() {
 		w.tabStrip()
 		ui.Column().Style(windowBody).Children(func() {
@@ -108,13 +177,80 @@ func (w *Window) Mount() {
 			})
 		})
 	})
+	// Quick Open is a modal palette over the window; it never touches the
+	// document buffers and closes on choose, Escape or a press outside.
+	command.Palette(w.quick, w.quickCommandItems, w.chooseQuickOpen)
+	// Keep the active tab reachable when the strip overflows.
+	ui.Effect(func() {
+		w.tabs.Get()
+		w.active.Get()
+		ui.Untrack(func() struct{} {
+			w.keepActiveTabVisible()
+			return struct{}{}
+		})
+	})
+}
+
+func (w *Window) bindShortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() {
+		if w.commands.QuickOpen != nil {
+			w.commands.QuickOpen()
+		}
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, func() {
+		if w.commands.ReopenClosedTab != nil {
+			w.commands.ReopenClosedTab()
+		}
+	})
+	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
+		if w.commands.NextTab != nil {
+			w.commands.NextTab()
+		}
+	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
+		if w.commands.PreviousTab != nil {
+			w.commands.PreviousTab()
+		}
+	})
+}
+
+func (w *Window) quickCommandItems() []command.Item {
+	// Reading the revision subscribes the palette to candidate changes while
+	// it is open.
+	w.quickRev.Get()
+	if w.quickItems == nil {
+		return nil
+	}
+	src := w.quickItems()
+	out := make([]command.Item, 0, len(src))
+	for _, it := range src {
+		out = append(out, command.Item{
+			ID:       it.ID,
+			Title:    it.Title,
+			Detail:   it.Detail,
+			Keywords: it.Keywords,
+			Disabled: it.Disabled,
+		})
+	}
+	return out
+}
+
+func (w *Window) chooseQuickOpen(id string) {
+	if w.quickChoose != nil {
+		w.quickChoose(id)
+	}
 }
 
 func (w *Window) tabStrip() {
-	ui.Row().Style(docTabBar).Role(ui.RoleTabList).Label("Documents").Children(func() {
-		ui.For(w.tabs, func(t TabInfo) int { return t.ID }, func(t TabInfo) {
-			w.tabRow(t)
+	ui.Row().Style(docTabBar).Children(func() {
+		ui.ScrollView().Style(docTabScroll).Children(func() {
+			ui.Row().Style(docTabList).Role(ui.RoleTabList).Label("Documents").Children(func() {
+				ui.For(w.tabs, func(t TabInfo) int { return t.ID }, func(t TabInfo) {
+					w.tabRow(t)
+				})
+			})
 		})
+		w.allTabsButton()
 		ui.Box().Style(docTabNew).Role(ui.RoleButton).Label("New Tab").
 			KeepFocus().OnClick(func() {
 			if w.onNew != nil {
@@ -126,36 +262,141 @@ func (w *Window) tabStrip() {
 	})
 }
 
+// allTabsButton opens a menu listing every open tab, including tabs scrolled
+// out of the strip, so every document stays reachable.
+func (w *Window) allTabsButton() {
+	ui.PopoverMenuButton("All Tabs", func(m *ui.Menu) {
+		tabs := w.tabs.Peek()
+		if len(tabs) == 0 {
+			m.Item("No open documents").Disabled(true)
+			return
+		}
+		active := w.active.Peek()
+		for _, t := range tabs {
+			tab := t
+			m.Item(tab.Title).Checked(active == tab.ID).OnClick(func() {
+				if w.onSelect != nil {
+					w.onSelect(tab.ID)
+				}
+			})
+		}
+	}).Style(docTabsMenuButton)
+}
+
 func (w *Window) tabRow(t TabInfo) {
 	id := t.ID
-	ui.Row().Style(docTab).Role(ui.RoleTab).Label(t.Title).
-		Checked(func() bool { return w.active.Get() == id }).
-		Children(func() {
-			ui.Box().Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0))).
-				Role(ui.RoleButton).Label("Show " + t.Title).
-				OnClick(func() {
-					if w.onSelect != nil {
-						w.onSelect(id)
-					}
-				}).Children(func() {
-				title := t.Title
-				if t.Edited {
-					title += " •"
+	row := ui.Row().Style(docTab).Role(ui.RoleTab).Label(t.Title).
+		Checked(func() bool { return w.active.Get() == id })
+	w.tabEls[id] = row
+	row.Children(func() {
+		show := ui.Box().Style(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0))).
+			Role(ui.RoleButton).Label("Show " + t.Title).
+			OnClick(func() {
+				if w.onSelect != nil {
+					w.onSelect(id)
 				}
-				ui.Text(title).Style(s.Of(docTabTitle, s.Dynamic(func() s.Attr {
-					if w.active.Get() == id {
-						return s.Of(s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
-					}
-					return s.Of(s.TextColor(s.Palette.TextMuted))
-				})))
-			})
-			ui.Box().Style(docTabClose).Role(ui.RoleButton).Label("Close " + t.Title).
-				KeepFocus().OnClick(func() {
-				if w.onClose != nil {
-					w.onClose(id)
+			}).
+			OnPointer(func(ev ui.PointerEvent) { w.tabDragPointer(ev, id) })
+		show.Children(func() {
+			title := t.Title
+			if t.Edited {
+				title += " •"
+			}
+			ui.Text(title).Style(s.Of(docTabTitle, s.Dynamic(func() s.Attr {
+				if w.active.Get() == id {
+					return s.Of(s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
 				}
-			}).Children(func() {
-				ui.Icon(closeIcon).Style(s.Of(s.Width(11), s.Height(11)))
-			})
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			})))
 		})
+		ui.Box().Style(docTabClose).Role(ui.RoleButton).Label("Close " + t.Title).
+			KeepFocus().OnClick(func() {
+			if w.onClose != nil {
+				w.onClose(id)
+			}
+		}).Children(func() {
+			ui.Icon(closeIcon).Style(s.Of(s.Width(11), s.Height(11)))
+		})
+	})
+}
+
+// tabDragPointer reorders tabs with a pointer drag. A press on the tab title
+// captures the pointer; after a small threshold the nearest tab under the
+// pointer is the drop target and release reports it. Clicking still selects
+// the tab when no drag starts.
+func (w *Window) tabDragPointer(ev ui.PointerEvent, id int) {
+	if ev.Button != 0 && ev.Kind != ui.PointerRelease && ev.Kind != ui.PointerCancel {
+		return
+	}
+	switch ev.Kind {
+	case ui.PointerPress:
+		w.dragTab = id
+		w.dragStart = ev.Window
+		w.dragActive = false
+		w.dragTarget = -1
+	case ui.PointerMove:
+		if w.dragTab != id {
+			return
+		}
+		if !w.dragActive {
+			dx, dy := ev.Window.X-w.dragStart.X, ev.Window.Y-w.dragStart.Y
+			if dx*dx+dy*dy < 16 {
+				return
+			}
+			w.dragActive = true
+		}
+		w.dragTarget = w.tabIndexAtX(ev.Window.X)
+	case ui.PointerRelease:
+		if w.dragTab != id {
+			return
+		}
+		moved, target := w.dragActive, w.dragTarget
+		w.dragTab, w.dragActive, w.dragTarget = 0, false, -1
+		if moved && target >= 0 && w.onReorder != nil {
+			w.onReorder(id, target)
+		}
+	case ui.PointerCancel:
+		if w.dragTab == id {
+			w.dragTab, w.dragActive, w.dragTarget = 0, false, -1
+		}
+	}
+}
+
+// tabIndexAtX returns the index of the tab whose row center is nearest x.
+func (w *Window) tabIndexAtX(x float32) int {
+	tabs := w.tabs.Peek()
+	best, bestDist := -1, float32(0)
+	for i, t := range tabs {
+		el, ok := w.tabEls[t.ID]
+		if !ok || !el.Valid() {
+			continue
+		}
+		r := el.Bounds()
+		d := x - (r.X + r.W/2)
+		if d < 0 {
+			d = -d
+		}
+		if best < 0 || d < bestDist {
+			best, bestDist = i, d
+		}
+	}
+	return best
+}
+
+// keepActiveTabVisible drops closed tabs from the element map and scrolls
+// the active tab into the strip's viewport.
+func (w *Window) keepActiveTabVisible() {
+	tabs := w.tabs.Peek()
+	live := make(map[int]bool, len(tabs))
+	for _, t := range tabs {
+		live[t.ID] = true
+	}
+	for id := range w.tabEls {
+		if !live[id] {
+			delete(w.tabEls, id)
+		}
+	}
+	if el, ok := w.tabEls[w.active.Peek()]; ok && el.Valid() {
+		el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+	}
 }

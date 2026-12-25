@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 )
@@ -215,6 +216,71 @@ func TestListDirSkipsSymlinks(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name != "real.md" {
 		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func TestMarkdownFilesBoundedSortedAndFiltered(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "b.md"), "b")
+	write(t, filepath.Join(dir, "a.markdown"), "a")
+	write(t, filepath.Join(dir, "notes.txt"), "txt")
+	write(t, filepath.Join(dir, ".hidden.md"), "hidden")
+	write(t, filepath.Join(dir, ".hidden", "secret.md"), "secret")
+	write(t, filepath.Join(dir, "sub", "c.md"), "c")
+	write(t, filepath.Join(dir, "node_modules", "dep", "skip.md"), "skip")
+	write(t, filepath.Join(dir, ".git", "skip.md"), "skip")
+	files, truncated, err := MarkdownFiles(dir, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if truncated {
+		t.Fatal("truncated with room for every file")
+	}
+	want := []string{
+		filepath.Join(dir, "a.markdown"),
+		filepath.Join(dir, "b.md"),
+		filepath.Join(dir, "sub", "c.md"),
+	}
+	if len(files) != len(want) {
+		t.Fatalf("files = %q, want %q", files, want)
+	}
+	for i := range want {
+		if files[i] != want[i] {
+			t.Fatalf("files = %q, want %q", files, want)
+		}
+	}
+
+	limited, truncated, err := MarkdownFiles(dir, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated || len(limited) != 2 || !reflect.DeepEqual(limited, want[:2]) {
+		t.Fatalf("limited = %q truncated=%v, want %q truncated", limited, truncated, want[:2])
+	}
+	if _, _, err := MarkdownFiles(dir, 0); err == nil {
+		t.Fatal("limit 0 accepted")
+	}
+	if _, _, err := MarkdownFiles(filepath.Join(dir, "missing"), 2); err == nil {
+		t.Fatal("missing root accepted")
+	}
+}
+
+func TestMarkdownFilesSkipsSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.md")
+	write(t, target, "real")
+	if err := os.Symlink(target, filepath.Join(dir, "link.md")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	files, _, err := MarkdownFiles(dir, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0] != target {
+		t.Fatalf("files = %q, want only %q", files, target)
 	}
 }
 

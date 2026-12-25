@@ -461,6 +461,35 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	}
 }
 
+func TestFileTreeRenameNotifiesPathCallback(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")
+	host := &fakeWorkspaceHost{}
+	app, tr := fileTreeApp(t, base, host, "")
+	var oldPath, newPath string
+	app.SetOnWorkspaceRename(func(old, new string) {
+		oldPath, newPath = old, new
+	})
+	if err := tr.Click("note.md"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Frame()
+	app.RenameSelected()
+	tr.Frame()
+	if err := tr.Focus("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Key(ui.Cmd, ui.KeyA)
+	tr.Type("renamed.md")
+	tr.Key(0, ui.KeyEnter)
+	tr.Frame()
+	wantOld := filepath.Join(base, "note.md")
+	wantNew := filepath.Join(base, "renamed.md")
+	if filepath.Clean(oldPath) != wantOld || filepath.Clean(newPath) != wantNew {
+		t.Fatalf("rename callback = %q -> %q, want %q -> %q", oldPath, newPath, wantOld, wantNew)
+	}
+}
+
 func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "ws")
 	writeWorkspaceFile(t, filepath.Join(base, "note.md"), "note")

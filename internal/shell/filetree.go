@@ -77,6 +77,13 @@ func (a *App) SetWorkspaceHost(h WorkspaceHost) { a.workspaceHost = h }
 // workspace can reload their own trees.
 func (a *App) SetOnWorkspaceEdit(fn func()) { a.onWorkspaceEdit = fn }
 
+// SetOnWorkspaceRename sets what runs after a successful Files-panel rename,
+// with the old and new absolute paths, so open documents and their session
+// entries follow the renamed file or folder.
+func (a *App) SetOnWorkspaceRename(fn func(oldPath, newPath string)) {
+	a.onWorkspaceRename = fn
+}
+
 func (a *App) workspaceEdited() {
 	if a.onWorkspaceEdit != nil {
 		a.onWorkspaceEdit()
@@ -777,6 +784,9 @@ func (a *App) renameEntry(oldPath, newName string) error {
 	a.expandAncestors(newPath)
 	a.loadWorkspace()
 	a.SetStatus("Renamed to " + filepath.Base(newPath))
+	if a.onWorkspaceRename != nil {
+		a.onWorkspaceRename(old, newPath)
+	}
 	a.workspaceEdited()
 	return nil
 }

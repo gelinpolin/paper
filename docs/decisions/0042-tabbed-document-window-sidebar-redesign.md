@@ -195,3 +195,23 @@ would make requirement 3 impossible.
   Regression tests: `TestImportLegacyRecoveryMygoLayout`,
   `TestImportLegacyRecoveryLegacyStoreAndExistingWins`,
   `TestImportLegacyRecoverySkipsMalformedSessions`.
+
+## 2026-12-25 amendment (ADR 0044): session restore, Quick Open and tab strip
+
+- File-backed document tabs and the active index are persisted in `settings.json`
+  as `sessionTabs`/`sessionActive` (no unsaved buffer text; untitled tabs
+  omitted). Startup restores them only without CLI files, skips invalid/missing
+  paths with a status count/log, merges matching recovery drafts into restored
+  tabs, and clears stale sessions safely; CLI files take precedence and replace
+  the session. Window close/quit keeps the session while explicit Close Tab
+  removes that tab and explicit last-tab close clears the confirmed session.
+- The window tab strip now scrolls horizontally inside `ui.ScrollView`, keeps
+  the active tab visible via `ScrollIntoView`, offers an `All Tabs` overflow
+  menu and supports pointer drag reorder (plus View > Move Tab Left/Right).
+- `ui/command.Palette` provides an in-window Quick Open palette
+  (`Cmd/Ctrl+P`) over open tabs and capped workspace files; `Ctrl+Tab` /
+  `Ctrl+Shift+Tab` switch documents and `Cmd/Ctrl+Shift+T` reopens a closed
+  file-backed tab from a bounded 20-entry stack. Untitled tabs cannot be
+  reopened. See ADR 0044 for schema, precedence, accessibility, limits and
+  verification; File/View menus gain Quick Open, Reopen Closed Tab, Next/Previous
+  Tab and Move Tab entries.

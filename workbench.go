@@ -19,6 +19,14 @@ import (
 	"github.com/gelinpolin/paper/internal/document"
 	"github.com/gelinpolin/paper/internal/recovery"
 	"github.com/gelinpolin/paper/internal/shell"
+	work "github.com/gelinpolin/paper/internal/workspace"
+)
+
+const (
+	// maxReopenClosedTabs bounds the session-only reopened-tab stack.
+	maxReopenClosedTabs = 20
+	// maxQuickOpenWorkspaceFiles bounds workspace files listed by Quick Open.
+	maxQuickOpenWorkspaceFiles = 200
 )
 
 // appWorkbench owns the single application window and its document tabs.
@@ -34,6 +42,22 @@ type appWorkbench struct {
 	active    int
 	nextID    int
 	focusBack []int // previously focused tab ids, most recent last
+
+	// reopenClosed is the bounded LIFO stack of closed file-backed tab paths;
+	// untitled tabs are never recorded because their text has no second store.
+	reopenClosed []string
+	// sessionSuspended stops session writes while startup restores tabs.
+	sessionSuspended bool
+	// explicitLastClose marks a Close Tab of the last tab so a confirmed
+	// window close removes it from the session; a canceled close resets it.
+	explicitLastClose bool
+	// chooseSavePath replaces the native Save As dialog in tests.
+	chooseSavePath func(defaultPath string) (string, error)
+	// quickFiles caches the bounded workspace Markdown listing for Quick Open.
+	quickFilesRoot      string
+	quickFiles          []string
+	quickFilesTruncated bool
+	quickFilesCached    bool
 
 	store   *recovery.Store
 	closing bool
@@ -162,7 +186,32 @@ func newWorkbench(prefs *preferencesStore, store *recovery.Store) *appWorkbench 
 		func(id int) { wb.closeTab(id) },
 		func() { wb.NewDocument() },
 	)
+	wb.shellWin.SetTabReorder(func(id, to int) { wb.reorderTabByID(id, to) })
+	wb.shellWin.SetQuickOpen(wb.quickOpenItems, wb.chooseQuickOpen)
+	wb.shellWin.SetDocumentCommands(wb.documentCommands())
 	return wb
+}
+
+func (wb *appWorkbench) documentCommands() shell.DocumentCommands {
+	return shell.DocumentCommands{
+		QuickOpen:       wb.OpenQuickOpen,
+		NextTab:         wb.NextTab,
+		PreviousTab:     wb.PreviousTab,
+		ReopenClosedTab: wb.ReopenClosedTab,
+	}
+}
+
+func (wb *appWorkbench) findTabByPath(path string) *docTab {
+	if path == "" {
+		return nil
+	}
+	clean := filepath.Clean(path)
+	for _, t := range wb.tabs {
+		if t.path != "" && filepath.Clean(t.path) == clean {
+			return t
+		}
+	}
+	return nil
 }
 
 func (wb *appWorkbench) findTab(id int) *docTab {
@@ -215,6 +264,8 @@ func (wb *appWorkbench) applyPreferencesFrom(source *docTab, p shell.Preferences
 		}
 		t.app.SetPreferences(p)
 	}
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
 }
 
 func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Snapshot, stamp fileStamp) *docTab {
@@ -244,6 +295,8 @@ func (wb *appWorkbench) addTab(path, untitledName string, snap, saved editor.Sna
 	app.SetWorkspaceHost(&desktopWorkspaceHost{wb: wb})
 	app.SetLocalLinkOpener(wb.openLocalLink)
 	app.SetOnWorkspaceEdit(func() { wb.syncWorkspaceTrees(tab) })
+	app.SetOnWorkspaceRename(func(oldPath, newPath string) { wb.renameTabPaths(oldPath, newPath) })
+	app.SetDocumentCommands(wb.documentCommands())
 	app.BindMedia(&dialogMediaHost{win: wb.win})
 	app.OnPreferencesChanged(func(p shell.Preferences) {
 		wb.applyPreferencesFrom(tab, p)
@@ -335,8 +388,173 @@ func (wb *appWorkbench) startWatch(tab *docTab) {
 	}()
 }
 
+// startup restores the previous session when no CLI files are given, matching
+// recovery drafts, and any CLI files. CLI files take precedence over session
+// restore; an empty workbench gets one untitled tab. The resulting file-backed
+// tabs and active index are persisted as the new session, so stale session
+// entries and startup failures clear safely.
+func (wb *appWorkbench) startup(files []string) {
+	wb.sessionSuspended = true
+	defer func() { wb.sessionSuspended = false }()
+	skipped := 0
+	if len(files) == 0 {
+		skipped = wb.restoreSession()
+	}
+	wb.restoreRecovery()
+	// Recovery can append draft tabs without activating them when a session
+	// was restored; refresh so the strip reflects every restored tab.
+	wb.refreshTabs()
+	for _, f := range files {
+		if err := wb.OpenFile(f); err != nil {
+			log.Printf("paper: open %s: %v", f, err)
+		}
+	}
+	if len(wb.tabs) == 0 {
+		wb.NewDocument()
+	}
+	wb.sessionSuspended = false
+	wb.persistSession()
+	if skipped > 0 {
+		wb.setStatus(fmt.Sprintf("Skipped %d unavailable tab(s) from last session", skipped))
+	}
+}
+
+// restoreSession reopens the file-backed tabs recorded in settings, in their
+// saved order, and focuses the saved active tab when it is still available.
+// Missing, non-Markdown, unreadable or invalid files are skipped with a log
+// and counted for the startup status message.
+func (wb *appWorkbench) restoreSession() int {
+	if wb.prefs == nil {
+		return 0
+	}
+	v := wb.prefs.Snapshot()
+	if len(v.SessionTabs) == 0 {
+		return 0
+	}
+	activePath := ""
+	if v.SessionActive >= 0 && v.SessionActive < len(v.SessionTabs) {
+		activePath = v.SessionTabs[v.SessionActive]
+	}
+	skipped := 0
+	for _, p := range v.SessionTabs {
+		abs, err := resolvableSessionFile(p)
+		if err != nil {
+			log.Printf("paper: session: skip %q: %v", p, err)
+			skipped++
+			continue
+		}
+		if err := wb.OpenFile(abs); err != nil {
+			log.Printf("paper: session: skip %q: %v", p, err)
+			skipped++
+			continue
+		}
+	}
+	activeSet := false
+	if activePath != "" {
+		if abs, err := resolvableSessionFile(activePath); err == nil {
+			if tab := wb.findTabByPath(abs); tab != nil {
+				wb.activateTab(tab, false)
+				activeSet = true
+			}
+		}
+	}
+	if !activeSet && len(wb.tabs) > 0 {
+		wb.activateTab(wb.tabs[0], false)
+	}
+	return skipped
+}
+
+// resolvableSessionFile validates one session path without reading its bytes;
+// OpenFile still reports unreadable files and invalid UTF-8 or NUL content.
+func resolvableSessionFile(p string) (string, error) {
+	if p == "" {
+		return "", errors.New("empty path")
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	if !work.MarkdownExt(abs) {
+		return "", errors.New("not a Markdown file")
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", errors.New("is a directory")
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
+	}
+	return abs, nil
+}
+
+// sessionState returns the file-backed tab paths in strip order and the
+// active tab's index among them. Untitled tabs are omitted; when an untitled
+// tab is active, the nearest file-backed neighbor stands in as active.
+func (wb *appWorkbench) sessionState() ([]string, int) {
+	var paths []string
+	fileIndex := make([]int, len(wb.tabs))
+	activeFull := -1
+	for i, t := range wb.tabs {
+		if t.id == wb.active {
+			activeFull = i
+		}
+		if t.path == "" {
+			fileIndex[i] = -1
+			continue
+		}
+		fileIndex[i] = len(paths)
+		paths = append(paths, t.path)
+	}
+	if len(paths) == 0 {
+		return nil, 0
+	}
+	if activeFull >= 0 && fileIndex[activeFull] >= 0 {
+		return paths, fileIndex[activeFull]
+	}
+	if activeFull >= 0 {
+		for d := 1; d < len(wb.tabs); d++ {
+			if activeFull-d >= 0 && fileIndex[activeFull-d] >= 0 {
+				return paths, fileIndex[activeFull-d]
+			}
+			if activeFull+d < len(wb.tabs) && fileIndex[activeFull+d] >= 0 {
+				return paths, fileIndex[activeFull+d]
+			}
+		}
+	}
+	return paths, 0
+}
+
+// persistSession writes the current file-backed tabs and active index. It is
+// a no-op during startup restore and when no settings store exists.
+func (wb *appWorkbench) persistSession() {
+	if wb.prefs == nil || wb.sessionSuspended {
+		return
+	}
+	paths, active := wb.sessionState()
+	if err := wb.prefs.ApplySession(paths, active); err != nil {
+		log.Printf("paper: session: %v", err)
+	}
+}
+
+// clearSession removes every file-backed tab from the saved session, as when
+// the last tab is explicitly closed and the window accepts closing.
+func (wb *appWorkbench) clearSession() {
+	if wb.prefs == nil {
+		return
+	}
+	if err := wb.prefs.ApplySession(nil, 0); err != nil {
+		log.Printf("paper: session: %v", err)
+	}
+}
+
 // restoreRecovery reopens file-backed drafts whose original file still
 // matches the sidecar copy's size and modification time, as unsaved edits.
+// A draft for a tab already restored from the session replaces that clean
+// tab's buffer instead of being skipped, so recovery still wins over disk.
 func (wb *appWorkbench) restoreRecovery() {
 	if wb.store == nil {
 		return
@@ -346,6 +564,7 @@ func (wb *appWorkbench) restoreRecovery() {
 		log.Printf("paper: recovery: %v", err)
 		return
 	}
+	activateDrafts := len(wb.tabs) == 0
 	for _, c := range copies {
 		if c.Entry.Path == "" || !recovery.Matches(c.Entry, c.Entry.Path) {
 			continue
@@ -369,20 +588,27 @@ func (wb *appWorkbench) restoreRecovery() {
 			continue
 		}
 		abs := filepath.Clean(c.Entry.Path)
-		exists := false
-		for _, t := range wb.tabs {
-			if t.path == abs {
-				exists = true
-				break
+		if tab := wb.findTabByPath(abs); tab != nil {
+			if tab.host.State().Edited {
+				continue
 			}
-		}
-		if exists {
+			tab.host.snap = draft
+			tab.host.saved = saved
+			tab.host.stamp = stampOf(abs)
+			tab.host.state.Edited = true
+			tab.host.state.Conflict = false
+			tab.host.state.Deleted = false
+			tab.app.Reload(draft)
+			tab.app.UpdateFileState(tab.host.State())
+			wb.refreshTabs()
 			continue
 		}
 		st := stampOf(abs)
 		tab := wb.addTab(abs, "", draft, saved, st)
 		tab.host.state.Edited = true
-		wb.activate(tab)
+		if activateDrafts {
+			wb.activate(tab)
+		}
 	}
 }
 
@@ -395,6 +621,8 @@ func (wb *appWorkbench) syncWorkspaceTrees(source *docTab) {
 		}
 		t.app.ReloadWorkspaceTree()
 	}
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
 }
 
 func (wb *appWorkbench) uniqueUntitledName() string {
@@ -564,6 +792,7 @@ func (wb *appWorkbench) activateTab(tab *docTab, recordHistory bool) {
 	wb.shellWin.SetActive(tab.id)
 	registerWindowApp(wb.win, tab.app)
 	wb.refreshTabs()
+	wb.persistSession()
 }
 
 // fallbackAfterClose chooses the next active tab in LIFO focus-stack order,
@@ -623,6 +852,7 @@ func (wb *appWorkbench) refreshTabs() {
 	if tab := wb.activeTab(); tab != nil {
 		registerWindowApp(wb.win, tab.app)
 	}
+	wb.shellWin.InvalidateQuickOpen()
 }
 
 func (wb *appWorkbench) onTabStateChanged(tab *docTab) {
@@ -721,12 +951,18 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 				defaultPath = name
 			}
 		}
-		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent:      wb.win,
-			Title:       "Save As",
-			DefaultPath: defaultPath,
-			Filters:     markdownFilters(),
-		})
+		var dest string
+		var err error
+		if wb.chooseSavePath != nil {
+			dest, err = wb.chooseSavePath(defaultPath)
+		} else {
+			dest, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:      wb.win,
+				Title:       "Save As",
+				DefaultPath: defaultPath,
+				Filters:     markdownFilters(),
+			})
+		}
 		if err != nil {
 			return err
 		}
@@ -798,6 +1034,7 @@ func (wb *appWorkbench) saveTab(tab *docTab, as bool) error {
 		wb.refreshMenu()
 	}
 	wb.refreshTabs()
+	wb.persistSession()
 	return nil
 }
 
@@ -967,6 +1204,10 @@ func (wb *appWorkbench) removeTab(tab *docTab) {
 	if idx < 0 {
 		return
 	}
+	untitled := tab.path == ""
+	if !untitled {
+		wb.rememberClosedTab(tab)
+	}
 	wb.discardRecovery(tab)
 	wb.releaseTab(tab)
 	wasActive := wb.active == tab.id
@@ -988,9 +1229,157 @@ func (wb *appWorkbench) removeTab(tab *docTab) {
 	}
 	if wasActive && next != nil {
 		wb.activateTab(next, false)
+		if untitled {
+			wb.setStatus("Closed untitled tab (cannot be reopened)")
+		}
 		return
 	}
 	wb.refreshTabs()
+	wb.persistSession()
+	if untitled && len(wb.tabs) > 0 {
+		wb.setStatus("Closed untitled tab (cannot be reopened)")
+	}
+}
+
+// rememberClosedTab pushes a file-backed tab path onto the bounded LIFO
+// reopen stack. Re-closing the same path moves it to the top.
+func (wb *appWorkbench) rememberClosedTab(tab *docTab) {
+	if tab == nil || tab.path == "" {
+		return
+	}
+	path := filepath.Clean(tab.path)
+	kept := wb.reopenClosed[:0]
+	for _, p := range wb.reopenClosed {
+		if p != path {
+			kept = append(kept, p)
+		}
+	}
+	wb.reopenClosed = append(kept, path)
+	if len(wb.reopenClosed) > maxReopenClosedTabs {
+		wb.reopenClosed = append([]string(nil), wb.reopenClosed[len(wb.reopenClosed)-maxReopenClosedTabs:]...)
+	}
+}
+
+// ReopenClosedTab reopens the most recently closed file-backed tab, skipping
+// paths that are already open or no longer readable. The stack is bounded and
+// session-only; untitled tabs are never reopened because their text is not
+// stored anywhere else.
+func (wb *appWorkbench) ReopenClosedTab() {
+	if len(wb.reopenClosed) == 0 {
+		wb.setStatus("No closed tab to reopen")
+		return
+	}
+	var lastErr error
+	for len(wb.reopenClosed) > 0 {
+		last := len(wb.reopenClosed) - 1
+		path := wb.reopenClosed[last]
+		wb.reopenClosed = wb.reopenClosed[:last]
+		if tab := wb.findTabByPath(path); tab != nil {
+			wb.activate(tab)
+			return
+		}
+		if err := wb.OpenFile(path); err != nil {
+			log.Printf("paper: reopen %s: %v", path, err)
+			lastErr = err
+			continue
+		}
+		wb.setStatus("Reopened " + filepath.Base(path))
+		return
+	}
+	if lastErr != nil {
+		wb.setStatus("Reopen failed: " + lastErr.Error())
+		return
+	}
+	wb.setStatus("No closed tab to reopen")
+}
+
+// NextTab activates the next document tab, wrapping at the ends.
+func (wb *appWorkbench) NextTab() { wb.switchTab(1) }
+
+// PreviousTab activates the previous document tab, wrapping at the start.
+func (wb *appWorkbench) PreviousTab() { wb.switchTab(-1) }
+
+func (wb *appWorkbench) switchTab(delta int) {
+	if len(wb.tabs) < 2 {
+		return
+	}
+	idx := -1
+	for i, t := range wb.tabs {
+		if t.id == wb.active {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	next := (idx + delta) % len(wb.tabs)
+	if next < 0 {
+		next += len(wb.tabs)
+	}
+	wb.activate(wb.tabs[next])
+}
+
+// MoveActiveTab moves the active tab delta places in the strip (negative left),
+// clamping at the ends. The order is session UI state only; document buffers,
+// selection and undo history are untouched.
+func (wb *appWorkbench) MoveActiveTab(delta int) {
+	idx := -1
+	for i, t := range wb.tabs {
+		if t.id == wb.active {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	wb.moveTab(idx, idx+delta)
+}
+
+// moveTab moves the tab at from to final index to (clamped to the strip),
+// keeping the active tab id and persisting the new order in the session.
+func (wb *appWorkbench) moveTab(from, to int) bool {
+	if from < 0 || from >= len(wb.tabs) {
+		return false
+	}
+	if to < 0 {
+		to = 0
+	}
+	if to >= len(wb.tabs) {
+		to = len(wb.tabs) - 1
+	}
+	if from == to {
+		return false
+	}
+	moved := wb.tabs[from]
+	order := make([]*docTab, 0, len(wb.tabs))
+	for i, t := range wb.tabs {
+		if i != from {
+			order = append(order, t)
+		}
+	}
+	order = append(order, nil)
+	copy(order[to+1:], order[to:])
+	order[to] = moved
+	wb.tabs = order
+	wb.refreshTabs()
+	wb.persistSession()
+	return true
+}
+
+func (wb *appWorkbench) reorderTabByID(id, to int) bool {
+	from := -1
+	for i, t := range wb.tabs {
+		if t.id == id {
+			from = i
+			break
+		}
+	}
+	if from < 0 {
+		return false
+	}
+	return wb.moveTab(from, to)
 }
 
 // closeTab closes a tab from its close button, prompting when edited. The
@@ -1002,6 +1391,7 @@ func (wb *appWorkbench) closeTab(id int) bool {
 	}
 	if len(wb.tabs) == 1 {
 		if wb.win != nil {
+			wb.explicitLastClose = true
 			wb.win.Close()
 		}
 		return false
@@ -1028,10 +1418,21 @@ func (wb *appWorkbench) closeAll() bool {
 	}
 	for _, tab := range append([]*docTab(nil), wb.tabs...) {
 		if !wb.confirmCloseTab(tab) {
+			wb.explicitLastClose = false
 			return false
 		}
 	}
 	wb.closing = true
+	if wb.explicitLastClose {
+		// The user explicitly closed the only tab (which closes the window);
+		// that tab is removed from the saved session.
+		wb.clearSession()
+	} else {
+		// Window close or quit keeps the open file-backed tabs in the session
+		// for the next launch.
+		wb.persistSession()
+	}
+	wb.explicitLastClose = false
 	for _, tab := range wb.tabs {
 		// Every tab is closing now, including Don't Save choices whose
 		// recovery copy and watcher were deliberately left intact while
@@ -1040,6 +1441,178 @@ func (wb *appWorkbench) closeAll() bool {
 		wb.releaseTab(tab)
 	}
 	return true
+}
+
+// OpenQuickOpen shows the Quick Open palette with fresh workspace candidates.
+func (wb *appWorkbench) OpenQuickOpen() {
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
+	wb.shellWin.OpenQuickOpen()
+}
+
+// quickOpenItems builds the Quick Open candidate rows: every open document tab
+// (including untitled ones) first, then workspace Markdown files that are not
+// already open, capped to maxQuickOpenWorkspaceFiles with a disabled notice.
+func (wb *appWorkbench) quickOpenItems() []shell.QuickOpenItem {
+	items := make([]shell.QuickOpenItem, 0, len(wb.tabs)+maxQuickOpenWorkspaceFiles+1)
+	openPaths := make(map[string]bool, len(wb.tabs))
+	for _, t := range wb.tabs {
+		item := shell.QuickOpenItem{
+			ID:    fmt.Sprintf("tab:%d", t.id),
+			Title: t.title(),
+		}
+		if t.path != "" {
+			openPaths[filepath.Clean(t.path)] = true
+			item.Detail = "Open tab — " + t.path
+			item.Keywords = t.path
+		} else {
+			item.Detail = "Open untitled tab"
+		}
+		items = append(items, item)
+	}
+	ws := wb.currentWorkspace()
+	if ws == "" {
+		return items
+	}
+	files, truncated := wb.workspaceQuickFiles(ws)
+	for _, p := range files {
+		if openPaths[filepath.Clean(p)] {
+			continue
+		}
+		rel, err := filepath.Rel(ws, p)
+		if err != nil || rel == "." {
+			rel = p
+		}
+		items = append(items, shell.QuickOpenItem{
+			ID:       "file:" + p,
+			Title:    filepath.Base(p),
+			Detail:   rel,
+			Keywords: rel,
+		})
+	}
+	if truncated {
+		items = append(items, shell.QuickOpenItem{
+			ID:       "file:limit",
+			Title:    fmt.Sprintf("Showing first %d workspace files", maxQuickOpenWorkspaceFiles),
+			Detail:   "Narrow the query or use the Files panel",
+			Disabled: true,
+		})
+	}
+	return items
+}
+
+// workspaceQuickFiles caches the bounded workspace Markdown listing until the
+// workspace changes or Quick Open reopens.
+func (wb *appWorkbench) workspaceQuickFiles(root string) ([]string, bool) {
+	if wb.quickFilesCached && wb.quickFilesRoot == root {
+		return wb.quickFiles, wb.quickFilesTruncated
+	}
+	files, truncated, err := work.MarkdownFiles(root, maxQuickOpenWorkspaceFiles)
+	if err != nil {
+		log.Printf("paper: quick open workspace: %v", err)
+		files, truncated = nil, false
+	}
+	wb.quickFilesRoot = root
+	wb.quickFiles = files
+	wb.quickFilesTruncated = truncated
+	wb.quickFilesCached = true
+	return files, truncated
+}
+
+// chooseQuickOpen focuses an open tab or opens a workspace file chosen in the
+// Quick Open palette. It never edits a document buffer.
+func (wb *appWorkbench) chooseQuickOpen(id string) {
+	switch {
+	case strings.HasPrefix(id, "tab:"):
+		var tabID int
+		if _, err := fmt.Sscanf(id, "tab:%d", &tabID); err == nil {
+			wb.selectTab(tabID)
+		}
+	case strings.HasPrefix(id, "file:"):
+		path := strings.TrimPrefix(id, "file:")
+		if path == "" || path == "limit" {
+			return
+		}
+		if err := wb.OpenFile(path); err != nil {
+			wb.setStatus("Open failed: " + err.Error())
+		}
+	}
+}
+
+// renameTabPaths follows a Files-panel rename of a file or folder: any open
+// tab at the old path (or under the old folder) is retargeted, and the session
+// and closed-tab stack record the new path.
+func (wb *appWorkbench) renameTabPaths(oldPath, newPath string) {
+	oldAbs, err1 := filepath.Abs(oldPath)
+	newAbs, err2 := filepath.Abs(newPath)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	oldAbs, newAbs = filepath.Clean(oldAbs), filepath.Clean(newAbs)
+	oldPrefix := oldAbs + string(filepath.Separator)
+	remap := func(p string) (string, bool) {
+		if p == "" {
+			return "", false
+		}
+		clean := filepath.Clean(p)
+		if clean == oldAbs {
+			return newAbs, true
+		}
+		if strings.HasPrefix(clean, oldPrefix) {
+			return filepath.Join(newAbs, strings.TrimPrefix(clean, oldPrefix)), true
+		}
+		return "", false
+	}
+	changed := false
+	for _, tab := range wb.tabs {
+		if next, ok := remap(tab.path); ok {
+			wb.retargetTab(tab, next)
+			changed = true
+		}
+	}
+	for i, p := range wb.reopenClosed {
+		if next, ok := remap(p); ok {
+			wb.reopenClosed[i] = next
+		}
+	}
+	if changed {
+		wb.refreshTabs()
+		wb.persistSession()
+	}
+}
+
+// retargetTab moves a file-backed tab to newPath after a rename, migrating
+// any recovery sidecar and restarting its watcher and keeper on the new path.
+func (wb *appWorkbench) retargetTab(tab *docTab, newPath string) {
+	if tab == nil || tab.path == "" || filepath.Clean(newPath) == filepath.Clean(tab.path) {
+		return
+	}
+	oldPath := tab.path
+	tab.app.FlushPending()
+	wb.stopTab(tab)
+	if wb.store != nil {
+		if text, entry, ok := wb.store.Load(recovery.Key(oldPath)); ok {
+			st := recovery.StampOf(newPath)
+			entry.Path = newPath
+			entry.Size = st.Size
+			entry.Mod = st.Mod
+			if err := wb.store.Save(recovery.Key(newPath), text, entry); err != nil {
+				log.Printf("paper: recovery rename: %v", err)
+			}
+		}
+		_ = wb.store.Remove(recovery.Key(oldPath))
+	}
+	tab.path = newPath
+	tab.name = filepath.Base(newPath)
+	tab.host.state.Name = tab.name
+	tab.host.state.Path = newPath
+	tab.host.state.Deleted = false
+	tab.host.state.Conflict = false
+	tab.host.state.ReadOnly = isReadOnlyPath(newPath)
+	tab.host.stamp = stampOf(newPath)
+	tab.app.UpdateFileState(tab.host.State())
+	wb.startKeeper(tab)
+	wb.startWatch(tab)
 }
 
 func (wb *appWorkbench) flushAll() {
