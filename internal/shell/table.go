@@ -109,6 +109,15 @@ var (
 	tableGripText = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 )
 
+// tableCellStyleFor is the inactive table cell style at document body size
+// base; headings, code and scripts inside cells scale from the same size.
+func tableCellStyleFor(base float32) s.Attr {
+	if base <= 0 {
+		base = documentFontSize
+	}
+	return s.Of(tableCellStyle, s.FontSize(base))
+}
+
 // drawTable draws one table block. Inactive cells show their inline Markdown
 // rendered, wrapping and honouring canonical <br> breaks; the active cell is
 // an embedded projected editor, so clicking a cell never turns the whole table
@@ -118,6 +127,7 @@ var (
 // the header's drag handles reorder rows/columns or resize columns without
 // rewriting the source for a resize.
 func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *tableCursor, seq uint64) {
+	bodySize := a.bodyFontSize()
 	layout := a.tableLayoutFor(t)
 	expanded := a.tableExpandedAt(t.First)
 	gridWidth := func() float32 {
@@ -150,7 +160,8 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 							}
 							for c := range cells {
 								col := c
-								style := s.Of(tableCellStyle, s.Width(func() float32 { return cellWidth(col) }), s.NoShrink(true))
+								style := s.Of(tableCellStyleFor(bodySize),
+									s.Width(func() float32 { return cellWidth(col) }), s.NoShrink(true))
 								if col == t.Columns()-1 {
 									style = s.Of(style, s.BorderWidth(0))
 								} else {
@@ -158,7 +169,9 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								}
 								headerCell := row == 0 && t.Header
 								if headerCell {
-									style = s.Of(style, s.FontWeight(s.Bold), tableHeaderCellStyle)
+									// tableHeaderCellStyle carries the default cell font
+									// size, so restore the live body size after it.
+									style = s.Of(style, s.FontWeight(s.Bold), tableHeaderCellStyle, s.FontSize(bodySize))
 								}
 								style = s.Of(style, cellAlign(t, col))
 								cur := tableCursor{table: index, row: row, col: col}
@@ -172,12 +185,12 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								if cl, ok := t.Cell(row, col); ok {
 									raw := a.doc.Src()[cl.Start:cl.End]
 									if cellMayHaveImage(raw) {
-										if ps, n := cellPiecesWithImages(raw, a.defsText); n > 0 {
+										if ps, n := cellPiecesWithImagesBase(raw, a.defsText, bodySize); n > 0 {
 											pieces, hasImageCell = ps, true
 										}
 									}
 									if !hasImageCell {
-										spans = cellSpansWithDefs(raw, a.defsText)
+										spans = cellSpansWithDefsBase(raw, a.defsText, bodySize)
 									}
 								}
 								display := spansDisplayText(spans)
@@ -217,11 +230,11 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 										}
 										a.drawCellPieces(pieces, maxWidth)
 									} else if len(spans) == 0 {
-										ui.Text(display).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
+										ui.Text(display).Style(s.FontSize(bodySize), s.Width(s.Fill))
 									} else {
 										ui.RichText(func() {
 											ui.Spans(spans)
-										}).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
+										}).Style(s.FontSize(bodySize), s.Width(s.Fill))
 									}
 									if headerCell {
 										a.drawTableColumnResize(index, col)
@@ -779,6 +792,10 @@ func cellProjection(text string, sels []projection.Selection) ([]editor.Replacem
 // and renders as the main editor shows it. Definitions lie after the cell's
 // lines; their ranges map past the end of the local text and are skipped.
 func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]editor.Replacement, [][]projection.Run, []projection.Script) {
+	return cellProjectionWithDefsBase(text, defs, sels, documentFontSize)
+}
+
+func cellProjectionWithDefsBase(text, defs string, sels []projection.Selection, baseFontSize float32) ([]editor.Replacement, [][]projection.Run, []projection.Script) {
 	synth, starts, synthStarts := cellSynthetic(text)
 	parseSrc := synth
 	if defs != "" {
@@ -804,7 +821,7 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 			Head:   cellToSynth(s.Head, text, starts, synthStarts),
 		}
 	}
-	res := projection.Build(doc, shifted, projection.RevealSpan)
+	res := projection.Build(doc, shifted, projection.RevealSpan, baseFontSize)
 	mathText := make(map[markdown.Range]bool, len(res.MathInline))
 	for _, mi := range res.MathInline {
 		mathText[markdown.Range{Start: mi.Start, End: mi.End}] = true
@@ -897,7 +914,7 @@ func (a *App) syncCellEditor(st *editor.State) {
 	for _, sel := range sels {
 		ps = append(ps, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	rs, runs, _ := cellProjectionWithDefs(text, a.defsText, ps)
+	rs, runs, _ := cellProjectionWithDefsBase(text, a.defsText, ps, a.bodyFontSize())
 	a.cellRuns = runs
 	st.SetReplacements(rs)
 	st.Refresh()
@@ -943,8 +960,15 @@ func cellSpans(text string) []ui.Span {
 }
 
 func cellSpansWithDefs(text, defs string) []ui.Span {
+	return cellSpansWithDefsBase(text, defs, documentFontSize)
+}
+
+func cellSpansWithDefsBase(text, defs string, baseFontSize float32) []ui.Span {
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	local := decodeCellText(text)
-	rs, lines, scripts := cellProjectionWithDefs(local, defs, nil)
+	rs, lines, scripts := cellProjectionWithDefsBase(local, defs, nil, baseFontSize)
 	starts := cellLineStarts(local)
 	var spans []ui.Span
 	for i, runs := range lines {
@@ -954,7 +978,7 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 		if i > 0 {
 			spans = append(spans, ui.Span{Text: "\n"})
 		}
-		spans = appendCellLineSpans(spans, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts)
+		spans = appendCellLineSpansBase(spans, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize)
 	}
 	return spans
 }
@@ -963,8 +987,15 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 // clamped to [lineStart, lineEnd) so a replacement never bleeds across a
 // <br> line break. Runs are relative to the line's first byte.
 func appendCellLineSpans(dst []ui.Span, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script) []ui.Span {
+	return appendCellLineSpansBase(dst, text, lineStart, lineEnd, runs, rs, scripts, documentFontSize)
+}
+
+func appendCellLineSpansBase(dst []ui.Span, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32) []ui.Span {
 	if lineEnd <= lineStart {
 		return dst
+	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
 	}
 	styleAt := func(pos int) s.Attr {
 		rel := pos - lineStart
@@ -1024,11 +1055,11 @@ func appendCellLineSpans(dst []ui.Span, text string, lineStart, lineEnd int, run
 		if r.Text != "" {
 			st := styleAt(start)
 			if idx := scriptAt(scripts, r.Start, r.End); idx >= 0 {
-				size := documentFontSize * scriptSizeScale
+				size := baseFontSize * scriptSizeScale
 				if scripts[idx].Super {
-					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSuperShift))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(baseFontSize*scriptSuperShift))
 				} else {
-					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSubShift))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(baseFontSize*scriptSubShift))
 				}
 			}
 			add(r.Text, st)
@@ -1716,7 +1747,7 @@ func (a *App) activateCursor(cur tableCursor) {
 	seq := a.cellSeq + 1
 	st := &editor.State{
 		Buffer:       editor.NewBuffer(local),
-		Font:         editor.Font{Family: "system-ui", Size: documentFontSize},
+		Font:         editor.Font{Family: "system-ui", Size: a.bodyFontSize()},
 		SoftWrap:     true,
 		LineNumbers:  editor.LineNumbersOff,
 		FitContent:   true,

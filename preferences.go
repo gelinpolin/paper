@@ -62,6 +62,14 @@ func (s *preferencesStore) ApplyShellPreferences(p shell.Preferences) error {
 		v.SidebarVisible = p.SidebarVisible
 		v.SidebarTab = p.SidebarTab
 		v.Zoom = p.Zoom
+		// Zero values leave the existing typography and appearance alone, so
+		// callers that only carry older view fields do not reset them.
+		if p.FontSize != 0 {
+			v.FontSize = p.FontSize
+		}
+		if p.Theme != "" {
+			v.Theme = p.Theme
+		}
 	})
 }
 
@@ -85,5 +93,7 @@ func shellPreferencesFromSettings(v settings.Values) shell.Preferences {
 		SidebarVisible: v.SidebarVisible,
 		SidebarTab:     v.SidebarTab,
 		Zoom:           v.Zoom,
+		FontSize:       v.FontSize,
+		Theme:          v.Theme,
 	}
 }

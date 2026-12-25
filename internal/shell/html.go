@@ -1021,9 +1021,16 @@ func htmlInlineWidth(n *htmlcss.Node, family string, widthBase, baseSize float32
 }
 
 func htmlInlineBase(hi projection.HTMLInline) (attrs []s.Attr, fontSize float32) {
-	fontSize = documentFontSize
+	return htmlInlineBaseSize(hi, documentFontSize)
+}
+
+func htmlInlineBaseSize(hi projection.HTMLInline, body float32) (attrs []s.Attr, fontSize float32) {
+	if body <= 0 {
+		body = documentFontSize
+	}
+	fontSize = body
 	if hi.HeadingLevel > 0 {
-		fontSize = headingSize(hi.HeadingLevel)
+		fontSize = headingSizeFor(body, hi.HeadingLevel)
 		attrs = append(attrs, s.FontSize(fontSize))
 	}
 	if hi.Context&projection.Bold != 0 {
@@ -1056,7 +1063,7 @@ func htmlInlineRoot(root *htmlcss.Node) *htmlcss.Node {
 
 func (a *App) htmlInlineReplacement(hi projection.HTMLInline) editor.Replacement {
 	widthBase := a.htmlContentWidth()
-	baseAttrs, baseSize := htmlInlineBase(hi)
+	baseAttrs, baseSize := htmlInlineBaseSize(hi, a.bodyFontSize())
 	var spans []ui.Span
 	for _, c := range hi.Root.Children {
 		collectSpans(c, widthBase, nil, baseAttrs, false, &spans)

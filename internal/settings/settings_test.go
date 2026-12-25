@@ -22,7 +22,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	in := Values{FontSize: 20.5, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
+	in := Values{FontSize: 20.5, Theme: ThemeDark, SidebarVisible: true, SidebarTab: SidebarTabFiles, Workspace: "/tmp/notes", Zoom: 1.25}
 	if err := Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -251,6 +251,129 @@ func TestLoadOldFileWithoutSessionDefaultsEmpty(t *testing.T) {
 	}
 	if v.SessionTabs != nil || v.SessionActive != 0 {
 		t.Fatalf("old file got session %+v active %d", v.SessionTabs, v.SessionActive)
+	}
+}
+
+func TestThemeNormalizeAndValid(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"", ThemeSystem},
+		{"unknown", ThemeSystem},
+		{"  DARK ", ThemeDark},
+		{"Light", ThemeLight},
+		{ThemeSystem, ThemeSystem},
+	} {
+		if got := Normalize(Values{Theme: tc.in}).Theme; got != tc.want {
+			t.Errorf("Normalize(Theme=%q).Theme = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	for _, theme := range []string{ThemeSystem, ThemeLight, ThemeDark} {
+		if !ValidTheme(theme) {
+			t.Errorf("ValidTheme(%q) = false, want true", theme)
+		}
+	}
+	for _, theme := range []string{"", "auto", "sepia", "Dark"} {
+		if ValidTheme(theme) {
+			t.Errorf("ValidTheme(%q) = true, want false", theme)
+		}
+	}
+	if got := Default().Theme; got != ThemeSystem {
+		t.Fatalf("Default theme = %q, want %q", got, ThemeSystem)
+	}
+}
+
+func TestThemeRoundTripAndLegacyFallback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for _, theme := range []string{ThemeSystem, ThemeLight, ThemeDark} {
+		if err := Save(path, Values{FontSize: 19, Theme: theme, SessionTabs: []string{"/a.md"}}); err != nil {
+			t.Fatalf("Save theme %q: %v", theme, err)
+		}
+		got, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load theme %q: %v", theme, err)
+		}
+		if got.Theme != theme || got.FontSize != 19 || len(got.SessionTabs) != 1 {
+			t.Fatalf("theme %q round trip = %+v", theme, got)
+		}
+	}
+	// An old file without a theme follows the system and keeps its other
+	// preferences.
+	old := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(old, []byte(`{"fontSize":18,"workspace":"/old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(old)
+	if err != nil {
+		t.Fatalf("Load old file: %v", err)
+	}
+	if got.Theme != ThemeSystem || got.FontSize != 18 || got.Workspace != "/old" {
+		t.Fatalf("old settings = %+v", got)
+	}
+	// An unknown theme in a hand-edited file falls back to system without
+	// discarding valid fields.
+	bad := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(bad, []byte(`{"theme":"sepia","fontSize":22,"zoom":1.5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = Load(bad)
+	if err != nil {
+		t.Fatalf("Load unknown theme: %v", err)
+	}
+	if got.Theme != ThemeSystem || got.FontSize != 22 || got.Zoom != 1.5 {
+		t.Fatalf("unknown theme settings = %+v", got)
+	}
+	data, err := os.ReadFile(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "system") {
+		t.Fatalf("Load rewrote the settings file: %s", data)
+	}
+}
+
+func TestSaveFailureLeavesExistingFileAndTempClean(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "settings")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "settings.json")
+	if err := Save(path, Values{FontSize: 17, Theme: ThemeLight}); err != nil {
+		t.Fatalf("initial Save: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := Save(path, Values{FontSize: 24, Theme: ThemeDark}); err == nil {
+		t.Fatal("Save into read-only directory succeeded")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("failed Save changed the file: got %s, want %s", after, before)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "settings.json" {
+			t.Fatalf("failed Save left temp file %q", e.Name())
+		}
 	}
 }
 

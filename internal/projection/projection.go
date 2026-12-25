@@ -289,9 +289,13 @@ type Result struct {
 // Build projects doc under the given selections. A construct is revealed, and
 // its markers kept visible, when a selection touches it as mode says; every
 // other construct's markers are hidden.
-func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
+func Build(doc *markdown.Doc, sels []Selection, mode Mode, baseFontSize ...float32) Result {
+	base := float32(htmlcss.DefaultFontSize)
+	if len(baseFontSize) > 0 && baseFontSize[0] > 0 {
+		base = baseFontSize[0]
+	}
 	var res Result
-	htmlInfos, htmlRules := prepareHTMLBlocks(doc)
+	htmlInfos, htmlRules := prepareHTMLBlocks(doc, base)
 	headings := make(map[int]bool)
 	tables := make(map[int]markdown.Table)
 	tableRanges := make([]markdown.Range, 0, len(doc.Tables()))
@@ -353,7 +357,7 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: n.LinkDest,
 			}
 			if raw := strings.TrimSpace(doc.Src()[n.Start:n.End]); strings.HasPrefix(raw, "<") {
-				if st, ok := htmlImageStyle(raw); ok {
+				if st, ok := htmlImageStyleBase(raw, base); ok {
 					img.Width, img.Height, img.MaxWidth, img.Align =
 						st.Width, st.Height, st.MaxWidth, st.TextAlign
 				}
@@ -408,7 +412,7 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				Alt: n.Alt, Src: n.Dest, Title: n.Title, Link: link,
 			}
 			if raw := strings.TrimSpace(doc.Src()[n.Start:n.End]); strings.HasPrefix(raw, "<") {
-				if st, ok := htmlImageStyle(raw); ok {
+				if st, ok := htmlImageStyleBase(raw, base); ok {
 					inline.Width, inline.Height, inline.MaxWidth = st.Width, st.Height, st.MaxWidth
 				}
 			}
@@ -547,7 +551,7 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 		res.Runs = append(res.Runs, Run{Start: r.Start, End: r.End, Style: Link})
 	}
 	res.Runs = resolveRuns(res.Runs)
-	res.HTMLInlines = prepareHTMLInlines(doc, htmlRules, tableRanges, sels, mode, res.Runs)
+	res.HTMLInlines = prepareHTMLInlines(doc, htmlRules, tableRanges, sels, mode, res.Runs, base)
 	res.filterImageHTMLOverlaps()
 	for _, hi := range res.HTMLInlines {
 		res.Replacements = append(res.Replacements, Replacement{Start: hi.Start, End: hi.End})

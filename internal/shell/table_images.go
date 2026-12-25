@@ -65,12 +65,19 @@ func cellMayHaveImage(raw string) bool {
 // pieces with Markdown and raw HTML images as native image pieces, plus how
 // many images it found. It never changes the source.
 func cellPiecesWithImages(raw, defs string) ([]cellPiece, int) {
+	return cellPiecesWithImagesBase(raw, defs, documentFontSize)
+}
+
+func cellPiecesWithImagesBase(raw, defs string, baseFontSize float32) ([]cellPiece, int) {
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	local := decodeCellText(raw)
-	images := cellImageRefs(local, defs)
+	images := cellImageRefsBase(local, defs, baseFontSize)
 	if len(images) == 0 {
 		return nil, 0
 	}
-	rs, lines, scripts := cellProjectionWithDefs(local, defs, nil)
+	rs, lines, scripts := cellProjectionWithDefsBase(local, defs, nil, baseFontSize)
 	starts := cellLineStarts(local)
 	var pieces []cellPiece
 	for i, runs := range lines {
@@ -80,7 +87,7 @@ func cellPiecesWithImages(raw, defs string) ([]cellPiece, int) {
 		if i > 0 {
 			pieces = append(pieces, cellPiece{Text: "\n"})
 		}
-		pieces = appendCellLinePieces(pieces, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts)
+		pieces = appendCellLinePiecesBase(pieces, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize)
 	}
 	return mergeCellImages(pieces, images), len(images)
 }
@@ -89,6 +96,13 @@ func cellPiecesWithImages(raw, defs string) ([]cellPiece, int) {
 // resolved through defs), Markdown link-wrapped images and standalone raw
 // HTML <img> tags in local cell text. Offsets are local cell byte offsets.
 func cellImageRefs(text, defs string) []cellImageRef {
+	return cellImageRefsBase(text, defs, documentFontSize)
+}
+
+func cellImageRefsBase(text, defs string, baseFontSize float32) []cellImageRef {
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	synth, starts, synthStarts := cellSynthetic(text)
 	parseSrc := synth
 	if defs != "" {
@@ -120,7 +134,7 @@ func cellImageRefs(text, defs string) []cellImageRef {
 			if info.Name != "img" || len(sourceOnly) > 0 {
 				continue
 			}
-			if src, ok := cellHTMLImageRef(text, n.Start, n.End, info, doc, starts, synthStarts); ok {
+			if src, ok := cellHTMLImageRef(text, n.Start, n.End, info, doc, starts, synthStarts, baseFontSize); ok {
 				refs = append(refs, src)
 			}
 		case markdown.Image:
@@ -159,7 +173,7 @@ func cellImageRefs(text, defs string) []cellImageRef {
 // cellHTMLImageRef reads a standalone raw <img ...> tag's attributes into an
 // image ref. A tag without a non-empty src stays source, matching block HTML
 // image rules.
-func cellHTMLImageRef(text string, start, end int, info htmlcss.TagInfo, doc *markdown.Doc, starts, synthStarts []int) (cellImageRef, bool) {
+func cellHTMLImageRef(text string, start, end int, info htmlcss.TagInfo, doc *markdown.Doc, starts, synthStarts []int, baseFontSize float32) (cellImageRef, bool) {
 	src := strings.TrimSpace(info.Attrs["src"])
 	if src == "" {
 		return cellImageRef{}, false
@@ -168,7 +182,7 @@ func cellHTMLImageRef(text string, start, end int, info htmlcss.TagInfo, doc *ma
 	if !ok {
 		return cellImageRef{}, false
 	}
-	w, h := cellHTMLImageHints(info.Attrs)
+	w, h := cellHTMLImageHints(info.Attrs, baseFontSize)
 	return cellImageRef{
 		Start: ls, End: le,
 		Alt: info.Attrs["alt"], Src: src, Title: info.Attrs["title"],
@@ -194,19 +208,22 @@ func cellImageNodeHints(n markdown.Node) (w, h cellImageHint) {
 	if n.Style != "" {
 		attrs["style"] = n.Style
 	}
-	return cellHTMLImageHints(attrs)
+	return cellHTMLImageHints(attrs, documentFontSize)
 }
 
 // cellHTMLImageHints reads width/height from the tag's attributes and then
 // its inline style, which overrides the attributes as CSS does. Unsupported
 // or invalid values clear the earlier hint rather than guessing.
-func cellHTMLImageHints(attrs map[string]string) (w, h cellImageHint) {
+func cellHTMLImageHints(attrs map[string]string, baseFontSize float32) (w, h cellImageHint) {
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
+	}
 	w = parseCellHTMLDimension(attrs["width"], false)
 	h = parseCellHTMLDimension(attrs["height"], true)
 	if style := attrs["style"]; style != "" {
 		node := &htmlcss.Node{Tag: "img", Attrs: attrs}
 		root := &htmlcss.Node{Tag: "#root", Children: []*htmlcss.Node{node}}
-		htmlcss.ComputeInline(root, nil, documentFontSize)
+		htmlcss.ComputeInline(root, nil, baseFontSize)
 		if node.Style.HasWidth() {
 			w = cellHTMLStyleDimension(node.Style.Width, false)
 		}
@@ -322,8 +339,15 @@ func sortCellImageRefs(refs []cellImageRef) {
 // appendCellLinePieces mirrors appendCellLineSpans while remembering each
 // run's local source range so image ranges can be cut out and placed.
 func appendCellLinePieces(dst []cellPiece, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script) []cellPiece {
+	return appendCellLinePiecesBase(dst, text, lineStart, lineEnd, runs, rs, scripts, documentFontSize)
+}
+
+func appendCellLinePiecesBase(dst []cellPiece, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32) []cellPiece {
 	if lineEnd <= lineStart {
 		return dst
+	}
+	if baseFontSize <= 0 {
+		baseFontSize = documentFontSize
 	}
 	styleAt := func(pos int) s.Attr {
 		rel := pos - lineStart
@@ -383,11 +407,11 @@ func appendCellLinePieces(dst []cellPiece, text string, lineStart, lineEnd int, 
 		if r.Text != "" {
 			st := styleAt(start)
 			if idx := scriptAt(scripts, r.Start, r.End); idx >= 0 {
-				size := documentFontSize * scriptSizeScale
+				size := baseFontSize * scriptSizeScale
 				if scripts[idx].Super {
-					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSuperShift))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(baseFontSize*scriptSuperShift))
 				} else {
-					st = s.Of(st, s.FontSize(size), s.BaselineShift(documentFontSize*scriptSubShift))
+					st = s.Of(st, s.FontSize(size), s.BaselineShift(baseFontSize*scriptSubShift))
 				}
 			}
 			dst = append(dst, cellPiece{Start: start, End: end, Text: r.Text, Style: st})
@@ -623,8 +647,9 @@ func (a *App) drawCellImage(ref cellImageRef, maxWidth func() float32) ui.Elemen
 	if link := strings.TrimSpace(ref.Link); link != "" {
 		el = el.Style(s.Of(cellImagePlaceholder, s.Cursor(s.CursorPointer))).OnClick(func() { a.openURL(link) })
 	}
+	body := a.bodyFontSize()
 	return el.Children(func() {
-		ui.Text(alt).Style(cellImagePlaceholderText)
+		ui.Text(alt).Style(s.Of(cellImagePlaceholderText, s.FontSize(max(body-2, 8))))
 	})
 }
 
@@ -632,6 +657,7 @@ func (a *App) drawCellImage(ref cellImageRef, maxWidth func() float32) ui.Elemen
 // native RichText paragraph: text runs and images flow, wrap and align
 // together, and the cell/row/table grow with the measured content.
 func (a *App) drawCellPieces(pieces []cellPiece, maxWidth func() float32) ui.Element {
+	bodySize := a.bodyFontSize()
 	return ui.RichText(func() {
 		for _, p := range pieces {
 			if p.Image != nil {
@@ -643,5 +669,5 @@ func (a *App) drawCellPieces(pieces []cellPiece, maxWidth func() float32) ui.Ele
 			}
 			ui.Spans([]ui.Span{{Text: p.Text, Style: p.Style}})
 		}
-	}).Style(s.FontSize(documentFontSize), s.Width(s.Fill))
+	}).Style(s.FontSize(bodySize), s.Width(s.Fill))
 }

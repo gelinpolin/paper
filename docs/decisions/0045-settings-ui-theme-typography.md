@@ -1,0 +1,115 @@
+# ADR 0045 — Settings UI, live theme switching, and body font-size scaling
+
+> Branch-local number: this file is numbered 0045 on `feat/settings-theme-ui`.
+> Other unmerged branches may claim 0045 too; renumber on integration if needed.
+
+## Status
+
+Accepted — implemented on `feat/settings-theme-ui`.
+
+## Context
+
+Paper persisted `settings.json` values for workspace, sidebar, zoom and the
+file-backed tab session, and already persisted a `fontSize` field (10–32 DIPs,
+default 16), but:
+
+- there was no user-facing Preferences/Settings surface or discoverable menu
+  item/shortcut;
+- the document body was fixed at 16 DIPs (`shell.documentFontSize`) and the
+  persisted `fontSize` value was ignored;
+- the appearance followed whatever MyGo's window default was, with no
+  user-selectable light/dark/system preference.
+
+MyGo v1.0.0-beta.14 provides the required native primitives: `ui.Dialog`
+(accessible modal role, focus trap/Tab cycling, Escape/backdrop dismissal and
+focus restoration), `ui.Form`/`ui.Field`, text inputs, switches and
+`ui.SelectNamed`, plus runtime theme switching through
+`ui.Context.SetTheme` / `SetThemes` and `editor.State.Refresh` for live
+editor option changes.
+
+## Decision
+
+### 1. Persisted preferences and schema
+
+- Extend `settings.Values` compatibly with `theme` (`system`/`light`/`dark`,
+  default `system`). Old files without `theme` load as `system`; unknown or
+  mixed-case/whitespace values normalize to `system`; no load rewrites files.
+- `fontSize` keeps its existing 10–32 clamp and is now applied at runtime.
+- `shell.Preferences` carries `FontSize` and `Theme`. The preferences store
+  maps both directions; zero font size/empty theme in a partial
+  `ApplyShellPreferences` call leaves the stored values untouched, preserving
+  compatibility for callers that only carry older view fields.
+- Saving remains atomic (0600 file, 0700 directory) and keeps the existing
+  corrupt/missing/unwritable fallback behavior.
+
+### 2. Native Settings dialog and menu/shortcut
+
+- A window-level modal `ui.Dialog` (owned by `shell.Window`) presents
+  Appearance, Body font size, Zoom, Sidebar, Workspace readout and Session
+  readout. It uses MyGo's accessible controls and labels (`RoleDialog`,
+  popup select, text fields, switch, named step buttons, Close); `ui.Dialog`
+  provides Escape/backdrop dismissal and focus restoration.
+- Number controls are validated text inputs with named step buttons: values
+  outside 10–32 DIPs (font) or 0.5–3.0 (zoom) show an error, mark the input
+  invalid, and leave the last valid applied value unchanged.
+- The dialog is opened from `File > Settings…` with accelerator
+  `CmdOrCtrl+,` and from `Cmd/Ctrl+,` through both `handleShortcutKey`
+  (editor focused) and the window shortcut binding (focus elsewhere). The
+  chord is free of existing Typora/editor/Quick Open bindings.
+- The workbench supplies load/apply callbacks: applying a change persists once
+  through `preferencesStore.ApplyShellPreferences`, then applies the snapshot
+  to every open tab with suppressed preference notifications. Opening the
+  dialog never calls apply; closing never writes a document.
+
+### 3. Live appearance
+
+- `shell.App` applies `ThemeSystem` by calling `ctx.SetThemes(nil, nil)`
+  (follow the desktop with MyGo's default themes/preferences), `ThemeLight`
+  with `ctx.SetTheme(ui.LightTheme().WithPreferences(ctx.Preferences()))`, and
+  `ThemeDark` with the dark equivalent. The theme is applied on mount and live
+  on preference changes.
+- Editor prose/faces follow the window theme through the existing palette
+  token template and MyGo's editor theme following. Menus, dialogs, controls
+  and custom widgets use `s.Palette` tokens. Math paints with
+  `Painter.Theme()`; Mermaid keeps its existing theme-signature effect, so a
+  theme change re-renders SVGs under a new cache key.
+
+### 4. Live body font-size scaling
+
+- Normalized body size drives `editor.State.Font.Size`; on change the app
+  calls `State.Refresh`, rebuilds derived state with `Apply`, and asks the
+  editor to relayout. Headings use `projection.HeadingFontSizeFor(body, level)`
+  with the existing multipliers (H1–H6: 2.0, 1.75, 1.5, 1.3125, 1.125, 1.0),
+  code/faces inherit the editor body size, and all derived geometry scales
+  from the same base:
+  - table cell fonts, scripts and active cell editor font;
+  - inline math size and display math size (1.25× body), inline math baseline;
+  - inline image row height and alt-chip font/height;
+  - HTML/CSS base font via `projection.Build(..., baseFontSize)`, section
+    roots, inline heading bases and table-cell HTML hints;
+  - float-image paragraph height, link underline metrics and script
+    replacements.
+- Math requests already key on size, so changed body size produces new cache
+  keys; existing line/code heights remain as placeholders until new results
+  arrive.
+
+### 5. Source-first invariants
+
+Settings/theme/font changes only mutate derived state and UI preferences. They
+must not edit the buffer, move selections, create undo entries, mark the
+document modified, or trigger recovery writes. Tests assert byte/version/
+selection/undo invariants across font and theme changes and across tab
+broadcast.
+
+## Consequences
+
+- Users get a discoverable, keyboard-accessible Settings modal with live
+  appearance, body typography, zoom and sidebar controls.
+- Existing settings files remain valid; new files include `theme`.
+- Theme support is bounded by MyGo's themes (light/dark/system with desktop
+  preference following); there is no custom palette editor, custom font family
+  preference, or shortcut customization. Native OS menu-bar appearance remains
+  controlled by the platform.
+- Real-window visual verification of the dialog, native menu accelerator and
+  theme repaint remains part of the manual test matrix; headless tests cover
+  schema, accessibility, live application, persistence and source invariants.

@@ -209,6 +209,7 @@ func newWorkbench(prefs *preferencesStore, store *recovery.Store) *appWorkbench 
 	wb.shellWin.SetTabReorder(func(id, to int) { wb.reorderTabByID(id, to) })
 	wb.shellWin.SetQuickOpen(wb.quickOpenItems, wb.chooseQuickOpen)
 	wb.shellWin.SetDocumentCommands(wb.documentCommands())
+	wb.shellWin.SetSettings(wb.settingsValues, wb.applySettingsValues)
 	return wb
 }
 
@@ -218,6 +219,7 @@ func (wb *appWorkbench) documentCommands() shell.DocumentCommands {
 		NextTab:         wb.NextTab,
 		PreviousTab:     wb.PreviousTab,
 		ReopenClosedTab: wb.ReopenClosedTab,
+		OpenSettings:    wb.OpenSettings,
 	}
 }
 
@@ -268,6 +270,58 @@ func (wb *appWorkbench) preferences() shell.Preferences {
 		return shell.Preferences{}
 	}
 	return shellPreferencesFromSettings(wb.prefs.Snapshot())
+}
+
+// settingsValues builds the Settings dialog snapshot from the live shell
+// preferences plus read-only workspace and session context.
+func (wb *appWorkbench) settingsValues() shell.SettingsValues {
+	p := wb.preferences()
+	fileTabs := 0
+	for _, t := range wb.tabs {
+		if t.path != "" {
+			fileTabs++
+		}
+	}
+	session := fmt.Sprintf("%d open tab(s); %d file-backed tab(s) reopen at next launch", len(wb.tabs), fileTabs)
+	return shell.SettingsValues{
+		FontSize:       p.FontSize,
+		Theme:          p.Theme,
+		Zoom:           p.Zoom,
+		SidebarVisible: p.SidebarVisible,
+		SidebarTab:     p.SidebarTab,
+		Workspace:      p.Workspace,
+		Session:        session,
+	}
+}
+
+// applySettingsValues persists a Settings dialog change and applies it to
+// every open tab. Source buffers, selections and undo history are untouched.
+func (wb *appWorkbench) applySettingsValues(v shell.SettingsValues) {
+	p := shell.Preferences{
+		Workspace:      v.Workspace,
+		SidebarVisible: v.SidebarVisible,
+		SidebarTab:     v.SidebarTab,
+		Zoom:           v.Zoom,
+		FontSize:       v.FontSize,
+		Theme:          v.Theme,
+	}
+	if wb.prefs != nil {
+		if err := wb.prefs.ApplyShellPreferences(p); err != nil {
+			log.Printf("paper: settings: %v", err)
+		}
+	}
+	for _, t := range wb.tabs {
+		t.app.SetPreferences(p)
+	}
+	wb.quickFilesCached = false
+	wb.shellWin.InvalidateQuickOpen()
+}
+
+// OpenSettings shows the Settings dialog for the workbench window.
+func (wb *appWorkbench) OpenSettings() {
+	if wb != nil && wb.shellWin != nil {
+		wb.shellWin.OpenSettings()
+	}
 }
 
 // applyPreferencesFrom persists a tab's preference change and applies it to

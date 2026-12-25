@@ -204,6 +204,8 @@ type App struct {
 	workspaceHost  WorkspaceHost
 	onPrefs        func(Preferences)
 	zoom           float32
+	fontSize       float32
+	theme          string
 	applyingPrefs  bool
 
 	// The in-window name prompt for New File, New Folder and Rename.
@@ -349,6 +351,8 @@ func New(doc *document.Document) *App {
 		treeChosen:     ui.NewSignal(""),
 		workspaceHost:  nil,
 		zoom:           1,
+		fontSize:       documentFontSize,
+		theme:          ThemeSystem,
 		promptOpen:     ui.NewSignal(false),
 		promptTitle:    ui.NewSignal(""),
 		promptValue:    ui.NewSignal(""),
@@ -438,6 +442,10 @@ func (a *App) Mount() {
 	a.ctx = ctx
 	a.mounted = true
 	ui.OnCleanup(a.suspendView)
+	if a.st != nil {
+		a.st.Font.Size = a.bodyFontSize()
+	}
+	a.applyThemePreference()
 	if z := clampZoom(a.zoom); z != 1 {
 		ctx.SetZoom(z)
 	}
@@ -1082,7 +1090,8 @@ func (a *App) Apply() {
 	for _, sel := range sels {
 		selections = append(selections, projection.Selection{Anchor: sel.Anchor, Head: sel.Head})
 	}
-	res := projection.Build(doc, selections, a.mode)
+	bodySize := a.bodyFontSize()
+	res := projection.Build(doc, selections, a.mode, bodySize)
 
 	// Ask for every diagram's render before the replacements reach the editor:
 	// a renderer failure that a card cannot explain reveals its source below
@@ -1119,7 +1128,7 @@ func (a *App) Apply() {
 		if column > 0 {
 			for i, mb := range res.MathBlocks {
 				mathBlockViews[i] = a.math.request(math.Request{
-					Source: mb.Code, Mode: math.Display, Size: mathDisplaySize,
+					Source: mb.Code, Mode: math.Display, Size: mathDisplaySizeFor(bodySize),
 					MaxWidth: column, Align: math.AlignCenter,
 				}, mb.Line)
 			}
@@ -1127,7 +1136,7 @@ func (a *App) Apply() {
 		mathViews = make([]mathView, len(res.MathInline))
 		for i, mi := range res.MathInline {
 			mathViews[i] = a.math.request(math.Request{
-				Source: mi.Code, Mode: math.Inline, Size: mathInlineSize,
+				Source: mi.Code, Mode: math.Inline, Size: mathInlineSizeFor(bodySize),
 			}, -mi.Start-1)
 		}
 		a.math.endFrame()
@@ -1200,7 +1209,7 @@ func (a *App) Apply() {
 		headingLevels[h.Line] = h.Level
 	}
 	for _, ii := range res.ImageInlines {
-		rs = append(rs, a.imageInlineReplacement(ii, inlineRowHeight(headingLevels[ii.Line])))
+		rs = append(rs, a.imageInlineReplacement(ii, a.inlineRowHeight(headingLevels[ii.Line])))
 	}
 	for i, mi := range res.MathInline {
 		if mathViews[i].status != mathReady {
@@ -1234,7 +1243,7 @@ func (a *App) Apply() {
 	for _, h := range res.Headings {
 		styles = append(styles, editor.LineStyle{
 			Line: h.Line,
-			Font: editor.Font{Size: headingSize(h.Level), Weight: 700},
+			Font: editor.Font{Size: headingSizeFor(bodySize, h.Level), Weight: 700},
 		})
 	}
 	for _, c := range res.Code {
@@ -1498,6 +1507,8 @@ func (a *App) handleShortcutKey(ev editor.InputEvent) bool {
 		a.PastePlain()
 	case mods == cmd && key == ui.KeySlash:
 		a.ToggleSourceMode()
+	case mods == ui.Cmd && key == ui.KeyComma && a.docCommands.OpenSettings != nil:
+		a.docCommands.OpenSettings()
 	case mods == ui.Cmd && key == ui.KeyP && a.docCommands.QuickOpen != nil:
 		a.docCommands.QuickOpen()
 	case mods == ui.Cmd|ui.Shift && key == ui.KeyT && a.docCommands.ReopenClosedTab != nil:
@@ -2053,7 +2064,7 @@ func (a *App) toggleTask(start int) {
 // and a reduced size so surrounding text stays aligned; the source bytes stay
 // hidden and revealed by the projection as before.
 func (a *App) scriptReplacement(sc projection.Script) editor.Replacement {
-	size := documentFontSize
+	size := a.bodyFontSize()
 	family := ""
 	if a.ctx != nil {
 		family = ui.Untrack(func() string { return a.ctx.Theme().Font })
@@ -2095,11 +2106,17 @@ func scriptTextWidth(text, family string, size float32) float32 {
 	return w
 }
 
-// headingSize is the size of a heading's line, by level, scaled above the
-// document body font. The projection package shares the same table so inline
-// CSS relative units resolve against the heading context.
+// headingSize is the size of a heading's line at the default body size, by
+// level, scaled above the document body font. The projection package shares
+// the same table so inline CSS relative units resolve against the heading
+// context.
 func headingSize(level int) float32 {
 	return projection.HeadingFontSize(level)
+}
+
+// headingSizeFor is headingSize scaled from the document body size body.
+func headingSizeFor(body float32, level int) float32 {
+	return projection.HeadingFontSizeFor(body, level)
 }
 
 // faces styles the runs of each line as bold, italic or code, through the
