@@ -70,18 +70,11 @@ func HTML(src string, opts Options) ([]byte, error) {
 	src = normalizeSource(src)
 	root := newRenderer(src, make(map[string]bool))
 	root.state.htmlRules = collectHTMLRules(root.doc)
-	title := strings.TrimSpace(opts.Title)
-	if title == "" {
-		if outline := root.doc.Outline(); len(outline) > 0 {
-			title = strings.TrimSpace(outline[0].Text)
-		}
-	}
-	if title == "" {
-		title = "Untitled"
-	}
+	title := docTitle(root.doc, opts.Title)
 
 	var body strings.Builder
 	root.renderBlocks(&body, false)
+	root.renderFootnotes(&body)
 
 	var out strings.Builder
 	out.Grow(body.Len() + len(documentCSS) + 512)
@@ -296,6 +289,33 @@ pre.math { white-space: pre-wrap; }
 .hl-del { color: var(--hl-del); }
 .hl-strong { font-weight: 700; }
 .hl-em { font-style: italic; }
+.markdown-alert { margin: 0 0 1em; padding: 0.15em 1em; border-left: 4px solid var(--accent); border-radius: 4px; background: var(--surface); }
+.markdown-alert-note { border-left-color: #0969da; }
+.markdown-alert-tip { border-left-color: #1a7f37; }
+.markdown-alert-important { border-left-color: #8250df; }
+.markdown-alert-warning { border-left-color: #9a6700; }
+.markdown-alert-caution { border-left-color: #cf222e; }
+.markdown-alert-title { margin: 0.45em 0 0.25em; font-weight: 650; }
+.markdown-alert-note .markdown-alert-title { color: #0969da; }
+.markdown-alert-tip .markdown-alert-title { color: #1a7f37; }
+.markdown-alert-important .markdown-alert-title { color: #8250df; }
+.markdown-alert-warning .markdown-alert-title { color: #9a6700; }
+.markdown-alert-caution .markdown-alert-title { color: #cf222e; }
+.markdown-alert > :last-child { margin-bottom: 0.55em; }
+.footnotes { margin-top: 2.5em; padding-top: 1em; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.92em; }
+.footnotes ol { padding-left: 1.8em; }
+.footnote-ref { font-size: 0.78em; line-height: 0; vertical-align: super; }
+.footnote-ref a { text-decoration: none; }
+.footnote-backref { text-decoration: none; }
+.table-of-contents { margin: 0 0 1.4em; padding: 0.6em 1em; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.toc-list { list-style: none; margin: 0; padding: 0; }
+.toc-item { margin: 0.15em 0; }
+.toc-level-2 { padding-left: 1em; }
+.toc-level-3 { padding-left: 2em; }
+.toc-level-4 { padding-left: 3em; }
+.toc-level-5 { padding-left: 4em; }
+.toc-level-6 { padding-left: 5em; }
+.toc-empty { margin: 0; color: var(--muted); }
 ::selection { background: #b6d7ff; color: #0b1f33; }
 @media print {
   html { font-size: 11pt; }

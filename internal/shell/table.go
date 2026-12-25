@@ -784,7 +784,7 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 	if defs != "" {
 		parseSrc += "\n\n" + defs
 	}
-	doc := markdown.Parse(parseSrc)
+	doc := markdown.ParseFragment(parseSrc)
 	shifted := make([]projection.Selection, len(sels))
 	for i, s := range sels {
 		// A caret resting at the cell's start or end (where activation puts
@@ -870,7 +870,7 @@ func cellProjectionWithDefs(text, defs string, sels []projection.Selection) ([]e
 		}
 		localRuns = append(localRuns, projection.Run{Start: start, End: end, Style: r.Style})
 	}
-	return rs, lineRuns(markdown.Parse(text), localRuns), localScripts
+	return rs, lineRuns(markdown.ParseFragment(text), localRuns), localScripts
 }
 
 func scriptAt(scripts []projection.Script, start, end int) int {
@@ -1759,7 +1759,7 @@ func decodeCellText(source string) string {
 	if !strings.Contains(source, "<br>") {
 		return source
 	}
-	doc := markdown.Parse(cellPrefix + source)
+	doc := markdown.ParseFragment(cellPrefix + source)
 	type span struct{ start, end int }
 	var code []span
 	for _, n := range doc.Nodes() {

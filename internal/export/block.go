@@ -32,6 +32,7 @@ type renderState struct {
 	htmlRules []htmlcss.Rule
 	math      *htmlMathState
 	mermaid   *htmlMermaidState
+	footnotes *footnoteCollector
 }
 
 func (st *renderState) mathState() *htmlMathState {
@@ -66,26 +67,37 @@ type renderer struct {
 	htmlPairs      map[int]*htmlInlinePair
 	htmlPairsBuilt bool
 
-	headingsByLine map[int]markdown.Node
-	outlineByLine  map[int]string
-	codeByLine     map[int]markdown.Node
-	mathByLine     map[int]markdown.Node
-	htmlByLine     map[int]markdown.Node
-	commentByLine  map[int]markdown.Node
-	defineByLine   map[int]markdown.Node
-	rulesByLine    map[int]markdown.Node
-	tablesByLine   map[int]markdown.Table
-	indentedByLine map[int]markdown.Range
+	headingsByLine    map[int]markdown.Node
+	outlineByLine     map[int]string
+	codeByLine        map[int]markdown.Node
+	mathByLine        map[int]markdown.Node
+	htmlByLine        map[int]markdown.Node
+	commentByLine     map[int]markdown.Node
+	defineByLine      map[int]markdown.Node
+	rulesByLine       map[int]markdown.Node
+	tablesByLine      map[int]markdown.Table
+	indentedByLine    map[int]markdown.Range
+	footnoteByLine    map[int]markdown.Node
+	tocByLine         map[int]markdown.Node
+	frontmatterByLine map[int]markdown.Node
+	// rootDoc marks the renderer of the whole document; alerts, TOC and
+	// front matter are document-level constructs that child renderers of
+	// quotes, list items and footnote content must not promote.
+	rootDoc bool
 }
 
 func newRenderer(src string, slugs map[string]bool) *renderer {
 	if slugs == nil {
 		slugs = make(map[string]bool)
 	}
-	return newRendererWithState(src, &renderState{slugs: slugs})
+	return newRendererState(src, &renderState{slugs: slugs}, true)
 }
 
 func newRendererWithState(src string, st *renderState) *renderer {
+	return newRendererState(src, st, false)
+}
+
+func newRendererState(src string, st *renderState, rootDoc bool) *renderer {
 	if st == nil {
 		st = &renderState{slugs: make(map[string]bool)}
 	}
@@ -93,21 +105,25 @@ func newRendererWithState(src string, st *renderState) *renderer {
 		st.slugs = make(map[string]bool)
 	}
 	r := &renderer{
-		src:            src,
-		doc:            markdown.Parse(src),
-		slugs:          st.slugs,
-		state:          st,
-		pairs:          make(map[int]underlinePair),
-		outlineByLine:  make(map[int]string),
-		headingsByLine: make(map[int]markdown.Node),
-		codeByLine:     make(map[int]markdown.Node),
-		mathByLine:     make(map[int]markdown.Node),
-		htmlByLine:     make(map[int]markdown.Node),
-		commentByLine:  make(map[int]markdown.Node),
-		defineByLine:   make(map[int]markdown.Node),
-		rulesByLine:    make(map[int]markdown.Node),
-		tablesByLine:   make(map[int]markdown.Table),
-		indentedByLine: make(map[int]markdown.Range),
+		src:               src,
+		doc:               markdown.Parse(src),
+		slugs:             st.slugs,
+		state:             st,
+		pairs:             make(map[int]underlinePair),
+		outlineByLine:     make(map[int]string),
+		headingsByLine:    make(map[int]markdown.Node),
+		codeByLine:        make(map[int]markdown.Node),
+		mathByLine:        make(map[int]markdown.Node),
+		htmlByLine:        make(map[int]markdown.Node),
+		commentByLine:     make(map[int]markdown.Node),
+		defineByLine:      make(map[int]markdown.Node),
+		rulesByLine:       make(map[int]markdown.Node),
+		tablesByLine:      make(map[int]markdown.Table),
+		indentedByLine:    make(map[int]markdown.Range),
+		footnoteByLine:    make(map[int]markdown.Node),
+		tocByLine:         make(map[int]markdown.Node),
+		frontmatterByLine: make(map[int]markdown.Node),
+		rootDoc:           rootDoc,
 	}
 	r.buildLines()
 	r.indexNodes()
@@ -177,7 +193,8 @@ func isInlineKind(k markdown.Kind) bool {
 	switch k {
 	case markdown.Strong, markdown.Emphasis, markdown.Strikethrough, markdown.Underline,
 		markdown.Code, markdown.Link, markdown.Image, markdown.HardBreak, markdown.Entity,
-		markdown.InlineHTML, markdown.HTMLComment, markdown.Script, markdown.Math:
+		markdown.InlineHTML, markdown.HTMLComment, markdown.Script, markdown.Math,
+		markdown.FootnoteRef:
 		return true
 	}
 	return false
@@ -185,11 +202,23 @@ func isInlineKind(k markdown.Kind) bool {
 
 func (r *renderer) indexNodes() {
 	for _, o := range r.doc.Outline() {
-		r.outlineByLine[o.Line] = o.Text
+		if o.Line < len(r.lines) {
+			r.outlineByLine[o.Line] = o.Text
+		}
 	}
 	htmlByStart := make(map[int]markdown.Node)
 	htmlByEnd := make(map[int]markdown.Node)
 	for _, n := range r.doc.Nodes() {
+		// A child renderer may parse with synthetic definitions appended
+		// past its own source so footnote references resolve; nodes beyond
+		// the fragment's bytes belong to that parse-only suffix and must
+		// not map onto the fragment's lines.
+		if n.Start < 0 || n.Start >= len(r.src) {
+			continue
+		}
+		if r.lineOfDoc(n.Start) >= len(r.lines) {
+			continue
+		}
 		switch n.Kind {
 		case markdown.CodeBlock:
 			r.codeByLine[r.lineOfDoc(n.Start)] = n
@@ -211,6 +240,16 @@ func (r *renderer) indexNodes() {
 			r.rulesByLine[r.lineOfDoc(n.Start)] = n
 		case markdown.TableBlock:
 			// Tables are indexed from Doc.Tables below.
+		case markdown.FootnoteDefinition:
+			r.footnoteByLine[r.lineOfDoc(n.Start)] = n
+		case markdown.TOC:
+			if r.rootDoc && r.lineOfDoc(n.Start) < len(r.lines) && n.Start < len(r.src) {
+				r.tocByLine[r.lineOfDoc(n.Start)] = n
+			}
+		case markdown.Frontmatter:
+			if r.rootDoc {
+				r.frontmatterByLine[r.lineOfDoc(n.Start)] = n
+			}
 		default:
 			if isInlineKind(n.Kind) && (n.Kind != markdown.HTMLComment || !n.Block) {
 				r.inlineNodes = append(r.inlineNodes, n)
@@ -222,10 +261,14 @@ func (r *renderer) indexNodes() {
 		}
 	}
 	for _, t := range r.doc.Tables() {
-		r.tablesByLine[t.First] = t
+		if t.Start >= 0 && t.Start < len(r.src) && t.First < len(r.lines) {
+			r.tablesByLine[t.First] = t
+		}
 	}
 	for _, rng := range r.doc.IndentedCodeRanges() {
-		r.indentedByLine[r.lineOfDoc(rng.Start)] = rng
+		if rng.Start >= 0 && rng.Start < len(r.src) && r.lineOfDoc(rng.Start) < len(r.lines) {
+			r.indentedByLine[r.lineOfDoc(rng.Start)] = rng
+		}
 	}
 	sort.SliceStable(r.inlineNodes, func(i, j int) bool {
 		a, b := r.inlineNodes[i], r.inlineNodes[j]
@@ -270,6 +313,14 @@ func (r *renderer) renderBlocks(out *strings.Builder, tight bool) {
 			i++
 			continue
 		}
+		if n, ok := r.frontmatterByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
+		if n, ok := r.tocByLine[i]; ok {
+			i = r.renderTOC(n, out)
+			continue
+		}
 		if _, ok := r.rulesByLine[i]; ok || isThematicBreakLine(text) {
 			out.WriteString("<hr>\n")
 			i++
@@ -312,6 +363,10 @@ func (r *renderer) renderBlocks(out *strings.Builder, tight bool) {
 			i = r.nodeLastLine(n) + 1
 			continue
 		}
+		if n, ok := r.footnoteByLine[i]; ok {
+			i = r.nodeLastLine(n) + 1
+			continue
+		}
 		if n, ok := r.defineByLine[i]; ok {
 			i = r.nodeLastLine(n) + 1
 			continue
@@ -326,6 +381,12 @@ func (r *renderer) startsBlockAt(i int) bool {
 	}
 	text := r.lines[i].text
 	if isBlank(text) {
+		return true
+	}
+	if _, ok := r.frontmatterByLine[i]; ok {
+		return true
+	}
+	if _, ok := r.tocByLine[i]; ok {
 		return true
 	}
 	if _, ok := r.rulesByLine[i]; ok || isThematicBreakLine(text) {
@@ -353,6 +414,9 @@ func (r *renderer) startsBlockAt(i int) bool {
 		return true
 	}
 	if _, ok := r.commentByLine[i]; ok {
+		return true
+	}
+	if _, ok := r.footnoteByLine[i]; ok {
 		return true
 	}
 	if _, ok := r.defineByLine[i]; ok {
@@ -648,13 +712,28 @@ func (r *renderer) renderQuote(i int, out *strings.Builder) int {
 		}
 		break
 	}
+	kind, markerIndex := "", -1
+	if r.rootDoc {
+		kind, markerIndex = alertMarkerLine(lines)
+	}
+	if markerIndex >= 0 {
+		lines = append(lines[:markerIndex], lines[markerIndex+1:]...)
+	}
 	childSrc := strings.Join(lines, "\n")
 	if len(lines) > 0 && r.lineHasNewline(j-1) {
 		childSrc += "\n"
 	}
-	child := newRendererWithState(childSrc, r.state)
+	child := r.childRenderer(childSrc)
 	var body strings.Builder
 	child.renderBlocks(&body, false)
+	if kind != "" {
+		title := markdown.AlertTitle(kind)
+		out.WriteString("<div class=\"markdown-alert markdown-alert-" + kind + "\">\n")
+		out.WriteString("<p class=\"markdown-alert-title\">" + escapeText(title) + "</p>\n")
+		out.WriteString(body.String())
+		out.WriteString("</div>\n")
+		return j
+	}
 	out.WriteString("<blockquote>\n")
 	out.WriteString(body.String())
 	out.WriteString("</blockquote>\n")
@@ -795,7 +874,7 @@ func (r *renderer) renderList(i int, out *strings.Builder) int {
 		if idx < len(itemNL) && itemNL[idx] {
 			bodyText += "\n"
 		}
-		child := newRendererWithState(bodyText, r.state)
+		child := r.childRenderer(bodyText)
 		var body strings.Builder
 		child.renderBlocks(&body, !loose)
 		html := strings.TrimRight(body.String(), "\n")

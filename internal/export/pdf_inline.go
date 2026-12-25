@@ -1,6 +1,7 @@
 package export
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/gelinpolin/paper/internal/markdown"
@@ -222,6 +223,10 @@ func (p *pdfEngine) inlineNodeRun(r *renderer, n markdown.Node, style pdfTextSty
 		} else {
 			p.appendRun(out, n.Text, style|styleSub, link)
 		}
+		return n.End
+	case markdown.FootnoteRef:
+		num := r.footnoteNumber(n.Label)
+		p.appendRun(out, strconv.Itoa(num), style|styleSup|styleLink, link)
 		return n.End
 	case markdown.HTMLComment:
 		return n.End

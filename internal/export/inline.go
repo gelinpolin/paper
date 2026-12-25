@@ -2,6 +2,7 @@ package export
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -124,6 +125,12 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 		}
 		// Unpaired or source-only raw HTML is escaped as readable text.
 		return n.End, escapeText(r.src[n.Start:n.End])
+	case markdown.FootnoteRef:
+		num := r.footnoteNumber(n.Label)
+		id := r.footnoteRefID(num)
+		text := strconv.Itoa(num)
+		return n.End, "<sup class=\"footnote-ref\"><a href=\"#fn-" + text +
+			"\" id=\"" + id + "\" data-footnote-ref>" + text + "</a></sup>"
 	case markdown.HTMLComment:
 		// Comments are metadata; the editor hides them and the export drops
 		// them too, so their contents cannot reach the document.

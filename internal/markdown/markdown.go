@@ -85,6 +85,21 @@ const (
 	// Math is TeX math within a line, including its delimiters in Start..End;
 	// Code holds the TeX source between them and Display reports $$ or \[ \].
 	Math
+	// FootnoteRef is a [^label] footnote reference the document's footnote
+	// definitions resolve. Label holds the label as written and Index its
+	// 1-based number in order of first reference.
+	FootnoteRef
+	// FootnoteDefinition is a [^label]: ... definition block, its children
+	// parsed as ordinary blocks. Label holds its label, Index the number of
+	// the footnote it defines (0 when nothing references it), and
+	// MarkerStart..MarkerEnd its "[^label]: " prefix.
+	FootnoteDefinition
+	// Frontmatter is a document-leading YAML (---) or TOML (+++) front
+	// matter block. Format is "yaml" or "toml"; its lines are metadata.
+	Frontmatter
+	// TOC is a standalone [TOC] or [toc] paragraph, rendered as a derived
+	// table of contents from the document's headings.
+	TOC
 )
 
 // Range is a span of the source, in bytes: Start included, End excluded.
@@ -143,6 +158,28 @@ type Node struct {
 	Line       int // the line Start is on, from 0
 	BlockStart int // the block holding the node
 	BlockEnd   int
+	// Label is a footnote reference's or definition's label as written.
+	Label string
+	// Index is a footnote's 1-based number: a reference's number in order of
+	// first reference, or a definition's matching number (0 when unreferenced).
+	Index int
+	// Alert is a GitHub alert quote's kind: "note", "tip", "important",
+	// "warning" or "caution"; empty for a regular quote. AlertLine is the
+	// line of its "[!KIND]" marker, AlertStart..AlertEnd that whole line
+	// including its line ending when present, and AlertTextStart..AlertTextEnd
+	// the "[!KIND]" token alone.
+	Alert          string
+	AlertLine      int
+	AlertStart     int
+	AlertEnd       int
+	AlertTextStart int
+	AlertTextEnd   int
+	// Format is front matter's format, "yaml" or "toml".
+	Format string
+	// MarkerStart and MarkerEnd span a footnote definition's "[^label]: "
+	// prefix, label, colon and following spaces or tabs included.
+	MarkerStart int
+	MarkerEnd   int
 }
 
 // Doc is Markdown parsed into nodes, with the line index a projection needs to
@@ -158,13 +195,31 @@ type Doc struct {
 	paras     []Range // top-level paragraph blocks, for floated HTML image layout
 	quotes    []quoteBlock
 	indented  []Range // indented code blocks, which have no Node
+
+	frontmatter      *FrontMatter
+	footnoteDefLines map[string]int // normalized label -> definition line
+	footnoteRefLines map[string]int // normalized label -> first reference line
 }
 
-// Parse reads src. It never fails: an incomplete construct is simply not a
-// node, so its source shows as written.
-func Parse(src string) *Doc {
+// Parse reads src as a document. It never fails: an incomplete construct is
+// simply not a node, so its source shows as written.
+func Parse(src string) *Doc { return parse(src, true) }
+
+// ParseFragment reads src as a source fragment that is not a document — a
+// table cell, list item body, quote body or footnote content. Front matter
+// and a standalone [TOC] are document-level constructs, so a fragment that
+// happens to start with a fence is not mistaken for metadata and a [TOC] in a
+// container is not mistaken for a document table of contents. Everything else
+// parses exactly as Parse does.
+func ParseFragment(src string) *Doc { return parse(src, false) }
+
+func parse(src string, document bool) *Doc {
 	d := &Doc{src: src, lines: lineStarts(src)}
-	p := parser.New(parser.Default | parser.ExtDollarMath)
+	ext := parser.Default | parser.ExtDollarMath
+	if document {
+		ext |= parser.ExtFrontmatter
+	}
+	p := parser.New(ext)
 	p.Set(src)
 	for i := 0; i < p.Len(); i++ {
 		b := p.Block(i)
@@ -185,6 +240,10 @@ func Parse(src string) *Doc {
 			d.mathBlock(p, i, b)
 		case parser.Quote:
 			d.quote(p, i, b)
+		case parser.FootnoteDefinition:
+			d.footnoteDef(p, i, b)
+		case parser.Frontmatter:
+			d.frontmatterBlock(p, i, b)
 		case parser.ThematicBreak:
 			d.thematicBreak(b)
 		case parser.Item:
@@ -199,6 +258,9 @@ func Parse(src string) *Doc {
 		case parser.Paragraph:
 			if b.Parent < 0 || p.Block(b.Parent).Kind == parser.Root {
 				d.paras = append(d.paras, Range{Start: b.Start, End: b.End})
+				if document {
+					d.tocNode(p, i, b)
+				}
 			}
 			d.inlines(p, i, b)
 			d.blockImage(p, i, b)
@@ -209,6 +271,7 @@ func Parse(src string) *Doc {
 		}
 	}
 	d.definitions()
+	d.numberFootnotes()
 	d.quoteMarkers()
 	d.collectHTMLAnchorLinks()
 	return d
@@ -431,6 +494,11 @@ func (d *Doc) inlines(p *parser.Document, i int, b *parser.Block) {
 			node = d.inlineHTML(in, &sourceOnly)
 		case parser.Math:
 			node = d.mathInline(in)
+		case parser.FootnoteRef:
+			node = Node{
+				Kind: FootnoteRef, Start: in.Start, End: in.End, Label: in.Text,
+				Markers: []Range{{Start: in.Start, End: in.End}},
+			}
 		case parser.LineBreak:
 			node = d.hardBreak(in, b)
 		case parser.Text:
@@ -668,6 +736,14 @@ func (k Kind) String() string {
 		return "math block"
 	case Math:
 		return "math"
+	case FootnoteRef:
+		return "footnote reference"
+	case FootnoteDefinition:
+		return "footnote definition"
+	case Frontmatter:
+		return "frontmatter"
+	case TOC:
+		return "toc"
 	}
 	return "unknown"
 }

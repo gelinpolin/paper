@@ -85,6 +85,65 @@ type Replacement struct {
 // quote draws one bar per level.
 type QuoteBar struct {
 	Start, End int
+	// Alert is the kind of a GitHub alert quote this bar belongs to, empty
+	// for a regular quote. The shell colours the bar by kind.
+	Alert string
+}
+
+// Alert is a GitHub alert callout: a block quote whose first line is
+// "[!NOTE]", "[!TIP]", "[!IMPORTANT]", "[!WARNING]" or "[!CAUTION]". Start..End
+// hides the marker line (its quote prefix included and its line ending when
+// present) while the quote is not revealed; the shell draws a styled callout
+// title there. Line is the marker line, First..Last the quote's lines.
+type Alert struct {
+	Line, First, Last int
+	Kind, Title       string
+	Start, End        int
+}
+
+// FootnoteRef is a resolved "[^label]" reference drawn as a superscript,
+// link-styled number in place of its source while no selection touches it.
+type FootnoteRef struct {
+	Start, End int
+	Label      string
+	Number     int
+}
+
+// Footnote is a "[^label]: ..." definition block given a distinct footnote
+// block style. MarkerStart..MarkerEnd spans the "[^label]: " prefix, which
+// hidden (when !Revealed) is replaced by the shell with a numbered badge.
+type Footnote struct {
+	Label                  string
+	Number                 int
+	First, Last            int
+	MarkerStart, MarkerEnd int
+	Revealed               bool
+}
+
+// Frontmatter is a document-leading YAML/TOML metadata block drawn as a
+// distinct metadata block in place of its hidden source lines while no
+// selection touches them.
+type Frontmatter struct {
+	Line, First, Last int
+	Start, End        int
+	Format, Title     string
+	Revealed          bool
+}
+
+// TOCEntry is one heading as an in-place table of contents lists it.
+type TOCEntry struct {
+	Line  int
+	Level int
+	Text  string
+}
+
+// TOC is a standalone "[TOC]" paragraph replaced by a derived table of
+// contents built from the document's current headings.
+type TOC struct {
+	Line, First, Last int
+	Start, End        int
+	Entries           []TOCEntry
+	Revealed          bool
 }
 
 // TaskBox is a task item's check box hidden from the preview and drawn as an
@@ -284,6 +343,11 @@ type Result struct {
 	MathInline   []MathInline
 	HTMLBlocks   []HTMLBlock
 	HTMLInlines  []HTMLInline
+	Alerts       []Alert
+	FootnoteRefs []FootnoteRef
+	Footnotes    []Footnote
+	Frontmatter  []Frontmatter
+	TOCs         []TOC
 }
 
 // Build projects doc under the given selections. A construct is revealed, and
@@ -304,6 +368,8 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 	// HTML tag in a Markdown image's description) is part of that image's
 	// source and never becomes a descriptor of its own.
 	var imageEnds []int
+	var tocEntries []TOCEntry
+	tocReady := false
 	for _, n := range doc.Nodes() {
 		for len(imageEnds) > 0 && n.Start >= imageEnds[len(imageEnds)-1] {
 			imageEnds = imageEnds[:len(imageEnds)-1]
@@ -314,6 +380,83 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 				continue
 			}
 			imageEnds = append(imageEnds, n.End)
+		}
+		if n.Kind == markdown.FootnoteDefinition {
+			first := doc.LineOf(n.Start)
+			last := doc.LineOf(max(n.Start, n.End-1))
+			revealed := linesRevealed(doc, first, last, sels)
+			res.Footnotes = append(res.Footnotes, Footnote{
+				Label: n.Label, Number: n.Index, First: first, Last: last,
+				MarkerStart: n.MarkerStart, MarkerEnd: n.MarkerEnd, Revealed: revealed,
+			})
+			if !revealed && n.MarkerEnd > n.MarkerStart {
+				res.Replacements = append(res.Replacements, Replacement{Start: n.MarkerStart, End: n.MarkerEnd})
+			}
+			continue
+		}
+		if n.Kind == markdown.FootnoteRef {
+			// A table cell keeps its own inline/source editing; like inline
+			// math and images, a reference inside a table stays source.
+			if overlapsAny(tableRanges, n.Start, n.End) {
+				continue
+			}
+			if revealed(doc, n, sels, mode) {
+				continue
+			}
+			res.FootnoteRefs = append(res.FootnoteRefs, FootnoteRef{
+				Start: n.Start, End: n.End, Label: n.Label, Number: n.Index,
+			})
+			res.Replacements = append(res.Replacements, Replacement{Start: n.Start, End: n.End})
+			continue
+		}
+		if n.Kind == markdown.Frontmatter {
+			first := doc.LineOf(n.Start)
+			last := doc.LineOf(max(n.Start, n.End-1))
+			start := doc.LineStart(first)
+			end := min(doc.LineEnd(last)+1, len(doc.Src()))
+			// An unterminated final line cannot be hidden by an empty
+			// replacement, so front matter at EOF without a line ending
+			// stays as source (as a Mermaid or math block does).
+			if end <= doc.LineEnd(last) || end <= start {
+				continue
+			}
+			if linesRevealed(doc, first, last, sels) {
+				continue
+			}
+			title := ""
+			if fm, ok := doc.FrontMatter(); ok {
+				title = fm.Title
+			}
+			res.Frontmatter = append(res.Frontmatter, Frontmatter{
+				Line: first, First: first, Last: last, Start: start, End: end,
+				Format: n.Format, Title: title,
+			})
+			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
+			continue
+		}
+		if n.Kind == markdown.TOC {
+			first := doc.LineOf(n.Start)
+			last := doc.LineOf(max(n.Start, n.End-1))
+			start := doc.LineStart(first)
+			end := min(doc.LineEnd(last)+1, len(doc.Src()))
+			if end <= doc.LineEnd(last) || end <= start {
+				continue
+			}
+			if linesRevealed(doc, first, last, sels) {
+				continue
+			}
+			if !tocReady {
+				for _, e := range doc.Outline() {
+					tocEntries = append(tocEntries, TOCEntry{Line: e.Line, Level: e.Level, Text: e.Text})
+				}
+				tocReady = true
+			}
+			res.TOCs = append(res.TOCs, TOC{
+				Line: first, First: first, Last: last, Start: start, End: end,
+				Entries: tocEntries,
+			})
+			res.Replacements = append(res.Replacements, Replacement{Start: start, End: end})
+			continue
 		}
 		if n.Kind == markdown.Heading && !headings[n.Line] {
 			headings[n.Line] = true
@@ -514,6 +657,15 @@ func Build(doc *markdown.Doc, sels []Selection, mode Mode) Result {
 			continue
 		}
 		if n.Kind == markdown.Quote {
+			if n.Alert != "" && n.AlertEnd > n.AlertStart {
+				first, last := doc.LineOf(n.Start), doc.LineOf(max(n.Start, n.End-1))
+				res.Alerts = append(res.Alerts, Alert{
+					Line: n.AlertLine, First: first, Last: last,
+					Kind: n.Alert, Title: markdown.AlertTitle(n.Alert),
+					Start: n.AlertStart, End: n.AlertEnd,
+				})
+				res.Replacements = append(res.Replacements, Replacement{Start: n.AlertStart, End: n.AlertEnd})
+			}
 			res.quoteBars(doc, n)
 			continue
 		}
@@ -793,7 +945,7 @@ func (res *Result) quoteBars(doc *markdown.Doc, n markdown.Node) {
 				Start: lineStart, End: start, Text: pad, Invisible: true,
 			})
 		}
-		res.QuoteBars = append(res.QuoteBars, QuoteBar{Start: start, End: m.End})
+		res.QuoteBars = append(res.QuoteBars, QuoteBar{Start: start, End: m.End, Alert: n.Alert})
 	}
 }
 

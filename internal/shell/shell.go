@@ -1159,10 +1159,20 @@ func (a *App) Apply() {
 	for _, ii := range res.ImageInlines {
 		inlineImageRanges[markdown.Range{Start: ii.Start, End: ii.End}] = true
 	}
-	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline)+len(res.HTMLInlines)+len(res.ImageInlines))
+	footnoteRefRanges := make(map[markdown.Range]bool, len(res.FootnoteRefs))
+	for _, fr := range res.FootnoteRefs {
+		footnoteRefRanges[markdown.Range{Start: fr.Start, End: fr.End}] = true
+	}
+	footnoteMarkerRanges := make(map[markdown.Range]bool, len(res.Footnotes))
+	for _, fn := range res.Footnotes {
+		if !fn.Revealed && fn.MarkerEnd > fn.MarkerStart {
+			footnoteMarkerRanges[markdown.Range{Start: fn.MarkerStart, End: fn.MarkerEnd}] = true
+		}
+	}
+	rs := make([]editor.Replacement, 0, len(res.Replacements)+len(res.QuoteBars)+len(res.TaskBoxes)+len(res.Scripts)+len(res.MathInline)+len(res.HTMLInlines)+len(res.ImageInlines)+len(res.FootnoteRefs)+len(res.Footnotes))
 	for _, r := range res.Replacements {
 		key := markdown.Range{Start: r.Start, End: r.End}
-		if scriptRanges[key] || failedMathBlocks[key] || htmlInlineRanges[key] || inlineImageRanges[key] {
+		if scriptRanges[key] || failedMathBlocks[key] || htmlInlineRanges[key] || inlineImageRanges[key] || footnoteRefRanges[key] || footnoteMarkerRanges[key] {
 			continue
 		}
 		if _, ok := mathInlineRanges[key]; ok {
@@ -1183,12 +1193,21 @@ func (a *App) Apply() {
 	// bar fills the row, so adjacent quote lines join, and a press falls
 	// through to the text because the replacement is not interactive.
 	for _, b := range res.QuoteBars {
+		barStyle := quoteBarFor(b.Alert)
 		rs = append(rs, editor.Replacement{
 			Start: b.Start, End: b.End, Width: quoteBarWidth,
 			Content: func(e ui.Element, _ editor.Replacement) {
-				e.Children(func() { ui.Box().Style(quoteBar) })
+				e.Children(func() { ui.Box().Style(barStyle) })
 			},
 		})
+	}
+	for _, fr := range res.FootnoteRefs {
+		rs = append(rs, a.footnoteRefReplacement(fr))
+	}
+	for _, fn := range res.Footnotes {
+		if !fn.Revealed && fn.MarkerEnd > fn.MarkerStart {
+			rs = append(rs, a.footnoteBadgeReplacement(fn))
+		}
 	}
 	for _, sc := range res.Scripts {
 		rs = append(rs, a.scriptReplacement(sc))
@@ -1243,7 +1262,7 @@ func (a *App) Apply() {
 			styles = append(styles, editor.LineStyle{Line: line, Font: editor.Font{Family: "monospace"}})
 		}
 	}
-	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams)+len(res.MathBlocks)+len(res.HTMLBlocks))
+	blocks := make([]editor.Block, 0, len(res.Tables)+len(res.Rules)+len(res.Images)+len(res.Diagrams)+len(res.MathBlocks)+len(res.HTMLBlocks)+len(res.Alerts)+len(res.Frontmatter)+len(res.TOCs))
 	for _, t := range res.Tables {
 		table := t
 		index := a.tableIndexOf(table)
@@ -1335,6 +1354,15 @@ func (a *App) Apply() {
 			blocks = append(blocks, a.htmlBlock(hb, htmlWidth, imgs))
 		}
 	}
+	for _, al := range res.Alerts {
+		blocks = append(blocks, a.alertBlock(al))
+	}
+	for _, fm := range res.Frontmatter {
+		blocks = append(blocks, a.frontmatterBlock(fm))
+	}
+	for _, t := range res.TOCs {
+		blocks = append(blocks, a.tocBlock(t))
+	}
 	a.st.SetBlocks(blocks)
 	a.st.SetLineStyles(styles)
 	// Fenced code lines carry a subtle surface background, also for unknown
@@ -1347,10 +1375,15 @@ func (a *App) Apply() {
 			}
 		}
 	}
-	lineBgs := make([]editor.LineBackground, 0, len(res.Code))
+	lineBgs := make([]editor.LineBackground, 0, len(res.Code)+len(res.Footnotes))
 	for _, c := range res.Code {
 		if !(mermaidLines[c.First] && mermaidLines[c.Last]) {
 			lineBgs = append(lineBgs, editor.LineBackground{First: c.First, Last: c.Last, Color: s.Palette.Surface})
+		}
+	}
+	for _, fn := range res.Footnotes {
+		if !fn.Revealed {
+			lineBgs = append(lineBgs, editor.LineBackground{First: fn.First, Last: fn.Last, Color: s.Palette.Surface})
 		}
 	}
 	a.st.LineBackgrounds = lineBgs

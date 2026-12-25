@@ -1,0 +1,327 @@
+package markdown
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+// NormalizeLabel normalizes a footnote or link label as the parser matches
+// them: whitespace collapsed and case folded.
+func NormalizeLabel(s string) string { return parser.NormalizeLabel(s) }
+
+// FrontMatter is a document-leading YAML or TOML metadata block. Its source
+// stays authoritative: Lines are the raw lines between the fences, never
+// normalized or rewritten, and Title is only a minimal convenience read for
+// export document titles.
+type FrontMatter struct {
+	Format string   // "yaml" or "toml"
+	Start  int      // the opening fence's first byte
+	End    int      // the closing fence's last byte (exclusive), without its line ending
+	First  int      // opening fence line, from 0
+	Last   int      // closing fence line, from 0
+	Lines  []string // metadata lines between the fences, as written
+	Title  string   // a top-level title value when one is parsed, else empty
+}
+
+// FrontMatter returns the document-leading front matter block, if the parse
+// found one (ExtFrontmatter requires a closing fence at the document start).
+func (d *Doc) FrontMatter() (FrontMatter, bool) {
+	if d.frontmatter == nil {
+		return FrontMatter{}, false
+	}
+	return *d.frontmatter, true
+}
+
+// frontmatterBlock records a parser Frontmatter block as a Node and its
+// document metadata. Its block range runs from the opening fence to the end of
+// the closing fence's text; lines between them are read as written.
+func (d *Doc) frontmatterBlock(p *parser.Document, i int, b *parser.Block) {
+	first := d.LineOf(b.Start)
+	last := d.LineOf(max(b.Start, b.End-1))
+	fm := &FrontMatter{
+		Format: b.Info(), Start: b.Start, End: b.End, First: first, Last: last,
+	}
+	for line := first + 1; line < last && line < len(d.lines); line++ {
+		start, end := d.LineStart(line), d.LineTextEnd(line)
+		if start >= 0 && end <= len(d.src) && start <= end {
+			fm.Lines = append(fm.Lines, d.src[start:end])
+		}
+	}
+	fm.Title = frontMatterTitle(fm.Format, fm.Lines)
+	d.frontmatter = fm
+	d.nodes = append(d.nodes, Node{
+		Kind: Frontmatter, Start: b.Start, End: b.End, Format: fm.Format,
+		Line: first, BlockStart: b.Start, BlockEnd: b.End,
+	})
+}
+
+// frontMatterTitle reads a top-level title key from front matter with a
+// deliberately small line parser: YAML "title: value" or TOML "title = value",
+// with matching single or double quotes removed from the value. Block scalars,
+// nested mappings, multiline values and escapes beyond a backslash-escaped
+// quote or backslash in a double-quoted string are left to the raw Lines; such
+// a title yields no Title and export falls back to the first heading.
+func frontMatterTitle(format string, lines []string) string {
+	for _, raw := range lines {
+		raw = strings.TrimSuffix(raw, "\r")
+		if raw == "" || raw[0] == ' ' || raw[0] == '\t' {
+			continue // blank or nested value, not a top-level key
+		}
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		var key, value string
+		if format == "toml" {
+			eq := strings.IndexByte(line, '=')
+			if eq <= 0 {
+				continue
+			}
+			key, value = strings.TrimSpace(line[:eq]), strings.TrimSpace(line[eq+1:])
+		} else {
+			colon := strings.IndexByte(line, ':')
+			if colon <= 0 {
+				continue
+			}
+			key, value = strings.TrimSpace(line[:colon]), strings.TrimSpace(line[colon+1:])
+		}
+		if !strings.EqualFold(key, "title") {
+			continue
+		}
+		if value == "" || strings.HasPrefix(value, ">") || strings.HasPrefix(value, "|") ||
+			strings.HasPrefix(value, "[") || strings.HasPrefix(value, "{") {
+			return ""
+		}
+		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+			inner := value[1 : len(value)-1]
+			if value[0] == '"' {
+				inner = strings.ReplaceAll(inner, "\\\"", "\"")
+				inner = strings.ReplaceAll(inner, "\\\\", "\\")
+			} else {
+				inner = strings.ReplaceAll(inner, "''", "'")
+			}
+			return inner
+		}
+		return value
+	}
+	return ""
+}
+
+// footnoteDef records a footnote definition block. Its "[^label]: " prefix is
+// the marker hidden in preview and replaced when copied as rendered text.
+func (d *Doc) footnoteDef(p *parser.Document, i int, b *parser.Block) {
+	line := d.LineOf(b.Start)
+	lineEnd := d.LineTextEnd(line)
+	markerEnd := scanFootnoteMarker(d.src, b.Start, lineEnd)
+	if markerEnd <= b.Start {
+		markerEnd = min(max(b.Start, lineEnd), len(d.src))
+	}
+	d.nodes = append(d.nodes, Node{
+		Kind: FootnoteDefinition, Start: b.Start, End: b.End,
+		Label: b.Label(), Line: line,
+		MarkerStart: b.Start, MarkerEnd: markerEnd,
+		Markers:    []Range{{Start: b.Start, End: markerEnd}},
+		BlockStart: b.Start, BlockEnd: b.End, Open: b.Open,
+	})
+}
+
+// scanFootnoteMarker returns the byte after a "[^label]:" prefix and the
+// spaces or tabs following its colon at offset start of line, or start when
+// the bytes are not one.
+func scanFootnoteMarker(src string, start, lineEnd int) int {
+	if start < 0 || start >= lineEnd || lineEnd > len(src) || start+2 > lineEnd {
+		return start
+	}
+	if src[start] != '[' || src[start+1] != '^' {
+		return start
+	}
+	j := start + 2
+	for j < lineEnd && src[j] != ']' {
+		if src[j] == ' ' || src[j] == '\t' {
+			return start
+		}
+		j++
+	}
+	if j == start+2 || j+1 >= lineEnd || src[j] != ']' || src[j+1] != ':' {
+		return start
+	}
+	j += 2
+	for j < lineEnd && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	return j
+}
+
+// numberFootnotes assigns 1-based numbers in order of first reference and
+// remembers the first definition and first reference line of each label.
+func (d *Doc) numberFootnotes() {
+	var refs, defs []int
+	for i, n := range d.nodes {
+		switch n.Kind {
+		case FootnoteRef:
+			refs = append(refs, i)
+		case FootnoteDefinition:
+			defs = append(defs, i)
+		}
+	}
+	sort.SliceStable(refs, func(a, b int) bool {
+		return d.nodes[refs[a]].Start < d.nodes[refs[b]].Start
+	})
+	d.footnoteDefLines = make(map[string]int, len(defs))
+	d.footnoteRefLines = make(map[string]int, len(refs))
+	numbers := make(map[string]int, len(refs))
+	for _, idx := range refs {
+		n := &d.nodes[idx]
+		key := parser.NormalizeLabel(n.Label)
+		num, ok := numbers[key]
+		if !ok {
+			num = len(numbers) + 1
+			numbers[key] = num
+		}
+		n.Index = num
+		if _, seen := d.footnoteRefLines[key]; !seen {
+			d.footnoteRefLines[key] = n.Line
+		}
+	}
+	for _, idx := range defs {
+		n := &d.nodes[idx]
+		key := parser.NormalizeLabel(n.Label)
+		n.Index = numbers[key]
+		if _, seen := d.footnoteDefLines[key]; !seen {
+			d.footnoteDefLines[key] = n.Line
+		}
+	}
+}
+
+// FootnoteLine returns the line of the first definition of label.
+func (d *Doc) FootnoteLine(label string) (int, bool) {
+	line, ok := d.footnoteDefLines[parser.NormalizeLabel(label)]
+	return line, ok
+}
+
+// FootnoteRefLine returns the line of the first reference to label.
+func (d *Doc) FootnoteRefLine(label string) (int, bool) {
+	line, ok := d.footnoteRefLines[parser.NormalizeLabel(label)]
+	return line, ok
+}
+
+// FootnoteRefRange returns the source range of the first reference to label.
+func (d *Doc) FootnoteRefRange(label string) (Range, bool) {
+	key := parser.NormalizeLabel(label)
+	best := -1
+	for i, n := range d.nodes {
+		if n.Kind != FootnoteRef || parser.NormalizeLabel(n.Label) != key {
+			continue
+		}
+		if best < 0 || n.Start < d.nodes[best].Start {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Range{}, false
+	}
+	n := d.nodes[best]
+	return Range{Start: n.Start, End: n.End}, true
+}
+
+// FootnoteDef returns the first definition node of label.
+func (d *Doc) FootnoteDef(label string) (Node, bool) {
+	key := parser.NormalizeLabel(label)
+	for _, n := range d.nodes {
+		if n.Kind == FootnoteDefinition && parser.NormalizeLabel(n.Label) == key {
+			return n, true
+		}
+	}
+	return Node{}, false
+}
+
+// FootnotesText returns the raw source lines of every footnote definition
+// whose label is referenced, in first-reference order, with container quote
+// prefixes stripped, for a synthetic parse that must resolve the same
+// references as the document.
+func (d *Doc) FootnotesText() string {
+	if len(d.footnoteDefLines) == 0 {
+		return ""
+	}
+	seen := make(map[string]bool, len(d.footnoteDefLines))
+	var b strings.Builder
+	for _, n := range d.nodes {
+		if n.Kind != FootnoteDefinition {
+			continue
+		}
+		key := parser.NormalizeLabel(n.Label)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		content := d.FootnoteContent(n)
+		if content == "" {
+			continue
+		}
+		fmtLabel := "[" + "^" + n.Label + "]: "
+		b.WriteString(fmtLabel)
+		b.WriteString(strings.ReplaceAll(strings.TrimSuffix(content, "\n"), "\n", "\n    "))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// FootnoteContent returns a definition's content as standalone Markdown: the
+// first line after its "[^label]: " prefix, then continuation lines with quote
+// prefixes and up to four spaces of definition indentation removed. Bytes
+// are only sliced, never normalized; extra indentation stays.
+func (d *Doc) FootnoteContent(n Node) string {
+	if n.Kind != FootnoteDefinition || n.Start < 0 || n.End > len(d.src) {
+		return ""
+	}
+	first := d.LineOf(n.Start)
+	last := d.LineOf(max(n.Start, n.End-1))
+	var lines []string
+	for line := first; line <= last && line < len(d.lines); line++ {
+		start, end := d.LineStart(line), d.LineTextEnd(line)
+		if start < 0 || end > len(d.src) || start > end {
+			continue
+		}
+		if line == first {
+			at := max(start, n.MarkerEnd)
+			if at > end {
+				at = end
+			}
+			lines = append(lines, d.src[at:end])
+			continue
+		}
+		text := d.src[start:end]
+		at := 0
+		if prefixes := quotePrefixes(text); len(prefixes) > 0 {
+			at = prefixes[len(prefixes)-1].End
+		}
+		strip := 0
+		for at+strip < len(text) && strip < 4 && text[at+strip] == ' ' {
+			strip++
+		}
+		if at+strip < len(text) && text[at+strip] == '\t' {
+			strip = min(len(text)-at, 4)
+		}
+		lines = append(lines, text[at+strip:])
+	}
+	return strings.Join(lines, "\n")
+}
+
+// tocNode records a standalone top-level paragraph that is only [TOC] or
+// [toc], with surrounding spaces allowed. Inside a fence, quote or list item
+// the parser's block is not a root paragraph and no TOC node is made.
+func (d *Doc) tocNode(p *parser.Document, i int, b *parser.Block) bool {
+	if b.Start < 0 || b.End > len(d.src) || b.End <= b.Start {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(d.src[b.Start:b.End]), "[TOC]") {
+		return false
+	}
+	d.nodes = append(d.nodes, Node{
+		Kind: TOC, Start: b.Start, End: b.End,
+		Line: d.LineOf(b.Start), BlockStart: b.Start, BlockEnd: b.End,
+	})
+	return true
+}

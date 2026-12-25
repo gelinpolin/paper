@@ -2,6 +2,7 @@ package editing
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/gelinpolin/paper/internal/markdown"
@@ -40,6 +41,13 @@ func RenderedText(doc *markdown.Doc, src string, start, end int) string {
 		}
 		if n.IsMermaid() {
 			continue
+		}
+		if n.Kind == markdown.Quote && n.Alert != "" &&
+			n.AlertTextStart >= start && n.AlertTextEnd <= end &&
+			n.AlertTextEnd > n.AlertTextStart {
+			// A rendered alert shows its callout title in place of the
+			// "[!KIND]" marker; the quote prefixes keep their bar fill.
+			cuts = append(cuts, cut{start: n.AlertTextStart, end: n.AlertTextEnd, text: markdown.AlertTitle(n.Alert)})
 		}
 		fill := renderedFill(doc, src, n)
 		if n.Kind == markdown.HTMLComment && n.Block && len(src) > 0 {
@@ -114,6 +122,16 @@ func renderedFill(doc *markdown.Doc, src string, n markdown.Node) string {
 		return "│ "
 	case markdown.Entity:
 		return n.Text
+	case markdown.FootnoteRef:
+		if n.Index > 0 {
+			return "[" + strconv.Itoa(n.Index) + "]"
+		}
+		return "[^" + n.Label + "]"
+	case markdown.FootnoteDefinition:
+		if n.Index > 0 {
+			return strconv.Itoa(n.Index) + ". "
+		}
+		return "• "
 	case markdown.TableBlock:
 		return tableText(doc, src, n)
 	}
