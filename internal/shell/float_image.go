@@ -191,7 +191,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 				box.Children(func() {
 					if ready {
 						media.element().Fit(ui.FillBox).Label(alt).Style(s.Of(s.Width(dw), s.Height(dh)))
-						a.imageViewerControl(docPath, img.Src, alt, title, media)
+						a.imageViewerControl(docPath, img.Src, alt, title, media, dw, dh)
 					} else {
 						ui.Box().Style(s.Of(floatImagePlaceholder, s.Width(dw), s.Height(dh))).Children(func() {
 							ui.Text(alt).Style(imagePlaceholderText)

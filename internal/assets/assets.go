@@ -140,7 +140,7 @@ func validateSVGDepth(data []byte, embedded int, budget *int) error {
 	)
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = true
-	depth, elements := 0, 0
+	depth, elements, styleDepth := 0, 0, 0
 	rootSeen, rootClosed := false, false
 	for {
 		tok, err := dec.Token()
@@ -179,6 +179,9 @@ func validateSVGDepth(data []byte, embedded int, budget *int) error {
 			case "script", "foreignobject", "iframe", "object", "embed", "handler":
 				return fmt.Errorf("SVG element <%s> is not allowed", t.Name.Local)
 			}
+			if name == "style" {
+				styleDepth++
+			}
 			for _, a := range t.Attr {
 				if a.Name.Local == "xmlns" || a.Name.Space == "xmlns" {
 					continue
@@ -191,15 +194,35 @@ func validateSVGDepth(data []byte, embedded int, budget *int) error {
 				if av == "" {
 					continue
 				}
-				if unsafeSVGValue(av) {
-					return fmt.Errorf("SVG attribute %q uses an external or unsafe URL", a.Name.Local)
-				}
-				if err := validateSVGAttrData(av, embedded, budget); err != nil {
-					return fmt.Errorf("SVG attribute %q: %w", a.Name.Local, err)
+				// Only URL-bearing and style attributes receive URL/data
+				// checks. Harmless text attributes (id, class, aria-*, data-*)
+				// may legally contain strings such as "data:x" or "url(foo)".
+				switch {
+				case an == "style":
+					if unsafeSVGStyleText(av) {
+						return fmt.Errorf("SVG attribute %q uses an external or unsafe URL", a.Name.Local)
+					}
+					if err := validateSVGAttrData(av, embedded, budget); err != nil {
+						return fmt.Errorf("SVG attribute %q: %w", a.Name.Local, err)
+					}
+				case an == "href" || an == "src":
+					if unsafeSVGValue(av) {
+						return fmt.Errorf("SVG attribute %q uses an external or unsafe URL", a.Name.Local)
+					}
+					if err := validateSVGAttrData(av, embedded, budget); err != nil {
+						return fmt.Errorf("SVG attribute %q: %w", a.Name.Local, err)
+					}
+				case svgPresentationURLAttr(an):
+					if unsafeSVGPresentationValue(av) {
+						return fmt.Errorf("SVG attribute %q uses an external or unsafe URL", a.Name.Local)
+					}
 				}
 			}
 		case xml.EndElement:
 			if depth > 0 {
+				if strings.ToLower(t.Name.Local) == "style" && styleDepth > 0 {
+					styleDepth--
+				}
 				depth--
 			}
 			if depth == 0 && rootSeen {
@@ -214,7 +237,8 @@ func validateSVGDepth(data []byte, embedded int, budget *int) error {
 			}
 			// Style sheets may reference external resources; refuse the
 			// common forms up front (MyGo also reports @import unsupported).
-			if unsafeSVGStyleText(string(t)) {
+			// Ordinary text/title/desc content is not CSS and is left alone.
+			if styleDepth > 0 && unsafeSVGStyleText(string(t)) {
 				return errors.New("SVG style contains an unsupported external or script reference")
 			}
 		}
@@ -260,8 +284,37 @@ func unsafeSVGValue(v string) bool {
 	return false
 }
 
-// unsafeSVGStyleText reports whether style/character data contains an
-// @import, a script URL, or any url(...) reference that is not a fragment.
+// svgPresentationURLAttr reports whether an attribute may carry a paint/url
+// reference (for example fill="url(#g)") and therefore needs fragment-only
+// checking. Other attributes are not treated as URLs.
+func svgPresentationURLAttr(name string) bool {
+	switch name {
+	case "fill", "stroke", "clip-path", "mask", "filter",
+		"marker", "marker-start", "marker-mid", "marker-end",
+		"cursor", "color-profile", "shape-inside", "offset-path":
+		return true
+	}
+	return false
+}
+
+// unsafeSVGPresentationValue reports whether a paint/reference attribute has
+// script text or a url(...) target that is not a fragment. Plain colour names
+// and numeric values are always fine.
+func unsafeSVGPresentationValue(v string) bool {
+	l := strings.ToLower(strings.TrimSpace(v))
+	if strings.Contains(l, "javascript:") || strings.Contains(l, "vbscript:") {
+		return true
+	}
+	for _, target := range svgURLTargets(l) {
+		if !strings.HasPrefix(target, "#") {
+			return true
+		}
+	}
+	return false
+}
+
+// unsafeSVGStyleText reports whether style text or a style attribute contains
+// an @import, a script URL, or any url(...) reference that is not a fragment.
 func unsafeSVGStyleText(s string) bool {
 	l := strings.ToLower(s)
 	if strings.Contains(l, "@import") || strings.Contains(l, "javascript:") ||

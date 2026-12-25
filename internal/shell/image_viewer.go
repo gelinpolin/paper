@@ -34,18 +34,27 @@ func imageViewerLabel(alt string) string {
 	return alt
 }
 
-// imageViewerControl overlays a small, explicit button on a ready block image.
-// The picture itself remains non-interactive so clicking it still falls
-// through to reveal and edit the Markdown source; only the button opens the
-// viewer.
-func (a *App) imageViewerControl(docPath, src, alt, title string, media imageMedia) {
-	if !media.ready() {
+// tinyImageViewerHideSide is the display-size threshold below which the
+// overlay viewer button is hidden: a button at the corner of a picture under
+// 20 DIP on either side would cover the picture center and break click-to-
+// reveal / linked-image clicks. Such icons keep their original center-click
+// behavior and have no viewer button.
+const tinyImageViewerHideSide float32 = 20
+
+// imageViewerControl overlays a small, explicit button at a ready block or
+// floated picture's top-right corner. The picture itself remains
+// non-interactive so clicking it still falls through to reveal source or open
+// a link; only the button opens the viewer. Activation is by pointer click or
+// assistive-technology press action: the editor owns Tab/Enter/Space while
+// editing, so there is no usable keyboard focus/Enter path or global shortcut.
+func (a *App) imageViewerControl(docPath, src, alt, title string, media imageMedia, displayW, displayH float32) {
+	if !media.ready() || displayW < tinyImageViewerHideSide || displayH < tinyImageViewerHideSide {
 		return
 	}
 	alt = imageViewerLabel(alt)
 	name := "Open image viewer: " + alt
 	ui.Box().Style(s.Of(imageViewerBlockButtonStyle, s.Position(s.Absolute), s.Right(0), s.Top(0))).
-		Role(ui.RoleButton).Label(name).Tooltip(name).Focusable().KeepFocus().
+		Role(ui.RoleButton).Label(name).Tooltip(name).KeepFocus().
 		OnClick(func() {
 			a.openImageViewer(docPath, src, alt, title, media)
 		}).Children(func() {

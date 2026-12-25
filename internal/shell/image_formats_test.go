@@ -78,8 +78,10 @@ func TestBlockImageWebPAndSVG(t *testing.T) {
 	if _, ok := tr.AccessByRole(ui.RoleButton, "Open image viewer: 矢量图"); !ok {
 		t.Fatalf("SVG viewer button missing: %v", tr.Texts())
 	}
-	if _, ok := tr.AccessByRole(ui.RoleButton, "Open image viewer: webp图"); !ok {
-		t.Fatalf("WebP viewer button missing: %v", tr.Texts())
+	// The 1×1 WebP fixture is below the 20 DIP tiny-picture threshold, so it
+	// deliberately has no overlay viewer button (its center click reveals).
+	if _, ok := tr.AccessByRole(ui.RoleButton, "Open image viewer: webp图"); ok {
+		t.Fatalf("tiny 1x1 WebP should not show a viewer button: %v", tr.Texts())
 	}
 	if got := a.Document().Buffer().String(); got != src {
 		t.Fatalf("rendering changed source to %q", got)

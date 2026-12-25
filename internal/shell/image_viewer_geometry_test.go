@@ -24,9 +24,6 @@ func viewerPictureAndButton(t *testing.T, tr *ui.Tester, alt string) (ui.AccessI
 func assertButtonAtPictureCorner(t *testing.T, tr *ui.Tester, alt string) (ui.AccessInfo, ui.AccessInfo) {
 	t.Helper()
 	img, btn := viewerPictureAndButton(t, tr, alt)
-	if !btn.Focusable {
-		t.Fatalf("viewer button %q is not focusable/AT-activatable: %+v", alt, btn)
-	}
 	if img.Bounds.W <= 0 || img.Bounds.H <= 0 || btn.Bounds.W <= 0 || btn.Bounds.H <= 0 {
 		t.Fatalf("picture/button bounds missing: img=%+v btn=%+v", img.Bounds, btn.Bounds)
 	}

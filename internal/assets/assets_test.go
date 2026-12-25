@@ -93,6 +93,10 @@ func TestValidateSVGRejectsUnsafeAndMalformed(t *testing.T) {
 		testSVG,
 		"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<svg viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8z\"/></svg>",
 		"<svg width=\"10\" height=\"10\"><style>.a{fill:red}</style><rect class=\"a\" width=\"10\" height=\"10\"/></svg>",
+		"<svg width=\"4\" height=\"4\"><text x=\"0\" y=\"3\">url(foo)</text></svg>",
+		"<svg width=\"4\" height=\"4\"><text x=\"0\" y=\"3\">@import url(http://example.com)</text></svg>",
+		"<svg width=\"4\" height=\"4\"><rect id=\"data:x\" aria-label=\"url(foo) https://example.com\" data-note=\"data:y\" width=\"4\" height=\"4\"/></svg>",
+		"<svg width=\"4\" height=\"4\"><title>javascript: url(foo)</title><rect width=\"4\" height=\"4\"/></svg>",
 		"<svg viewBox=\"0 0 4 4\"><defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#fff\"/></linearGradient></defs><rect width=\"4\" height=\"4\" fill=\"url(#g)\"/></svg>",
 	}
 	for _, s := range valid {
@@ -117,6 +121,10 @@ func TestValidateSVGRejectsUnsafeAndMalformed(t *testing.T) {
 		"style data url":  "<svg><style>rect{fill:url(data:image/svg+xml;base64,PHN2Zy8+)}</style><rect width=\"1\" height=\"1\"/></svg>",
 		"style attr url":  "<svg><rect style=\"fill:url(http://example.com/a)\" width=\"1\" height=\"1\"/></svg>",
 		"style attr data": "<svg><rect style=\"fill:url(data:image/svg+xml;base64,PHN2Zy8+)\" width=\"1\" height=\"1\"/></svg>",
+		"fill external":   "<svg><rect fill=\"url(http://example.com/a)\" width=\"1\" height=\"1\"/></svg>",
+		"clip external":   "<svg><rect clip-path=\"url(//evil.example/a)\" width=\"1\" height=\"1\"/></svg>",
+		"filter data":     "<svg><rect filter=\"url(data:image/svg+xml;base64,PHN2Zy8+)\" width=\"1\" height=\"1\"/></svg>",
+		"style extern":    "<svg><style>@import url(https://example.com/a.css);</style><rect width=\"1\" height=\"1\"/></svg>",
 		"data html":       "<svg><image href=\"data:text/html;base64,PHNjcmlwdD4=\" width=\"1\" height=\"1\"/></svg>",
 		"trailing junk":   testSVG + "junk",
 		"second root":     testSVG + testSVG,
