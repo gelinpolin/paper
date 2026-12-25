@@ -2240,6 +2240,21 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 	})
 	a.reparseDerived()
 	if op == opDeleteTable || !keep {
+		// A grid edit (no active cell) leaves the document editor focused.
+		// Keep its caret at the edited table boundary (not revealed by the
+		// projection, so the grid stays rendered): otherwise the stale caret
+		// stays wherever it was, and undo/redo reveals it, jumping the
+		// viewport to the top of the document.
+		scrollY := float64(0)
+		if a.st != nil {
+			scrollY = a.st.ScrollY()
+		}
+		focusChanged := false
+		if op == opDeleteTable {
+			focusChanged = a.focusAfterTableOp(-1, t.Start)
+		} else {
+			focusChanged = a.focusAfterTableOp(target.table, t.Start)
+		}
 		if a.cell != nil {
 			a.cell = nil
 			a.cellState = nil
@@ -2250,6 +2265,11 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 			a.cellEpoch.Set(a.cellSeq)
 		}
 		a.Apply()
+		if focusChanged && a.st != nil {
+			// SetSelections/Apply may mark a reveal; keep the user's viewport
+			// on the table they just edited.
+			a.st.SetScrollY(scrollY)
+		}
 		if moveTo {
 			a.activateCursor(next)
 		}
@@ -2261,6 +2281,42 @@ func (a *App) tableOp(target tableCursor, op uint8) {
 		return
 	}
 	a.Apply()
+}
+
+// focusAfterTableOp puts the document editor's caret at the edited table's
+// start after a structural table edit from the rendered grid (fallback is the
+// pre-edit table start, used when the table was deleted and no longer parses).
+// The table boundary does not reveal the table source, so the grid stays
+// rendered while undo/redo reveals the caret at the table instead of a stale
+// position at the top of the document.
+func (a *App) focusAfterTableOp(tableIndex int, fallback int) bool {
+	if a.st == nil {
+		return false
+	}
+	pos := fallback
+	if tableIndex >= 0 && a.parsed != nil {
+		if tables := a.parsed.Tables(); tableIndex < len(tables) {
+			pos = tables[tableIndex].Start
+		}
+	}
+	// One byte before the table start keeps the caret out of any edit the
+	// table operation made at that start (column rewrites), so an editor
+	// undo cannot map the caret back inside the table and reveal its source.
+	if pos > 0 {
+		pos--
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if n := a.doc.Buffer().Len(); pos > n {
+		pos = n
+	}
+	sel := editor.Selection{Anchor: pos, Head: pos}
+	if a.st.Selection() == sel {
+		return false
+	}
+	a.st.SetSelections(sel)
+	return true
 }
 
 // tableUndo runs the buffer's undo or redo while a cell has the keyboard,
