@@ -83,9 +83,7 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 		return n.End, r.renderLink(n)
 	case markdown.Image:
 		if r.rawHTMLImage(n) {
-			// Export keeps its policy for raw HTML: inline raw tags are
-			// escaped as readable text, never passed through.
-			return n.End, escapeText(r.src[n.Start:n.End])
+			return n.End, r.renderRawHTMLImage(n)
 		}
 		return n.End, r.renderImage(n)
 	case markdown.Entity:
@@ -93,9 +91,12 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 	case markdown.HardBreak:
 		return n.End, "<br>\n"
 	case markdown.Math:
-		class := "math math-inline"
+		if svg, ok := r.renderMathSVG(n.Code, n.Display, false); ok {
+			return n.End, svg
+		}
+		class := "math math-inline math-error"
 		if n.Display {
-			class = "math math-display"
+			class = "math math-display math-error"
 		}
 		return n.End, "<code class=\"" + class + "\">" + escapeText(n.Code) + "</code>"
 	case markdown.Script:
@@ -111,6 +112,9 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 		b.WriteString("</u>")
 		return n.End, b.String()
 	case markdown.InlineHTML:
+		if p, ok := r.exportHTMLPair(n); ok {
+			return p.closeEnd, r.renderHTMLInlinePair(p)
+		}
 		if p, ok := r.pairs[n.Start]; ok && p.openEnd == n.Start+len(n.Text) {
 			var b strings.Builder
 			b.WriteString("<" + p.name + ">")
@@ -118,7 +122,7 @@ func (r *renderer) inlineNode(n markdown.Node) (int, string) {
 			b.WriteString("</" + p.name + ">")
 			return p.closeEnd, b.String()
 		}
-		// Raw HTML is never passed through: it is escaped as readable text.
+		// Unpaired or source-only raw HTML is escaped as readable text.
 		return n.End, escapeText(r.src[n.Start:n.End])
 	case markdown.HTMLComment:
 		// Comments are metadata; the editor hides them and the export drops

@@ -227,14 +227,16 @@ func TestCodeMathAndMermaidFallback(t *testing.T) {
 	}, "\n")
 	out := body(t, src)
 	wantAll(t, out,
-		"<pre><code class=\"language-go\">fmt.Println(\"&lt;script&gt;alert(1)&lt;/script&gt;\")\n</code></pre>",
+		"<pre><code class=\"language-go\">fmt.<span class=\"hl-fn\">Println</span>(<span class=\"hl-str\">\"&lt;script&gt;alert(1)&lt;/script&gt;\"</span>)\n</code></pre>",
 		"<pre><code>plain &amp; &lt;tag&gt;\n</code></pre>",
-		"<pre><code class=\"language-mermaid\">graph TD\n  A--&gt;B\n</code></pre>",
-		"<code class=\"math math-inline\">x^2 &lt; y</code>",
-		"<code class=\"math math-display\">z</code>",
-		"<pre class=\"math math-display\"><code>a_1 &amp; b_2</code></pre>",
+		"<div class=\"mermaid-diagram\"><svg",
+		"<title>Mermaid diagram (flowchart)</title>",
+		"class=\"math math-inline math-svg\"",
+		"<title>x squared less than y</title>",
+		"class=\"math math-display math-svg\"",
+		"<title>a sub 1 error: &amp; b sub 2</title>",
 	)
-	wantNone(t, out, "<script>", "</script>")
+	wantNone(t, out, "<script>", "</script>", "<pre><code class=\"language-mermaid\">")
 }
 
 func TestMermaidAtEOFWithoutNewline(t *testing.T) {
@@ -293,18 +295,18 @@ func TestRawHTMLIsEscapedAndScriptNeverEmitted(t *testing.T) {
 	wantNone(t, bodyHTML,
 		"<script",
 		"</script",
-		"<div",
+		"<div onclick",
 		"<style",
 		"<img src=x",
-		"onerror=alert(5)>",
+		"onerror=",
 		"<script>alert(4)",
 		"alert(4)",
+		"url(javascript:",
 	)
 	wantAll(t, bodyHTML,
 		"<pre class=\"raw-html\">&lt;script&gt;alert(1)&lt;/script&gt;</pre>",
-		"&lt;div onclick=\"alert(2)\"&gt;block&lt;/div&gt;",
-		"&lt;style&gt;body{background:url(javascript:alert(3))}&lt;/style&gt;",
-		"&lt;img src=x onerror=alert(5)&gt;",
+		"<div>block</div>",
+		"<img src=\"x\" alt=\"\">",
 		"&lt;script&gt;bad()&lt;/script&gt;",
 	)
 	// Only the package's own <style> element exists.
@@ -402,12 +404,12 @@ func TestEmptyAndMalformedMarkdownDegradeSafely(t *testing.T) {
 	wantAll(t, empty, "<title>Untitled</title>", "<main class=\"markdown-body\">")
 }
 
-func TestEscapedRawHTMLBlockAndComments(t *testing.T) {
+func TestRawHTMLBlockRendersAndCommentsDrop(t *testing.T) {
 	src := "<div class=\"x\">\n  <span>hello</span>\n</div>\n\nInline <!-- hidden --> text.\n"
 	out := body(t, src)
-	wantNone(t, out, "<div", "<span", "<!--", "<script")
+	wantNone(t, out, "<!--", "<script", "onclick", "class=\"x\"")
 	wantAll(t, out,
-		"<pre class=\"raw-html\">&lt;div class=\"x\"&gt;\n  &lt;span&gt;hello&lt;/span&gt;\n&lt;/div&gt;</pre>",
+		"<div>\n  <span>hello</span>\n</div>",
 		"<p>Inline  text.</p>",
 	)
 }
@@ -428,17 +430,17 @@ func TestBareAutolinksAndLinkedImages(t *testing.T) {
 
 func TestSafeSubsetHTMLSpans(t *testing.T) {
 	src := "Under <u>line</u> and <ins>inserted</ins>, x<sup>2</sup> and H<sub>2</sub>O, " +
-		"but <b onclick=\"x\">bold</b> and <mark>mark</mark> stay literal.\n"
+		"but <b onclick=\"x\">bold</b> and <mark>mark</mark> stay safe.\n"
 	out := body(t, src)
 	wantAll(t, out,
 		"<u>line</u>",
 		"<ins>inserted</ins>",
 		"x<sup>2</sup>",
 		"H<sub>2</sub>O",
-		"&lt;b onclick=\"x\"&gt;bold&lt;/b&gt;",
-		"&lt;mark&gt;mark&lt;/mark&gt;",
+		"<b>bold</b>",
+		"<mark>mark</mark>",
 	)
-	wantNone(t, out, "<b onclick", "<mark>")
+	wantNone(t, out, "<b onclick", "onclick=")
 }
 
 func TestIndentedCodeAndEOFFence(t *testing.T) {
@@ -447,7 +449,7 @@ func TestIndentedCodeAndEOFFence(t *testing.T) {
 	out := body(t, src)
 	wantAll(t, out,
 		"<pre><code>indented &lt;code&gt; &amp; stuff\nsecond line</code></pre>",
-		"<pre><code class=\"language-python\">print(\"no newline at EOF\")\n</code></pre>",
+		"<pre><code class=\"language-python\"><span class=\"hl-fn\">print</span>(<span class=\"hl-str\">\"no newline at EOF\"</span>)\n</code></pre>",
 	)
 }
 

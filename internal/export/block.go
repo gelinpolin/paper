@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/gelinpolin/paper/internal/htmlcss"
 	"github.com/gelinpolin/paper/internal/markdown"
 )
 
@@ -22,6 +23,34 @@ type underlinePair struct {
 	closeEnd             int
 }
 
+// renderState is the document-scoped derived state shared by the root
+// renderer and the child renderers used for quotes and list items: heading
+// slugs, the collected raw HTML <style> rules, and the lazy math/Mermaid
+// backends with their caches.
+type renderState struct {
+	slugs     map[string]bool
+	htmlRules []htmlcss.Rule
+	math      *htmlMathState
+	mermaid   *htmlMermaidState
+}
+
+func (st *renderState) mathState() *htmlMathState {
+	if st.math == nil {
+		st.math = &htmlMathState{}
+	}
+	return st.math
+}
+
+func (st *renderState) mermaidState() *htmlMermaidState {
+	if st == nil {
+		return nil
+	}
+	if st.mermaid == nil {
+		st.mermaid = &htmlMermaidState{}
+	}
+	return st.mermaid
+}
+
 type renderer struct {
 	src   string
 	doc   *markdown.Doc
@@ -30,6 +59,9 @@ type renderer struct {
 	inlineNodes []markdown.Node
 	pairs       map[int]underlinePair
 	slugs       map[string]bool
+	state       *renderState
+
+	exportHTMLPairs map[int]htmlInlineTagPair
 
 	htmlPairs      map[int]*htmlInlinePair
 	htmlPairsBuilt bool
@@ -50,10 +82,21 @@ func newRenderer(src string, slugs map[string]bool) *renderer {
 	if slugs == nil {
 		slugs = make(map[string]bool)
 	}
+	return newRendererWithState(src, &renderState{slugs: slugs})
+}
+
+func newRendererWithState(src string, st *renderState) *renderer {
+	if st == nil {
+		st = &renderState{slugs: make(map[string]bool)}
+	}
+	if st.slugs == nil {
+		st.slugs = make(map[string]bool)
+	}
 	r := &renderer{
 		src:            src,
 		doc:            markdown.Parse(src),
-		slugs:          slugs,
+		slugs:          st.slugs,
+		state:          st,
 		pairs:          make(map[int]underlinePair),
 		outlineByLine:  make(map[int]string),
 		headingsByLine: make(map[int]markdown.Node),
@@ -204,6 +247,7 @@ func (r *renderer) indexNodes() {
 			closeEnd:   close.End,
 		}
 	}
+	r.buildExportHTMLPairs()
 }
 
 // renderBlocks renders the renderer's source as block-level HTML. tight
@@ -389,10 +433,45 @@ func (r *renderer) renderHeading(n markdown.Node, out *strings.Builder) int {
 	return last + 1
 }
 
+// mermaidFenceRenderable reports whether a Mermaid fence is closed, has
+// content and ends with a line ending. An open fence or a closing fence at EOF
+// without a trailing newline stays as escaped fenced code, matching the
+// editor/projection fallback and avoiding an unterminated final line.
+func (r *renderer) mermaidFenceRenderable(n markdown.Node) bool {
+	if !n.IsMermaid() || n.Open || strings.TrimSpace(n.Code) == "" {
+		return false
+	}
+	// A closing fence at EOF without a trailing newline is not rendered: the
+	// source is normalized, so a closed fence with a line ending has a newline
+	// (possibly after trailing spaces) following the node's end offset.
+	if n.End <= 0 || n.End >= len(r.src) {
+		return false
+	}
+	for i := n.End; i < len(r.src); i++ {
+		switch r.src[i] {
+		case ' ', '\t':
+			continue
+		case '\n':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 func (r *renderer) renderCodeBlock(n markdown.Node, out *strings.Builder) int {
 	code := ""
 	if n.InnerStart >= 0 && n.InnerEnd >= n.InnerStart && n.InnerEnd <= len(r.src) {
 		code = r.src[n.InnerStart:n.InnerEnd]
+	}
+	if r.mermaidFenceRenderable(n) {
+		if svg, ok := r.renderMermaidSVG(n.Code); ok {
+			out.WriteString("<div class=\"mermaid-diagram\">")
+			out.WriteString(svg)
+			out.WriteString("</div>\n")
+			return r.nodeLastLine(n) + 1
+		}
 	}
 	lang := sanitizeLanguage(n.Lang)
 	out.WriteString("<pre><code")
@@ -402,7 +481,11 @@ func (r *renderer) renderCodeBlock(n markdown.Node, out *strings.Builder) int {
 		out.WriteString("\"")
 	}
 	out.WriteString(">")
-	out.WriteString(escapeText(code))
+	if highlighted, ok := highlightCode(lang, code); ok {
+		out.WriteString(highlighted)
+	} else {
+		out.WriteString(escapeText(code))
+	}
 	out.WriteString("</code></pre>\n")
 	return r.nodeLastLine(n) + 1
 }
@@ -426,37 +509,16 @@ func (r *renderer) renderIndented(rng markdown.Range, out *strings.Builder) int 
 func (r *renderer) renderMathBlock(n markdown.Node, out *strings.Builder) int {
 	code := strings.TrimRight(n.Code, "\n")
 	if strings.TrimSpace(code) == "" {
-		first := r.lineOfDoc(n.Start)
-		last := r.nodeLastLine(n)
-		var raw []string
-		for i := first; i <= last && i < len(r.lines); i++ {
-			raw = append(raw, r.lines[i].text)
-		}
-		code = strings.Join(raw, "\n")
+		code = mathBlockCode(r, n)
 	}
-	out.WriteString("<pre class=\"math math-display\"><code>")
+	if svg, ok := r.renderMathSVG(code, true, true); ok {
+		out.WriteString(svg)
+		out.WriteString("\n")
+		return r.nodeLastLine(n) + 1
+	}
+	out.WriteString("<pre class=\"math math-display math-error\"><code>")
 	out.WriteString(escapeText(code))
 	out.WriteString("</code></pre>\n")
-	return r.nodeLastLine(n) + 1
-}
-
-func (r *renderer) renderHTMLBlock(n markdown.Node, out *strings.Builder) int {
-	raw := ""
-	if n.Start >= 0 && n.End >= n.Start && n.End <= len(r.src) {
-		raw = r.src[n.Start:n.End]
-	}
-	if raw == "" {
-		first := r.lineOfDoc(n.Start)
-		last := r.nodeLastLine(n)
-		var lines []string
-		for i := first; i <= last && i < len(r.lines); i++ {
-			lines = append(lines, r.lines[i].text)
-		}
-		raw = strings.Join(lines, "\n")
-	}
-	out.WriteString("<pre class=\"raw-html\">")
-	out.WriteString(escapeText(raw))
-	out.WriteString("</pre>\n")
 	return r.nodeLastLine(n) + 1
 }
 
@@ -538,7 +600,7 @@ func (r *renderer) renderQuote(i int, out *strings.Builder) int {
 		}
 		break
 	}
-	child := newRenderer(strings.Join(lines, "\n"), r.slugs)
+	child := newRendererWithState(strings.Join(lines, "\n")+"\n", r.state)
 	var body strings.Builder
 	child.renderBlocks(&body, false)
 	out.WriteString("<blockquote>\n")
@@ -667,8 +729,8 @@ func (r *renderer) renderList(i int, out *strings.Builder) int {
 	}
 
 	for idx, lines := range itemLines {
-		bodyText := strings.Join(lines, "\n")
-		child := newRenderer(bodyText, r.slugs)
+		bodyText := strings.Join(lines, "\n") + "\n"
+		child := newRendererWithState(bodyText, r.state)
 		var body strings.Builder
 		child.renderBlocks(&body, !loose)
 		html := strings.TrimRight(body.String(), "\n")
