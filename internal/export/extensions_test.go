@@ -321,6 +321,66 @@ func TestHTMLExtensionsHeadingFootnoteRefsAndTOCSlugs(t *testing.T) {
 	}
 }
 
+func TestHTMLExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
+	// Repro 1: only c is referenced from the body; heading/TOC/title use 1.
+	const repro1 = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\n[^b]: B\n[^c]: C\n"
+	out := body(t, repro1)
+	wantAll(t, out,
+		"<li class=\"toc-item toc-level-1\"><a href=\"#h1\">H1</a></li>",
+		"<h1 id=\"h1\">H<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></h1>",
+		"<li id=\"fn-1\">", "<p>C</p>",
+	)
+	if strings.Contains(out, "fn-2") || strings.Contains(out, "see") {
+		t.Fatalf("repro1 rendered unreferenced definitions:\n%s", out)
+	}
+	full := render(t, repro1, export.Options{})
+	if !strings.Contains(full, "<title>H1</title>") {
+		t.Fatalf("repro1 title = \n%s", full)
+	}
+
+	// Repro 2: body refs c=1, a=2; a's content reference b=3; list order
+	// c, a, b; heading/TOC/title use 1.
+	const repro2 = "[^a]: see[^b]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	out = body(t, repro2)
+	wantAll(t, out,
+		"<h1 id=\"h1\">H<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></h1>",
+		"x<sup class=\"footnote-ref\"><a href=\"#fn-2\" id=\"fnref-2\" data-footnote-ref>2</a></sup>",
+		"see<sup class=\"footnote-ref\"><a href=\"#fn-3\" id=\"fnref-3\" data-footnote-ref>3</a></sup>",
+		"<li id=\"fn-1\">", "<li id=\"fn-2\">", "<li id=\"fn-3\">",
+		"<p>B</p>", "<p>C</p>",
+	)
+	i1 := strings.Index(out, "<li id=\"fn-1\">")
+	i2 := strings.Index(out, "<li id=\"fn-2\">")
+	i3 := strings.Index(out, "<li id=\"fn-3\">")
+	if i1 < 0 || i2 < 0 || i3 < 0 || !(i1 < i2 && i2 < i3) {
+		t.Fatalf("repro2 footnote order wrong (%d,%d,%d):\n%s", i1, i2, i3, out)
+	}
+	if !strings.Contains(out[i1:i2], "<p>C</p>") ||
+		!strings.Contains(out[i2:i3], "see<sup") ||
+		!strings.Contains(out[i3:], "<p>B</p>") {
+		t.Fatalf("repro2 footnote bodies out of order:\n%s", out)
+	}
+	full = render(t, repro2, export.Options{})
+	if !strings.Contains(full, "<title>H1</title>") {
+		t.Fatalf("repro2 title = \n%s", full)
+	}
+	// TOC variant of repro 2.
+	const repro2TOC = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	out = body(t, repro2TOC)
+	wantAll(t, out,
+		"<li class=\"toc-item toc-level-1\"><a href=\"#h1\">H1</a></li>",
+		"<h1 id=\"h1\">H<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\" data-footnote-ref>1</a></sup></h1>",
+		"x<sup class=\"footnote-ref\"><a href=\"#fn-2\" id=\"fnref-2\" data-footnote-ref>2</a></sup>",
+	)
+	// A heading inside footnote content uses the document-wide numbering
+	// for its label/slug and visible superscript.
+	const nestedHeading = "# H[^c]\n\nx[^a]\n\n[^a]: y[^a] z[^c]\n    # Sub[^c]\n\n[^c]: C\n"
+	out = body(t, nestedHeading)
+	wantAll(t, out,
+		"<h1 id=\"sub1\">Sub<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1-3\" data-footnote-ref>1</a></sup></h1>",
+	)
+}
+
 func TestHTMLExtensionsFrontMatterTitleComments(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"---\ntitle: \"Foo\" # comment\n---\n\n# H\n", "Foo"},

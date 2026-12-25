@@ -29,8 +29,18 @@ WebView/JS, and no unnecessary external dependencies.
    kinds: `FootnoteRef`, `FootnoteDefinition`, `Frontmatter`, `TOC`.
    `Quote` nodes gain `Alert` (lowercase kind) plus the marker line/token
    ranges. `FootnoteRef` nodes carry the label and a 1-based `Index`
-   assigned in order of first reference; definitions carry their label,
-   matching index (0 when unreferenced) and `[^label]: ` marker range.
+   assigned in export render order: first every reference in the document
+   body (outside footnote definitions) in source order, then the first
+   definition of each numbered label in that order, dynamically numbering
+   references inside its content and appending newly seen labels; cycles
+   reuse the existing number and terminate. Only the first definition of a
+   label is active: duplicate definitions, unreferenced definitions and
+   references inside them keep `Index` 0 (the editor shows them unnumbered
+   — `*` reference / `•` definition badge — and export omits them).
+   Definitions carry their label, the label's number when they are the
+   first definition of a referenced label (0 otherwise) and the
+   `[^label]: ` marker range. `FootnoteRefLine`/`FootnoteRefRange` keep
+   source-order first-reference semantics independent of numbering.
    `Doc` exposes `FrontMatter()`, `FootnoteLine`, `FootnoteRefLine`,
    `FootnoteRefRange`, `FootnoteDef`, `FootnoteContent` and
    `FootnotesText`. `FootnoteContent` strips up to four columns of
@@ -140,8 +150,11 @@ WebView/JS, and no unnecessary external dependencies.
      Child renderers share footnote numbering/ids and append root footnote
      definitions only to the parse source (never to rendered lines), so
      references inside quotes, lists, tables and alert bodies resolve;
-     nodes past the fragment source are ignored by indexing. Alerts and TOC
-     are recognized only by the root document renderer, matching the
+     nodes past the fragment source are ignored by indexing. Child
+     fragments also inherit the root document's footnote numbers
+     (`ApplyFootnoteNumbersFrom`) so a heading inside footnote content
+     gets the same label/slug number as its visible superscript. Alerts and
+     TOC are recognized only by the root document renderer, matching the
      parser's top-level rules.
    - PDF: alerts draw an accent-coloured left bar and bold title using the
      same parser `Quote.Alert` classification; TOC draws indented internal
@@ -189,7 +202,10 @@ WebView/JS, and no unnecessary external dependencies.
 - Footnote references inside table cells stay source in the editor; export
   renders them in cells. Nested footnote references inside footnote content
   are numbered as encountered and rendered in the footnote list; cycles
-  reuse the existing number and terminate. Headings inside footnote
+  reuse the existing number and terminate. Unreferenced definitions,
+  duplicate definitions and references inside them stay unnumbered
+  (`Index` 0; editor `*`/`•`, export omits them) and never shift the
+  numbering of body or referenced footnotes. Headings inside footnote
   definitions are excluded from the document outline/TOC/title and render
   only in the footnote section; a footnote reference in a heading
   contributes its number to the outline/TOC/title label.

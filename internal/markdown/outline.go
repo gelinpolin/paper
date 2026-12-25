@@ -33,7 +33,9 @@ func (d *Doc) Outline() []OutlineEntry {
 	// Headings inside footnote definitions are footnote content, not document
 	// sections: export renders them at the end in the footnote list, so
 	// keeping them out of the outline keeps TOC links, heading ids, PDF
-	// bookmarks and document titles in the same render order.
+	// bookmarks and document titles in the same render order. Labels use the
+	// same footnote numbers as the body (numberFootnotes), so a heading's
+	// TOC/title/slug text matches its visible superscript number.
 	var defs []Range
 	for _, n := range d.nodes {
 		if n.Kind == FootnoteDefinition {
@@ -110,8 +112,9 @@ func (d *Doc) label(start, end int) string {
 			edits = append(edits, edit{n.Start, n.End, n.Text})
 		case FootnoteRef:
 			// A heading's footnote reference displays as its superscript
-			// number; the outline/TOC/title label uses the same number so
-			// slugs and accessible names match what the heading shows.
+			// number; the outline/TOC/title label uses the same number
+			// assigned by numberFootnotes (export render order) so slugs and
+			// accessible names match what the heading shows.
 			if n.Index > 0 {
 				edits = append(edits, edit{n.Start, n.End, strconv.Itoa(n.Index)})
 			} else {

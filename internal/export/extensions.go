@@ -87,6 +87,7 @@ func (r *renderer) childRenderer(src string) *renderer {
 			}
 			combined += "\n" + defs
 			child.doc = markdown.ParseFragment(combined)
+			child.doc.ApplyFootnoteNumbersFrom(r.doc)
 			child.indexNodes()
 		}
 	}

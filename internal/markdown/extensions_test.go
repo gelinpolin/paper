@@ -475,6 +475,145 @@ func TestFrontMatterTitleCommentsAndTripleQuotes(t *testing.T) {
 	}
 }
 
+func TestFootnoteNumberingMatchesExportOrder(t *testing.T) {
+	// Repro 2: definition before the body, heading reference before body
+	// reference, and a definition referencing another footnote.
+	const repro2 = "[^a]: see[^b]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	d := markdown.Parse(repro2)
+	checkDoc(t, repro2, d)
+	wantRef := map[string]int{"c": 1, "a": 2, "b": 3}
+	wantDef := map[string]int{"a": 2, "b": 3, "c": 1}
+	refs := map[string][]int{}
+	defs := map[string]int{}
+	for _, n := range d.Nodes() {
+		switch n.Kind {
+		case markdown.FootnoteRef:
+			refs[n.Label] = append(refs[n.Label], n.Index)
+		case markdown.FootnoteDefinition:
+			defs[n.Label] = n.Index
+		}
+	}
+	for label, want := range wantRef {
+		if len(refs[label]) != 1 || refs[label][0] != want {
+			t.Fatalf("repro2 ref %q = %v, want [%d]", label, refs[label], want)
+		}
+		if got := d.FootnoteNumber(label); got != want {
+			t.Fatalf("repro2 FootnoteNumber(%q) = %d, want %d", label, got, want)
+		}
+	}
+	for label, want := range wantDef {
+		if defs[label] != want {
+			t.Fatalf("repro2 def %q = %d, want %d", label, defs[label], want)
+		}
+	}
+	if outline := d.Outline(); len(outline) != 1 || outline[0].Text != "H1" {
+		t.Fatalf("repro2 outline = %+v, want H1", outline)
+	}
+	if line, ok := d.AnchorLine("h1"); !ok || line != 2 {
+		t.Fatalf("repro2 AnchorLine(h1) = %d, %v", line, ok)
+	}
+
+	// Repro 1: only c is referenced from the body; a and b (and the b
+	// reference inside unreferenced a) stay unnumbered.
+	const repro1 = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\n[^b]: B\n[^c]: C\n"
+	d = markdown.Parse(repro1)
+	checkDoc(t, repro1, d)
+	refs = map[string][]int{}
+	defs = map[string]int{}
+	for _, n := range d.Nodes() {
+		switch n.Kind {
+		case markdown.FootnoteRef:
+			refs[n.Label] = append(refs[n.Label], n.Index)
+		case markdown.FootnoteDefinition:
+			defs[n.Label] = n.Index
+		}
+	}
+	if len(refs["c"]) != 1 || refs["c"][0] != 1 {
+		t.Fatalf("repro1 ref c = %v, want [1]", refs["c"])
+	}
+	if len(refs["b"]) != 1 || refs["b"][0] != 0 {
+		t.Fatalf("repro1 ref b inside unreferenced definition = %v, want [0]", refs["b"])
+	}
+	if defs["c"] != 1 || defs["a"] != 0 || defs["b"] != 0 {
+		t.Fatalf("repro1 defs = %v, want c=1 a=0 b=0", defs)
+	}
+	if d.FootnoteNumber("c") != 1 || d.FootnoteNumber("a") != 0 || d.FootnoteNumber("b") != 0 {
+		t.Fatalf("repro1 numbers c=%d a=%d b=%d", d.FootnoteNumber("c"), d.FootnoteNumber("a"), d.FootnoteNumber("b"))
+	}
+	if outline := d.Outline(); len(outline) != 1 || outline[0].Text != "H1" {
+		t.Fatalf("repro1 outline = %+v, want H1", outline)
+	}
+	// Navigation helpers keep source-order first-reference semantics.
+	if line, ok := d.FootnoteRefLine("b"); !ok || line != 0 {
+		t.Fatalf("repro1 FootnoteRefLine(b) = %d, %v, want line 0", line, ok)
+	}
+	if rng, ok := d.FootnoteRefRange("b"); !ok || repro1[rng.Start:rng.End] != "[^b]" {
+		t.Fatalf("repro1 FootnoteRefRange(b) = %+v, %v", rng, ok)
+	}
+	if line, ok := d.FootnoteLine("a"); !ok || line != 0 {
+		t.Fatalf("repro1 FootnoteLine(a) = %d, %v", line, ok)
+	}
+}
+
+func TestFootnoteNumberingUnreferencedDuplicateAndCycles(t *testing.T) {
+	// Unreferenced definitions and references inside them stay 0.
+	d := markdown.Parse("[^a]: see[^b]\n\n[^b]: B\n\n# H\n")
+	for _, n := range d.Nodes() {
+		switch n.Kind {
+		case markdown.FootnoteRef, markdown.FootnoteDefinition:
+			if n.Index != 0 {
+				t.Fatalf("unreferenced %s %q has Index %d, want 0", n.Kind, n.Label, n.Index)
+			}
+		}
+	}
+	// Duplicate definitions: only the first is active; the duplicate and
+	// references inside it stay 0 and do not affect numbering.
+	const dup = "x[^a]\n\n[^a]: first[^b]\n\n[^a]: dup[^b]\n\n[^b]: B\n"
+	d = markdown.Parse(dup)
+	checkDoc(t, dup, d)
+	var defs []markdown.Node
+	var refs []markdown.Node
+	for _, n := range d.Nodes() {
+		if n.Kind == markdown.FootnoteDefinition {
+			defs = append(defs, n)
+		}
+		if n.Kind == markdown.FootnoteRef {
+			refs = append(refs, n)
+		}
+	}
+	if len(defs) != 3 || len(refs) != 3 {
+		t.Fatalf("duplicate fixture defs=%d refs=%d", len(defs), len(refs))
+	}
+	if defs[0].Index != 1 || defs[1].Index != 0 || defs[2].Index != 2 {
+		t.Fatalf("duplicate def indices = %d,%d,%d, want 1,0,2", defs[0].Index, defs[1].Index, defs[2].Index)
+	}
+	if refs[0].Index != 1 || refs[1].Index != 2 || refs[2].Index != 0 {
+		t.Fatalf("duplicate ref indices = %d,%d,%d, want 1,2,0", refs[0].Index, refs[1].Index, refs[2].Index)
+	}
+	// Self and mutual cycles reuse existing numbers and terminate.
+	d = markdown.Parse("x[^a]\n\n[^a]: self[^a]\n")
+	for _, n := range d.Nodes() {
+		if n.Kind == markdown.FootnoteRef || n.Kind == markdown.FootnoteDefinition {
+			if n.Index != 1 {
+				t.Fatalf("self cycle %s %q Index = %d, want 1", n.Kind, n.Label, n.Index)
+			}
+		}
+	}
+	d = markdown.Parse("x[^a]\n\n[^a]: to[^b]\n\n[^b]: back[^a]\n")
+	for _, n := range d.Nodes() {
+		if n.Kind != markdown.FootnoteRef && n.Kind != markdown.FootnoteDefinition {
+			continue
+		}
+		want := 1
+		if n.Label == "b" {
+			want = 2
+		}
+		if n.Index != want {
+			t.Fatalf("mutual cycle %s %q Index = %d, want %d", n.Kind, n.Label, n.Index, want)
+		}
+	}
+}
+
 func TestOutlineFootnoteRefsAndFootnoteHeadings(t *testing.T) {
 	d := markdown.Parse("# Title[^a]\n\n[^a]: note\n")
 	outline := d.Outline()

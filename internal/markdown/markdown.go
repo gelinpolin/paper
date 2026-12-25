@@ -87,12 +87,15 @@ const (
 	Math
 	// FootnoteRef is a [^label] footnote reference the document's footnote
 	// definitions resolve. Label holds the label as written and Index its
-	// 1-based number in order of first reference.
+	// 1-based number in export render order (body references in source order,
+	// then referenced definition content); 0 inside an unreferenced or
+	// duplicate definition.
 	FootnoteRef
 	// FootnoteDefinition is a [^label]: ... definition block, its children
 	// parsed as ordinary blocks. Label holds its label, Index the number of
-	// the footnote it defines (0 when nothing references it), and
-	// MarkerStart..MarkerEnd its "[^label]: " prefix.
+	// the footnote it defines when it is the first definition of a referenced
+	// label (0 when unreferenced or a duplicate), and MarkerStart..MarkerEnd
+	// its "[^label]: " prefix.
 	FootnoteDefinition
 	// Frontmatter is a document-leading YAML (---) or TOML (+++) front
 	// matter block. Format is "yaml" or "toml"; its lines are metadata.
@@ -160,8 +163,9 @@ type Node struct {
 	BlockEnd   int
 	// Label is a footnote reference's or definition's label as written.
 	Label string
-	// Index is a footnote's 1-based number: a reference's number in order of
-	// first reference, or a definition's matching number (0 when unreferenced).
+	// Index is a footnote's 1-based number in export render order: body
+	// references in source order, then referenced definition content. It is
+	// 0 for unreferenced/duplicate definitions and references inside them.
 	Index int
 	// Alert is a GitHub alert quote's kind: "note", "tip", "important",
 	// "warning" or "caution"; empty for a regular quote. AlertLine is the
@@ -199,6 +203,7 @@ type Doc struct {
 	frontmatter      *FrontMatter
 	footnoteDefLines map[string]int // normalized label -> definition line
 	footnoteRefLines map[string]int // normalized label -> first reference line
+	footnoteNumbers  map[string]int // normalized label -> 1-based number
 }
 
 // Parse reads src as a document. It never fails: an incomplete construct is

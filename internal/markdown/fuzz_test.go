@@ -136,7 +136,9 @@ func checkDoc(t testing.TB, src string, d *markdown.Doc) {
 		}
 		switch n.Kind {
 		case markdown.FootnoteRef:
-			if n.Label == "" || n.Index < 1 {
+			// Index 0 marks a reference inside an unreferenced or duplicate
+			// definition (unnumbered in the editor and omitted by export).
+			if n.Label == "" || n.Index < 0 {
 				t.Fatalf("node %d footnote ref label=%q index=%d", i, n.Label, n.Index)
 			}
 		case markdown.FootnoteDefinition:

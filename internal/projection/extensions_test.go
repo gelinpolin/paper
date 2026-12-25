@@ -355,6 +355,55 @@ func TestProjectionExtensionsLargeDocumentBounded(t *testing.T) {
 	}
 }
 
+func TestProjectionFootnoteNumberingMatchesExport(t *testing.T) {
+	// Repro 2: body refs first (heading c=1, x a=2), then referenced
+	// definition content (a's b=3).
+	const repro2 = "[^a]: see[^b]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	_, res := build(repro2)
+	refs := map[string][]int{}
+	for _, fr := range res.FootnoteRefs {
+		refs[fr.Label] = append(refs[fr.Label], fr.Number)
+	}
+	for label, want := range map[string]int{"c": 1, "a": 2, "b": 3} {
+		if len(refs[label]) != 1 || refs[label][0] != want {
+			t.Fatalf("repro2 projected ref %q = %v, want [%d]", label, refs[label], want)
+		}
+	}
+	defs := map[string]int{}
+	for _, fn := range res.Footnotes {
+		defs[fn.Label] = fn.Number
+	}
+	for label, want := range map[string]int{"a": 2, "b": 3, "c": 1} {
+		if defs[label] != want {
+			t.Fatalf("repro2 projected def %q = %d, want %d", label, defs[label], want)
+		}
+	}
+	// Repro 1: only c is referenced from the body; a/b and the b reference
+	// inside unreferenced a stay unnumbered (0).
+	const repro1 = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\n[^b]: B\n[^c]: C\n"
+	_, res = build(repro1)
+	refs = map[string][]int{}
+	for _, fr := range res.FootnoteRefs {
+		refs[fr.Label] = append(refs[fr.Label], fr.Number)
+	}
+	if len(refs["c"]) != 1 || refs["c"][0] != 1 {
+		t.Fatalf("repro1 projected ref c = %v, want [1]", refs["c"])
+	}
+	if len(refs["b"]) != 1 || refs["b"][0] != 0 {
+		t.Fatalf("repro1 projected ref b = %v, want [0]", refs["b"])
+	}
+	defs = map[string]int{}
+	for _, fn := range res.Footnotes {
+		defs[fn.Label] = fn.Number
+	}
+	if defs["c"] != 1 || defs["a"] != 0 || defs["b"] != 0 {
+		t.Fatalf("repro1 projected defs = %v, want c=1 a=0 b=0", defs)
+	}
+	if len(res.TOCs) != 1 || len(res.TOCs[0].Entries) != 1 || res.TOCs[0].Entries[0].Text != "H1" {
+		t.Fatalf("repro1 projected TOC = %+v, want H1", res.TOCs)
+	}
+}
+
 func TestProjectionTOCFootnoteHeadingLabels(t *testing.T) {
 	// A footnote reference in a heading contributes its number to the TOC
 	// label, matching the heading display and export slug.

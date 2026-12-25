@@ -277,6 +277,91 @@ func TestPDFExtensionsHeadingFootnoteRefsAndTOCSlugs(t *testing.T) {
 	}
 }
 
+func TestPDFExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
+	// Repro 1: only c is referenced from the body; TOC/title/heading use 1.
+	const repro1 = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\n[^b]: B\n[^c]: C\n"
+	root := newRenderer(repro1, make(map[string]bool))
+	outline := root.doc.Outline()
+	if len(outline) != 1 || outline[0].Text != "H1" {
+		t.Fatalf("repro1 outline = %+v, want H1", outline)
+	}
+	p := testPDFEngine(t)
+	p.anchorLabels = []string{"H1"}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if len(p.internalLinks) != 1 || p.internalLinks[0].dest != "#h1" {
+		t.Fatalf("repro1 TOC links = %+v, want #h1", p.internalLinks)
+	}
+	if len(p.headingTargets) != 1 || p.headingTargets[0].label != "H1" {
+		t.Fatalf("repro1 heading targets = %+v, want H1", p.headingTargets)
+	}
+	st := root.state.footnotes
+	if st == nil || len(st.order) != 1 || st.order[0] != "C" || st.nums["C"] != 1 {
+		t.Fatalf("repro1 footnote state = %+v", st)
+	}
+	out, err := PDF(repro1, PDFOptions{})
+	if err != nil {
+		t.Fatalf("repro1 PDF: %v", err)
+	}
+	if !bytes.Contains(out, pdfUTF16Title("H1")) {
+		t.Fatal("repro1 PDF title not H1")
+	}
+
+	// Repro 2: body refs c=1, a=2; a's content reference b=3; list order
+	// c, a, b; heading/title use 1.
+	const repro2 = "[^a]: see[^b]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	root = newRenderer(repro2, make(map[string]bool))
+	outline = root.doc.Outline()
+	if len(outline) != 1 || outline[0].Text != "H1" {
+		t.Fatalf("repro2 outline = %+v, want H1", outline)
+	}
+	p = testPDFEngine(t)
+	p.anchorLabels = []string{"H1"}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	st = root.state.footnotes
+	if st == nil || len(st.order) != 3 || st.order[0] != "C" || st.order[1] != "A" || st.order[2] != "B" {
+		t.Fatalf("repro2 footnote order = %+v, want [C A B]", st)
+	}
+	if st.nums["C"] != 1 || st.nums["A"] != 2 || st.nums["B"] != 3 {
+		t.Fatalf("repro2 footnote nums = %+v, want C=1 A=2 B=3", st.nums)
+	}
+	if len(p.headingTargets) != 1 || p.headingTargets[0].label != "H1" {
+		t.Fatalf("repro2 heading targets = %+v, want H1", p.headingTargets)
+	}
+	out, err = PDF(repro2, PDFOptions{})
+	if err != nil {
+		t.Fatalf("repro2 PDF: %v", err)
+	}
+	if !bytes.Contains(out, pdfUTF16Title("H1")) {
+		t.Fatal("repro2 PDF title not H1")
+	}
+	// TOC variant of repro 2.
+	const repro2TOC = "[^a]: see[^b]\n\n[TOC]\n\n# H[^c]\n\nx[^a]\n\n[^b]: B\n[^c]: C\n"
+	root = newRenderer(repro2TOC, make(map[string]bool))
+	p = testPDFEngine(t)
+	p.anchorLabels = []string{"H1"}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	if len(p.internalLinks) != 1 || p.internalLinks[0].dest != "#h1" {
+		t.Fatalf("repro2 TOC links = %+v, want #h1", p.internalLinks)
+	}
+	// A heading inside footnote content uses document-wide numbering.
+	const nestedHeading = "# H[^c]\n\nx[^a]\n\n[^a]: y[^a] z[^c]\n    # Sub[^c]\n\n[^c]: C\n"
+	root = newRenderer(nestedHeading, make(map[string]bool))
+	p = testPDFEngine(t)
+	p.anchorLabels = []string{"H1"}
+	p.renderBlocks(root, pdfCtx{})
+	p.renderFootnotes(root, pdfCtx{})
+	var labels []string
+	for _, ht := range p.headingTargets {
+		labels = append(labels, ht.label)
+	}
+	if len(labels) != 2 || labels[0] != "H1" || labels[1] != "Sub1" {
+		t.Fatalf("nested heading targets = %v, want [H1 Sub1]", labels)
+	}
+}
+
 func TestPDFExtensionsFrontMatterTitleComments(t *testing.T) {
 	cases := []struct{ src, want string }{
 		{"---\ntitle: \"Foo\" # comment\n---\n\n# H\n", "Foo"},

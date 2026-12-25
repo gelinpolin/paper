@@ -248,43 +248,146 @@ func scanFootnoteMarker(src string, start, lineEnd int) int {
 	return j
 }
 
-// numberFootnotes assigns 1-based numbers in order of first reference and
-// remembers the first definition and first reference line of each label.
+// numberFootnotes assigns 1-based numbers in the same order export renders
+// footnotes: first every reference in the document body (outside footnote
+// definitions) in source order, then the first definition of each numbered
+// label in that order, dynamically numbering references inside its content
+// and appending newly seen labels. Cycles reuse the existing number and
+// terminate. Only the first definition of a label is active; duplicate
+// definitions, unreferenced definitions and references inside them keep
+// Index 0 (the editor shows them unnumbered and export omits them).
+//
+// It also remembers the first definition and first reference line of each
+// label for navigation; those keep their source-order semantics independent
+// of numbering.
 func (d *Doc) numberFootnotes() {
-	var refs, defs []int
+	type defRange struct {
+		start, end, node int
+	}
+	var defs []defRange
+	var refs []int
 	for i, n := range d.nodes {
 		switch n.Kind {
 		case FootnoteRef:
 			refs = append(refs, i)
 		case FootnoteDefinition:
-			defs = append(defs, i)
+			defs = append(defs, defRange{start: n.Start, end: n.End, node: i})
 		}
 	}
 	sort.SliceStable(refs, func(a, b int) bool {
 		return d.nodes[refs[a]].Start < d.nodes[refs[b]].Start
 	})
+	sort.SliceStable(defs, func(i, j int) bool {
+		if defs[i].start != defs[j].start {
+			return defs[i].start < defs[j].start
+		}
+		return defs[i].end > defs[j].end
+	})
 	d.footnoteDefLines = make(map[string]int, len(defs))
 	d.footnoteRefLines = make(map[string]int, len(refs))
-	numbers := make(map[string]int, len(refs))
-	for _, idx := range refs {
-		n := &d.nodes[idx]
+	firstDef := make(map[string]int, len(defs))
+	for _, dr := range defs {
+		n := d.nodes[dr.node]
 		key := parser.NormalizeLabel(n.Label)
-		num, ok := numbers[key]
-		if !ok {
-			num = len(numbers) + 1
-			numbers[key] = num
+		if _, seen := d.footnoteDefLines[key]; !seen {
+			d.footnoteDefLines[key] = n.Line
+			firstDef[key] = dr.node
 		}
-		n.Index = num
+	}
+	for _, idx := range refs {
+		n := d.nodes[idx]
+		key := parser.NormalizeLabel(n.Label)
 		if _, seen := d.footnoteRefLines[key]; !seen {
 			d.footnoteRefLines[key] = n.Line
 		}
 	}
-	for _, idx := range defs {
-		n := &d.nodes[idx]
+
+	// Assign each reference to its innermost enclosing footnote definition
+	// (or -1 for the document body). Definitions are sorted by start and
+	// references by start, so a stack sweep is linear after sorting.
+	byOwner := make(map[int][]int)
+	var stack []defRange
+	di := 0
+	for _, idx := range refs {
+		pos := d.nodes[idx].Start
+		for len(stack) > 0 && stack[len(stack)-1].end <= pos {
+			stack = stack[:len(stack)-1]
+		}
+		for di < len(defs) && defs[di].start <= pos {
+			dr := defs[di]
+			di++
+			if dr.end <= pos {
+				continue
+			}
+			stack = append(stack, dr)
+		}
+		owner := -1
+		if len(stack) > 0 {
+			owner = stack[len(stack)-1].node
+		}
+		byOwner[owner] = append(byOwner[owner], idx)
+	}
+
+	numbers := make(map[string]int, len(refs))
+	var order []string
+	assign := func(refIdx int) {
+		n := &d.nodes[refIdx]
 		key := parser.NormalizeLabel(n.Label)
-		n.Index = numbers[key]
-		if _, seen := d.footnoteDefLines[key]; !seen {
-			d.footnoteDefLines[key] = n.Line
+		num, ok := numbers[key]
+		if !ok {
+			num = len(order) + 1
+			numbers[key] = num
+			order = append(order, key)
+		}
+		n.Index = num
+	}
+	for _, idx := range byOwner[-1] {
+		assign(idx)
+	}
+	for i := 0; i < len(order); i++ {
+		defIdx, ok := firstDef[order[i]]
+		if !ok {
+			continue
+		}
+		for _, idx := range byOwner[defIdx] {
+			assign(idx)
+		}
+	}
+	for i := range d.nodes {
+		n := &d.nodes[i]
+		if n.Kind != FootnoteDefinition {
+			continue
+		}
+		key := parser.NormalizeLabel(n.Label)
+		if firstDef[key] == i {
+			n.Index = numbers[key]
+		} else {
+			n.Index = 0
+		}
+	}
+	d.footnoteNumbers = numbers
+}
+
+// FootnoteNumber returns the document-wide 1-based number of label, or 0
+// when the label is not referenced from the body or a referenced definition.
+func (d *Doc) FootnoteNumber(label string) int {
+	return d.footnoteNumbers[parser.NormalizeLabel(label)]
+}
+
+// ApplyFootnoteNumbersFrom replaces this fragment document's footnote indices
+// with src's document-wide numbering by label, keeping 0 for labels src did
+// not number. Export uses it for child fragments (quotes, lists, alert bodies
+// and footnote content) so their outline labels and heading slugs agree with
+// the whole document's visible superscript numbers.
+func (d *Doc) ApplyFootnoteNumbersFrom(src *Doc) {
+	if src == nil {
+		return
+	}
+	for i := range d.nodes {
+		n := &d.nodes[i]
+		switch n.Kind {
+		case FootnoteRef, FootnoteDefinition:
+			n.Index = src.footnoteNumbers[parser.NormalizeLabel(n.Label)]
 		}
 	}
 }
@@ -295,7 +398,8 @@ func (d *Doc) FootnoteLine(label string) (int, bool) {
 	return line, ok
 }
 
-// FootnoteRefLine returns the line of the first reference to label.
+// FootnoteRefLine returns the line of the first reference to label in source
+// order (including references inside definitions), independent of numbering.
 func (d *Doc) FootnoteRefLine(label string) (int, bool) {
 	line, ok := d.footnoteRefLines[parser.NormalizeLabel(label)]
 	return line, ok
