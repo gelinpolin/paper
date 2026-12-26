@@ -112,6 +112,12 @@ jobs:
             rm -rf "$archdir"
           done
           cp build/linux-amd64/install.sh "release-assets/paper-${VERSION}-linux-install.sh"
+          # GitHub normalizes '~' in release asset names; use '-' so the
+          # checksums generated at publish time match the uploaded assets.
+          for f in release-assets/*~*; do
+            [ -e "$f" ] || continue
+            mv -- "$f" "${f//\~/-}"
+          done
           ls -lh release-assets
       - name: Upload Linux package assets
         uses: actions/upload-artifact@v4
