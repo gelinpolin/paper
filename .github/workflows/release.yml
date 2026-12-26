@@ -73,7 +73,7 @@ jobs:
 
   package-linux:
     name: Linux packages (amd64, arm64)
-    needs: [meta, verify]
+    needs: meta
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -128,8 +128,8 @@ jobs:
 
   package-macos:
     name: macOS universal DMG
-    needs: [meta, verify]
-    runs-on: macos-15
+    needs: meta
+    runs-on: macos-latest
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
@@ -237,7 +237,7 @@ jobs:
 
   package-windows:
     name: Windows packages (amd64, arm64)
-    needs: [meta, verify]
+    needs: meta
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.meta.outputs.version }}

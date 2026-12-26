@@ -16,7 +16,7 @@
 | `meta` | ubuntu-latest | 解析版本标签（去掉前导 `v`），输出 `tag`/`version` |
 | `verify` | ubuntu-latest | gofmt、`go mod tidy -diff`、build、vet、完整测试与 `-race` |
 | `package-linux` | ubuntu-latest | 用 MyGo CLI 构建 Linux amd64/arm64 包并整理发布资产 |
-| `package-macos` | macos-15 | 用 MyGo CLI 构建 universal `Paper.app` 与 `.dmg`，按 Secrets 签名/公证 |
+| `package-macos` | macos-latest | 用 MyGo CLI 构建 universal `Paper.app` 与 `.dmg`，按 Secrets 签名/公证 |
 | `package-windows` | windows-latest | 用 MyGo CLI 构建 amd64/arm64 NSIS 安装程序与便携版，按 Secrets 签名 |
 | `publish` | ubuntu-latest | 下载全部资产，生成 `SHA256SUMS`，创建或更新 GitHub Release |
 
