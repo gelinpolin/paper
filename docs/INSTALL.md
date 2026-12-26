@@ -23,7 +23,7 @@
 
 命名细节：
 
-- Linux 的 `<arch>` 为 `amd64` 或 `arm64`；RPM 架构名为 `x86_64`（amd64）/ `aarch64`（arm64）；AppImage 架构名为 `x86_64`（amd64）/ `arm64`（arm64）。
+- Linux 的 `<arch>` 为 `amd64` 或 `arm64`；RPM 架构名为 `x86_64`（amd64）/ `aarch64`（arm64）；AppImage 架构名为 `x86_64`（amd64）/ `arm64`（arm64）。预发布版本的 Debian/RPM 包会把版本号中的 `-` 规范化为 `~`（例如 `0.1.0-rc.1` 生成 `paper_0.1.0~rc.1_amd64.deb` 与 `paper-0.1.0~rc.1-1.x86_64.rpm`）。
 - `paper-<version>-archlinux-<arch>.tar.gz` 是 Arch 源码包，内含 `PKGBUILD`、对应架构的应用 `.tar.gz` 和 256/512 图标；解压后在该目录执行 `makepkg -si`。
 - `paper-<version>-linux-install.sh` 是 MyGo 生成的非 root 安装脚本：把应用安装到 `~/.local/paper.app`，把 `paper` 命令链接到 `~/.local/bin`，并注册桌面条目与文件类型；可在同目录放应用 `.tar.gz` 后执行 `sh paper-<version>-linux-install.sh`，或显式传入归档路径。脚本会检查系统 GTK 4.14+，`--uninstall` 卸载应用但保留设置与数据。
 

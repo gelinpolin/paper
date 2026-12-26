@@ -46,6 +46,7 @@ MYGO_LDFLAGS="-X main.version=<version>" \
 - **Windows**
   - `paper-setup-0.1.0-amd64.exe`、`paper-setup-0.1.0-arm64.exe`
   - `paper-0.1.0-windows-amd64.exe`、`paper-0.1.0-windows-arm64.exe`（便携版，由 MyGo 生成的 `Paper.exe` 重命名）
+- 预发布版本（例如 `0.1.0-rc.1`）的 Debian/RPM 包会把版本号中的 `-` 规范化为 `~`（`paper_0.1.0~rc.1_amd64.deb`、`paper-0.1.0~rc.1-1.x86_64.rpm`）；工作流按通配符收集，不会依赖固定文件名。
 - **校验**
   - `SHA256SUMS`（对上述全部文件生成的 SHA-256，标准 `sha256sum` 格式）
 

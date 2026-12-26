@@ -96,13 +96,18 @@ jobs:
           mkdir -p release-assets
           for arch in amd64 arm64; do
             dir="build/linux-${arch}"
-            cp "${dir}/paper-${VERSION}-linux-${arch}.tar.gz" release-assets/
-            cp "${dir}/paper_${VERSION}_${arch}.deb" release-assets/
-            cp "${dir}/paper-${VERSION}-1."*.rpm release-assets/
-            cp "${dir}/paper-${VERSION}-linux-"*.AppImage release-assets/
+            archives=("${dir}"/paper-*-linux-"${arch}".tar.gz)
+            if [ "${#archives[@]}" -ne 1 ] || [ ! -f "${archives[0]}" ]; then
+              echo "expected one Linux archive for ${arch} in ${dir}" >&2
+              exit 1
+            fi
+            cp "${archives[0]}" release-assets/
+            cp "${dir}"/paper_*_"${arch}".deb release-assets/
+            cp "${dir}"/paper-*.rpm release-assets/
+            cp "${dir}"/paper-*-linux-*.AppImage release-assets/
             archdir="$(mktemp -d)"
             cp "${dir}/PKGBUILD" "${dir}/paper-256x256.png" "${dir}/paper-512x512.png" \
-              "${dir}/paper-${VERSION}-linux-${arch}.tar.gz" "$archdir/"
+              "${archives[0]}" "$archdir/"
             tar -czf "release-assets/paper-${VERSION}-archlinux-${arch}.tar.gz" -C "$archdir" .
             rm -rf "$archdir"
           done
@@ -266,9 +271,7 @@ jobs:
           MYGO_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
-          go run "github.com/egoist/mygo/cmd/mygo@$env:MYGO_CLI" build \
-            -platform windows/amd64,windows/arm64 \
-            -version $env:VERSION
+          go run "github.com/egoist/mygo/cmd/mygo@$env:MYGO_CLI" build -platform "windows/amd64,windows/arm64" -version "$env:VERSION"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows signatures
         if: steps.sign.outputs.signed == 'true'
