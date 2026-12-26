@@ -105,7 +105,7 @@ a sidebar or make a heading label clickable.
    list is updated in the same reactive flush as the projection — the tests
    assert it after a single frame — so there is no stale one-frame list.
 
-6. **The switch starts hidden, as Typora's outline does, and lives in the
+6. **The switch starts hidden and lives in the
    session.** `outlineVisible` starts `false`, so the default window keeps the
    editor at full width; the status row carries a pressed-in "Outline" button
    (role button, `Checked` while shown) and Cmd+Shift+O toggles the same signal.

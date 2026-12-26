@@ -57,8 +57,8 @@ and merged; #9 closed after the owner's manual crash-recovery check.
 
 Status: Complete — M2a (fenced code blocks, `docs/images/m2a-code-block.png`), M2b
 (tables, `docs/images/m2b-table.png`), Markdown kernel K1 (quotes, nested lists, task items,
-setext headings, thematic breaks) and the Typora-aligned quote/task pass
-(`docs/images/typora-quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
+setext headings, thematic breaks) and the quote/task rendering pass
+(`docs/images/quote-task.png`) are done, and K2a block images (`docs/images/k2-image.png`)
 and K2b inline HTML/comments/hard breaks/entities (`docs/images/k2b-html.png`) are done. The
 outline and find/replace slice is done (`docs/images/m2-outline.png`). Raw HTML blocks originally
 stayed source by design; native HTML/CSS rendering now covers the supported subset (ADR 0032 and
@@ -68,7 +68,7 @@ kernel-completion pass (ADR 0022, `docs/issues/0008-kernel-completion.md`) resol
 documented kernel limits and polish items.
 
 - [x] Block quotes and nested lists (K1).
-- [x] Task lists (K1; Typora-aligned interactive check boxes, source toggling as one undo step).
+- [x] Task lists (K1; interactive check boxes, source toggling as one undo step).
 - [x] Fenced code blocks and language labels (M2a).
 - [x] Images and relative assets (K2a).
 - [x] Tables (M2b); interactive cell editing, toolbar/context commands and column alignment added
@@ -101,9 +101,9 @@ documented kernel limits and polish items.
       across 15 combinations in document and table cells; `<u>/<ins>` underline nodes use the
       spare token slot; `TokenDeleted` restored to MyGo diff red (ADR 0005 second amendment,
       2026-12-20).
-- [x] Complete editing kernel and Typora shortcut alignment: `internal/editing/commands.go`
+- [x] Complete editing kernel and shortcut conventions: `internal/editing/commands.go`
       heading/quote/list/fence/code/link/image/underline/clear-format/table/hard-break commands,
-      Typora official-table format/paragraph/edit/view shortcuts on macOS and Linux/Windows
+      format/paragraph/edit/view shortcuts on macOS and Linux/Windows
       (intercepted before MyGo defaults), Source Code Mode, and a table block padding fix
       (ADR 0029, 2026-12-20).
 - [x] Table multi-line/auto-height/TSV batch: canonical `<br>` line breaks and CJK soft wrap in
@@ -178,7 +178,7 @@ landed post-M5 after the selection research (ADR 0028).
       no math source-map editing or persistent cache.
 - [x] Rich clipboard behavior (table TSV, source-exact Cmd+Shift+C, task names).
 - [x] Accessibility and keyboard polish (outline levels/name, task/image/find-bar names).
-- [x] Complete editing kernel, Typora-aligned shortcuts and Source Code Mode (ADR 0029).
+- [x] Complete editing kernel, shortcut conventions and Source Code Mode (ADR 0029).
 - [x] Recovery and fault-injection testing (keeper/store/corrupt/stale/removed-file).
 - [x] Cross-platform CI and manual test matrix (pure CI matrix plus Linux headless UI job
       for shell/mermaid/boundary suites and focused race, issue 0014; `docs/TESTING.md` manual
@@ -200,7 +200,7 @@ speech checks remain in the general manual matrix. Decisions in ADR 0018 and ADR
 - [x] M5c — async hash-keyed cache, one worker with coalesced queued renders and one posted
       refresh, stale-result guard, theme invalidation and live preview. Live update is immediate
       and asynchronous; no debounce is needed because the UI never waits on the engine. ADR 0034
-      later replaced the stacked reveal with Typora-style in-place source editing for ready
+      later replaced the stacked reveal with in-place source editing for ready
       diagrams (renders still update while editing and show on leaving).
 - [x] Mermaid interaction polish — responsive fit to the editor column (≤640 DIP, 55% height
       clamp), inline zoom/pan/reset controls that do not change block height, Ctrl/Cmd+wheel zoom,
@@ -281,7 +281,7 @@ matrix has not been run.
 - [x] HTML/CSS native rendering + selectors/`!important`/`font-family`/inline-border
       amendment (ADR 0032 and 2026-12-22 amendment; commits `1d586c3`, `b0b6748`).
 - [x] Interaction motion Phase 1 (ADR 0033; `2d4afa0`) and Mermaid viewer usability (ADR 0034;
-      full-stage viewer, pointer zoom/pan, Typora in-place source reveal).
+      full-stage viewer, pointer zoom/pan, in-place source reveal).
 - [x] Packaging metadata, README, install docs and release workflow (packaging batch
       `9b060f9`, `ac7ec36`; refreshed by `feat/docs-project` including `fileAssociations`).
 - [ ] **Manual real-window verification** on Linux, macOS and Windows for all new native paths:
@@ -297,8 +297,18 @@ matrix has not been run.
       PDF viewer bookmark outline and internal jumps, editor raw HTML anchor jumps,
       inline/block images and non-blocking status) and error paths on real windows together
       with the matrix above.
-- [ ] Optional release packaging: signed/notarized macOS `.app`/`.dmg`, Windows installer,
-      Linux packages/desktop entries via MyGo CLI (plain Go archives only today).
+- [x] Open-source readiness and native release packaging (2026-12-26): bilingual
+      `README.md`/`README.en.md` rewrite, new headless README screenshots and refreshed feature
+      screenshots, desensitization while preserving engineering docs; MyGo CLI multi-platform/
+      multi-arch `.github/workflows/release.yml` (Linux amd64/arm64 deb/rpm/Arch source/AppImage/
+      tar.gz/install.sh, macOS universal DMG, Windows amd64/arm64 NSIS installer + portable exe,
+      `SHA256SUMS`) with optional GitHub Secrets for macOS Developer ID signing/notarization and
+      Windows Authenticode signing, and ad-hoc/unsigned fallback; docs `docs/RELEASE.md`/
+      `INSTALL.md`/testing updated. Linux amd64+arm64 packaging and asset collection verified
+      locally at 0.1.0; actual GitHub Actions runs, real signing certificates and release tagging
+      remain pending.
+- [ ] Run the release workflow on GitHub runners with real signing Secrets, verify the
+      signed/notarized macOS and signed Windows artifacts, and tag a release after manual checks.
 
 Exit condition: the new native paths pass the per-platform manual matrix with recorded
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built
@@ -441,7 +451,7 @@ Status: Done for implemented workstreams — English and Simplified Chinese (`zh
 
 ## Deferred — MyGo visual gap (owner-marked 2026-12-14, not blocking K2)
 
-One remaining Typora difference needs a MyGo change, not an app-level workaround; the app-side
+One remaining rendering difference needs a MyGo change, not an app-level workaround; the app-side
 behavior and tests are already in place.
 
 - **Soft-wrap quote indent.** MyGo 1.0's `wrapIndent` reads leading spaces of the displayed text;

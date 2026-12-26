@@ -4,7 +4,7 @@
 - MyGo versions inspected: **v1.0.0-beta.12** (recommended pin for M0), v0.11.1 (previous
   recommendation, last stable), v0.10.0, v1.0.0-beta.11
 - Go toolchain on this machine: `go1.27.4-X:nodwarf5 linux/amd64`
-- Module roots used for citations: `/home/nikki/go/pkg/mod/github.com/egoist/mygo@v0.11.1` for
+- Module roots used for citations: `$GOMODCACHE/github.com/egoist/mygo@v0.11.1` for
   §2–§8 (the editor semantics are unchanged in beta.12, see §2.1), and
   `…/mygo@v1.0.0-beta.12` for the version and API-surface findings in §1.1.
   Paths below are relative to a module root, e.g. `ui/editor/buffer.go:366`.
@@ -40,7 +40,7 @@ Pin explicitly.
 | v1.0.0-beta.11 | 2026-12-11 | immediate mode | present; `Block.Content` drops `*ui.Context` |
 | **v1.0.0-beta.12** | **2026-12-12** | **retained, signal-based** (`func()`, `ui.Signal`, `style` package) | present; same `Replacement`/`Block`/`LineStyle` semantics |
 
-`Block` is what makes Typora-style tables and images possible (see §7). v0.10.0 lacks it
+`Block` is what makes rendered tables and images possible (see §7). v0.10.0 lacks it
 entirely; v0.11.1 is the last stable release, on the engine 1.0 replaces.
 
 **Recommendation: pin `github.com/egoist/mygo v1.0.0-beta.12` for the M0 spike, and move to
@@ -107,12 +107,12 @@ beta.12 (see §1.1 and §2.1 for the calls that differ).
 | Grapheme handling | internal `grapheme` helpers | Backspace over combining marks and clicks between graphemes are tested | Byte offsets remain the API unit | `ui/editor/grapheme_test.go` (`TestBackspaceCombiningMarks`, `TestClickBetweenGraphemes`) |
 | IME composition | `ui/editor/input.go:700+`, `paint.go:604` (`paintMarked`), `state.go:152` | Composition text lands in the buffer at every caret, is underlined, commits as one undo step; cancel leaves no step; typing during composition reaches the editor alone | **No public "is composing" query**; `NoInputMethod` exists to disable IMEs entirely | `ui/editor/editor_test.go` `TestCodeEditorComposition*`; `ui/ime_undo_test.go` |
 | Replacements | `editor.Replacement`, `State.SetReplacements` | Shows a byte range as `Text`, an element `Content`, or nothing; source bytes stay in the buffer (copy/find/undo/accessibility see them); carets step over the range **as one character**; an empty range costs **no** step and Backspace/Delete act on visible text; ranges move with edits and vanish with their text; empty and overlapping entries are dropped | `Content` is **one row high**; no `inclusive` flag; no per-range version | `ui/editor/replace.go:13`, `state.go:573`; §6 |
-| Blocks | `editor.Block`, `State.SetBlocks` | Element **between lines**, any height, moved with its line; stands in for whole lines hidden by an empty replacement starting at a line boundary (Typora table/image pattern) | Stand-in eligibility is strict (see §7); blocks are only built when in view | `ui/editor/blocks.go:16`, `state.go:594`; `blocks_test.go` |
+| Blocks | `editor.Block`, `State.SetBlocks` | Element **between lines**, any height, moved with its line; stands in for whole lines hidden by an empty replacement starting at a line boundary (rendered table/image pattern) | Stand-in eligibility is strict (see §7); blocks are only built when in view | `ui/editor/blocks.go:16`, `state.go:594`; `blocks_test.go` |
 | Line styles | `editor.LineStyle`, `State.SetLineStyles` | Per-line `Font` + `LineHeight`; rows height follows the font; gutter, carets, selections, replacements follow; unchanged styles cost nothing | **No color, no background, no padding** in `LineStyle` — color comes from the theme/token layer, background from `LineBackgrounds` | `ui/editor/line_styles.go:13`, `state.go:621` |
 | Text / line background | `State.TextBackgrounds`, `LineBackgrounds` | Fill byte ranges / line rows with a color | Kept by line number and **not** moved by edits — recompute on `Version` change | `ui/editor/state.go` field docs |
 | Inlays / diagnostics / suggestion | `SetInlays`, `SetDiagnostics(version, …)`, `SetSuggestion` | Diagnostics take the buffer version they were computed from and are moved through later edits | Inlays are muted, not part of the text | `ui/editor/state.go:504` |
 | Viewport | `VisibleLines`, `ViewportHeight`, `LineTop`, `ScrollTo`, `ScrollY`, `SetScrollY` | Only lines in view are laid out and painted; a million lines scroll like ten | Wrapped heights of unlaid lines are estimated | `ui/editor/state.go:392,400,650`; `replace_test.go` `TestReplacementsOnlyInView` |
-| Clipboard | `ui` clipboard + editor commands | Copy takes the **source bytes**, including bytes hidden behind replacements | Typora copies rendered text without markers — a product decision still open (§8) | `replace.go` type doc ("it copies … as it is") |
+| Clipboard | `ui` clipboard + editor commands | Copy takes the **source bytes**, including bytes hidden behind replacements | Some editors copy rendered text without markers — a product decision still open (§8) | `replace.go` type doc ("it copies … as it is") |
 | Accessibility | `Label` on `Replacement`/`Block`; editor is a multi-line text field | Source text, replacements and blocks are exposed to assistive technology | Not exercised in this audit | `docs/ui/code-editor.md` §Accessibility |
 | Headless rendering | `ui.Render(view, width, height, scale) *image.RGBA` | Draws one frame without a window, for snapshots and tests | Pixel output depends on host fonts | `ui` package docs |
 | App / window | `mygo.NewWindow(mygo.WindowOptions{Content: ui.View(fn)})`, `mygo.App` | Native window; `Application` owns the event loop | Linux native UI needs GTK 3 at runtime | `docs/getting-started.md`, `WindowOptions.Content` |
@@ -203,7 +203,7 @@ verified with a real IME in the M0 spike.
 - **Height**: `Content` is placed at `H: l.rowHeight` (`replace.go:372`) — one row. Anything
   taller is a `Block`.
 
-## 7. Blocks: the Typora table/image path
+## 7. Blocks: the rendered table/image path
 
 `editor.Block` (`ui/editor/blocks.go:16`) is an element **between** lines, with its own height.
 
@@ -227,11 +227,11 @@ The shipped example demonstrates the intended use for both tables and images
 ## 8. Open questions this audit could not settle
 
 1. **Reveal granularity.** The example reveals by *caret line* (`carets[i]` in
-   `examples/code-editor/preview.go`); Silkdown documents that Typora reveals by *block* and
-   Obsidian by *line*. The project targets Typora. This is a product decision plus a spike, not
-   an API question.
+   `examples/code-editor/preview.go`); Silkdown documents that some editors reveal by *block*
+   and others by *line*. The project chooses its own reveal granularity in ADR 0004; this is a
+   product decision plus a spike, not an API question.
 2. **Copy semantics.** Because hidden bytes stay in the buffer, `Cmd+C` copies Markdown source
-   with markers. Typora copies rendered text. Decide before M1; the editor corpus is right,
+   with markers. Some editors copy rendered text. Decide before M1; the editor corpus is right,
    but a copy filter would have to be app-level.
 3. **Live composition inside a replacement.** Needs a real IME test (§5).
 4. **Heading color/decoration.** `LineStyle` carries only font and line height; heading text

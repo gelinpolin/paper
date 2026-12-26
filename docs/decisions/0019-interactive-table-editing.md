@@ -3,18 +3,18 @@
 - Status: Accepted (partly superseded by ADR 0020: the active cell is now an embedded projected editor, not a one-line TextInput)
 - Date: 2026-12-15
 - Related: ADR 0001 (source is authoritative), ADR 0004 (live preview reveal),
-  ADR 0007 (copy filter), owner request: make table interaction usable and Typora-like.
-- Reference (fetched 2026-12-15): <https://docs.typora.io/guide/tables> and
-  <https://support.typora.io/Table-Editing/>.
+  ADR 0007 (copy filter), owner request: make table interaction usable and intuitive.
+- Reference behavior (recorded 2026-12-15): in-place cell editing, keyboard table navigation,
+toolbar/context menus and column alignment controls.
 
 ## Context
 
 Tables were rendered as one non-interactive block (`projection.TableBlock`). A click fell
 through the block to the hidden source lines, the selection touched the table's source range,
 and the projection revealed the entire table as Markdown source. The only way to edit a cell was
-to edit the raw table text, which is far from Typora's table experience.
+to edit the raw table text, which made table editing cumbersome.
 
-Typora's current guide describes: clicking a cell edits that cell in the rendered table; `Tab` /
+The intended interaction was: clicking a cell edits that cell in the rendered table; `Tab` /
 `Shift+Tab` move between cells and `Tab` on the last cell adds a row; `Enter` moves to the cell
 below and `Shift+Enter` inserts a line break; hover handles, a table menu and the context menu
 insert/delete rows and columns and set a column's alignment (default/left/center/right). The

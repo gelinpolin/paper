@@ -4,7 +4,7 @@
 
 - Date/time: 2026-12-20 (Asia/Shanghai)
 - Agent role: implementation lead following the repository's team workflow
-- Workspace / repository path: `/home/nikki/Documents/go/paper`
+- Workspace / repository path: `/path/to/paper`
 - Branch: `feat/math-rendering` (feature commit `2e19922`), merged into local `main` as merge commit `2e0a8d4`
 - Related Issue / PR: local `docs/issues/0015-math-rendering.md`; no GitHub Issue or mutation
 
@@ -96,5 +96,5 @@ before any pin bump and revisit the inline replacement width repaint workaround 
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `main` / `/home/nikki/Documents/go/paper`
+- Branch/worktree: `main` / `/path/to/paper`
 - Lock released? Yes (FREE)

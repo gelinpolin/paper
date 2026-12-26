@@ -5,7 +5,7 @@
 
 ## Context
 
-The product aims for Typora-style Live Preview. Users expect ordinary Markdown files, visible syntax markers while editing, and reliable round-trip behavior. A canonical rich-text document model would risk discarding source-level choices such as delimiter spelling, whitespace and exact syntax form.
+The product aims for a source-first Live Preview. Users expect ordinary Markdown files, visible syntax markers while editing, and reliable round-trip behavior. A canonical rich-text document model would risk discarding source-level choices such as delimiter spelling, whitespace and exact syntax form.
 
 ## Decision
 

@@ -24,7 +24,7 @@ func keyedApp(t *testing.T, src string, a, b int) (*shell.App, *ui.Tester) {
 	return app, tr
 }
 
-func pressTypora(tr *ui.Tester, macMods, pcMods ui.Modifiers, key ui.Key) {
+func pressShortcut(tr *ui.Tester, macMods, pcMods ui.Modifiers, key ui.Key) {
 	if runtime.GOOS == "darwin" {
 		tr.Key(macMods, key)
 		return
@@ -32,7 +32,7 @@ func pressTypora(tr *ui.Tester, macMods, pcMods ui.Modifiers, key ui.Key) {
 	tr.Key(pcMods, key)
 }
 
-func TestTyporaFormatShortcuts(t *testing.T) {
+func TestFormatShortcuts(t *testing.T) {
 	cases := []struct {
 		name    string
 		src     string
@@ -71,7 +71,7 @@ func TestTyporaFormatShortcuts(t *testing.T) {
 				return
 			}
 			app, tr := keyedApp(t, tc.src, tc.a, tc.b)
-			pressTypora(tr, tc.macM, tc.pcM, tc.key)
+			pressShortcut(tr, tc.macM, tc.pcM, tc.key)
 			tr.Frame()
 			if got := app.Document().Buffer().String(); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
@@ -83,7 +83,7 @@ func TestTyporaFormatShortcuts(t *testing.T) {
 	}
 }
 
-func TestTyporaParagraphShortcuts(t *testing.T) {
+func TestParagraphShortcuts(t *testing.T) {
 	for level, key := range map[int]ui.Key{1: ui.Key1, 2: ui.Key2, 3: ui.Key3, 4: ui.Key4, 5: ui.Key5, 6: ui.Key6} {
 		app, tr := keyedApp(t, "title", 0, 0)
 		tr.Key(ui.Cmd, key)
@@ -115,44 +115,44 @@ func TestTyporaParagraphShortcuts(t *testing.T) {
 		t.Errorf("decrease got %q", got)
 	}
 	app, tr = keyedApp(t, "a\nb\n", 0, 4)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyQ)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyQ)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "> a\n> b\n" {
 		t.Errorf("quote got %q", got)
 	}
 	app, tr = keyedApp(t, "a\nb\n", 0, 4)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyBracketLeft)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyBracketLeft)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "1. a\n2. b\n" {
 		t.Errorf("ordered list got %q", got)
 	}
 	app, tr = keyedApp(t, "a\nb\n", 0, 4)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyBracketRight)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyBracketRight)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "- a\n- b\n" {
 		t.Errorf("unordered list got %q", got)
 	}
 	app, tr = keyedApp(t, "code\n", 0, 0)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyK)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyK)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "\x60\x60\x60\ncode\n\x60\x60\x60\n" {
 		t.Errorf("code fence got %q", got)
 	}
 	app, tr = keyedApp(t, "x = 1\n", 0, 0)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyM)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd|ui.Shift, ui.KeyM)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "$$\nx = 1\n$$\n" {
 		t.Errorf("math block got %q", got)
 	}
 	app, tr = keyedApp(t, "", 0, 0)
-	pressTypora(tr, ui.Cmd|ui.Alt, ui.Cmd, ui.KeyT)
+	pressShortcut(tr, ui.Cmd|ui.Alt, ui.Cmd, ui.KeyT)
 	tr.Frame()
 	if got := app.Document().Buffer().String(); got != "|  |  |\n| --- | --- |\n|  |  |\n" {
 		t.Errorf("table got %q", got)
 	}
 }
 
-func TestTyporaEditingAndViewShortcuts(t *testing.T) {
+func TestEditingAndViewShortcuts(t *testing.T) {
 	app, tr := keyedApp(t, "hello world", 2, 2)
 	tr.Key(ui.Cmd, ui.KeyD)
 	tr.Frame()
@@ -187,7 +187,7 @@ func TestTyporaEditingAndViewShortcuts(t *testing.T) {
 	}
 }
 
-func TestTyporaSourceModeShortcut(t *testing.T) {
+func TestSourceModeShortcut(t *testing.T) {
 	const src = "# Title\n\n**bold** and `code`\n\n```go\nx := 1\n```\n"
 	app, tr := keyedApp(t, src, len(src), len(src))
 	if len(app.State().Replacements()) == 0 {
@@ -212,7 +212,7 @@ func TestTyporaSourceModeShortcut(t *testing.T) {
 	}
 }
 
-func TestTyporaEditingHelpers(t *testing.T) {
+func TestEditingHelpers(t *testing.T) {
 	app, tr := keyedApp(t, "hello world", 2, 2)
 	tr.Key(ui.Cmd|ui.Shift, ui.KeyD)
 	tr.Frame()
@@ -245,7 +245,7 @@ func TestTyporaEditingHelpers(t *testing.T) {
 	}
 }
 
-func TestTyporaHardBreakShortcut(t *testing.T) {
+func TestHardBreakShortcut(t *testing.T) {
 	app, tr := keyedApp(t, "abc", 3, 3)
 	tr.Key(ui.Shift, ui.KeyEnter)
 	tr.Frame()

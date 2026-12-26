@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -110,6 +112,11 @@ const (
 	// small as well.
 	diagramCacheEntries = 64
 	diagramCacheBytes   = 32 << 20
+	// diagramEngineIdle is how long the worker keeps a renderer engine after
+	// the last render. Active editing keeps it warm; after an idle pause the
+	// engine closes, and the last engine in the process releases the compiled
+	// Pele bundle so the heap can reclaim it while cached SVG views stay ready.
+	diagramEngineIdle = 5 * time.Second
 	// Inline/full-screen zoom bounds. Zoom 1 is the fitted size; pan is only
 	// meaningful above 1 and clamped so the picture stays over the viewport.
 	diagramMinZoom  float32 = 0.5
@@ -175,6 +182,7 @@ type diagramLoader struct {
 	maxEntries int
 	maxBytes   int
 	bytes      int
+	idleAfter  time.Duration
 
 	// parses counts ParseSVG calls, for the tests that prove one parse per
 	// cache key.
@@ -194,6 +202,7 @@ func newDiagramLoader() *diagramLoader {
 		},
 		maxEntries: diagramCacheEntries,
 		maxBytes:   diagramCacheBytes,
+		idleAfter:  diagramEngineIdle,
 	}
 	l.cond = sync.NewCond(&l.mu)
 	return l
@@ -212,6 +221,14 @@ func (l *diagramLoader) setPost(fn func()) {
 func (l *diagramLoader) setEngineFactory(fn func() (mermaid.Engine, error)) {
 	l.mu.Lock()
 	l.newEngine = fn
+	l.mu.Unlock()
+}
+
+// setIdleAfter overrides the engine idle-unload delay; tests use a short
+// delay to prove an idle engine closes and a later render loads a new one.
+func (l *diagramLoader) setIdleAfter(d time.Duration) {
+	l.mu.Lock()
+	l.idleAfter = d
 	l.mu.Unlock()
 }
 
@@ -323,15 +340,42 @@ func (l *diagramLoader) refreshPosted() {
 }
 
 // run is the one worker. It creates the engine lazily, renders one job at a
-// time and stops when the loader closes.
+// time, closes the engine after an idle period and stops when the loader
+// closes.
 func (l *diagramLoader) run() {
-	defer l.closeEngine()
+	l.mu.Lock()
+	idleAfter := l.idleAfter
+	l.mu.Unlock()
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	stopTimer := func() {
+		if timer != nil {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer = nil
+			timerC = nil
+		}
+	}
+	defer func() {
+		stopTimer()
+		l.closeEngine()
+	}()
 	for {
 		select {
 		case <-l.done:
 			return
 		case <-l.wake:
+		case <-timerC:
+			timer = nil
+			timerC = nil
+			l.unloadIdleEngine()
+			continue
 		}
+		stopTimer()
 		for {
 			l.mu.Lock()
 			if l.closed || len(l.queue) == 0 {
@@ -365,7 +409,36 @@ func (l *diagramLoader) run() {
 			l.cond.Broadcast()
 			l.mu.Unlock()
 		}
+		if idleAfter > 0 {
+			timer = time.NewTimer(idleAfter)
+			timerC = timer.C
+		}
 	}
+}
+
+// unloadIdleEngine closes the worker's engine after an idle period. Only the
+// worker goroutine calls it, so no render can be using the engine; closing the
+// last engine in the process also releases the shared compiled Pele program.
+// Cached SVG views stay ready, and a later edit loads a fresh engine lazily.
+func (l *diagramLoader) unloadIdleEngine() {
+	if l.closeIdleEngine() {
+		// Run outside closeIdleEngine so the closed engine and its program
+		// are unreachable when the collection runs.
+		debug.FreeOSMemory()
+	}
+}
+
+func (l *diagramLoader) closeIdleEngine() bool {
+	l.mu.Lock()
+	if l.closed || l.inflight > 0 || len(l.queue) > 0 || l.engine == nil {
+		l.mu.Unlock()
+		return false
+	}
+	engine := l.engine
+	l.engine = nil
+	l.mu.Unlock()
+	_ = engine.Close()
+	return true
 }
 
 // renderJob creates the engine when needed and renders one block. Every

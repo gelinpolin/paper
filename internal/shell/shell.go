@@ -92,7 +92,7 @@ var (
 )
 
 const (
-	// outlineWidth is the default sidebar width, about Typora's 220 DIP pane.
+	// outlineWidth is the default sidebar width (220 DIP).
 	outlineWidth float32 = 220
 	// Sidebar resizing bounds and step in DIPs; the default is outlineWidth.
 	// The effective width also leaves sidebarMinEditorWidth for the editor in
@@ -354,8 +354,8 @@ type App struct {
 	// tableView holds each rendered table's scroll box, keyed by the table's
 	// first line, so keyboard navigation can scroll the focused cell into view.
 	tableViews map[int]ui.Element
-	// sourceMode shows the raw Markdown source without projection (Typora's
-	// Source Code Mode, Ctrl/Cmd+/). It is derived UI state; the buffer is
+	// sourceMode shows the raw Markdown source without projection (Source Code
+	// Mode, Ctrl/Cmd+/). It is derived UI state; the buffer is
 	// unchanged and toggling it off rebuilds the same projection.
 	sourceMode bool
 
@@ -593,9 +593,9 @@ func (a *App) Mount() {
 			a.refreshMath()
 		})
 	})
-	// Shortcuts follow Typora's official shortcut table. ui.Cmd is Command
-	// on macOS and Ctrl elsewhere; the platform-specific entries branch where
-	// Typora itself uses different chords.
+	// Shortcuts follow common desktop Markdown editor conventions. ui.Cmd is
+	// Command on macOS and Ctrl elsewhere; platform-specific entries branch
+	// where macOS and Linux/Windows use different chords.
 	mac := runtime.GOOS == "darwin"
 	if a.host == nil {
 		// A bound window saves through MyGo's File > Save role, whose
@@ -655,7 +655,7 @@ func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.SetHeading(0) })
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, a.IncreaseHeading)
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, a.DecreaseHeading)
-	// View: Toggle Sidebar and Outline, Typora's chords, plus Files and zoom.
+	// View: Toggle Sidebar and Outline, plus Files and zoom.
 	// Zoom chords are Shift-modified so they never collide with Cmd+0
 	// paragraph or Cmd+= / Cmd+- heading levels.
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, a.ToggleOutline)
@@ -663,11 +663,11 @@ func (a *App) Mount() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, a.ZoomIn)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, a.ZoomOut)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, a.ResetZoom)
-	// View modes: Typora's F8 Focus Mode and F9 Typewriter Mode; the View
+	// View modes: F8 Focus Mode and F9 Typewriter Mode; the View
 	// menu carries the same accelerators when the window has the app menu.
 	ui.Shortcut(0, ui.KeyF8, a.ToggleFocusMode)
 	ui.Shortcut(0, ui.KeyF9, a.ToggleTypewriter)
-	// Editing helpers from Typora's table.
+	// Editing helpers.
 	ui.Shortcut(ui.Cmd, ui.KeyD, a.SelectWord)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, a.DeleteWord)
 	ui.Shortcut(ui.Cmd, ui.KeyE, a.SelectScope)
@@ -1605,7 +1605,7 @@ func (a *App) Apply() {
 		}
 		rs = append(rs, rep)
 	}
-	// A quote prefix becomes a continuous left border, as Typora draws it: a
+	// A quote prefix becomes a continuous left border: a
 	// bar fills the row, so adjacent quote lines join, and a press falls
 	// through to the text because the replacement is not interactive.
 	for _, b := range res.QuoteBars {
@@ -1718,7 +1718,7 @@ func (a *App) Apply() {
 	for i, d := range res.Diagrams {
 		if d.Revealed && views[i].status == diagramReady {
 			// While a ready diagram's source is shown for editing, draw only
-			// the source in place, as Typora does: no diagram plus source
+			// the source in place: no diagram plus source
 			// stack. Leaving the block brings the preview back.
 			continue
 		}
@@ -1842,8 +1842,8 @@ func lineCount(doc *markdown.Doc) int {
 	return doc.LineOf(len(doc.Src())) + 1
 }
 
-// handleShortcutKey consumes Typora's shortcut chords on a key-down before the
-// editor's own keymap: several Typora chords (Ctrl+U, Ctrl+K, Ctrl+J,
+// handleShortcutKey consumes shortcut chords on a key-down before the
+// editor's own keymap: several chords (Ctrl+U, Ctrl+K, Ctrl+J,
 // Ctrl+D, Ctrl+Shift+[/], Ctrl+Shift+K, Ctrl+Shift+L) collide with MyGo
 // defaults and would otherwise run the editor command instead. Returning true
 // stops the event here.
@@ -2132,15 +2132,15 @@ func (a *App) ToggleMathBlock() {
 // InsertTable inserts a Markdown table template at the caret.
 func (a *App) InsertTable() { a.applyBlockEdit(editing.InsertTable) }
 
-// SelectWord selects the word at the caret (Typora's Ctrl/Cmd+D).
+// SelectWord selects the word at the caret (Ctrl/Cmd+D).
 func (a *App) SelectWord() { a.applyInlineEdit(editing.SelectWord) }
 
-// DeleteWord deletes the selection or the word under the caret (Typora's
-// Ctrl/Cmd+Shift+D).
+// DeleteWord deletes the selection or the word under the caret
+// (Ctrl/Cmd+Shift+D).
 func (a *App) DeleteWord() { a.applyInlineEdit(editing.DeleteWord) }
 
 // SelectScope selects the active table cell's text, or the caret's line in
-// the document (Typora's Ctrl/Cmd+E).
+// the document (Ctrl/Cmd+E).
 func (a *App) SelectScope() {
 	if a.cell != nil {
 		a.selectAllCell()
@@ -2156,7 +2156,7 @@ func (a *App) SelectScope() {
 }
 
 // IndentBlock indents list items by two spaces or runs the editor's indent
-// command on other lines (Typora's Ctrl/Cmd+[).
+// command on other lines (Ctrl/Cmd+[).
 func (a *App) IndentBlock() {
 	if a.cell != nil {
 		return
@@ -2173,7 +2173,7 @@ func (a *App) IndentBlock() {
 }
 
 // OutdentBlock outdents list items by two spaces or runs the editor's outdent
-// command on other lines (Typora's Ctrl/Cmd+]).
+// command on other lines (Ctrl/Cmd+]).
 func (a *App) OutdentBlock() {
 	if a.cell != nil {
 		return
@@ -2189,8 +2189,8 @@ func (a *App) OutdentBlock() {
 	}
 }
 
-// ToggleSourceMode switches between the live preview and Typora's Source Code
-// Mode (Ctrl/Cmd+/); it never edits the source.
+// ToggleSourceMode switches between the live preview and Source Code Mode
+// (Ctrl/Cmd+/); it never edits the source.
 func (a *App) ToggleSourceMode() {
 	a.sourceMode = !a.sourceMode
 	// A rendered-grid table selection has no meaning in Source Code Mode, and
@@ -2207,7 +2207,7 @@ func (a *App) ToggleSourceMode() {
 	a.wakeTypewriter()
 }
 
-// JumpToSelection scrolls the caret line into view (Typora's Ctrl/Cmd+J).
+// JumpToSelection scrolls the caret line into view (Ctrl/Cmd+J).
 func (a *App) JumpToSelection() {
 	if a.cell != nil {
 		return
@@ -2219,7 +2219,7 @@ func (a *App) JumpToSelection() {
 	}
 }
 
-// PastePlain pastes clipboard text as plain text (Typora's Ctrl/Cmd+Shift+V).
+// PastePlain pastes clipboard text as plain text (Ctrl/Cmd+Shift+V).
 func (a *App) PastePlain() {
 	if a.cell != nil {
 		a.pasteCell()
@@ -2404,7 +2404,7 @@ var (
 	ruleBox  = s.Of(s.Width(s.Fill), s.Padding(8, 0))
 	ruleLine = s.Of(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
-	// quoteBar fills a quote line's row with Typora's 4 DIP left border. The
+	// quoteBar fills a quote line's row with a 4 DIP left border. The
 	// replacement is 19 DIPs wide, so the text keeps 15 DIPs of padding after
 	// the border.
 	quoteBar = s.Of(s.Width(s.Fill), s.Height(s.Fill),
@@ -2415,7 +2415,7 @@ var (
 )
 
 const (
-	// quoteBarWidth is the gap from a quote's border to its text: Typora's
+	// quoteBarWidth is the gap from a quote's border to its text: a
 	// 4 px border and 15 px padding.
 	quoteBarWidth = 19
 	// quoteBorderWidth is the width of the quote's left border.
@@ -2695,9 +2695,9 @@ func tokenRunsBase(dst []editor.Token, text string, runs []projection.Run, base 
 	return dst
 }
 
-// typoraStrikeShortcut is Typora's Strike chord: Alt+Shift+5 on
-// Linux/Windows and Ctrl+Shift+` on macOS.
-func typoraStrikeShortcut() (ui.Modifiers, ui.Key) {
+// strikeShortcut is the strike chord: Alt+Shift+5 on Linux/Windows and
+// Ctrl+Shift+` on macOS.
+func strikeShortcut() (ui.Modifiers, ui.Key) {
 	if runtime.GOOS == "darwin" {
 		return ui.Ctrl | ui.Shift, ui.KeyBackquote
 	}

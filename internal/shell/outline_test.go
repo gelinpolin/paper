@@ -18,7 +18,7 @@ import (
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
-// outlineShortcut presses Typora's Outline chord: Command+Control+1 on
+// outlineShortcut presses the Outline chord: Command+Control+1 on
 // macOS, Ctrl+Shift+1 elsewhere.
 func outlineShortcut(tr *ui.Tester) {
 	if runtime.GOOS == "darwin" {
@@ -29,7 +29,7 @@ func outlineShortcut(tr *ui.Tester) {
 }
 
 // outlineApp opens a document with the outline shown: the sidebar starts
-// hidden, as Typora's does, so every test here switches it on explicitly.
+// hidden, so every test here switches it on explicitly.
 func outlineApp(t *testing.T, src string) (*shell.App, *ui.Tester) {
 	t.Helper()
 	a := shell.New(document.New("outline.md", src))

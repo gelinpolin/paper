@@ -1,6 +1,6 @@
 # ADR 0011: A Block Quote Reveals Its Prefixes Block by Block
 
-- Status: Accepted for M2 (Markdown kernel K1); the bar is a border since the Typora-aligned pass
+- Status: Accepted for M2 (Markdown kernel K1); the bar is a border since the quote/task styling pass
 - Date: 2026-12-13
 - Related: ADR 0004 (span reveal), ADR 0002 (MyGo primitives)
 
@@ -55,7 +55,7 @@ with the editor primitives already in use.
 - Hiding is block-level. A long quote shows all its `>` prefixes as soon as the
   caret enters any of its lines. ADR 0004's line-level rule still holds for
   headings and lists, and its span rule still holds for inline constructs.
-- The bar is a continuous left border, as Typora draws a block quote: 4 DIPs
+- The bar is a continuous left border: 4 DIPs
   wide with 15 DIPs of text padding. `editor.Replacement` content is one row
   high and can fill that row, which is what joins adjacent rows. The quote
   text itself is not muted: `editor.Font` has no colour, so a per-line text
@@ -76,7 +76,7 @@ with the editor primitives already in use.
 - The canonical column is a byte column, not a display column. Mixed tab and
   space indentation is not expanded, so such a quote can still jog; normal
   space-only indentation is aligned.
-- **Soft-wrapped quote lines are the remaining Typora gap.** `editor.Replacement`
+- **Soft-wrapped quote lines are the remaining quote-rendering gap.** `editor.Replacement`
   content is one row high, and MyGo 1.0's `wrapIndent` reads the leading spaces
   of the displayed text. A replacement displays one object character, not
   spaces, so for a column-0 quote the wrapped rows start at the bar's column
@@ -98,7 +98,7 @@ with the editor primitives already in use.
   quote's prefix and a setext underline, rule, table or fence.
 - `internal/shell/blocks_test.go` — the bars reach `editor.Replacement` as
   content elements 19 DIPs wide, not as text.
-- `internal/shell/typora_test.go` — the rendered border's pixels are one
+- `internal/shell/quote_task_test.go` — the rendered border's pixels are one
   continuous colour across two adjacent quote lines and the blank `>` line
   between them; list quotes with two- and three-space continuations share a
   bar x and a text indent with no second bullet; nested and quoted-task rows

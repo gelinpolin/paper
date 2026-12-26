@@ -4,3 +4,24 @@ START_HERE.md
 /build/
 /.mygo/
 mygo_windows_*.syso
+
+# Local signing secrets and generated packages
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+.env
+.env.*
+certs/
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.AppImage
+*.tar.gz
+*.exe
+checksums.txt
+SHA256SUMS
+.DS_Store
+Thumbs.db

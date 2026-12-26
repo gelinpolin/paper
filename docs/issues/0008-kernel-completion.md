@@ -11,7 +11,7 @@
 ## Context
 
 The merged kernel had documented limitations that prevented it from being a complete usable
-Typora-style Live Preview editor: code tokenization repeated on every Apply; heading anchors did
+Source-first Live Preview editor: code tokenization repeated on every Apply; heading anchors did
 not navigate; typed emoji shortcodes stayed literal; Cmd/Ctrl+Enter did not split blocks; block
 images did not reload overwritten files, fit narrow windows, decode percent paths, show titles or
 open linked images; multi-line/list definitions, quote muting, mark highlights, code backgrounds

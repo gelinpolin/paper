@@ -12,7 +12,7 @@ Live Preview 实现（MyGo Native UI）。
 > 多个 `.md/.markdown` 文件可在同一窗口内分别打开为文档标签；无参数启动恢复上次会话的文件型标签（CLI 参数优先），编辑中的 Untitled 草稿可由 `internal/recovery` 在崩溃后恢复（≤1 MiB）。配套图片在 `docs/images/` 下，本文用**相对文档目录**的路径引用，顺便验证图片解析。
 > 保存使用 `Ctrl/Cmd+S` / File > Save（无后台自动保存；关闭/退出对未保存修改弹保存/放弃/取消提示）；File > Save As… 可另存；`Ctrl/Cmd+P` Quick Open 过滤打开的标签与工作区文件；`Ctrl+Tab`/`Ctrl+Shift+Tab` 切换文档；`Ctrl/Cmd+Shift+T` 重开最近关闭的文件型标签；File > Export to HTML… 导出独立 HTML，File > Export to PDF… 导出 A4 PDF（均无快捷键）。
 >
-> 交互提示：本文的 Live Preview 没有独立的“渲染模式/编辑模式”切换；`Ctrl/Cmd+/` 可切换 Typora 的
+> 交互提示：本文的 Live Preview 没有独立的“渲染模式/编辑模式”切换；`Ctrl/Cmd+/` 可切换
 > Source Code Mode（显示纯源码并临时清空投影，不改源）。点任意一段 → 光标落进去；
 > 只有光标/选区触及的语法结构才会就地露出 Markdown 标记（span 级揭示），其余结构保持 Live Preview 样式。
 >
@@ -78,8 +78,8 @@ Setext H1/H2 与对应 ATX 标题视觉一致。
 - 删除线使用 MyGo token 的删除线样式（ADR 0005 修订）：`~~x~~` / `~x~` 标记平时隐藏，文字带删除线，光标进入对应 span 时显示源码；表格内单元格同样渲染。
 - 粗体、斜体、删除线和行内代码可以任意组合叠加（15 种组合，如 `***x***`、`~~**x**~~`、`**~~x~~**`、`~~*x*~~`、`~~***x***~~`、`**`+代码、`~~`+代码、`**~~`+代码），通过组合 token kind 与主题 flag 同时绘制多种 face；行内代码不再原子，组合时保持等宽与代码色并叠加对应粗体/斜体/删除线。
 - 下划线通过行内 HTML `<u>…</u>` / `<ins>…</ins>` 支持（标签作为标记隐藏，内层纯文本渲染下划线；光标进入 span 时显示标签），`Ctrl/Cmd+U` 切换。当前只接受简单纯文本 inner（嵌套 Markdown 回退普通行内 HTML）；下划线与粗体/斜体/删除线/行内代码同时存在时，受 MyGo 25 个 TokenKind 限制编辑器只显示下划线（源码仍完整；表格非活动单元格可叠加显示）。
-- 行内格式切换命令对齐 Typora：`Ctrl/Cmd+B` 粗体、`Ctrl/Cmd+I` 斜体、`Ctrl/Cmd+U` 下划线、``Ctrl/Cmd+Shift+` `` 行内代码、`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；空光标插入成对标记并停在中间，活动单元格内作用于单元格小编辑器，全部一步撤销。主编辑器与活动单元格右键菜单仍有 `Strikethrough` 项。
-- 段落与视图快捷键同样对齐 Typora（标题 `Ctrl/Cmd+1…6`、段落 `Ctrl/Cmd+0`、提升/降低 `Ctrl/Cmd+=/-`、引用/列表/围栏/数学块/表格、Source Code Mode `Ctrl/Cmd+/`、选择/删除词、选择行/作用域、缩进/反缩进、粘贴纯文本、文档硬换行 `Shift+Enter`）；另有 Quick Open `Ctrl/Cmd+P`、文档切换 `Ctrl+Tab`/`Ctrl+Shift+Tab`、重开已关闭标签 `Ctrl/Cmd+Shift+T`、文件树 `Ctrl/Cmd+Shift+E`、大纲 `Ctrl/Cmd+Shift+L`、缩放 `Ctrl/Cmd+Shift+=/-/0`、全屏 `F11`（macOS `Ctrl+Cmd+F`）与 File 菜单的 New/Open/Quick Open/Reopen Closed Tab/Save As/Close/Settings…（`Ctrl/Cmd+,`）/Quit；完整表见 `docs/USER_MANUAL.md` 14.3 节。
+- 行内格式切换命令：`Ctrl/Cmd+B` 粗体、`Ctrl/Cmd+I` 斜体、`Ctrl/Cmd+U` 下划线、``Ctrl/Cmd+Shift+` `` 行内代码、`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；空光标插入成对标记并停在中间，活动单元格内作用于单元格小编辑器，全部一步撤销。主编辑器与活动单元格右键菜单仍有 `Strikethrough` 项。
+- 段落与视图快捷键（标题 `Ctrl/Cmd+1…6`、段落 `Ctrl/Cmd+0`、提升/降低 `Ctrl/Cmd+=/-`、引用/列表/围栏/数学块/表格、Source Code Mode `Ctrl/Cmd+/`、选择/删除词、选择行/作用域、缩进/反缩进、粘贴纯文本、文档硬换行 `Shift+Enter`）；另有 Quick Open `Ctrl/Cmd+P`、文档切换 `Ctrl+Tab`/`Ctrl+Shift+Tab`、重开已关闭标签 `Ctrl/Cmd+Shift+T`、文件树 `Ctrl/Cmd+Shift+E`、大纲 `Ctrl/Cmd+Shift+L`、缩放 `Ctrl/Cmd+Shift+=/-/0`、全屏 `F11`（macOS `Ctrl+Cmd+F`）与 File 菜单的 New/Open/Quick Open/Reopen Closed Tab/Save As/Close/Settings…（`Ctrl/Cmd+,`）/Quit；完整表见 `docs/USER_MANUAL.md` 14.3 节。
 - 支持中英文、CJK 与 emoji 混排；所有偏移按 UTF-8 字节计算。
 
 ---
@@ -389,7 +389,7 @@ quadrantChart
 当前后端声明 33 种图表类型，仓库自动化集成测试覆盖其中 12 种常见类型（正是上面列出的这些）。
 
 - 平时整个围栏块（开围栏到闭围栏）隐藏，图表显示在块上方；标签含类型名（如 `Mermaid flowchart diagram`）。
-- 光标/选区进入围栏内任意行：就绪图表的预览块隐藏，原始围栏源码在图表的位置就地显示（与 Typora 一致）；
+- 光标/选区进入围栏内任意行：就绪图表的预览块隐藏，原始围栏源码在图表的位置就地显示（就地揭示）；
   离开后重新隐藏源码并恢复图表预览。加载/错误卡片仍保留卡片，并在卡片下方显示可编辑源码。
 - 未揭示时点击一次图表：光标落到块起始并就地揭示源码；再次离开块区域后恢复图表。
 - 右上角覆盖控件：`−`、当前百分比、`+`、`Fit`（重置为适配尺寸，辅助标签 `Reset … zoom`）、`⤢` 全屏；
@@ -448,7 +448,7 @@ quadrantChart
 - 移动保真：行移动保留整行原文与位置性行尾（LF/CRLF/CR/混合、EOF 无尾换行）；列移动只在每个位置的原始槽内交换去首尾空白后的内容，保留左右空格/制表符、空单元格填充、每行各自外框管道、分隔行破折号/对齐拼写与引用/列表前缀，移回原位可逐字节恢复（ADR 0031）。
 - 滚动：网格总高度超过 280 DIP 时内部垂直滚动（多行行高按实际高度累计，工具栏固定）；列太宽时用水平滚轮或 `Shift+滚轮` 横向滚动，边界处交还文档滚动。
 - 多单元格选区：`Shift+单击` 或按下拖动选择矩形区域；在活动单元格按 `Esc` 也会留下单格网格选区。存在有效网格选区时：方向键移动焦点、`Shift+方向键` 扩展矩形、`Tab/Shift+Tab` 在当前行有界移列（不换行）、`Home/End` 首末列（Shift 扩展）、`Ctrl/Cmd+A` 仅选整表、`Enter` 打开焦点单元格、`Esc` 清除并把焦点还给编辑器、`Delete/Backspace` 清空选中单元格（一步撤销）；`Ctrl/Cmd+C/X/V` 继续走 TSV 复制/剪切/粘贴。主编辑器选区移动、源版本改变、进入 Source Code Mode 或出现活动单元格都会使网格选区失效并回落文档路径；选区开始/移动时状态栏显示 `Table selection: arrows move, Shift+arrows extend, Enter edit, Esc clear`。
-- 选区剪贴板（超出 Typora 的表格能力）：`Ctrl/Cmd+C` 或右键 `Copy` 把矩形选区复制为 TSV（每行制表符分隔、行间换行，单元格用源拼写）；`Ctrl/Cmd+X`/`Cut` 复制并清空（一步撤销）；`Ctrl/Cmd+V` 或右键 `Paste` 从选区左上角粘贴：单个值填满整个选区，较大 TSV 网格逐格写入，超出时自动追加所需列与行，未涉及单元格源码保持原样，整次粘贴一步撤销。
+- 选区剪贴板（超出基础表格编辑能力）：`Ctrl/Cmd+C` 或右键 `Copy` 把矩形选区复制为 TSV（每行制表符分隔、行间换行，单元格用源拼写）；`Ctrl/Cmd+X`/`Cut` 复制并清空（一步撤销）；`Ctrl/Cmd+V` 或右键 `Paste` 从选区左上角粘贴：单个值填满整个选区，较大 TSV 网格逐格写入，超出时自动追加所需列与行，未涉及单元格源码保持原样，整次粘贴一步撤销。
 - 主编辑器选区与表格块重叠时回退为原始 Markdown 表格源码，可直接编辑；普通点击边界不会把表格变成源码。
 - 自定义列宽仅当前会话有效，按表格首行行号记录；行号移动或列数变化时重置。
 
@@ -678,7 +678,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
    代码块内按 `Enter` 只是普通换行。
 8. 光标单独位于列表项行时：`Tab` 增加 2 个空格缩进，`Shift+Tab` 移除行首最多 2 个空格；
    段落里 `Tab` 走编辑器默认行为，不改写列表结构。
-9. Typora 对齐行内快捷键：`Ctrl/Cmd+B`/`I`/`U` 切换粗体/斜体/下划线（`<u>…</u>`）、``Ctrl/Cmd+Shift+` `` 行内代码、`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；选区两侧插入或移除对应标记，空光标插入成对标记并停在中间；
+9. 行内格式快捷键：`Ctrl/Cmd+B`/`I`/`U` 切换粗体/斜体/下划线（`<u>…</u>`）、``Ctrl/Cmd+Shift+` `` 行内代码、`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；选区两侧插入或移除对应标记，空光标插入成对标记并停在中间；
    在活动表格单元格内只修改该单元格，不会误改主编辑器隐藏选区。`Shift+Enter` 在文档中插入 `\`+换行硬换行（代码/数学/源码模式与活动单元格保持普通换行/`<br>`）。
 10. emoji 短代码：在正文（非代码）输入 `:name:` 的结束冒号时，若名称已知且为单个空光标，
     会就地替换为 emoji；写入与替换在同一事务中完成，一次撤销直接恢复本次输入前的文本；

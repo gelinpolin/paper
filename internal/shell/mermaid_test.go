@@ -176,7 +176,7 @@ func TestMermaidPreviewBlock(t *testing.T) {
 
 // A click on the hidden diagram reaches the source in one click: the caret
 // lands at the block's start and the source replaces the diagram in place,
-// as in Typora (no diagram-plus-source stack).
+// in place (no diagram-plus-source stack).
 func TestMermaidClickReachesSource(t *testing.T) {
 	const src = "```mermaid\ngraph TD\n  A-->B\n```\n\ntail\n"
 	a, tr := newDiagramApp(t, src, &fakeDiagramEngine{})

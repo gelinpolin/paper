@@ -13,9 +13,9 @@ decoded description, destination and title (`parser.Image`). K1 and the M2
 blocks hide whole lines and draw a stand-in in their place; until K2 an image
 stayed source, so `![alt](pic.png)` showed as Markdown and never as a picture.
 
-Typora draws an image that is alone in its paragraph as a centered picture at
+An image that is alone in its paragraph is drawn as a centered picture at
 its own size, resolved against the document's directory, and shows its alt text
-when the file is missing. It keeps the Markdown bytes: putting the caret in the
+when the file is missing. The Markdown bytes are kept: putting the caret in the
 line brings `![alt](pic.png)` back. That is exactly the source-first model of
 `projection` and `editor.Block`, but it needs three things the existing
 primitives do not provide on their own: a parser record with alt and title, a
@@ -121,7 +121,7 @@ when the picture (not just a marker) is replaced.
   not distinguish the two source forms.
 - Percent-encoded local destinations are not decoded in K2a: `pics%20one.png`
   resolves to a file literally named `pics%20one.png` and placeholders unless
-  that file exists. Typora decodes `%20`; K2b can add `url.PathUnescape`.
+  that file exists. Common editors decode `%20`; K2b can add `url.PathUnescape`.
 - The loader's target cache is keyed by the destination and assumes one
   document per `App`; the app currently opens one document, but a future
   Open/Save-As must key by the document path too.

@@ -484,7 +484,7 @@ interaction at the block level; then the renderer is replaceable.
 - `go build ./...`, `go vet ./...`, `go test ./...` and `gofmt -l .` are clean in the working tree
   after this note was added; the note is documentation only and changes no Go code.
 - MyGo SVG subset inspected in
-  `/home/nikki/go/pkg/mod/github.com/egoist/mygo@v1.0.0-beta.12/internal/svg/`.
+  `$GOMODCACHE/github.com/egoist/mygo@v1.0.0-beta.12/internal/svg/`.
 - Pele 1.13.0 installed from npm; bundled with
   `npx esbuild@0.25.0 node_modules/pele/dist/pele.js --bundle --minify --format=iife --global-name=Pele --platform=neutral --main-fields=module,main --outfile=pele.min.iife.js`.
 - Pele/goja spike: 13 diagram sources rendered; `ui.ParseSVG(svg).Unsupported()` empty for every

@@ -4,7 +4,7 @@
 - Date: 2026-12-20
 - Related: ADR 0001 (source is authoritative), ADR 0019 (interactive table editing), ADR 0020
   (active cell embedded editor), ADR 0023/0025 (table scroll, drag, resize),
-  owner request: tables must display two lines and table functionality must exceed Typora.
+  owner request: tables must display two lines and table functionality must be comprehensive.
 
 ## Context
 

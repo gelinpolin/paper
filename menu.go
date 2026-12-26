@@ -24,7 +24,7 @@ const (
 	accelReopenClosed  = "CmdOrCtrl+Shift+T"
 	accelNextTab       = "Ctrl+Tab"
 	accelPreviousTab   = "Ctrl+Shift+Tab"
-	// Typora's Focus Mode and Typewriter Mode chords.
+	// Focus Mode and Typewriter Mode chords.
 	accelFocusMode  = "F8"
 	accelTypewriter = "F9"
 	// Quick Open already owns CmdOrCtrl+P, so Print uses Shift+P.

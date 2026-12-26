@@ -14,7 +14,7 @@ These projects are references with different roles. Do not add all of them as de
 ## Silkdown / CodeMirror 6
 
 - Repository: https://github.com/magarcia/silkdown
-- Role: close interaction/architecture reference for Typora-like source-first live preview.
+- Role: close interaction/architecture reference for source-first live preview.
 - Study: syntax decorations, active-line marker reveal, atomic ranges, GFM basics, IME pitfalls and source-document preservation.
 - Rule: use as a design reference, not as a Go runtime dependency.
 
@@ -37,12 +37,6 @@ These projects are references with different roles. Do not add all of them as de
 - Docs: https://docs.rs/cindermark/latest/cindermark/
 - Role: research reference for incremental Markdown parsing, dirty block ranges, UTF-8/UTF-16 coordinate handling and conservative full-parse fallback.
 - Rule: Rust project with Apple/Swift-oriented integration. Do not add Rust FFI to the first milestone without a measured need and an accepted ADR.
-
-## Typora
-
-- Website: https://typora.io/
-- Role: product experience reference for Live Preview, editing behavior, keyboard interactions, tables, images and document navigation.
-- Rule: do not claim to know Typora's internals. Reproduce desired observable behavior through our own architecture.
 
 ## Research Discipline
 
@@ -67,7 +61,7 @@ When an agent studies a reference project, it must record:
 
 Notes recorded during the audit:
 
-- Silkdown is a CodeMirror 6 live-preview extension for Typora/Obsidian-style editing, not a
+- Silkdown is a CodeMirror 6 live-preview extension for Markdown editing, not a
   ProseMirror editor; it explicitly exists to keep the Markdown source as the document.
 - CodeMirror offsets are UTF-16 code units. Do not port any offset arithmetic; only concepts.
 - Cindermark's declared GitHub repository returned 404 during the audit, so its claims rest on

@@ -5,7 +5,7 @@
 A high-performance, reliable, native Markdown WYSIWYG editor
 built with Go and MyGo Native UI.
 
-The editing experience should follow Typora Live Preview.
+The editing experience should follow a source-first Live Preview model: rendered by default, with syntax revealed by the source range under the caret.
 
 ## Non-negotiable Principles
 

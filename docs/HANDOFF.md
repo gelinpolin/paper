@@ -3,44 +3,51 @@
 ## Session
 
 - Date/time: 2026-12-26 (Asia/Shanghai)
-- Agent role: root architect/developer session (MyGo v1.0.0-beta.16 upgrade, compatibility fixes, optimization audit and approved follow-up small changes)
-- Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (base `5317d0d`; committed as one commit `feat: upgrade MyGo to v1.0.0-beta.16`, not pushed)
-- Related ADRs: ADR 0022 amended (emoji single-step undo); no new ADR
-- Issues: no GitHub Issue filed (owner natural-language requests)
+- Agent role: root architect/developer session (open-source readiness, README rewrite, MyGo multi-platform packaging/signing configuration)
+- Workspace / repository path: /path/to/paper
+- Branch: main (base `d8bc5ce`; both the earlier memory/scroll optimization and this session's open-source/packaging changes are uncommitted in the working tree)
+- Related ADRs: none added (documentation, screenshots, packaging/signing configuration; no source-first or architecture invariant changed)
+- Issues: owner natural-language request "把项目清理一下，准备开源，readme要重写...签名和打包也要做一下，支持多平台多架构..." (no GitHub Issue filed; no commit/push/tag)
 
-## Tasks
+## Task
 
-1. "把mygo版本更到最新，看看有什么地方可以优化的" — upgraded MyGo and audited upstream beta.14→beta.16.
-2. "把建议后续处理的小改动都做一下" — implemented the approved follow-up changes (invisible-character display policy, SmoothCaret, OnOpenFiles batching, emoji single undo) and evaluated optional APIs.
+Prepare Paper for open source and add native multi-platform/multi-architecture packaging and signing configuration:
 
-## Outcome
+1. Desensitize local paths/usernames/private-state wording while preserving all engineering documents (AGENTS/prompts/HANDOFF/PROJECT_STATE/WORK_LOCK/handoffs/issues/research/ADRs).
+2. Rewrite README for users and developers (`README.md` Chinese, `README.en.md` English), emphasize strengths, update screenshots, welcome PRs.
+3. Use MyGo's native packaging tool for Linux/macOS/Windows multi-arch artifacts and configure optional macOS Developer ID/notarization and Windows code signing via GitHub Secrets, with unsigned/ad-hoc fallback and docs.
 
-- **Dependency:** `github.com/egoist/mygo` v1.0.0-beta.14 → **v1.0.0-beta.16**; `go.mod`/`go.sum` updated; `go mod tidy` removed indirect `golang.org/x/net v0.59.0`.
-- **Beta.16 compatibility:** beta.16 removed `ui.Element.Access`/`*ui.Tester.Access` (public replacement `ui.AccessText`/`AccessByRole`/`AccessAll`). `internal/shell/mermaid.go` `setDiagramFullSourceAccess` migrated from the now-inert reflection bridge to `ui.Element.AccessText` (visible-window `Value`/rune `SelStart`/`SelEnd`, clears `Runs`/`Lines`); tests migrated and assert `TextRuns`/`Lines` empty for the clipped source field. No source/projection/buffer behavior change.
-- **Follow-up small changes:**
-  - All three `editor.State` constructors (main `internal/shell/shell.go:382`, active table cell `internal/shell/table.go:1751`, full-screen Mermaid source `internal/shell/mermaid.go:987`) set `NoInvisibleCharacters: true` (keep pre-beta.16 Typora-style rendering; beta.16 warning boxes intentionally not shown; source bytes unchanged) and `SmoothCaret: true` (short caret glide; MyGo snaps under Reduce Motion). Regression `internal/shell/editor_state_policy_internal_test.go` checks all three states.
-  - `main.go:218` uses `mygo.App.OnOpenFiles` and `workbench.openFiles(paths)` in one `win.Update`; paths open in order, repeated paths focus existing tabs, unreadable paths are skipped without blocking later paths. Regression `TestWorkbenchOpenFilesBatch` covers duplicate/missing paths and exact CRLF/CJK/U+200B source bytes.
-  - `internal/editing/emoji.go:394` wraps both edits in `Buffer.Transact`: one undo restores the buffer before the typed chunk (no intermediate `:name:` step). `internal/editing/emoji_test.go` and `internal/shell/emoji_test.go` updated; `docs/USER_MANUAL.md`, `all-features.md`, ADR 0022 amended.
-  - Optional API evaluation: `ui.DynamicOnFunc` not adopted (all five `ui.DynamicOn` keys are comparable and need no custom equality); `ui.TooltipAtPointer` not adopted (existing tooltips have no pointer-anchored requirement).
-- **Upstream audit (beta.14→beta.16):** automatic zero-code gains include editor getters no longer relayouting (`c29f07ee`), soft-wrap/edit/replacement/selection performance, Linux GTK4 unhinted text metrics/style fixes, IME/composition fixes, parser email-autolink/inline fast paths and `ui/richtext` performance; built-in syntax replay batching is not applicable (Paper uses a custom `faces` Highlighter). Existing beta.14 limitation regressions still pass on beta.16.
-- **Docs:** `THIRD_PARTY_NOTICES.md`, `README.md`, `print_preview.go` comment, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/INSTALL.md`, `docs/USER_MANUAL.md`, `all-features.md`, `docs/decisions/0022-kernel-completion.md`, `docs/PROJECT_STATE.md`, `docs/TESTING.md`, `docs/WORK_LOCK.md`, `docs/HANDOFF.md`.
+## Changes Made
+
+- README: rewrote `README.md`, added `README.en.md`; added `readme_screenshot_test.go` generating `docs/images/readme-{editor,workspace,settings,dark}.png` (1180×760, headless `PAPER_SCREENSHOT=1`); refreshed feature screenshots in `docs/images/` (code, HTML, image, math, outline, Mermaid, table, quote/task).
+- Desensitization: replaced local paths/usernames in `docs/HANDOFF.md`, `docs/WORK_LOCK.md`, `docs/handoffs/*`, `docs/research/*` (`$GOMODCACHE`, `/path/to/paper`, `/path/to/paper-wt`), removed private-repo status wording in `docs/issues/0001-m0-live-preview-spike.md`.
+- Wording cleanup: removed unrelated third-party editor brand references from README, docs/ADRs, research notes, comments, tests and asset names; renamed the related internal test/ADR/screenshot files and regenerated README screenshots.
+- Packaging: updated `mygo.json` (Linux comment/categories/`webview:false`/`command:`paper``/formats deb+rpm+pkgbuild+appimage; macOS formats dmg); updated `.gitignore` for signing certs/keys, .env, packages, checksums, OS files; rebuilt `.github/workflows/release.yml` with meta/verify/package-linux/package-macos/package-windows/publish jobs using MyGo CLI v1.0.0-beta.16; optional Secrets for macOS (MACOS_CERTIFICATE, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD) and Windows (WINDOWS_CERTIFICATE, WINDOWS_CERTIFICATE_PASSWORD); no-secrets fallback warns and produces ad-hoc signed/unnotarized macOS + unsigned Windows/Linux; publish generates SHA256SUMS and creates/updates GitHub Release.
+- Docs: added `docs/RELEASE.md`; rewrote `docs/INSTALL.md`, `CONTRIBUTING.md`, `SECURITY.md`; updated `docs/USER_MANUAL.md` release/signing limits, `docs/TESTING.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`, `docs/WORK_LOCK.md`.
+- Earlier uncommitted memory optimization (`internal/mermaid/engine.go`, `internal/shell/mermaid.go`, `internal/shell/math.go` + tests and docs) preserved untouched.
 
 ## Verification (root, headless, final code state)
 
 - `gofmt -l .` — no output; `go mod tidy -diff` — clean; `git diff --check` — clean.
 - `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `go vet ./...` — exit 0.
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages `ok` (root 16.886s, export 6.048s, shell 5.982s, projection 1.020s).
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages `ok` (root 25.413s, export 48.222s, shell 35.298s).
-- Focused: `TestEditorStatesKeepInvisibleCharacterDisplayAndSmoothCaret`, `TestEmojiShortcodeTypingAndUndo`, `TestEmojiShortcodePerCharacterTyping`, `TestInsertEmojiBeforeTypedColon`, `TestWorkbenchOpenFilesBatch` — pass.
-- Independent verifiers: beta.16 upgrade/migration **APPROVE**; follow-up changes **APPROVE** (focused tests repeated 3×/10× stable, no code issues; only non-blocking stale emoji-undo docs found, since fixed in USER_MANUAL/all-features/ADR 0022).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 17.444s, export 7.040s, shell 6.595s, projection 1.504s).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 29.033s, export 53.394s, shell 43.466s).
+- README screenshots: `PAPER_SCREENSHOT=1 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run TestReadmeScreenshots -v -timeout 120s` passed; feature screenshot refresh test command passed; new screenshots visually checked.
+- Native packaging (local Linux): `MYGO_LDFLAGS='-X main.version=0.1.0' env -u DISPLAY -u WAYLAND_DISPLAY go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build -platform linux/amd64,linux/arm64 -version 0.1.0` succeeded (55.1s; downloaded aarch64 AppImage runtime); `build/linux-amd64/paper --version` => `paper 0.1.0`; `file` confirms x86-64 and ARM aarch64 ELF; simulated Linux asset collection produced 11 assets + `SHA256SUMS`, `sha256sum -c` all OK; Arch source bundle contains PKGBUILD/archive/icons; app tar.gz contains `paper`, `paper.desktop`, `paper.png`, `.mygo-files`; after adding `linux.command: "paper"`, the amd64 build verified the `paper` command link in `install.sh`/`PKGBUILD`. macOS universal cross-build on Linux produced a Mach-O universal `Paper.app` (arm64+x86_64) with `text/markdown` in Info.plist (DMG skipped as expected); Windows amd64 cross-build produced PE32+ GUI `Paper.exe` (NSIS installer skipped as expected).
+- `.github/workflows/release.yml` parsed with PyYAML; actionlint/shellcheck not installed (not run).
+- After the wording cleanup: `gofmt -l .` clean, `go build ./...` / `go vet ./...` exit 0, full `go test -count=1 ./...` all 18 packages ok (root 16.715s, export 5.666s, shell 5.170s), README screenshots regenerated, and a case-insensitive workspace scan finds no remaining third-party editor brand references.
+- Final sensitive-path scan: no local home-directory paths or usernames in workspace.
 
 ## Not Verified / Remaining
 
-- Real-window manual checks NOT YET RUN: beta.16 Linux GTK4 text metrics/layout, physical Chinese/English IME, invisible-character rendering, SmoothCaret + OS Reduce Motion visual behavior, real screen-reader announcements, and desktop file-manager multi-file open events (including Linux single-instance forwarding). The `WhenReady` early-event/`win==nil` discard path is pre-existing and not reproduced with real OS events.
-- Committed as one commit on `main`; not pushed; local main remains ahead of origin/main.
+- Actual GitHub Actions run on ubuntu/macos/windows runners; macOS universal DMG build, Developer ID signing, notarization; Windows NSIS packaging and Authenticode signing. No certificates/Secrets available in this environment.
+- GitHub Release creation/publication; no tag, commit, or push performed. Working tree contains both the earlier memory optimization and this session's changes.
+- Real-window manual UI matrix (IME, clipboard, accessibility, native menus/dialogs across platforms) remains pending as recorded in `docs/TESTING.md`.
+- Signed/notarized artifacts should be checked with a `workflow_dispatch` prerelease run once Secrets are configured.
 
 ## Next Action
 
-1. Owner review of the commit and real-window manual checks above.
-2. With owner approval, push `main` to origin.
+1. Owner review the combined uncommitted diff (memory optimization + open-source/packaging/docs); with approval, commit and push (do not push/tag without explicit approval).
+2. After push, trigger `.github/workflows/release.yml` via `workflow_dispatch` (prerelease, e.g. `v0.1.0-rc.1` or a draft release) to validate the Linux, macOS and Windows runner jobs; configure signing Secrets and verify signed/notarized macOS and signed Windows artifacts; fix any runner-specific issues.
+3. Update docs with actual CI run evidence, then tag a real release (e.g. `v0.1.0`) after owner approval.
+4. Optionally run the remaining real-window manual matrix and file the MyGo scroll CPU upstream issue (`docs/research/MYGO_SCROLL_CPU_ISSUE.md`, not filed).

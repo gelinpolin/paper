@@ -411,7 +411,7 @@ func TestTableBoldShortcutEditsCellNotEditor(t *testing.T) {
 }
 
 func TestTableStrikethroughShortcutEditsCellNotEditor(t *testing.T) {
-	// Typora's Strike chord (Alt+Shift+5 on Linux/Windows, Ctrl+Shift+` on macOS).
+	// Strike chord (Alt+Shift+5 on Linux/Windows, Ctrl+Shift+` on macOS).
 	a, tr := blockApp(t, interactiveTable)
 	if err := tr.Click("1"); err != nil {
 		t.Fatalf("click: %v", err)
@@ -426,13 +426,13 @@ func TestTableStrikethroughShortcutEditsCellNotEditor(t *testing.T) {
 	}
 	tr.Frame()
 	if !tr.Focused("Row 2, column 1") {
-		t.Fatalf("Typora Strike shortcut left the cell field: %v", tr.Texts())
+		t.Fatalf("strike shortcut left the cell field: %v", tr.Texts())
 	}
 	tr.Type("Y")
 	tr.Frame()
 	want := "| a | b |\n| --- | --- |\n| 1X~~Y~~ | 2 |\n\nend\n"
 	if got := a.Document().Buffer().String(); got != want {
-		t.Fatalf("Typora Strike shortcut in a cell:\ngot  %q\nwant %q", got, want)
+		t.Fatalf("strike shortcut in a cell:\ngot  %q\nwant %q", got, want)
 	}
 }
 

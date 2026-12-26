@@ -532,7 +532,7 @@ func (l *imageLoader) close() {
 
 // imageTarget resolves a destination to the cache identity and the read the
 // worker runs. A relative destination resolves against the document's own
-// directory, as Typora does; a document with no path has no base, so its
+// directory; a document with no path has no base, so its
 // relative images are unsupported. Only data: URLs (base64) and local files
 // are read: K2a fetches nothing over the network.
 func imageTarget(docPath, dest string) (key string, read func() ([]byte, error), ok bool) {
@@ -774,8 +774,8 @@ const (
 	// before decoding; larger pictures show the alt placeholder instead.
 	imageMaxSourceSide   = 16384
 	imageMaxSourcePixels = 64 << 20
-	// imageMaxWidth is the widest a block image shows, in DIPs: narrower than
-	// Typora's page so a picture keeps the text's margins.
+	// imageMaxWidth is the widest a block image shows, in DIPs, so a picture
+	// keeps the text's margins.
 	imageMaxWidth = 640
 	// imagePadY is the air above and below a picture, DIPs.
 	imagePadY = 8

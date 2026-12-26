@@ -8,7 +8,7 @@
 ## Context
 
 Lists now render, but editing them is plain text editing: Enter ends the line without a marker, and
-Tab inserts the editor's indentation rather than moving the item. Typora continues the list.
+Tab inserts the editor's indentation rather than moving the item. Common Markdown editors continue the list.
 
 ## Expected Behavior
 
@@ -35,7 +35,7 @@ Tab inserts the editor's indentation rather than moving the item. Typora continu
 
 ## Out of scope
 
-- Renumbering later items when an item is inserted (Typora renumbers lazily; ours keeps source
+- Renumbering later items when an item is inserted (some editors renumber lazily; ours keeps source
   numbers until edited).
 - Tab inside a code block (the editor's own indentation stays).
 

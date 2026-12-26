@@ -1603,7 +1603,7 @@ func (a *App) cellContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item(a.t("Select All")).Shortcut(ui.Cmd, ui.KeyA).OnClick(func() { a.selectAllCell() })
 	m.Separator()
-	strikeMods, strikeKey := typoraStrikeShortcut()
+	strikeMods, strikeKey := strikeShortcut()
 	m.Item(a.t("Strikethrough")).Shortcut(strikeMods, strikeKey).OnClick(func() { a.toggleCellStrikethrough() })
 	m.Separator()
 	a.tableMenu(m, *a.cell)
@@ -1647,7 +1647,7 @@ func (a *App) mainEditorContextMenu(m *ui.Menu) {
 	m.Separator()
 	m.Item(a.t("Select All")).Shortcut(ui.Cmd, ui.KeyA).OnClick(run(editor.SelectAll))
 	if !ro {
-		strikeMods, strikeKey := typoraStrikeShortcut()
+		strikeMods, strikeKey := strikeShortcut()
 		m.Item(a.t("Strikethrough")).Shortcut(strikeMods, strikeKey).OnClick(func() {
 			a.ToggleStrikethrough()
 			if a.mounted {
@@ -1994,7 +1994,7 @@ func (a *App) reparseDerived() {
 }
 
 // tableTab moves to the next or previous cell, wrapping across rows. Tab on
-// the last cell appends a row, as Typora's newer versions do.
+// the last cell appends a row.
 func (a *App) tableTab(cur tableCursor, delta int) {
 	a.flushCell()
 	tables := a.parsed.Tables()
@@ -2020,7 +2020,7 @@ func (a *App) tableTab(cur tableCursor, delta int) {
 }
 
 // tableEnter moves to the cell below in the same column, adding a row when
-// on the last row, as Typora's Enter does.
+// on the last row.
 func (a *App) tableEnter(cur tableCursor) {
 	a.flushCell()
 	tables := a.parsed.Tables()
@@ -2359,8 +2359,8 @@ func (a *App) tableUndo(redo bool) {
 	a.activateCursor(cur)
 }
 
-// tableMenu builds the context menu of a table cell, Typora's column,
-// row, alignment and delete commands.
+// tableMenu builds the context menu of a table cell: column, row,
+// alignment and delete commands.
 func (a *App) tableMenu(m *ui.Menu, cur tableCursor) {
 	tables := a.parsed.Tables()
 	if cur.table < 0 || cur.table >= len(tables) {

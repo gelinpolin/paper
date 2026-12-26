@@ -6,7 +6,7 @@
     (`…/mygo@v0.11.1/ui/markdown/parser`, 8,175 lines of Go including tests, stdlib-only imports)
     and confirmed **byte-identical in v1.0.0-beta.12** (`diff -rq` on the package: no
     differences), so the pinning decision below does not change it.
-  - **Goldmark v1.8.7** (`/home/nikki/go/pkg/mod/github.com/yuin/goldmark@v1.8.7`)
+  - **Goldmark v1.8.7** (`$GOMODCACHE/github.com/yuin/goldmark@v1.8.7`)
   - **Cindermark 0.3.0** (Rust) — docs.rs/crates.io, design reference only
   - **CodeMirror 6 / Lezer, Silkdown** — design reference only
 - Repo state: no `go.mod`, no parser dependency yet.
@@ -214,7 +214,7 @@ our design, none of which we adopt as code:
 - **Reveal algorithm** (Silkdown): skip the hiding decoration when the selection overlaps or is
   adjacent to the *parent* range (whole emphasis/link/heading), emit it otherwise; recompute on
   doc, viewport **or selection** change. Reveal granularity is an explicit product choice —
-  Silkdown documents Obsidian = line, Typora = block.
+  Silkdown documents line-based versus block-based reveal.
 - **IME**: CM6 composes in the `contenteditable` surface and Silkdown *freezes decoration
   rebuilds while composing* to avoid dropped characters; its own docs warn that synthetic
   composition events in browser automation do not exercise this guard. Our equivalent risk is

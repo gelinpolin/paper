@@ -11,7 +11,7 @@ approaches it. Three policies are implementable on MyGo's `SetReplacements`:
 
 - reveal the whole **line** the caret is on (what MyGo's own `examples/code-editor` does,
   and what Silkdown reports Obsidian doing);
-- reveal the whole **block** the caret is in (what Silkdown reports Typora doing);
+- reveal the whole **block** the caret is in;
 - reveal only the **construct** the caret touches.
 
 All three are cheap: projection is recomputed in a `ui.Effect` over `st.Version()` and
@@ -41,7 +41,7 @@ compared them on one fixture, `**a** *b*\n*y* z\n`, with the caret inside `**a**
 3. **Copy keeps the source bytes, markers included.** No copy filter in M0. The buffer is
    the document, and the editor's copy takes what the buffer holds (`TestCopyCarriesSourceMarkers`).
    Whether copied text should lose hidden markers is left to M1: it is a product decision
-   (Typora copies rendered text) and it must be implemented without changing the source.
+   (some editors copy rendered text) and it must be implemented without changing the source.
 
 ## Why not line or block
 
@@ -51,7 +51,7 @@ compared them on one fixture, `**a** *b*\n*y* z\n`, with the caret inside `**a**
 - Block reveal is worse for the same reason: a paragraph is one block, so one caret reveals
   every mark in it.
 - Span reveal keeps the maximum of the rendered document on screen and still shows exactly
-  the syntax being edited, which is the Typora experience the product targets.
+  the syntax being edited, which is the focused editing experience the product targets.
 
 The cost is that a user who wants to delete a marker must put the caret in (or select) the
 construct it belongs to. Because a caret at either boundary counts as touching the

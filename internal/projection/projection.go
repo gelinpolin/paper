@@ -312,7 +312,7 @@ type MathInline struct {
 // source, so it contains those prefixes between its first and last line.
 // Last is the block's last content line; Revealed is true when a selection
 // touches any line of the block. The shell shows the editable source in place
-// of a ready diagram preview (Typora-style); loading/error cards may remain.
+// of a ready diagram preview (in-place reveal); loading/error cards may remain.
 type Diagram struct {
 	Line               int
 	First, Last        int

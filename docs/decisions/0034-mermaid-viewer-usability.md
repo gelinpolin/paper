@@ -1,10 +1,10 @@
-# ADR 0034: Mermaid Viewer Usability and Typora-Aligned In-Place Source Editing
+# ADR 0034: Mermaid Viewer Usability and In-Place Source Editing
 
 - Status: Accepted (owner request, 2026-12-22); amended 2026-12-25 (issue #23 full-screen split
   source editing and live preview)
 - Date: 2026-12-22
 - Related: ADR 0018 (Mermaid preview), ADR 0024 (Mermaid interaction), ADR 0004 (reveal),
-  `docs/WORK_LOCK.md` (owner request: "mermaid 放大会遮挡，现在 mermaid 还很难用，完善！对齐 typora")
+  `docs/WORK_LOCK.md` (owner request: "mermaid 放大会遮挡，现在 mermaid 还很难用，完善！")
 - Amends: ADR 0018 decision 6 (stacked live preview), ADR 0024 decisions 1/3/4/5/6; amended by
   the 2026-12-25 full-screen split amendment below
 
@@ -19,9 +19,9 @@ also indistinguishable from the current zoom percentage, and inline zoom kept th
 height fixed while cropping the enlarged diagram inside it.
 
 Separately, ADR 0018 chose a stacked live preview: while the caret was inside a ready
-Mermaid fence, the diagram stayed above and the source appeared below it. That differs
-from Typora, where editing a diagram replaces the rendered preview with the source in
-place, and it pushes the source away whenever the diagram is large.
+Mermaid fence, the diagram stayed above and the source appeared below it. An in-place model
+instead replaces the rendered preview with the source while editing a diagram; the stacked
+layout pushes the source away whenever the diagram is large.
 
 The Markdown source stays the sole authoritative document. Every change below is
 derived UI state or a projection choice; no viewer operation writes Markdown, changes
@@ -50,7 +50,7 @@ the caret or selection, or enters undo history.
    can be dragged horizontally. A zoom change rebuilds the block through `Apply`
    (derived layout only), keeping the inline percentage and Fit button in sync.
 
-4. **Editing a ready Mermaid block shows the source in place (Typora-style).** The shell
+4. **Editing a ready Mermaid block shows the source in place.** The shell
    does not draw a ready diagram block while its source is revealed; the exact fenced
    source is the only representation shown for editing. Leaving the block brings the
    preview back from the cached/ready render (renders still run while editing). Loading
@@ -102,8 +102,8 @@ the caret or selection, or enters undo history.
 
 - **Keep the fitted-size full-screen viewport and add scrollbars**: rejected; it leaves
   most of the stage blank while zoomed and duplicates the pan gesture with scrollbars.
-- **Keep stacked live preview but cap the diagram smaller**: rejected; the owner asked
-  for Typora alignment and it still pushes the editable source away.
+- **Keep stacked live preview but cap the diagram smaller**: rejected; in-place editing was
+  requested, and stacking still pushes the editable source away.
 - **Remove inline zoom and use only full screen**: rejected; inline magnification remains
   useful and now grows the diagram instead of cropping it.
 

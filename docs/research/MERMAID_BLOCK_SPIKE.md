@@ -1,7 +1,7 @@
 # Mermaid block interaction spike (ADR 0018)
 
 - Date: 2026-12-14
-- Branch: `spike/mermaid-block` (worktree `/home/nikki/Documents/go/paper-mermaid-block`,
+- Branch: `spike/mermaid-block` (worktree `/path/to/paper-mermaid-block`,
   based on local `main` 7d0ef57)
 - MyGo: `github.com/egoist/mygo@v1.0.0-beta.12`
 - Status: spike only. No production code changed; no merge, no push.

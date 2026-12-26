@@ -143,8 +143,8 @@ combinations, atomic inline code) is superseded by the current kernel:
    (more `TokenKind` slots or combined style runs), not another local slot shuffle.
 6. Table cells, document text, copy filtering and outline labels use the same `Style`/marker
    model; code and math ranges and line endings are preserved by the non-mutating source edits.
-   Editing commands that apply these faces (`internal/editing/commands.go`) and the Typora
-   shortcut table are recorded in ADR 0029.
+   Editing commands that apply these faces (`internal/editing/commands.go`) and the
+   shortcut conventions are recorded in ADR 0029.
 
 ## 2026-12-24 amendment (ADR 0043 / ADR 0008 cursor amendment)
 

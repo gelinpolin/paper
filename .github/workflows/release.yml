@@ -16,28 +16,19 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  MYGO_CLI: v1.0.0-beta.16
 
 jobs:
-  release:
+  meta:
+    name: Resolve release version
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Check formatting, module tidiness, build, vet, tests and race
-        run: |
-          out="$(gofmt -l .)"
-          test -z "$out" || { echo "$out"; exit 1; }
-          go mod tidy -diff
-          env -u DISPLAY -u WAYLAND_DISPLAY go build ./...
-          env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...
-          env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
-          env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
       - name: Resolve release tag
         id: version
         env:
@@ -45,6 +36,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           if [ "$EVENT_NAME" = "push" ]; then
             tag="$REF_NAME"
           else
@@ -56,37 +48,306 @@ jobs:
           esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-      - name: Build archives and checksums
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: sh scripts/build.sh "$VERSION"
-      - name: Upload workflow artifacts
+
+  verify:
+    name: Verify source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check formatting, module tidiness, build, vet, tests and race
+        run: |
+          set -euo pipefail
+          out="$(gofmt -l .)"
+          test -z "$out" || { echo "$out"; exit 1; }
+          go mod tidy -diff
+          env -u DISPLAY -u WAYLAND_DISPLAY go build ./...
+          env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...
+          env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
+          env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
+
+  package-linux:
+    name: Linux packages (amd64, arm64)
+    needs: [meta, verify]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build Linux packages
+        run: |
+          set -euo pipefail
+          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_CLI}" build \
+            -platform linux/amd64,linux/arm64 \
+            -version "$VERSION"
+      - name: Collect Linux package assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for arch in amd64 arm64; do
+            dir="build/linux-${arch}"
+            cp "${dir}/paper-${VERSION}-linux-${arch}.tar.gz" release-assets/
+            cp "${dir}/paper_${VERSION}_${arch}.deb" release-assets/
+            cp "${dir}/paper-${VERSION}-1."*.rpm release-assets/
+            cp "${dir}/paper-${VERSION}-linux-"*.AppImage release-assets/
+            archdir="$(mktemp -d)"
+            cp "${dir}/PKGBUILD" "${dir}/paper-256x256.png" "${dir}/paper-512x512.png" \
+              "${dir}/paper-${VERSION}-linux-${arch}.tar.gz" "$archdir/"
+            tar -czf "release-assets/paper-${VERSION}-archlinux-${arch}.tar.gz" -C "$archdir" .
+            rm -rf "$archdir"
+          done
+          cp build/linux-amd64/install.sh "release-assets/paper-${VERSION}-linux-install.sh"
+          ls -lh release-assets
+      - name: Upload Linux package assets
         uses: actions/upload-artifact@v4
         with:
-          name: paper-${{ steps.version.outputs.version }}
-          path: |
-            dist/*.tar.gz
-            dist/checksums.txt
+          name: packages-linux
+          path: release-assets/*
+          if-no-files-found: error
+
+  package-macos:
+    name: macOS universal DMG
+    needs: [meta, verify]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Configure macOS signing and notarization
+        id: sign
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MACOS_CERTIFICATE:-}" ] || [ -z "${MACOS_CERTIFICATE_PASSWORD:-}" ] || [ -z "${MACOS_SIGNING_IDENTITY:-}" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::macOS signing secrets are not configured; MyGo will build an ad-hoc signed, unnotarized DMG."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/paper-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          export KEYCHAIN_PATH
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/paper-certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/paper-certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          NOTARIZE=false
+          if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+            xcrun notarytool store-credentials "paper-notary" \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" \
+              --keychain "$KEYCHAIN_PATH"
+            NOTARIZE=true
+          else
+            echo "::warning::macOS notarization secrets are not configured; the DMG will be signed with Developer ID but not notarized."
+          fi
+          export NOTARIZE MACOS_SIGNING_IDENTITY
+          python3 - <<'PY'
+          import json, os
+          with open("mygo.json", encoding="utf-8") as f:
+              cfg = json.load(f)
+          mac = cfg.setdefault("macos", {})
+          mac["signingIdentity"] = os.environ["MACOS_SIGNING_IDENTITY"]
+          if os.environ.get("NOTARIZE") == "true":
+              mac["notarize"] = {"keychainProfile": "paper-notary", "keychain": os.environ["KEYCHAIN_PATH"]}
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "notarized=$NOTARIZE" >> "$GITHUB_OUTPUT"
+      - name: Build macOS universal package
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_CLI}" build \
+            -platform darwin/universal \
+            -version "$VERSION"
+          test -d "build/darwin-universal/Paper.app"
+          test -f "build/darwin-universal/paper-${VERSION}.dmg"
+      - name: Verify macOS signature
+        if: steps.sign.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --verbose=2 "build/darwin-universal/Paper.app"
+      - name: Verify macOS notarization tickets
+        if: steps.sign.outputs.notarized == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun stapler validate "build/darwin-universal/Paper.app"
+          xcrun stapler validate "build/darwin-universal/paper-${VERSION}.dmg"
+      - name: Collect macOS package assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp "build/darwin-universal/paper-${VERSION}.dmg" release-assets/
+          ls -lh release-assets
+      - name: Upload macOS package assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-macos
+          path: release-assets/*
+          if-no-files-found: error
+      - name: Clean up macOS signing keychain
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+
+  package-windows:
+    name: Windows packages (amd64, arm64)
+    needs: [meta, verify]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Configure Windows code signing
+        id: sign
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:WINDOWS_CERTIFICATE -or -not $env:WINDOWS_CERTIFICATE_PASSWORD) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "signed=false"
+            Write-Host "::warning::Windows signing secrets are not configured; building unsigned Windows packages."
+            exit 0
+          }
+          $certPath = Join-Path $env:RUNNER_TEMP "paper-signing.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $cfg = Get-Content mygo.json -Raw | ConvertFrom-Json
+          if ($null -eq $cfg.windows) {
+            $cfg | Add-Member -NotePropertyName windows -NotePropertyValue ([pscustomobject]@{}) -Force
+          }
+          $cfg.windows | Add-Member -NotePropertyName certificate -NotePropertyValue $certPath -Force
+          $json = $cfg | ConvertTo-Json -Depth 20
+          [IO.File]::WriteAllText((Join-Path (Get-Location) "mygo.json"), $json, (New-Object System.Text.UTF8Encoding($false)))
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "signed=true"
+      - name: Build Windows packages
+        shell: pwsh
+        env:
+          MYGO_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          go run "github.com/egoist/mygo/cmd/mygo@$env:MYGO_CLI" build \
+            -platform windows/amd64,windows/arm64 \
+            -version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify Windows signatures
+        if: steps.sign.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($arch in @("amd64", "arm64")) {
+            $dir = "build/windows-$arch"
+            $files = @((Join-Path $dir "paper-setup-$env:VERSION-$arch.exe"))
+            $exe = Get-ChildItem -Path $dir -Filter "*.exe" | Where-Object { $_.Name -notmatch "-setup-" } | Select-Object -First 1
+            if (-not $exe) { throw "Missing portable executable in $dir" }
+            $files += $exe.FullName
+            foreach ($file in $files) {
+              $sig = Get-AuthenticodeSignature -FilePath $file
+              if ($sig.Status -ne "Valid") { throw "Invalid signature for $file: $($sig.Status) $($sig.StatusMessage)" }
+            }
+          }
+      - name: Collect Windows package assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          foreach ($arch in @("amd64", "arm64")) {
+            $dir = "build/windows-$arch"
+            $setup = Join-Path $dir "paper-setup-$env:VERSION-$arch.exe"
+            if (-not (Test-Path $setup)) { throw "Missing installer $setup" }
+            Copy-Item $setup "release-assets/paper-setup-$env:VERSION-$arch.exe"
+            $exe = Get-ChildItem -Path $dir -Filter "*.exe" | Where-Object { $_.Name -notmatch "-setup-" } | Select-Object -First 1
+            if (-not $exe) { throw "Missing portable executable in $dir" }
+            Copy-Item $exe.FullName "release-assets/paper-$env:VERSION-windows-$arch.exe"
+          }
+          Get-ChildItem release-assets | Format-Table Name, Length
+      - name: Upload Windows package assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-windows
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [meta, verify, package-linux, package-macos, package-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download package assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: release-assets
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          ls -lh
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.meta.outputs.tag }}
           PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
+          set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.tar.gz dist/checksums.txt \
+            gh release upload "$TAG" release-assets/* \
               --repo "$GITHUB_REPOSITORY" --clobber
           else
-            args=""
+            extra=()
             if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-              args="--verify-tag"
+              extra+=(--verify-tag)
             else
-              args="--target $GITHUB_SHA"
+              extra+=(--target "$GITHUB_SHA")
             fi
             if [ "$PRERELEASE" = "true" ]; then
-              args="$args --prerelease"
+              extra+=(--prerelease)
             fi
-            # shellcheck disable=SC2086
-            gh release create "$TAG" dist/*.tar.gz dist/checksums.txt \
-              --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes $args
+            gh release create "$TAG" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes "${extra[@]}"
           fi

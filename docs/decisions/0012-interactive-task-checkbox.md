@@ -9,7 +9,7 @@
 K1 drew a task item's box as the text `☐ ` or `☑ ` in place of the source
 marker. That reads as a check box but is not one: it has no control, no
 accessible role, and no way to change the item's state, and the owner
-explicitly rejected it in favour of Typora's interactive check box.
+explicitly rejected it in favour of an interactive check box.
 
 The product invariants leave one mechanism: the control must edit the Markdown
 source, through the editor's own buffer and undo stack, and the drawn box must
@@ -70,7 +70,7 @@ switch that keeps a press away from the text, and `ui.RoleCheckBox` /
 - Copy is unchanged (ADR 0007): `RenderedText` still fills the box with `☐ ` or
   `☑ ` because the clipboard is text.
 - A checked item's text is not struck through. MyGo 1.0 has no strike-through
-  token, and Typora's default task style does not strike either.
+  token, and default task styling does not strike either.
 - The control appears while the item is not being edited. Putting the caret in
   the item reveals the source `[ ]` / `[x]`, as every other construct does, so
   the marker can still be edited by hand.
@@ -88,10 +88,10 @@ switch that keeps a press away from the text, and `ui.RoleCheckBox` /
   combined non-overlap with rules, tables and fences.
 - `internal/markdown/crlf_test.go` — the CRLF projections of task boxes and
   quote bars.
-- `internal/shell/typora_test.go` — `ui.Tester.Click("Not done")` toggles
+- `internal/shell/quote_task_test.go` — `ui.Tester.Click("Not done")` toggles
   `- [ ]` to `- [x]`, keeps the caret and focus, and one Cmd+Z restores the
   source and the drawn state; `[X]`, a margin press in the cell, ordered,
   CRLF and shifted-line cases. The accessible state is read with
   `ui.Tester.AccessByRole`.
-- `docs/images/typora-quote-task.png` — headless render of the continuous
+- `docs/images/quote-task.png` — headless render of the continuous
   quote border and both checkbox states.

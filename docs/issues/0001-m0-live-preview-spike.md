@@ -16,7 +16,7 @@
 The platform and parser audits are complete. MyGo (pinned `v1.0.0-beta.12`; the editor primitives
 are the same as the v0.11.1 baseline) provides the primitive set the product needs (`Buffer`, `Selection`, IME, undo, `SetReplacements`, `SetBlocks`, `SetLineStyles`), and
 MyGo's Markdown parser returns byte ranges that include delimiters. What remains unproven is the
-**interaction loop**: does a source-first projection over these primitives behave like Typora for
+**interaction loop**: does a source-first projection over these primitives behave like a Live Preview editor for
 caret movement, selection, deletion, undo and IME — and can the document round-trip byte-exactly?
 
 This spike answers that with the smallest end-to-end slice. It is not a product feature and not a
@@ -133,8 +133,8 @@ Hypotheses to test, not constraints:
 Milestone: none exists in `gelinpolin/paper` (checked 2026-12-12); do not invent one.
 
 Labels: the repository has only GitHub's default labels. `enhancement` fits; no project-specific
-label exists. The repository is private with zero issues, so there is no duplicate to link.
+label exists. The repository had zero issues at that time, so there was no duplicate to link.
 
-GitHub state inspected read-only on 2026-12-12: `gh repo view gelinpolin/paper` (private, issues
-enabled, default branch `main`), `gh issue list --state all` (empty), `gh api
+GitHub state inspected read-only on 2026-12-12: `gh repo view gelinpolin/paper` (issues enabled,
+default branch `main`), `gh issue list --state all` (empty), `gh api
 repos/gelinpolin/paper/milestones` (`[]`).

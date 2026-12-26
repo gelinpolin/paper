@@ -54,7 +54,7 @@ editor option changes.
 - The dialog is opened from `File > Settings…` with accelerator
   `CmdOrCtrl+,` and from `Cmd/Ctrl+,` through both `handleShortcutKey`
   (editor focused) and the window shortcut binding (focus elsewhere). The
-  chord is free of existing Typora/editor/Quick Open bindings.
+  chord is free of existing editor/Quick Open bindings.
 - The form sits in a vertically scrollable body with the title and Close
   footer pinned outside it, constrained by max width/height of the dialog
   backdrop, so controls remain reachable at 2×/3× zoom and in short windows.

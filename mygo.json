@@ -14,5 +14,15 @@
       "name": "Markdown Document",
       "mimeType": "text/markdown"
     }
-  ]
+  ],
+  "linux": {
+    "comment": "Native, source-first Markdown editor built with Go and MyGo Native UI",
+    "categories": ["Office", "TextEditor"],
+    "webview": false,
+    "command": "paper",
+    "formats": ["deb", "rpm", "pkgbuild", "appimage"]
+  },
+  "macos": {
+    "formats": ["dmg"]
+  }
 }

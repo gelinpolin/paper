@@ -4,7 +4,7 @@
 
 - Date/time: 2026-12-20 (Asia/Shanghai)
 - Agent role: Architect (documentation/fixture task; user requests "整理一下代码逻辑，写一份面向用户的100%操作说明书…" followed by "all-features 更新一下，适应当前项目 其他偏差也更正")
-- Workspace / repository path: `/home/nikki/Documents/go/paper`
+- Workspace / repository path: `/path/to/paper`
 - Branch: `main` (no commit made; docs/fixture changes uncommitted)
 - Related Issue / PR: none; no GitHub mutation
 
@@ -86,5 +86,5 @@ soft-wrap quote border, real-window manual matrix) and any future work on local 
 
 - Owner: none
 - Issue: none
-- Branch/worktree: `main` / `/home/nikki/Documents/go/paper`
+- Branch/worktree: `main` / `/path/to/paper`
 - Lock released? Yes (FREE)

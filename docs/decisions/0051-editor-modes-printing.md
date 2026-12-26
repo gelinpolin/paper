@@ -2,8 +2,8 @@
 
 - Status: Accepted (2026-12-25)
 - Date: 2026-12-25
-- Related: ADR 0001 (Markdown source is authoritative), ADR 0029 (Typora
-  shortcuts), ADR 0033 (interaction motion), ADR 0039 (PDF export),
+- Related: ADR 0001 (Markdown source is authoritative), ADR 0029 (shortcut
+  conventions), ADR 0033 (interaction motion), ADR 0039 (PDF export),
   ADR 0042 (tabbed document window), ADR 0044 (session/tabs), ADR 0049
   (file tree); MyGo `v1.0.0-beta.14` (`ui/editor.State.ScrollCursorCenter`,
   `SemanticTokens`, `Theme.Tokens`, `State.Composing`, `ui.Animated`,
@@ -12,8 +12,8 @@
 ## Context
 
 The P1 gap list records no Focus Mode, Typewriter Mode, printing or general
-split view. Typora exposes Focus Mode on F8 and Typewriter Mode on F9, and a
-Print command. Paper must keep Markdown source as the only authoritative
+split view. Focus Mode uses F8 and Typewriter Mode uses F9, following common
+desktop editor conventions, and a Print command is expected. Paper must keep Markdown source as the only authoritative
 document: view modes and printing may read derived state and the viewport, but
 must never edit the buffer, selection, undo history, dirty flag or saved file.
 

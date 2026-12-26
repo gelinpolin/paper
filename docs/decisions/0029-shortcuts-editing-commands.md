@@ -1,4 +1,4 @@
-# ADR 0029: Typora Shortcut Alignment, Editing Commands and Source Code Mode
+# ADR 0029: Shortcut Conventions, Editing Commands and Source Code Mode
 
 - Status: Accepted
 - Date: 2026-12-20
@@ -6,9 +6,9 @@
 
 ## Context
 
-The owner asked for a complete editing kernel whose shortcuts follow Typora's official shortcut
-table, after the earlier session had delivered only strikethrough/format toggles. The app is a
-single-document MyGo editor with a Markdown source buffer; several Typora chords collide with MyGo
+The owner asked for a complete editing kernel using conventional desktop editor shortcuts,
+after the earlier session had delivered only strikethrough/format toggles. The app is a
+single-document MyGo editor with a Markdown source buffer; several standard chords collide with MyGo
 `DefaultBindings` (for example `Ctrl/Cmd+D` Select Next, `Ctrl/Cmd+U` UndoSelection,
 `Ctrl/Cmd+E` UseSelectionForFind, `Ctrl/Cmd+J` JoinLines on Linux, `Ctrl+Cmd+[/]` Indent/Outdent
 on macOS, `Ctrl+Shift+K` DeleteLine, `Ctrl+Shift+L` SelectAllMatches, `Ctrl/Cmd+/` ToggleComment),
@@ -16,11 +16,11 @@ and MyGo handles its own keymap before `ui.Shortcut` callbacks.
 
 ## Decision
 
-1. The authoritative shortcut source is Typora's official table
-   `https://support.typora.io/Shortcut-Keys/`. Platform branches follow that table (for example
+1. Shortcuts follow the documented desktop-editor convention table. Platform branches use the
+   platform-appropriate chords (for example
    Strike is Alt+Shift+5 on Linux/Windows and Ctrl+Shift+` on macOS; Image is Ctrl/Cmd+Shift+I on
    Linux/Windows and Cmd+Ctrl+I on macOS; Table is Ctrl+T or Cmd+Alt+T).
-2. Typora chords for implemented features are intercepted in `App.handleShortcutKey` at the start
+2. Shortcut chords for implemented features are intercepted in `App.handleShortcutKey` at the start
    of the editor's `onInput` and the active cell's `cellInput`, before MyGo's keymap. The same
    actions are also registered with `ui.Shortcut` for the editor-unfocused fallback. Chords that
    MyGo already matches (Ctrl/Cmd+L SelectLine, Ctrl+H Replace on Linux, Ctrl+Home/End, F3/Shift+F3
@@ -47,21 +47,21 @@ and MyGo handles its own keymap before `ui.Shortcut` callbacks.
 6. Removed/rebound shortcuts are documented: old Strikethrough `Ctrl/Cmd+Shift+X`, old Outline
    `Cmd+Shift+O`, and ToggleComment's `Cmd/Ctrl+/` binding (item remains in the context menu
    without a shortcut label; Select Next/All Occurrences menu items lose conflicting labels).
-7. Typora shortcuts for features the single-document app does not have (File New/Open/Save As/
+7. Shortcuts for features the single-document app does not have (File New/Open/Save As/
    Close/Preference, Articles/File Tree panels, Focus/Typewriter mode, fullscreen, zoom, document
    switching, DevTools) are deliberately not bound to fake no-ops; they are listed in the manual
    as unimplemented. Only File Save exists.
 
 ## Consequences
 
-- Format, Paragraph, Edit and View shortcuts that map to implemented features match Typora's
-  table on Linux/Windows and macOS branches; the manual and `all-features.md` carry the full table.
-- Menu shortcut labels never claim a chord that is intercepted by a different Typora action.
+- Format, Paragraph, Edit and View shortcuts that map to implemented features follow the
+  documented convention table on Linux/Windows and macOS branches; the manual and `all-features.md` carry the full table.
+- Menu shortcut labels never claim a chord that is intercepted by a different action.
 - The underline composition limit and Source Code Mode's plain rendering remain explicit known
   limits in ADR 0005's second amendment and the user manual; removing the underline limit requires
   an upstream MyGo token-kind change.
 - Tests: `internal/editing/commands_test.go` (all commands, nested clear, CRLF preservation,
-  hard break, one-undo checks), `internal/shell/shortcuts_test.go` (Typora format/paragraph/
+  hard break, one-undo checks), `internal/shell/shortcuts_test.go` (format/paragraph/
   editing/view shortcuts, source mode, hard break, cell routing) and the existing shell suites.
 
 ## Evidence

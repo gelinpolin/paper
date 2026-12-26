@@ -62,20 +62,48 @@ var backendKinds = []string{
 
 var errWatchdogTimeout = errors.New("mermaid: render timeout")
 
-// peleProgram is the pinned bundle compiled once per process. goja programs are
-// runtime-independent, so a runtime discarded after a timeout only has to
-// evaluate ~3 ms of precompiled code instead of recompiling the 730 KB bundle.
-var (
-	peleProgramOnce sync.Once
-	peleProgram     *goja.Program
-	peleProgramErr  error
-)
+// peleCache holds the pinned bundle compiled once while at least one engine
+// is open. goja programs are runtime-independent, so a runtime discarded after
+// a timeout only has to evaluate ~3 ms of precompiled code instead of
+// recompiling the 730 KB bundle. When the last engine closes, the program is
+// dropped so the Go heap can reclaim its compiled code.
+var peleCache struct {
+	mu      sync.Mutex
+	program *goja.Program
+	err     error
+	refs    int
+}
 
-func compilePeleBundle() (*goja.Program, error) {
-	peleProgramOnce.Do(func() {
-		peleProgram, peleProgramErr = goja.Compile("pele.min.iife.js", peleBundle, false)
-	})
-	return peleProgram, peleProgramErr
+func acquirePeleProgram() (*goja.Program, error) {
+	peleCache.mu.Lock()
+	defer peleCache.mu.Unlock()
+	if peleCache.program == nil && peleCache.err == nil {
+		peleCache.program, peleCache.err = goja.Compile("pele.min.iife.js", peleBundle, false)
+	}
+	if peleCache.err != nil {
+		return nil, peleCache.err
+	}
+	peleCache.refs++
+	return peleCache.program, nil
+}
+
+func releasePeleProgram() {
+	peleCache.mu.Lock()
+	defer peleCache.mu.Unlock()
+	if peleCache.refs > 0 {
+		peleCache.refs--
+	}
+	if peleCache.refs == 0 {
+		peleCache.program = nil
+	}
+}
+
+// peleProgramRefs reports the open engines sharing the compiled bundle; tests
+// use it to prove Close releases the program with the last engine.
+func peleProgramRefs() int {
+	peleCache.mu.Lock()
+	defer peleCache.mu.Unlock()
+	return peleCache.refs
 }
 
 // engine owns one goja runtime and serializes renders.
@@ -101,7 +129,7 @@ func New(opts ...Option) (Engine, error) {
 		}
 	}
 
-	program, err := compilePeleBundle()
+	program, err := acquirePeleProgram()
 	if err != nil {
 		return nil, fmt.Errorf("mermaid: compile Pele %s: %w", backendVersion, err)
 	}
@@ -117,6 +145,7 @@ func New(opts ...Option) (Engine, error) {
 		},
 	}
 	if err := e.loadRuntimeLocked(); err != nil {
+		releasePeleProgram()
 		return nil, fmt.Errorf("mermaid: load Pele %s: %w", backendVersion, err)
 	}
 	return e, nil
@@ -234,8 +263,10 @@ func (e *engine) Render(ctx context.Context, req Request) (Result, error) {
 	return e.resultFromValue(value, req.Theme, font, limits)
 }
 
-// Close drops the runtime. It is safe to call more than once; Render fails
-// with ErrClosed afterwards.
+// Close drops the runtime and its reference to the shared compiled bundle.
+// When the last engine closes, the bundle is dropped too so the heap can
+// reclaim it. It is safe to call more than once; Render fails with ErrClosed
+// afterwards.
 func (e *engine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -245,6 +276,10 @@ func (e *engine) Close() error {
 	e.closed = true
 	e.rt = nil
 	e.render = nil
+	if e.program != nil {
+		e.program = nil
+		releasePeleProgram()
+	}
 	return nil
 }
 

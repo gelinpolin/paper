@@ -2,7 +2,7 @@
 
 ## Product
 
-A high-quality native desktop Markdown editor written in Go, using MyGo Native UI as the initial UI platform candidate. The editing experience is inspired by Typora's Live Preview.
+A high-quality native desktop Markdown editor written in Go, using MyGo Native UI as the initial UI platform candidate. The editing experience is built around a source-first Live Preview model.
 
 The product is not a web editor wrapped in a desktop shell. The primary editor surface must be native.
 
@@ -35,7 +35,7 @@ The editor must not silently convert the document into an independent rich-text 
 - Correct cursor movement, selection, undo/redo and CJK IME behavior.
 - Exact source persistence across save/reload.
 
-M0 is a technical proof, not a claim of Typora feature parity.
+M0 is a technical proof, not a claim of feature parity with other editors.
 
 ## Later Scope
 

@@ -2,8 +2,10 @@ package shell
 
 import (
 	"context"
+	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,6 +34,10 @@ const (
 	mathInlineSize        float32 = documentFontSize
 	mathDisplaySize       float32 = 20
 	mathDisplayScale              = mathDisplaySize / documentFontSize
+	// mathEngineIdle is how long the worker keeps the Untie engine (with its
+	// embedded math fonts) after the last layout. Active math editing keeps it
+	// warm; after an idle pause it closes and a later layout loads it lazily.
+	mathEngineIdle = 5 * time.Second
 )
 
 // mathInlineSizeFor is the inline formula size at the document body size
@@ -95,6 +101,7 @@ type mathLoader struct {
 	requesting bool
 	maxEntries int
 	gen        uint64
+	idleAfter  time.Duration
 }
 
 func newMathLoader() *mathLoader {
@@ -107,6 +114,7 @@ func newMathLoader() *mathLoader {
 		done:       make(chan struct{}),
 		newEngine:  func() (math.Engine, error) { return math.NewUntie() },
 		maxEntries: mathCacheEntries,
+		idleAfter:  mathEngineIdle,
 	}
 	l.cond = sync.NewCond(&l.mu)
 	return l
@@ -121,6 +129,14 @@ func (l *mathLoader) setPost(fn func()) {
 func (l *mathLoader) setEngineFactory(fn func() (math.Engine, error)) {
 	l.mu.Lock()
 	l.newEngine = fn
+	l.mu.Unlock()
+}
+
+// setIdleAfter overrides the engine idle-unload delay; tests use a short
+// delay to prove an idle engine closes and a later layout loads a new one.
+func (l *mathLoader) setIdleAfter(d time.Duration) {
+	l.mu.Lock()
+	l.idleAfter = d
 	l.mu.Unlock()
 }
 
@@ -218,13 +234,39 @@ func (l *mathLoader) refreshPosted() {
 }
 
 func (l *mathLoader) run() {
-	defer l.closeEngine()
+	l.mu.Lock()
+	idleAfter := l.idleAfter
+	l.mu.Unlock()
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	stopTimer := func() {
+		if timer != nil {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer = nil
+			timerC = nil
+		}
+	}
+	defer func() {
+		stopTimer()
+		l.closeEngine()
+	}()
 	for {
 		select {
 		case <-l.done:
 			return
 		case <-l.wake:
+		case <-timerC:
+			timer = nil
+			timerC = nil
+			l.unloadIdleEngine()
+			continue
 		}
+		stopTimer()
 		for {
 			l.mu.Lock()
 			if l.closed || len(l.queue) == 0 {
@@ -256,7 +298,35 @@ func (l *mathLoader) run() {
 			l.cond.Broadcast()
 			l.mu.Unlock()
 		}
+		if idleAfter > 0 {
+			timer = time.NewTimer(idleAfter)
+			timerC = timer.C
+		}
 	}
+}
+
+// unloadIdleEngine closes the worker's math engine after an idle period. Only
+// the worker goroutine calls it, so no layout is using the engine. Cached
+// formula views stay ready, and a later layout loads a fresh engine lazily.
+func (l *mathLoader) unloadIdleEngine() {
+	if l.closeIdleEngine() {
+		// Run outside closeIdleEngine so the closed engine is unreachable
+		// when the collection runs.
+		debug.FreeOSMemory()
+	}
+}
+
+func (l *mathLoader) closeIdleEngine() bool {
+	l.mu.Lock()
+	if l.closed || l.inflight > 0 || len(l.queue) > 0 || l.engine == nil {
+		l.mu.Unlock()
+		return false
+	}
+	engine := l.engine
+	l.engine = nil
+	l.mu.Unlock()
+	_ = engine.Close()
+	return true
 }
 
 func (l *mathLoader) renderJob(job mathJob) mathView {

@@ -423,9 +423,9 @@ func TestSoftWrappedQuoteBorderPinsMyGoLimit(t *testing.T) {
 
 // The headless render of quotes and tasks is kept as visual evidence when
 // asked for by PAPER_SCREENSHOT=1, so an ordinary test run writes nothing.
-func TestTyporaScreenshot(t *testing.T) {
+func TestQuoteTaskScreenshot(t *testing.T) {
 	if os.Getenv("PAPER_SCREENSHOT") != "1" {
-		t.Skip("set PAPER_SCREENSHOT=1 to write docs/images/typora-quote-task.png")
+		t.Skip("set PAPER_SCREENSHOT=1 to write docs/images/quote-task.png")
 	}
 	const src = "# Quotes and tasks\n\n" +
 		"> A quote with **bold** wording,\n" +
@@ -444,8 +444,8 @@ func TestTyporaScreenshot(t *testing.T) {
 	tr.Frame()
 	tr.Frame()
 	dir := filepath.Join("..", "..", "docs", "images")
-	path := filepath.Join(dir, "typora-quote-task.png")
-	f, err := os.CreateTemp(dir, ".typora-quote-task-*.png")
+	path := filepath.Join(dir, "quote-task.png")
+	f, err := os.CreateTemp(dir, ".quote-task-*.png")
 	if err != nil {
 		t.Fatal(err)
 	}
