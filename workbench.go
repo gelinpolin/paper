@@ -1207,6 +1207,14 @@ func (wb *appWorkbench) NewDocument() {
 // OpenFile opens path in a tab, focusing an existing tab when already open.
 func (wb *appWorkbench) OpenFile(path string) error { return wb.openFile(path, true) }
 
+// openFiles opens paths in order, focusing an existing tab for a repeated
+// path and skipping a file that fails to open without stopping later files.
+func (wb *appWorkbench) openFiles(paths []string) {
+	for _, path := range paths {
+		_ = wb.OpenFile(path)
+	}
+}
+
 // openFile opens path; report controls whether a read/snapshot failure is
 // logged here. Callers with their own contextual log pass false to avoid a
 // duplicate line.

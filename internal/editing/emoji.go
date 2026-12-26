@@ -343,11 +343,11 @@ func emojiNameByte(c byte) bool {
 const maxShortcodeTail = 33
 
 // InsertEmojiForInput handles a typed text chunk ending in the closing colon
-// of a known shortcode. It inserts the chunk as the editor would (one undo
-// step), then replaces the complete ":name:" with the emoji as the next, so
-// one undo restores the typed ":name:" and a second removes the typed chunk.
-// A non-empty selection, unknown name or input not ending in the closing
-// colon of a shortcode is left to the editor.
+// of a known shortcode. It inserts the chunk as the editor would and replaces
+// the complete ":name:" with the emoji in one transaction, so a single undo
+// restores the buffer to its state before the call. A non-empty selection,
+// unknown name or input not ending in the closing colon of a shortcode is
+// left to the editor.
 func InsertEmojiForInput(buf *editor.Buffer, sel editor.Selection, text string) (editor.Selection, bool) {
 	if buf == nil || !sel.Empty() || text == "" || !strings.HasSuffix(text, ":") {
 		return sel, false
@@ -391,8 +391,10 @@ func InsertEmojiForInput(buf *editor.Buffer, sel editor.Selection, text string) 
 	if start < 0 {
 		return sel, false
 	}
-	buf.Edit(editor.Edit{Start: caret, End: caret, Text: text})
-	buf.Edit(editor.Edit{Start: start, End: caret + len(text), Text: emoji})
+	buf.Transact(func() {
+		buf.Edit(editor.Edit{Start: caret, End: caret, Text: text})
+		buf.Edit(editor.Edit{Start: start, End: caret + len(text), Text: emoji})
+	})
 	at := start + len(emoji)
 	return editor.Selection{Anchor: at, Head: at}, true
 }

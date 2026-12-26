@@ -3,6 +3,8 @@
 - Status: Accepted 2026-12-19 for `feat/kernel-completion` (`docs/issues/0008-kernel-completion.md`);
   independent verifier review returned Request changes, all findings were addressed and the
   branch was merged into local `main`. Real-window manual visual checks remain unverified.
+  Amended 2026-12-26: emoji shortcode insertion and replacement are one `Buffer.Transact` undo
+  step (one undo restores the buffer before the typed chunk; previously two steps).
 - Date: 2026-12-19
 - Related: ADR 0001 (source is authoritative), ADR 0003 (parser boundary), ADR 0005 (tokens/faces),
   ADR 0010 (hidden definitions), ADR 0011 (block quote reveal, amended here), ADR 0013 (block
@@ -48,7 +50,8 @@ only produce source edits through the existing buffer and undo/redo.
    Cmd/Ctrl+Enter events so the editor's default newline cannot modify the source either.
 3. **Emoji shortcodes are source edits.** Typing a closing colon after a known GitHub-style
    shortcode in ordinary prose produces the Unicode emoji through the buffer; the typed text and
-   replacement remain ordinary undoable edits (one undo restores `:name:`, two remove it).
+   replacement are grouped in one `Buffer.Transact`, so a single undo restores the buffer before
+   the typed chunk.
    Code spans and fenced code blocks stay literal using strict containment of the caret in code
    ranges, so carets immediately before/after inline code or before a fence still convert.
 4. **Heading anchors are derived navigation.** `Doc.AnchorLine` resolves a fragment against

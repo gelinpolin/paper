@@ -14,7 +14,7 @@ import (
 	"github.com/gelinpolin/paper/internal/shell"
 )
 
-// Print preview fallback. MyGo v1.0.0-beta.14 exposes printing only for web
+// Print preview fallback. MyGo v1.0.0-beta.16 exposes printing only for web
 // views (Page.Print), not for a native ui/editor document, so Paper cannot
 // show the OS print dialog from this window. File > Print (PDF Preview)…
 // instead rasterizes/vector-typesets the current Markdown with the existing

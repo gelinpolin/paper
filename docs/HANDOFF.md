@@ -3,40 +3,44 @@
 ## Session
 
 - Date/time: 2026-12-26 (Asia/Shanghai)
-- Agent role: root architect/developer session (table grid insert + undo viewport jump fix)
+- Agent role: root architect/developer session (MyGo v1.0.0-beta.16 upgrade, compatibility fixes, optimization audit and approved follow-up small changes)
 - Workspace / repository path: /home/nikki/Documents/go/paper
-- Branch: main (base `73fadfa`; fix commit `85179b1` in this session)
-- Related ADRs: 0019/0020 (table editing/active cell), 0025 (table interaction), 0030/0031 (table TSV/move raw slots), 0042 (sidebar width; unrelated prior commit)
-- Issues: no GitHub Issue created (natural-language bug report; not automatic authorization)
+- Branch: main (base `5317d0d`; committed as one commit `feat: upgrade MyGo to v1.0.0-beta.16`, not pushed)
+- Related ADRs: ADR 0022 amended (emoji single-step undo); no new ADR
+- Issues: no GitHub Issue filed (owner natural-language requests)
 
-## Task
+## Tasks
 
-Owner reported: "表格“在左侧插入列”、“在上/下插入行”操作后撤销，指针会跳回到文章最顶部。" (After table "Insert column left" / "Insert row above/below" and undo, caret/viewport jumps to the top of the article.) Owner away; complete autonomously.
+1. "把mygo版本更到最新，看看有什么地方可以优化的" — upgraded MyGo and audited upstream beta.14→beta.16.
+2. "把建议后续处理的小改动都做一下" — implemented the approved follow-up changes (invisible-character display policy, SmoothCaret, OnOpenFiles batching, emoji single undo) and evaluated optional APIs.
 
-## Root Cause and Outcome
+## Outcome
 
-Reproduced headlessly in a long document scrolled to a table (`ScrollY` 720): inactive-grid table structure edits (`tableOp`) mutate the source through `a.doc.Buffer().Transact`, leaving the main editor selection at its previous position (typically offset 0). MyGo's main-editor undo then reveals that stale selection, scrolling back to the document top. Active-cell undo (`tableUndo`) already stayed in the cell and kept scroll. Fixed and verified locally on `main` (`85179b1`); no push/merge performed.
-
-- **Fix (`internal/shell/table.go`):** in `tableOp`, non-active/delete branches record current `scrollY`, call new `focusAfterTableOp(tableIndex, fallback)` to move the main selection to the edited table's `Start - 1` byte boundary when `Start > 0` (deleted table uses old `t.Start`; clamped to buffer bounds). `Start - 1` keeps the main caret outside the table so column/line rewrite undo mapping cannot move it inside and reveal the table source; when the current selection already equals the target, no `SetSelections` is issued. After `Apply()`, if focus changed, `SetScrollY(scrollY)` restores the viewport. Source buffer remains sole authority; only derived selection/viewport change.
-- **Regression test (`internal/shell/table_undo_jump_test.go`):** `TestTableInsertFromGridUndoKeepsViewportAtTable` builds a 25-paragraph document, scrolls the table into view, right-clicks an inactive grid cell and chooses `Insert column left`, `Insert row above`, `Insert row below`, asserting caret at tableStart-1, scroll retained, and grid block present; after `Cmd/Ctrl+Z` asserts exact source slice restored, grid interactive, scroll retained (~720 tolerance), caret at boundary.
-- **Docs:** `docs/USER_MANUAL.md`, `docs/TESTING.md` (focused command, latest run, table tests, manual matrix row), `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/WORK_LOCK.md` released FREE.
+- **Dependency:** `github.com/egoist/mygo` v1.0.0-beta.14 → **v1.0.0-beta.16**; `go.mod`/`go.sum` updated; `go mod tidy` removed indirect `golang.org/x/net v0.59.0`.
+- **Beta.16 compatibility:** beta.16 removed `ui.Element.Access`/`*ui.Tester.Access` (public replacement `ui.AccessText`/`AccessByRole`/`AccessAll`). `internal/shell/mermaid.go` `setDiagramFullSourceAccess` migrated from the now-inert reflection bridge to `ui.Element.AccessText` (visible-window `Value`/rune `SelStart`/`SelEnd`, clears `Runs`/`Lines`); tests migrated and assert `TextRuns`/`Lines` empty for the clipped source field. No source/projection/buffer behavior change.
+- **Follow-up small changes:**
+  - All three `editor.State` constructors (main `internal/shell/shell.go:382`, active table cell `internal/shell/table.go:1751`, full-screen Mermaid source `internal/shell/mermaid.go:987`) set `NoInvisibleCharacters: true` (keep pre-beta.16 Typora-style rendering; beta.16 warning boxes intentionally not shown; source bytes unchanged) and `SmoothCaret: true` (short caret glide; MyGo snaps under Reduce Motion). Regression `internal/shell/editor_state_policy_internal_test.go` checks all three states.
+  - `main.go:218` uses `mygo.App.OnOpenFiles` and `workbench.openFiles(paths)` in one `win.Update`; paths open in order, repeated paths focus existing tabs, unreadable paths are skipped without blocking later paths. Regression `TestWorkbenchOpenFilesBatch` covers duplicate/missing paths and exact CRLF/CJK/U+200B source bytes.
+  - `internal/editing/emoji.go:394` wraps both edits in `Buffer.Transact`: one undo restores the buffer before the typed chunk (no intermediate `:name:` step). `internal/editing/emoji_test.go` and `internal/shell/emoji_test.go` updated; `docs/USER_MANUAL.md`, `all-features.md`, ADR 0022 amended.
+  - Optional API evaluation: `ui.DynamicOnFunc` not adopted (all five `ui.DynamicOn` keys are comparable and need no custom equality); `ui.TooltipAtPointer` not adopted (existing tooltips have no pointer-anchored requirement).
+- **Upstream audit (beta.14→beta.16):** automatic zero-code gains include editor getters no longer relayouting (`c29f07ee`), soft-wrap/edit/replacement/selection performance, Linux GTK4 unhinted text metrics/style fixes, IME/composition fixes, parser email-autolink/inline fast paths and `ui/richtext` performance; built-in syntax replay batching is not applicable (Paper uses a custom `faces` Highlighter). Existing beta.14 limitation regressions still pass on beta.16.
+- **Docs:** `THIRD_PARTY_NOTICES.md`, `README.md`, `print_preview.go` comment, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/INSTALL.md`, `docs/USER_MANUAL.md`, `all-features.md`, `docs/decisions/0022-kernel-completion.md`, `docs/PROJECT_STATE.md`, `docs/TESTING.md`, `docs/WORK_LOCK.md`, `docs/HANDOFF.md`.
 
 ## Verification (root, headless, final code state)
 
-- `gofmt -l .` — no output; `git diff --check` — clean.
-- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` — exit 0; `env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...` — exit 0.
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages ok (root 16.712s, export 5.584s, shell 5.216s, i18n 0.090s).
-- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages ok (root 24.979s, export 44.666s, shell 31.313s, i18n 1.460s).
-- Focused `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestTableInsertFromGridUndoKeepsViewportAtTable|TestTableToolbarButtons|TestTableContextMenuInsertsAndAligns|TestTableMoveCommandsAndUndo' -v` — pass.
-- Temporary probe worktree `/tmp/paper-table-probe` and temporary `zz_tmp_test.go` removed; worktree docs commit follows this handoff.
+- `gofmt -l .` — no output; `go mod tidy -diff` — clean; `git diff --check` — clean.
+- `env -u DISPLAY -u WAYLAND_DISPLAY go build ./...` and `go vet ./...` — exit 0.
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...` — all 18 packages `ok` (root 16.886s, export 6.048s, shell 5.982s, projection 1.020s).
+- Full `env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...` — all 18 packages `ok` (root 25.413s, export 48.222s, shell 35.298s).
+- Focused: `TestEditorStatesKeepInvisibleCharacterDisplayAndSmoothCaret`, `TestEmojiShortcodeTypingAndUndo`, `TestEmojiShortcodePerCharacterTyping`, `TestInsertEmojiBeforeTypedColon`, `TestWorkbenchOpenFilesBatch` — pass.
+- Independent verifiers: beta.16 upgrade/migration **APPROVE**; follow-up changes **APPROVE** (focused tests repeated 3×/10× stable, no code issues; only non-blocking stale emoji-undo docs found, since fixed in USER_MANUAL/all-features/ADR 0022).
 
 ## Not Verified / Remaining
 
-- **Real-window manual checks NOT YET RUN:** grid right-click/toolbar insert row/column then Cmd/Ctrl+Z scroll and caret behavior in a real window, native context-menu feel, and repeated undo/redo on long CJK documents; row added to `docs/TESTING.md` manual matrix.
-- Existing unrelated manual matrix rows (resizable sidebar pointer capture/hover, i18n native menus/dialogs/IME/AT, table toolbar real clicks, etc.) remain pending as before.
-- No push/merge; local `main` is ahead of `origin/main` by prior local commits plus `85179b1` and this docs commit.
+- Real-window manual checks NOT YET RUN: beta.16 Linux GTK4 text metrics/layout, physical Chinese/English IME, invisible-character rendering, SmoothCaret + OS Reduce Motion visual behavior, real screen-reader announcements, and desktop file-manager multi-file open events (including Linux single-instance forwarding). The `WhenReady` early-event/`win==nil` discard path is pre-existing and not reproduced with real OS events.
+- Committed as one commit on `main`; not pushed; local main remains ahead of origin/main.
 
 ## Next Action
 
-1. Owner review of commit(s) on `main` and real-window manual check of table grid insert + undo viewport/caret behavior (including toolbar and context-menu paths, long CJK docs, repeated undo/redo).
-2. With owner approval, push `main` / clean old merged worktrees and branches; owner may also review open i18n issues #24/#25 and pending real-window matrix.
+1. Owner review of the commit and real-window manual checks above.
+2. With owner approval, push `main` to origin.

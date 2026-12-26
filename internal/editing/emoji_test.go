@@ -44,13 +44,13 @@ func TestInsertEmojiBeforeTypedColon(t *testing.T) {
 	if want := 4 + len("🎉"); got != (editor.Selection{Anchor: want, Head: want}) {
 		t.Fatalf("selection %+v, want caret %d", got, want)
 	}
-	// One undo restores the typed shortcode including its final colon; a
-	// second removes the colon the user typed.
-	if !buf.Undo() || buf.String() != "say :tada:" {
+	// The typed chunk and shortcode replacement are one undo step, so one
+	// undo restores the buffer to its state before the call.
+	if !buf.Undo() || buf.String() != "say :tada" {
 		t.Fatalf("after one undo: %q", buf.String())
 	}
-	if !buf.Undo() || buf.String() != "say :tada" {
-		t.Fatalf("after two undos: %q", buf.String())
+	if buf.CanUndo() {
+		t.Fatal("shortcode replacement left more than one undo step")
 	}
 
 	for _, src := range []string{"12:30", ":unknown", ":tada"} {

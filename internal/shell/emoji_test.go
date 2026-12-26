@@ -21,14 +21,15 @@ func TestEmojiShortcodeTypingAndUndo(t *testing.T) {
 	if got, want := a.Document().Buffer().String(), "say 🎉 👍"; got != want {
 		t.Fatalf("second shortcode source %q, want %q", got, want)
 	}
+	// Each typed shortcode chunk and its replacement is one undo step.
 	tr.Key(ui.Cmd, ui.KeyZ)
 	tr.Frame()
-	if got, want := a.Document().Buffer().String(), "say 🎉 :+1:"; got != want {
+	if got, want := a.Document().Buffer().String(), "say 🎉"; got != want {
 		t.Fatalf("after one undo %q, want %q", got, want)
 	}
 	tr.Key(ui.Cmd, ui.KeyZ)
 	tr.Frame()
-	if got, want := a.Document().Buffer().String(), "say 🎉"; got != want {
+	if got, want := a.Document().Buffer().String(), ""; got != want {
 		t.Fatalf("after two undos %q, want %q", got, want)
 	}
 }
@@ -44,9 +45,11 @@ func TestEmojiShortcodePerCharacterTyping(t *testing.T) {
 	if got, want := a.Document().Buffer().String(), "say 🎉"; got != want {
 		t.Fatalf("typed source %q, want %q", got, want)
 	}
+	// The closing colon and replacement are one undo step: undo restores the
+	// buffer to its state before the closing colon was handled.
 	tr.Key(ui.Cmd, ui.KeyZ)
 	tr.Frame()
-	if got, want := a.Document().Buffer().String(), "say :tada:"; got != want {
+	if got, want := a.Document().Buffer().String(), "say :tada"; got != want {
 		t.Fatalf("after one undo %q, want %q", got, want)
 	}
 }

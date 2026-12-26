@@ -1758,6 +1758,10 @@ func (a *App) activateCursor(cur tableCursor) {
 		NoFolding:    true,
 		Label:        a.tf("Row %d, column %d", cur.row+1, cur.col+1),
 		Theme:        editorTheme(),
+		// Match the main editor: visible spacing controls are not shown and
+		// the caret glides over short moves (snapping under Reduce Motion).
+		NoInvisibleCharacters: true,
+		SmoothCaret:           true,
 	}
 	st.Buffer.SetLanguage(&editor.Language{
 		Name: "Markdown",

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -994,6 +993,10 @@ func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, vie
 		NoStickyScroll: true,
 		Label:          a.t("Mermaid source"),
 		Theme:          editorTheme(),
+		// Match the main editor's pre-upgrade invisible-character display and
+		// smooth caret (MyGo snaps the caret under Reduce Motion).
+		NoInvisibleCharacters: true,
+		SmoothCaret:           true,
 	}
 	st.source.OnInput = func(ev editor.InputEvent) bool { return a.diagramFullSourceInput(ev) }
 	st.source.SetReplacements(diagramFullSourceReplacements(d.Start, d.End, snap))
@@ -1838,30 +1841,18 @@ func (a *App) diagramFullSourceMenu(m *ui.Menu) {
 	})
 }
 
-// setDiagramFullSourceAccess installs an accessibility callback on the source
-// editor root that reports only the visible window and its selection as the
-// accessible value. MyGo beta.14's editor root uses Element.Access to write
-// the full rope value, and access callbacks run after Element.Value props, so
-// a Value binding alone cannot exclude hidden bytes. Access takes a callback
-// whose parameter type is MyGo's internal platform.AccessNode, so the bridge
-// is built with reflection; the callback still runs on the editor's own node,
-// keeping its focus id, role and label intact.
+// setDiagramFullSourceAccess installs a beta.16 AccessText callback on the
+// source editor root that reports only the visible window and its selection
+// as the accessible value. AccessText takes the place of the editor's own
+// text input access info, and its callback runs when assistive technology
+// reads the window, so a Value binding alone cannot exclude hidden bytes.
+// The callback keeps the element's placeholder, converts the byte selection
+// to rune offsets of the visible window, and clears Runs/Lines so no stale
+// line layout from the full buffer is exposed.
 func (a *App) setDiagramFullSourceAccess(el ui.Element, st *diagramFullState) {
-	m := reflect.ValueOf(el).MethodByName("Access")
-	if !m.IsValid() || m.Type().NumIn() != 1 {
-		return
-	}
-	fnType := m.Type().In(0)
-	if fnType.Kind() != reflect.Func || fnType.NumIn() != 1 || fnType.In(0).Kind() != reflect.Pointer {
-		return
-	}
-	cb := reflect.MakeFunc(fnType, func(args []reflect.Value) []reflect.Value {
-		if len(args) != 1 || args[0].IsNil() || st.source == nil {
-			return nil
-		}
-		n := args[0].Elem()
-		if n.Kind() != reflect.Struct {
-			return nil
+	el.AccessText(func(t *ui.AccessText) {
+		if st.source == nil {
+			return
 		}
 		snap := a.doc.Buffer().Snapshot()
 		win := diagramFullWindowOf(st.source, snap)
@@ -1871,25 +1862,12 @@ func (a *App) setDiagramFullSourceAccess(el ui.Element, st *diagramFullState) {
 		end := max(start, min(sel.End(), win.end)-win.start)
 		start = min(start, len(value))
 		end = min(end, len(value))
-		setString := func(name, v string) {
-			if f := n.FieldByName(name); f.IsValid() && f.CanSet() && f.Kind() == reflect.String {
-				f.SetString(v)
-			}
-		}
-		setInt := func(name string, v int) {
-			if f := n.FieldByName(name); f.IsValid() && f.CanSet() && f.Kind() == reflect.Int {
-				f.SetInt(int64(v))
-			}
-		}
-		setString("Value", value)
-		setInt("SelStart", utf8.RuneCountInString(value[:start]))
-		setInt("SelEnd", utf8.RuneCountInString(value[:end]))
-		if f := n.FieldByName("LineBoxes"); f.IsValid() && f.CanSet() {
-			f.Set(reflect.Zero(f.Type()))
-		}
-		return nil
+		t.Value = value
+		t.SelStart = utf8.RuneCountInString(value[:start])
+		t.SelEnd = utf8.RuneCountInString(value[:end])
+		t.Runs = nil
+		t.Lines = nil
 	})
-	m.Call([]reflect.Value{cb})
 }
 
 // drawDiagramFullscreen builds the modal full-screen viewer each time it

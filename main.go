@@ -215,14 +215,14 @@ func main() {
 		// The custom File menu is built by Paper itself; document tabs are
 		// workbench state rather than MyGo's one-window-per-document controller.
 		installAppMenu(makeMenuActions())
-		mygo.App.OnOpenFile(func(path string) {
+		mygo.App.OnOpenFiles(func(paths []string) {
 			mygo.App.WhenReady(func() {
 				win := workbench.win
 				if win == nil {
 					return
 				}
 				win.Update(func() {
-					_ = workbench.OpenFile(path)
+					workbench.openFiles(paths)
 				})
 			})
 		})

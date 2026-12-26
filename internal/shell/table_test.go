@@ -27,7 +27,7 @@ func TestTableClickKeepsGridAndEditsOneCell(t *testing.T) {
 		t.Fatalf("clicking changed the source: %q", got)
 	}
 	if !tr.Focused("Row 2, column 1") {
-		t.Fatalf("cell field did not take the focus: %+v", tr.Access().Nodes)
+		t.Fatalf("cell field did not take the focus: %+v", tr.AccessAll())
 	}
 	tr.Type("X")
 	tr.Frame()
@@ -58,7 +58,7 @@ func TestTableTabMovesCellsAndAppendsRow(t *testing.T) {
 	}
 	if !tr.Focused("Row 3, column 1") {
 		t.Logf("texts=%v", tr.Texts())
-		t.Logf("access=%+v", tr.Access().Nodes)
+		t.Logf("access=%+v", tr.AccessAll())
 		t.Fatalf("Tab onto the new row did not focus its first cell")
 	}
 	tr.Type("3")

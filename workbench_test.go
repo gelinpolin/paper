@@ -159,6 +159,69 @@ func TestWorkbenchTabsSwitchPreserveAndClose(t *testing.T) {
 	}
 }
 
+// A batch open from one open event creates one tab per distinct valid path,
+// focuses an existing tab for a repeated path, skips a missing file without
+// blocking later paths, ends on the last valid path and leaves source bytes
+// and buffers untouched.
+func TestWorkbenchOpenFilesBatch(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.md")
+	b := filepath.Join(dir, "b.md")
+	c := filepath.Join(dir, "c.md")
+	missing := filepath.Join(dir, "missing.md")
+	const (
+		srcA = "# A\r\n\r\nalpha 中文\u200b\r\n"
+		srcB = "# B\n\nbeta\n"
+		srcC = "# C\r\n\r\ngamma\r\n"
+	)
+	writeTestDoc(t, a, srcA)
+	writeTestDoc(t, b, srcB)
+	writeTestDoc(t, c, srcC)
+
+	wb := newWorkbench(testWorkbenchPrefs(t, dir), nil)
+	wb.openFiles([]string{a, missing, b, a, missing, c})
+	if len(wb.tabs) != 3 {
+		t.Fatalf("tabs after batch = %d, want 3", len(wb.tabs))
+	}
+	for i, want := range []string{a, b, c} {
+		if got := wb.tabs[i].path; got != want {
+			t.Fatalf("tab %d path = %q, want %q", i, got, want)
+		}
+	}
+	if got := wb.activeTab().path; got != c {
+		t.Fatalf("active tab after batch = %q, want last valid %q", got, c)
+	}
+
+	// Repeating an already open path focuses its existing tab instead of
+	// adding another.
+	wb.openFiles([]string{b})
+	if len(wb.tabs) != 3 {
+		t.Fatalf("tabs after duplicate = %d, want 3", len(wb.tabs))
+	}
+	if got := wb.activeTab().path; got != b {
+		t.Fatalf("active tab after duplicate = %q, want %q", got, b)
+	}
+
+	// Buffers and the files on disk keep their exact source bytes.
+	for i, want := range []string{srcA, srcB, srcC} {
+		tab := wb.tabs[i]
+		var got bytes.Buffer
+		if _, err := tab.app.Document().Buffer().Snapshot().WriteTo(&got); err != nil {
+			t.Fatalf("snapshot %s: %v", tab.path, err)
+		}
+		if got.String() != want {
+			t.Errorf("buffer %s = %q, want exact source %q", tab.path, got.String(), want)
+		}
+		data, err := os.ReadFile(tab.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != want {
+			t.Errorf("file %s bytes = %q, want %q", tab.path, data, want)
+		}
+	}
+}
+
 // Deleting or creating workspace entries in one tab refreshes the Files tree
 // shown in every other tab sharing that workspace.
 func TestWorkbenchWorkspaceTreeStaysInSyncAcrossTabs(t *testing.T) {

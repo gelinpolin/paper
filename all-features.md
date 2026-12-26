@@ -681,7 +681,7 @@ English mixed with 中文 and some verylongunbreakablewordthatcantwrapatall plus
 9. Typora 对齐行内快捷键：`Ctrl/Cmd+B`/`I`/`U` 切换粗体/斜体/下划线（`<u>…</u>`）、``Ctrl/Cmd+Shift+` `` 行内代码、`Alt+Shift+5`（macOS ``Ctrl+Shift+` ``）删除线、`Ctrl/Cmd+K` 链接、`Ctrl/Cmd+Shift+I`（macOS `Cmd+Ctrl+I`）图片、`Ctrl/Cmd+\` 清除格式；选区两侧插入或移除对应标记，空光标插入成对标记并停在中间；
    在活动表格单元格内只修改该单元格，不会误改主编辑器隐藏选区。`Shift+Enter` 在文档中插入 `\`+换行硬换行（代码/数学/源码模式与活动单元格保持普通换行/`<br>`）。
 10. emoji 短代码：在正文（非代码）输入 `:name:` 的结束冒号时，若名称已知且为单个空光标，
-    会就地替换为 emoji。撤销需要两步：第一次恢复 `:name:` 文本，第二次移除刚才输入的文本；
+    会就地替换为 emoji；写入与替换在同一事务中完成，一次撤销直接恢复本次输入前的文本；
     未知名称、代码 span/围栏内或带选区时不转换。
 11. 复制：`Ctrl/Cmd+C` 复制渲染文本（仅去掉选区完整包含的结构的标记；表格整表为 TSV；
     Mermaid 保留完整围栏源）；`Ctrl/Cmd+Shift+C` 复制选区源文本（使用 LF 快照；

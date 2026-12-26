@@ -382,6 +382,11 @@ func New(doc *document.Document) *App {
 		st: &editor.State{
 			Buffer: doc.Buffer(), Font: editor.Font{Size: documentFontSize},
 			SoftWrap: true, LineNumbers: editor.LineNumbersOff, Theme: editorTheme(),
+			// Keep the pre-upgrade appearance: draw invisible and non-U+0020
+			// spacing characters as the font does instead of warning marks.
+			NoInvisibleCharacters: true,
+			// Glide the caret over short moves; MyGo snaps under Reduce Motion.
+			SmoothCaret: true,
 		},
 		mode:               projection.RevealSpan,
 		status:             ui.NewSignal(""),

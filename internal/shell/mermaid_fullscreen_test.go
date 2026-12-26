@@ -1656,23 +1656,15 @@ func TestMermaidFullScreenEmptyWindowGuards(t *testing.T) {
 	})
 }
 
-// fullscreenSourceAccessNode returns the raw accessible value and selection
-// offsets of the full-screen source field. Tester.AccessInfo omits SelStart and
-// SelEnd, so the test reads the platform access node through Tester.Access.
+// fullscreenSourceAccessNode returns the accessible value and rune selection
+// offsets of the full-screen source field, as assistive technology reads them.
 func fullscreenSourceAccessNode(t *testing.T, tr *ui.Tester) (value string, selStart, selEnd int) {
 	t.Helper()
-	tree := tr.Access()
-	if tree == nil {
-		t.Fatal("no accessibility tree")
+	info, ok := tr.AccessByRole(ui.RoleTextField, "Mermaid source")
+	if !ok {
+		t.Fatalf("Mermaid source field missing from accessibility tree: %v", tr.Texts())
 	}
-	for i := range tree.Nodes {
-		n := &tree.Nodes[i]
-		if n.Role == ui.RoleTextField && n.Label == "Mermaid source" {
-			return n.Value, n.SelStart, n.SelEnd
-		}
-	}
-	t.Fatalf("Mermaid source field missing from accessibility tree: %v", tr.Texts())
-	return "", 0, 0
+	return info.Value, info.SelStart, info.SelEnd
 }
 
 // Major 2 regression: the accessible value of the source editor reports only
@@ -1716,6 +1708,9 @@ func TestMermaidFullScreenAccessibleValueExcludesHiddenText(t *testing.T) {
 	}
 	if !info.Multiline {
 		t.Fatal("source field is not reported as multiline")
+	}
+	if len(info.TextRuns) != 0 || len(info.Lines) != 0 {
+		t.Fatalf("source field exposed full-buffer text formatting/layout: runs=%d lines=%d", len(info.TextRuns), len(info.Lines))
 	}
 	assertNoHiddenSecrets(t, "accessible value", info.Value)
 	checkSelection(t, "after open")

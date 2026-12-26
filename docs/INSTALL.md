@@ -120,12 +120,12 @@ shasum -a 256 -c checksums.txt    # macOS
 
 ## 5. 可选：MyGo 原生打包
 
-仓库根目录提供了 [`mygo.json`](../mygo.json)，字段已对照 MyGo `v1.0.0-beta.14` 的配置结构（`cmd/mygo` 的 `Config`/`FileAssociation` 与 `docs-zh/configuration.md`）核实：
+仓库根目录提供了 [`mygo.json`](../mygo.json)，字段已对照 MyGo `v1.0.0-beta.16` 的配置结构（`cmd/mygo` 的 `Config`/`FileAssociation` 与 `docs-zh/configuration.md`）核实；beta.16 为 `FileAssociation` 新增了可选 `platforms` 字段，本仓库未使用：
 
 - `name` / `slug` / `identifier` / `version` / `copyright` / `publisher` / `license`
 - `icon`：`assets/icon.png`（1024×1024 正方形 PNG）
 - `out`：`build`
-- `fileAssociations`：扩展名 `md` / `markdown`，名称 `Markdown Document`，MIME 类型 `text/markdown`（默认 Editor 角色）。MyGo 通过配置中的 `fileAssociations` 在 macOS `Info.plist`、Windows 安装程序和 Linux 桌面条目/安装包中注册文件关联；`main.go` 注册了 `mygo.App.OnOpenFile`，会把系统打开事件交给 workbench 打开或聚焦对应文档标签。普通 `go build` 不会注册系统关联，但若由系统/命令行把文件交给进程，仍可正常打开。
+- `fileAssociations`：扩展名 `md` / `markdown`，名称 `Markdown Document`，MIME 类型 `text/markdown`（默认 Editor 角色）。MyGo 通过配置中的 `fileAssociations` 在 macOS `Info.plist`、Windows 安装程序和 Linux 桌面条目/安装包中注册文件关联；`main.go` 注册了 `mygo.App.OnOpenFiles`，会把同一打开事件的路径批量交给 workbench：单次窗口更新内按顺序打开/聚焦对应文档标签，重复路径不新建标签，无法读取的文件跳过且不阻断后续路径。普通 `go build` 不会注册系统关联，但若由系统/命令行把文件交给进程，仍可正常打开。
 
 MyGo CLI 的 `mygo build` 可以生成 macOS `.app`/`.dmg`、Windows 安装程序、Linux 可执行文件 + `.desktop`/图标/归档/`.deb`/`.rpm`/PKGBUILD 等平台原生包。但是：
 
@@ -134,7 +134,7 @@ MyGo CLI 的 `mygo build` 可以生成 macOS `.app`/`.dmg`、Windows 安装程�
 - 如本机可联网并愿意使用 MyGo 文档中的方式，可运行：
 
 ```sh
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 build \
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
   -platform linux/amd64,darwin/universal,windows/amd64
 ```
 
@@ -144,7 +144,7 @@ go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 build \
 
 ```sh
 MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 build
+  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build
 ```
 
 - MyGo 原生打包需要平台工具（例如 macOS 签名/公证需要 macOS 与证书，Windows 安装程序需要 NSIS）；这些不在当前 CI/release 工作流中。
