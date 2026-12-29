@@ -46,18 +46,77 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
-  verify:
-    name: Verify source
+  prepare-release:
+    name: Ensure tag, version and draft release
+    needs: meta
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Validate version, ensure tag, and prepare draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if git fetch --force --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null; then
+            commit="$(git rev-parse "$TAG^{commit}")"
+            tag_exists=true
+          else
+            if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+              echo "Tag $TAG does not exist for $EVENT_NAME event" >&2
+              exit 1
+            fi
+            commit="$GITHUB_SHA"
+            tag_exists=false
+          fi
+          configured="$(git show "$commit:mygo.json" | jq -r '.version // empty')"
+          if [ -z "$configured" ] || [ "$TAG" != "v$configured" ]; then
+            echo "Release tag $TAG does not match v${configured:-<missing>} in mygo.json at $commit" >&2
+            exit 1
+          fi
+          echo "Release $TAG resolves to commit $commit (mygo.json version $configured)"
+          if [ "$tag_exists" = false ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$commit" >/dev/null
+            echo "Created tag $TAG at $commit"
+          fi
+          if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            if [ "$draft" != "true" ]; then
+              echo "Release $TAG is already published; refusing to modify a published release (retract or delete it explicitly first)." >&2
+              exit 1
+            fi
+            echo "Draft release $TAG already exists; reusing it."
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --generate-notes
+
+  verify:
+    name: Verify source
+    needs: [meta, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
-      - name: Check formatting, module tidiness, build, vet, tests and race
+      - name: Check version matches release tag
+        shell: bash
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          configured="$(jq -r '.version // empty' mygo.json)"
+          if [ -z "$configured" ] || [ "$TAG" != "v$configured" ]; then
+            echo "Release tag $TAG does not match v${configured:-<missing>} in mygo.json" >&2
+            exit 1
+          fi
+      - name: Check formatting, module tidiness, build, vet and tests
+        shell: bash
         run: |
           set -euo pipefail
           out="$(gofmt -l .)"
@@ -66,63 +125,51 @@ jobs:
           env -u DISPLAY -u WAYLAND_DISPLAY go build ./...
           env -u DISPLAY -u WAYLAND_DISPLAY go vet ./...
           env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./...
-          env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
-
-  prepare-release:
-    name: Prepare draft release
-    needs: meta
-    runs-on: ubuntu-latest
-    steps:
-      - name: Create draft release if missing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.meta.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; using it."
-            exit 0
-          fi
-          extra=()
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            extra+=(--verify-tag)
-          else
-            extra+=(--target "$GITHUB_SHA")
-          fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --generate-notes "${extra[@]}"
 
   package-linux:
     name: Linux packages and updates (amd64, arm64)
     needs: [meta, prepare-release]
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.meta.outputs.version }}
       MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
       - name: Build and upload Linux packages and updates
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo "MYGO_UPDATER_PRIVATE_KEY repository secret is missing" >&2; exit 1; }
-          go tool mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -upload
+          go tool mygo build -platform linux/amd64,linux/arm64 -upload
+      - name: Generate Linux checksum fragment
+        shell: bash
+        run: sh scripts/release-checksums.sh release-checksums/checksums-linux.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums-linux
+          path: release-checksums/checksums-linux.txt
+          if-no-files-found: error
+          retention-days: 1
 
   package-macos:
     name: macOS universal DMG and updates
     needs: [meta, prepare-release]
     runs-on: macos-latest
     env:
-      VERSION: ${{ needs.meta.outputs.version }}
       MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -134,46 +181,79 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo "MYGO_UPDATER_PRIVATE_KEY repository secret is missing" >&2; exit 1; }
-          go tool mygo build -platform darwin/universal -version "$VERSION" -upload
+          go tool mygo build -platform darwin/universal -upload
+      - name: Generate macOS checksum fragment
+        shell: bash
+        run: sh scripts/release-checksums.sh release-checksums/checksums-macos.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums-macos
+          path: release-checksums/checksums-macos.txt
+          if-no-files-found: error
+          retention-days: 1
 
   package-windows:
     name: Windows packages and updates (amd64, arm64)
     needs: [meta, prepare-release]
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.meta.outputs.version }}
       MYGO_LDFLAGS: "-X main.version=${{ needs.meta.outputs.version }}"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install NSIS for Windows installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y nsis
       - name: Build and upload Windows packages and updates
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
-          $ErrorActionPreference = "Stop"
-          if (-not $env:MYGO_UPDATER_PRIVATE_KEY) { throw "MYGO_UPDATER_PRIVATE_KEY repository secret is missing" }
-          go tool mygo build -platform "windows/amd64,windows/arm64" -version "$env:VERSION" -upload
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          set -euo pipefail
+          test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo "MYGO_UPDATER_PRIVATE_KEY repository secret is missing" >&2; exit 1; }
+          go tool mygo build -platform windows/amd64,windows/arm64 -upload
+      - name: Generate Windows checksum fragment
+        shell: bash
+        run: sh scripts/release-checksums.sh release-checksums/checksums-windows.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums-windows
+          path: release-checksums/checksums-windows.txt
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
     name: Publish GitHub Release
     needs: [meta, verify, package-linux, package-macos, package-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Verify uploaded assets and refresh SHA256SUMS
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: checksums-*
+          path: release-checksums/parts
+          merge-multiple: true
+      - name: Verify uploaded assets and merge SHA256SUMS
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.meta.outputs.tag }}
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          mkdir -p release-checksums
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort > release-assets.txt
           for asset in \
             "install.sh" \
             "install.ps1" \
@@ -192,16 +272,17 @@ jobs:
             "update-linux-arm64.json" \
             "update-windows-amd64.json" \
             "update-windows-arm64.json"; do
-            test -f "release-assets/$asset" || { echo "missing release asset: $asset" >&2; exit 1; }
+            grep -Fxq "$asset" release-assets.txt || { echo "missing release asset: $asset" >&2; exit 1; }
           done
-          test "$(ls release-assets/paper_*_*.deb | wc -l)" -eq 2 || { echo "expected two Debian packages" >&2; exit 1; }
-          test "$(ls release-assets/paper-*.rpm | wc -l)" -eq 2 || { echo "expected two RPM packages" >&2; exit 1; }
-          cd release-assets
-          rm -f SHA256SUMS
-          sha256sum * > SHA256SUMS
-          cat SHA256SUMS
-          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          deb_count="$(grep -Ec '^paper_.*_(amd64|arm64)\.deb$' release-assets.txt || true)"
+          test "$deb_count" -eq 2 || { echo "expected two Debian packages, got $deb_count" >&2; exit 1; }
+          rpm_count="$(grep -Ec '^paper-.*\.(x86_64|aarch64)\.rpm$' release-assets.txt || true)"
+          test "$rpm_count" -eq 2 || { echo "expected two RPM packages, got $rpm_count" >&2; exit 1; }
+          sh scripts/merge-release-checksums.sh release-checksums/parts release-assets.txt release-checksums/SHA256SUMS
+          cat release-checksums/SHA256SUMS
+          gh release upload "$TAG" release-checksums/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.meta.outputs.tag }}
@@ -209,6 +290,8 @@ jobs:
           PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
           set -euo pipefail
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          test "$draft" = "true" || { echo "Release $TAG is not a draft; refusing to overwrite a published release" >&2; exit 1; }
           prerelease="$PRERELEASE"
           case "$VERSION" in *-*) prerelease=true ;; esac
           extra=()

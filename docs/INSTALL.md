@@ -174,17 +174,17 @@ make dist VERSION=0.1.0
 
 [.github/workflows/release.yml](../.github/workflows/release.yml) 在推送 `v*` 标签或手动 `workflow_dispatch`（输入版本标签与是否预发布）时触发：
 
-`prepare-release` 先创建草稿 Release，随后 `verify` 与三个打包 job 并行运行，`publish` 等待 `verify` 与全部打包成功：
+`prepare-release` 先确保 Tag、校验版本并准备草稿 Release，随后 `verify` 与三个打包 job 并行运行，`publish` 等待 `verify` 与全部打包成功：
 
 1. `meta`：解析版本标签。
-2. `verify`：gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race。
-3. `prepare-release`：创建或复用对应标签的草稿 GitHub Release。
-4. `package-linux`：Ubuntu runner 上 `go tool mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -upload`，构建并上传 Linux 安装包、更新归档、Manifest 与 `install.sh`。
-5. `package-macos`：macOS runner 上以 Ad-hoc 签名构建 universal `.dmg`、更新归档与 Manifest 并上传。
-6. `package-windows`：Windows runner 上构建未签名 NSIS 安装程序、更新归档与 Manifest 并上传。
-7. `publish`：下载全部资产、核对必需文件、按实际资产名重新生成 `SHA256SUMS` 并上传，最后将草稿 Release 发布为正式或预发布版本。
+2. `prepare-release`：确保 Tag 存在，校验 `v${mygo.json.version}` 等于 Tag；创建或复用草稿 Release；若 Release 已发布则失败拒绝覆盖。
+3. `verify`：checkout Release Tag，校验版本，运行 gofmt、`go mod tidy -diff`、构建、vet、`go test`（`-race` 保留在 PR CI 的 `ci.yml` 中，不在 Release 中重复运行）。
+4. `package-linux`：Ubuntu runner 上 checkout Tag 后 `go tool mygo build -platform linux/amd64,linux/arm64 -upload`，上传 Linux 安装包、更新归档、Manifest 与 `install.sh`，并生成 checksum fragment。
+5. `package-macos`：macOS runner 上 checkout Tag，以 Ad-hoc 签名构建 universal `.dmg`、更新归档与 Manifest 并上传，生成 checksum fragment。
+6. `package-windows`：Ubuntu runner 上 checkout Tag 并安装 `nsis`，构建未签名 NSIS 安装程序、更新归档、Manifest 与 `install.ps1` 并上传，生成 checksum fragment。
+7. `publish`：汇总小型 checksum artifacts，通过 Release 资产列表核对必需文件与校验和覆盖，上传合并后的 `SHA256SUMS`，确认仍为 Draft 后发布为正式或预发布版本（不重新下载大型资产）。
 
-三个打包 job 通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥并用 `GH_TOKEN` 上传；不配置任何付费签名 Secrets。更新签名、密钥管理与手动发布步骤见 [RELEASE.md](RELEASE.md)。
+三个打包 job 通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥并用 `GH_TOKEN` 上传；不配置任何付费签名 Secrets。所有构建命令不再传 `-version`，直接使用已校验的 `mygo.json` 版本。更新签名、密钥管理与手动发布步骤见 [RELEASE.md](RELEASE.md)。
 
 ## 7. 命令行
 

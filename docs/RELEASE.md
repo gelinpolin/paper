@@ -64,19 +64,22 @@ mygo.Use(updater.Plugin)
 | Job | Runner | 内容 |
 |---|---|---|
 | `meta` | ubuntu-latest | 解析版本标签（去掉前导 `v`） |
-| `verify` | ubuntu-latest | gofmt、`go mod tidy -diff`、build、vet、完整测试与 `-race` |
-| `prepare-release` | ubuntu-latest | 创建对应标签的草稿 GitHub Release（供各平台 `-upload` 上传） |
-| `package-linux` | ubuntu-latest | `go tool mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -upload` |
-| `package-macos` | macos-latest | `go tool mygo build -platform darwin/universal -version "$VERSION" -upload`（Ad-hoc 签名） |
-| `package-windows` | windows-latest | `go tool mygo build -platform windows/amd64,windows/arm64 -version "$VERSION" -upload`（无 Authenticode 签名） |
-| `publish` | ubuntu-latest | 核对资产、重新生成完整 `SHA256SUMS`，将草稿发布为正式/预发布 Release |
+| `prepare-release` | ubuntu-latest | 确保 Tag 存在、校验 `v${mygo.json.version}` 与 Tag 一致、创建或复用草稿 Release；已发布的 Release 直接失败拒绝覆盖 |
+| `verify` | ubuntu-latest | checkout Release Tag；校验版本一致；gofmt、`go mod tidy -diff`、build、vet、`go test`（不再在 Release 中跑 `-race`；race 在 PR CI 的 `ci.yml` UI job 中执行） |
+| `package-linux` | ubuntu-latest | checkout Release Tag；`go tool mygo build -platform linux/amd64,linux/arm64 -upload`；生成本 job 的 checksum fragment |
+| `package-macos` | macos-latest | checkout Release Tag；`go tool mygo build -platform darwin/universal -upload`（Ad-hoc 签名）；生成 checksum fragment |
+| `package-windows` | ubuntu-latest | checkout Release Tag；安装 `nsis` 后 `go tool mygo build -platform windows/amd64,windows/arm64 -upload`（无 Authenticode 签名）；生成 checksum fragment |
+| `publish` | ubuntu-latest | 汇总 checksum fragments、通过 GitHub Asset 列表核对全部资产、合并并上传 `SHA256SUMS`，将草稿发布为正式/预发布 Release（发布前再次确认仍为 Draft） |
 
 工作流关键点：
 
-- 使用 `go.mod` 中的 `tool github.com/egoist/mygo/cmd/mygo`（`v1.0.0-beta.16`）调用 `go tool mygo`。
+- 使用 `go.mod` 中的 `tool github.com/egoist/mygo/cmd/mygo`（`v1.0.0-beta.16`）调用 `go tool mygo`；Actions 使用当前稳定主版本（`checkout@v7`、`setup-go@v7`、`upload-artifact@v7`、`download-artifact@v8`）。
+- `prepare-release` 在 `workflow_dispatch` 且远端没有 Tag 时按提交创建 Tag（已有 Tag 时以 Tag 指向的提交为准）；所有 `verify`/打包/发布 job 都显式 `checkout` `${{ needs.meta.outputs.tag }}`，不依赖手动触发时选择的分支。
+- 版本一致性：`v$(jq -r .version mygo.json)` 必须等于 Release Tag；构建命令不再传 `-version`，直接使用 `mygo.json` 中的版本，避免参数掩盖配置错误。
 - 打包步骤通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥，并使用 `GH_TOKEN` 将资产上传到草稿 Release。
-- 打包 job 与 `verify` 并行执行；`publish` 等待 `verify` 与全部平台完成，验证失败时不会发布。
-- `publish` 在所有平台上传后下载全部资产、按实际 GitHub 资产名重新生成 `SHA256SUMS` 并上传，避免多平台并发合并校验和或预发布 Debian/RPM 文件名中的 `~` 被 GitHub 规范化造成不一致。
+- 打包 job 与 `verify` 在 `prepare-release` 之后并行执行；`publish` 等待 `verify` 与全部平台成功，任一失败都不会发布。
+- 每个打包 job 在上传后运行 `scripts/release-checksums.sh` 计算本平台上传产物的 SHA-256（含更新 Manifest 与安装脚本，GitHub 将 `~` 规范化为 `.`），作为小型 artifact 上传；`publish` 只用 `gh release view --json assets` 获取资产名，运行 `scripts/merge-release-checksums.sh` 校验“Release 全部资产（`SHA256SUMS` 除外）与校验和条目完全一致、无重复/遗漏”，上传合并后的 `SHA256SUMS`。不再在 publish 中重新下载大型资产。
+- `prepare-release` 与 `publish` 都会检查 Release 状态：如果 Release 已正式发布则拒绝继续/覆盖；`workflow_dispatch` 的草稿可复用，失败重跑不会覆盖已发布 Release。
 - 版本号包含 `-`（预发布）或手动输入 `prerelease=true` 时，Release 标记为 prerelease。
 
 ### 版本说明要求
@@ -93,7 +96,7 @@ mygo.Use(updater.Plugin)
 `mygo build -upload` 上传的资产由 MyGo 的更新清单和安装脚本引用，名称应保持稳定：
 
 - **公共**
-  - `SHA256SUMS`（`publish` 最终刷新为本次 Release 全部资产的 SHA-256）
+  - `SHA256SUMS`（各打包 job 计算本平台产物的 SHA-256 片段，`publish` 合并、校验覆盖全部 Release 资产并上传，不含 `SHA256SUMS` 自身）
   - `install.sh`（Linux 用户目录安装/macOS 安装脚本；下载最新 Manifest 并校验 Ed25519 签名）
   - `install.ps1`（Windows 安装脚本；校验安装程序 SHA-256）
 - **Linux**
@@ -114,7 +117,7 @@ mygo.Use(updater.Plugin)
 说明：
 
 - MyGo `-upload` 不把便携版 `Paper.exe`、Arch PKGBUILD 源码包和图标作为独立资产上传；这些仍可在本地 `mygo build` 的 `build/` 目录找到。Windows 用户请使用 NSIS 安装程序；Arch 用户可使用 `paper-<version>-linux-<arch>.tar.gz` 或本地生成的 `PKGBUILD`。
-- 预发布版本的 Debian/RPM 包在本地 MyGo 输出中会把版本号里的 `-` 规范化为 `~`；GitHub 上传资产时可能将 `~` 显示为点号，`publish` 以实际上传后的资产名重新生成 `SHA256SUMS`。
+- 预发布版本的 Debian/RPM 包在本地 MyGo 输出中会把版本号里的 `-` 规范化为 `~`；GitHub 上传资产时可能将 `~` 显示为点号。`scripts/release-checksums.sh` 按 GitHub 资产名（`~`→`.`）计算校验和，`publish` 以实际 `gh release view` 资产名做集合校验。
 - 此前按平台/发行版把资产重命名为分组名称的发布后处理已移除：这些名称会被 `update-<target>.json` 的 URL、`install.sh`/`install.ps1` 与 Updater 直接引用，重命名会导致下载、签名校验或 `install.sh` 找不到归档；因此资产保持 MyGo 固定名称，GitHub Release 按名称排序。
 
 ## 5. 密钥生成与配置
@@ -153,7 +156,7 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
 
 ## 7. 发布前检查清单
 
-- [ ] `CHANGELOG.md` 存在对应版本的 `## <version>` 章节。
+- [ ] `mygo.json` 的 `version` 与发布 Tag 一致（`v${mygo.json.version} == Tag`），且 `CHANGELOG.md` 存在对应版本的 `## <version>` 章节。
 - [ ] `mygo.json` 的 `updates.publicKey` 与 `MYGO_UPDATER_PRIVATE_KEY` 对应的私钥匹配，且 `updates.github` 指向公开仓库（或在正式发布前将仓库设为公开）。
 - [ ] 本地 `gofmt -l .`、`go mod tidy -diff`、完整测试与 `-race` 通过。
 - [ ] 不配置任何付费签名 Secrets；macOS 为 Ad-hoc/未公证，Windows 与 Linux 未签名。

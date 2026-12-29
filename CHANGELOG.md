@@ -2,6 +2,13 @@
 
 Paper's notable changes, compiled from repository commits and dated history. Prerelease tags (for example `v0.1.0-rc.1`/`v0.1.0-rc.2`) have been published; entries are grouped by date rather than invented version numbers. Dates are commit dates in local history (Asia/Shanghai session timezone).
 
+## [0.1.0-rc.4] - 2026-12-29
+
+Prerelease validating the optimized release workflow (tag-specific checkout, version consistency check, Ubuntu Windows build with NSIS, per-job checksum fragments) and signed MyGo Updater updates.
+
+- Release workflow optimization: kept `meta → prepare-release → parallel verify/package → publish`; moved `go test -race` out of Release (it remains in the PR/push CI UI job); verify/package/publish explicitly check out the release tag; added version consistency check (`v${mygo.json.version} == tag`), automatic tag creation for `workflow_dispatch` when missing, and a guard refusing to modify already-published releases; Windows packages build on Ubuntu with NSIS; updated actions to `checkout@v7`, `setup-go@v7`, `upload-artifact@v7`, `download-artifact@v8`; package jobs compute per-platform SHA-256 fragments and publish merges/validates them against the release asset list without re-downloading large assets.
+- Free-distribution policy and MyGo Updater behavior are unchanged from `0.1.0-rc.3`: macOS is ad-hoc signed and unnotarized, Windows packages are unsigned, Linux packages have no GPG signature, and update archives/manifests remain Ed25519-signed by `MYGO_UPDATER_PRIVATE_KEY`.
+
 ## [0.1.0-rc.3] - 2026-12-29
 
 Prerelease validating the free-distribution release pipeline and signed MyGo Updater updates.

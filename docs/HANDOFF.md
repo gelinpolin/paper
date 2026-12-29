@@ -1,5 +1,12 @@
 # Latest Session Handoff
 
+## Release workflow optimization (2026-12-29 follow-up, uncommitted on top of `b7915d3`)
+
+- Rewrote `.github/workflows/release.yml` per owner requirements: kept `meta → prepare-release → parallel verify/package → publish`; removed `go test -race` from Release (full race remains in `ci.yml` on push/PR UI job); every verify/package/publish job checks out `${{ needs.meta.outputs.tag }}`; `prepare-release` creates the tag for `workflow_dispatch` when absent, resolves an existing tag's commit, checks `v$(jq -r .version mygo.json) == TAG`, reuses draft releases, and fails if the release is already published; package builds omit `-version`; Windows builds on `ubuntu-latest` after installing `nsis`; actions bumped to `checkout@v7`, `setup-go@v7`, `upload-artifact@v7`, `download-artifact@v8`; package jobs generate small checksum fragments with `scripts/release-checksums.sh`; `publish` validates required assets via `gh release view --json assets`, merges/checks coverage with `scripts/merge-release-checksums.sh`, uploads `SHA256SUMS` and re-checks draft state before publishing, without downloading large assets.
+- Analysis of previous run 52491875464: Verify step 7m46s (included race and full test/build/vet), Windows job build step 6m13s on `windows-latest` (job 7m11s; macOS job started ~5 min late because of runner queue), Linux build step 3m46s, macOS build step 3m11s, publish ~8s (asset download 2s). Race removal and Ubuntu Windows build address the two slowest build paths; matrix-per-arch was not adopted because macOS runner time/queue is not splittable and shared `install.sh`/`install.ps1`/`SHA256SUMS` uploads would add race/overwrite risk.
+- Verified locally: gofmt/tidy/diff clean; build/vet exit 0; full `go test -count=1 ./...` 18 packages ok; YAML parse + every run block `bash -n`; checksum scripts `sh -n`, real local build fragment, prerelease `~`→`.` normalization, dedupe/conflicts/missing/extra rejection and synthetic three-platform 21-file merge; asset checks against actual `v0.1.0-rc.3`; no-`-version` signed MyGo build uses `mygo.json` version 0.1.0; Ubuntu 26.04 + NSIS v3.10-2 built both Windows arch installers/updates/`install.ps1` with the updater key.
+- Not verified: new workflow not yet run on GitHub Actions; real Windows/macOS installer and Updater runtime flows; repository still private. `mygo.json.version` is set to `0.1.0-rc.4` for validation tag `v0.1.0-rc.4`; already-published `v0.1.0-rc.3` is refused by design.
+
 ## Session
 
 - Date/time: 2026-12-29 (Asia/Shanghai)
