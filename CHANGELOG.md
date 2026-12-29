@@ -2,6 +2,13 @@
 
 Paper's notable changes, compiled from repository commits and dated history. Prerelease tags (for example `v0.1.0-rc.1`/`v0.1.0-rc.2`) have been published; entries are grouped by date rather than invented version numbers. Dates are commit dates in local history (Asia/Shanghai session timezone).
 
+## [0.1.0-rc.5] - 2026-12-29
+
+Prerelease validating the grouped release asset layout and removal of install scripts from Release assets.
+
+- Release assets no longer include `install.sh`/`install.ps1`; installation instructions live in `README.md`/`README.en.md`/`docs/INSTALL.md`. `publish` deletes both scripts from the draft release before publishing and verifies they are absent.
+- Assets are renamed on the draft release into grouped platform/distro names so GitHub Release sorts them together: `paper-<version>-linux-{deb,rpm,appimage,tar}-...`, `paper-<version>-macos-universal.{dmg,tar.gz}`, `paper-<version>-windows-{installer,update}-...`; `update-<target>.json` names stay unchanged and their current-release URLs are rewritten (Ed25519 signatures cover archive metadata/digest, not URLs). `scripts/release-checksums.sh` maps local MyGo outputs to the final names (including `.delta` deltas) and `scripts/prepare-release-assets.py` performs the rename/rewrite and manifest checksum fragment on draft releases only. Pre-existing published prereleases keep their original layout unless migrated.
+
 ## [0.1.0-rc.4] - 2026-12-29
 
 Prerelease validating the optimized release workflow (tag-specific checkout, version consistency check, Ubuntu Windows build with NSIS, per-job checksum fragments) and signed MyGo Updater updates.

@@ -151,7 +151,7 @@ jobs:
           go tool mygo build -platform linux/amd64,linux/arm64 -upload
       - name: Generate Linux checksum fragment
         shell: bash
-        run: sh scripts/release-checksums.sh release-checksums/checksums-linux.txt
+        run: sh scripts/release-checksums.sh release-checksums/checksums-linux.txt "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
           name: checksums-linux
@@ -184,7 +184,7 @@ jobs:
           go tool mygo build -platform darwin/universal -upload
       - name: Generate macOS checksum fragment
         shell: bash
-        run: sh scripts/release-checksums.sh release-checksums/checksums-macos.txt
+        run: sh scripts/release-checksums.sh release-checksums/checksums-macos.txt "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
           name: checksums-macos
@@ -223,7 +223,7 @@ jobs:
           go tool mygo build -platform windows/amd64,windows/arm64 -upload
       - name: Generate Windows checksum fragment
         shell: bash
-        run: sh scripts/release-checksums.sh release-checksums/checksums-windows.txt
+        run: sh scripts/release-checksums.sh release-checksums/checksums-windows.txt "${{ needs.meta.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
           name: checksums-windows
@@ -252,21 +252,33 @@ jobs:
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p release-checksums
+          mkdir -p release-checksums/parts release-checksums/manifests
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          test "$draft" = "true" || { echo "Release $TAG is not a draft; refusing to modify a published release" >&2; exit 1; }
+          release_id="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
+          python3 scripts/prepare-release-assets.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$TAG" \
+            --release-id "$release_id" \
+            --version "$VERSION" \
+            --manifests-dir release-checksums/manifests \
+            --manifest-checksums release-checksums/parts/checksums-manifests.txt
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort > release-assets.txt
           for asset in \
-            "install.sh" \
-            "install.ps1" \
-            "paper-${VERSION}-darwin-universal.tar.gz" \
-            "paper-${VERSION}-linux-amd64.tar.gz" \
-            "paper-${VERSION}-linux-arm64.tar.gz" \
-            "paper-${VERSION}-linux-x86_64.AppImage" \
-            "paper-${VERSION}-linux-arm64.AppImage" \
-            "paper-${VERSION}-windows-amd64.tar.gz" \
-            "paper-${VERSION}-windows-arm64.tar.gz" \
-            "paper-${VERSION}.dmg" \
-            "paper-setup-${VERSION}-amd64.exe" \
-            "paper-setup-${VERSION}-arm64.exe" \
+            "paper-${VERSION}-linux-deb-amd64.deb" \
+            "paper-${VERSION}-linux-deb-arm64.deb" \
+            "paper-${VERSION}-linux-rpm-x86_64.rpm" \
+            "paper-${VERSION}-linux-rpm-aarch64.rpm" \
+            "paper-${VERSION}-linux-appimage-x86_64.AppImage" \
+            "paper-${VERSION}-linux-appimage-arm64.AppImage" \
+            "paper-${VERSION}-linux-tar-amd64.tar.gz" \
+            "paper-${VERSION}-linux-tar-arm64.tar.gz" \
+            "paper-${VERSION}-macos-universal.dmg" \
+            "paper-${VERSION}-macos-universal.tar.gz" \
+            "paper-${VERSION}-windows-installer-amd64.exe" \
+            "paper-${VERSION}-windows-installer-arm64.exe" \
+            "paper-${VERSION}-windows-update-amd64.tar.gz" \
+            "paper-${VERSION}-windows-update-arm64.tar.gz" \
             "update-darwin-universal.json" \
             "update-linux-amd64.json" \
             "update-linux-arm64.json" \
@@ -274,10 +286,12 @@ jobs:
             "update-windows-arm64.json"; do
             grep -Fxq "$asset" release-assets.txt || { echo "missing release asset: $asset" >&2; exit 1; }
           done
-          deb_count="$(grep -Ec '^paper_.*_(amd64|arm64)\.deb$' release-assets.txt || true)"
-          test "$deb_count" -eq 2 || { echo "expected two Debian packages, got $deb_count" >&2; exit 1; }
-          rpm_count="$(grep -Ec '^paper-.*\.(x86_64|aarch64)\.rpm$' release-assets.txt || true)"
-          test "$rpm_count" -eq 2 || { echo "expected two RPM packages, got $rpm_count" >&2; exit 1; }
+          for removed in install.sh install.ps1; do
+            if grep -Fxq "$removed" release-assets.txt; then
+              echo "install script $removed must not be published" >&2
+              exit 1
+            fi
+          done
           sh scripts/merge-release-checksums.sh release-checksums/parts release-assets.txt release-checksums/SHA256SUMS
           cat release-checksums/SHA256SUMS
           gh release upload "$TAG" release-checksums/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

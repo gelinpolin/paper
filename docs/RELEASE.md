@@ -41,7 +41,7 @@ mygo.Use(updater.Plugin)
 - `File > Check for Updates…`（中文：`文件 > 检查更新…`）可手动立即检查。
 - 更新窗口显示新版本号、Markdown 版本说明（来自 `CHANGELOG.md` 的 `## <version>` 章节）以及安装、稍后提醒、跳过此版本等按钮；支持下载进度、自动下载选项和安装后重启。
 - 更新文件签名验证失败、大小不符、下载中断或解压/替换失败时，应用不会破坏现有安装：新文件先在应用目录旁的临时位置校验/解压，验证通过后才替换；失败时删除临时目录并保持旧版本可运行。
-- `install.sh` 在脚本同目录存在 `paper-<version>-<target>.tar.gz` 时优先使用该本地归档；否则（仓库公开时）从最新 Release 的 Manifest 下载并用 OpenSSL 3.0+ 校验 Ed25519 签名后安装。
+- Release 不再附带 `install.sh`/`install.ps1` 安装脚本；安装步骤直接写在仓库 [README](../README.md) 与 [INSTALL.md](INSTALL.md) 中，用户在下载页按平台选择安装包或直接运行 AppImage/解压归档。
 - 更新后的首次启动若在显示窗口前崩溃/退出，下次启动会自动回滚到之前的版本（MyGo Updater rollback 机制）。
 - 更新偏好保存在用户数据目录的 `updater.json`（自动检查、自动下载、跳过版本等）。
 
@@ -50,10 +50,9 @@ mygo.Use(updater.Plugin)
 | 安装方式 | 更新方式 |
 |---|---|
 | Linux AppImage | 应用内 MyGo Updater：替换运行中的 AppImage 文件，并校验 `appImage` 签名 |
-| Linux `install.sh`（`~/.local/paper.app`） | 应用内 MyGo Updater：安装目录可写，更新后替换应用目录文件并刷新桌面条目 |
+| Linux tar.gz（手动解压） | 手动替换为新版本文件；不保证自动更新 |
 | Linux DEB / RPM（`/opt/paper`） | **由 APT/DNF 等系统包管理器更新**；包管理器安装的应用不可自我更新，`mygo.Updater.Enabled()` 为 false |
 | macOS DMG 拖入可写的 `/Applications` 或 `~/Applications` | 应用内 MyGo Updater（替换应用包，退出后生效） |
-| macOS `install.sh` | 下载并校验签名归档，安装到 `/Applications` 或可写时回退 `~/Applications`；之后由应用内 Updater 更新 |
 | Windows NSIS 当前用户安装（`%LOCALAPPDATA%\Programs\Paper`） | 应用内 MyGo Updater（安装目录可写，退出/重启后生效并刷新卸载项） |
 | Windows 便携可执行文件 | 需确保所在目录可写；否则无法自我更新 |
 
@@ -69,7 +68,7 @@ mygo.Use(updater.Plugin)
 | `package-linux` | ubuntu-latest | checkout Release Tag；`go tool mygo build -platform linux/amd64,linux/arm64 -upload`；生成本 job 的 checksum fragment |
 | `package-macos` | macos-latest | checkout Release Tag；`go tool mygo build -platform darwin/universal -upload`（Ad-hoc 签名）；生成 checksum fragment |
 | `package-windows` | ubuntu-latest | checkout Release Tag；安装 `nsis` 后 `go tool mygo build -platform windows/amd64,windows/arm64 -upload`（无 Authenticode 签名）；生成 checksum fragment |
-| `publish` | ubuntu-latest | 汇总 checksum fragments、通过 GitHub Asset 列表核对全部资产、合并并上传 `SHA256SUMS`，将草稿发布为正式/预发布 Release（发布前再次确认仍为 Draft） |
+| `publish` | ubuntu-latest | 确认仍为 Draft；删除 `install.sh`/`install.ps1`，把资产重命名为平台/发行版分组名称并改写 `update-*.json` URL；核对必需资产与无安装脚本；汇总 checksum fragments（含 Manifest fragment）、合并并上传 `SHA256SUMS`，发布为正式/预发布 Release（发布前再次确认仍为 Draft） |
 
 工作流关键点：
 
@@ -78,7 +77,8 @@ mygo.Use(updater.Plugin)
 - 版本一致性：`v$(jq -r .version mygo.json)` 必须等于 Release Tag；构建命令不再传 `-version`，直接使用 `mygo.json` 中的版本，避免参数掩盖配置错误。
 - 打包步骤通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥，并使用 `GH_TOKEN` 将资产上传到草稿 Release。
 - 打包 job 与 `verify` 在 `prepare-release` 之后并行执行；`publish` 等待 `verify` 与全部平台成功，任一失败都不会发布。
-- 每个打包 job 在上传后运行 `scripts/release-checksums.sh` 计算本平台上传产物的 SHA-256（含更新 Manifest 与安装脚本，GitHub 将 `~` 规范化为 `.`），作为小型 artifact 上传；`publish` 只用 `gh release view --json assets` 获取资产名，运行 `scripts/merge-release-checksums.sh` 校验“Release 全部资产（`SHA256SUMS` 除外）与校验和条目完全一致、无重复/遗漏”，上传合并后的 `SHA256SUMS`。不再在 publish 中重新下载大型资产。
+- 每个打包 job 在上传后运行 `scripts/release-checksums.sh OUTPUT VERSION`：扫描 `build/*/` 的本地产物，按最终平台/发行版分组名称计算 SHA-256（跳过 `install.sh`/`install.ps1`、更新 Manifest、`SHA256SUMS` 与仅本地文件；含预发布 `~` 文件名与 `.delta` 增量更新），作为小型 artifact 上传。
+- `publish` 先运行 `scripts/prepare-release-assets.py`（仅允许 Draft）：用 REST asset id 删除 `install.sh`/`install.ps1`、重命名资产、下载并改写 `update-*.json` 中本 Release 的 URL（保留指向旧 Release 的 `previous` URL；URL 不在 Ed25519 签名 Statement 中，签名保持有效），上传改写后的 Manifest 并生成 Manifest checksum fragment。随后只用 `gh release view --json assets` 获取资产名，核对 14 个分组包资产与 5 个 Manifest、确认安装脚本不存在，运行 `scripts/merge-release-checksums.sh` 校验“Release 全部资产（`SHA256SUMS` 除外）与校验和条目完全一致、无重复/遗漏”，上传合并后的 `SHA256SUMS`。不再在 publish 中重新下载大型资产。
 - `prepare-release` 与 `publish` 都会检查 Release 状态：如果 Release 已正式发布则拒绝继续/覆盖；`workflow_dispatch` 的草稿可复用，失败重跑不会覆盖已发布 Release。
 - 版本号包含 `-`（预发布）或手动输入 `prerelease=true` 时，Release 标记为 prerelease。
 
@@ -93,32 +93,31 @@ mygo.Use(updater.Plugin)
 
 ## 4. 发布资产
 
-`mygo build -upload` 上传的资产由 MyGo 的更新清单和安装脚本引用，名称应保持稳定：
+发布资产在 Draft 阶段由 `scripts/prepare-release-assets.py` 统一为按平台/发行版分组的名称并改写 Manifest URL；`install.sh`/`install.ps1` 会从 Release 删除，不再作为发布资产。
 
 - **公共**
-  - `SHA256SUMS`（各打包 job 计算本平台产物的 SHA-256 片段，`publish` 合并、校验覆盖全部 Release 资产并上传，不含 `SHA256SUMS` 自身）
-  - `install.sh`（Linux 用户目录安装/macOS 安装脚本；下载最新 Manifest 并校验 Ed25519 签名）
-  - `install.ps1`（Windows 安装脚本；校验安装程序 SHA-256）
+  - `SHA256SUMS`（各打包 job 计算本平台产物的 SHA-256 片段，`publish` 追加改写后的 Manifest checksum fragment，校验覆盖全部 Release 资产并合并上传，不含 `SHA256SUMS` 自身）
+  - `update-<target>.json`（5 个：`update-linux-amd64.json`、`update-linux-arm64.json`、`update-darwin-universal.json`、`update-windows-amd64.json`、`update-windows-arm64.json`；文件名不变，URL 指向分组后的归档/AppImage/增量文件）
 - **Linux**
-  - `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`
-  - `paper-<version>-linux-<appimage_arch>.AppImage`（同时登记在 Manifest 的 `appImage`）
-  - `paper-<version>-linux-<arch>.tar.gz`（应用更新归档，也是 `install.sh` 安装源）
-  - `update-linux-amd64.json`、`update-linux-arm64.json`
+  - `paper-<version>-linux-deb-<arch>.deb`
+  - `paper-<version>-linux-rpm-<rpm_arch>.rpm`
+  - `paper-<version>-linux-appimage-<appimage_arch>.AppImage`（同时登记在 Manifest 的 `appImage`）
+  - `paper-<version>-linux-tar-<arch>.tar.gz`（应用更新归档）
 - **macOS**
-  - `paper-<version>.dmg`（Ad-hoc 签名，未公证）
-  - `paper-<version>-darwin-universal.tar.gz`（应用更新归档）
-  - `update-darwin-universal.json`
+  - `paper-<version>-macos-universal.dmg`（Ad-hoc 签名，未公证）
+  - `paper-<version>-macos-universal.tar.gz`（应用更新归档）
 - **Windows**
-  - `paper-setup-<version>-<arch>.exe`（NSIS 安装程序，未签名）
-  - `paper-<version>-windows-<arch>.tar.gz`（应用更新归档）
-  - `update-windows-amd64.json`、`update-windows-arm64.json`
-- **增量更新**（后续版本且已有已发布 Manifest 时）：`paper-<from>-to-<to>-<target>.delta`，并在 Manifest 的 `deltas`/`previous` 中登记。
+  - `paper-<version>-windows-installer-<arch>.exe`（NSIS 安装程序，未签名）
+  - `paper-<version>-windows-update-<arch>.tar.gz`（应用更新归档）
+- **增量更新**（MyGo 在存在已发布基准版本且增量更小时生成）：`paper-<version>-linux-delta-<arch>-from-<from>.delta`、`paper-<version>-macos-delta-universal-from-<from>.delta`、`paper-<version>-windows-delta-<arch>-from-<from>.delta`，并在 Manifest 的 `deltas` 中登记。
 
 说明：
 
-- MyGo `-upload` 不把便携版 `Paper.exe`、Arch PKGBUILD 源码包和图标作为独立资产上传；这些仍可在本地 `mygo build` 的 `build/` 目录找到。Windows 用户请使用 NSIS 安装程序；Arch 用户可使用 `paper-<version>-linux-<arch>.tar.gz` 或本地生成的 `PKGBUILD`。
-- 预发布版本的 Debian/RPM 包在本地 MyGo 输出中会把版本号里的 `-` 规范化为 `~`；GitHub 上传资产时可能将 `~` 显示为点号。`scripts/release-checksums.sh` 按 GitHub 资产名（`~`→`.`）计算校验和，`publish` 以实际 `gh release view` 资产名做集合校验。
-- 此前按平台/发行版把资产重命名为分组名称的发布后处理已移除：这些名称会被 `update-<target>.json` 的 URL、`install.sh`/`install.ps1` 与 Updater 直接引用，重命名会导致下载、签名校验或 `install.sh` 找不到归档；因此资产保持 MyGo 固定名称，GitHub Release 按名称排序。
+- 命名映射（本地 MyGo 输出 → Release 分组名）：`paper_<version>_<arch>.deb` → `paper-<version>-linux-deb-<arch>.deb`；`paper-<version>-1.<rpm_arch>.rpm` → `paper-<version>-linux-rpm-<rpm_arch>.rpm`；`paper-<version>-linux-<appimage_arch>.AppImage` → `paper-<version>-linux-appimage-<appimage_arch>.AppImage`；`paper-<version>-linux-<arch>.tar.gz` → `paper-<version>-linux-tar-<arch>.tar.gz`；`paper-<version>.dmg` → `paper-<version>-macos-universal.dmg`；`paper-<version>-darwin-universal.tar.gz` → `paper-<version>-macos-universal.tar.gz`；`paper-setup-<version>-<arch>.exe` → `paper-<version>-windows-installer-<arch>.exe`；`paper-<version>-windows-<arch>.tar.gz` → `paper-<version>-windows-update-<arch>.tar.gz`；`paper-<from>-to-<version>-<target>.delta` → 对应的 `paper-<version>-<platform>-delta-<arch>-from-<from>.delta`。GitHub Release 按资产名排序，分组前缀让同平台/同发行版资产排在一起。
+- 重命名使用 GitHub REST `PATCH /repos/{owner}/{repo}/releases/assets/{id}`（numeric asset id），不重新下载/上传大型资产；Manifest 下载改写后重新上传并重新计算校验和。已发布 Release 拒绝修改。
+- MyGo `-upload` 不把便携版 `Paper.exe`、Arch PKGBUILD 源码包和图标作为独立资产上传；`install.sh`/`install.ps1` 虽由 MyGo 上传，但 `publish` 会在发布前删除，安装说明只保留在 README/INSTALL.md。这些本地文件仍可在 `mygo build` 的 `build/` 目录找到。Windows 用户请使用 NSIS 安装程序；Arch 用户可使用 `paper-<version>-linux-tar-<arch>.tar.gz` 或本地生成的 `PKGBUILD`。
+- 预发布版本的 Debian/RPM 包在本地 MyGo 输出中会把版本号里的 `-` 规范化为 `~`；上传时 GitHub 可能显示为点号。`scripts/release-checksums.sh` 按最终分组资产名写入校验和（发布资产名不再含 `~`），`publish` 以实际 `gh release view` 资产名做集合校验。
+- 若 MyGo 未来新增其他资产类型，`prepare-release-assets.py` 会以未知资产失败而不是猜测名称。
 
 ## 5. 密钥生成与配置
 
@@ -161,11 +160,12 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
 - [ ] 本地 `gofmt -l .`、`go mod tidy -diff`、完整测试与 `-race` 通过。
 - [ ] 不配置任何付费签名 Secrets；macOS 为 Ad-hoc/未公证，Windows 与 Linux 未签名。
 - [ ] 发布后从干净环境下载各平台包，核对 `SHA256SUMS`，并验证安装、卸载、文件关联。
-- [ ] 按 [TESTING.md](TESTING.md) 完成对应平台的安装与更新验收（DEB/RPM 安装卸载、Windows 安装器快捷方式/卸载、macOS DMG 与 `install.sh` 安装/卸载/重装、三平台更新签名验证/下载/安装/重启、失败不破坏现有安装、包管理器与自更新的区分）。
+- [ ] 按 [TESTING.md](TESTING.md) 完成对应平台的安装与更新验收（DEB/RPM 安装卸载、Windows 安装器快捷方式/卸载、macOS DMG 拖入/首次打开、三平台更新签名验证/下载/安装/重启、失败不破坏现有安装、包管理器与自更新的区分）。
 
 ## 8. 已知边界
 
 - 仓库当前为私有；在仓库改为公开前，GitHub 发布源上的应用内更新无法匿名下载。CI 发布和本地测试源不依赖仓库公开。
 - macOS 产物为 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示；Windows 未签名，可能触发 SmartScreen 提示；Linux 包无 GPG 签名。
-- DEB/RPM 安装由系统包管理器持有，应用内不自我更新；应用更新只覆盖 AppImage、`install.sh` 用户目录安装、可写的 macOS 应用包与 Windows 当前用户安装。
+- DEB/RPM 安装由系统包管理器持有，应用内不自我更新；应用更新只覆盖 AppImage、可写的 macOS 应用包与 Windows 当前用户安装（Linux tar.gz 为手动解压运行，需手动替换文件）。
+- 已发布的旧预发布（如 `v0.1.0-rc.3`/`v0.1.0-rc.4`）保持发布时的布局（含安装脚本与 MyGo 固定名称）；新布局只应用于之后由工作流发布的 Release，除非单独迁移。
 - 真实三平台发布/更新验收结果记录在 [TESTING.md](TESTING.md) 与 [PROJECT_STATE.md](PROJECT_STATE.md)；未执行的验证不能视为通过。

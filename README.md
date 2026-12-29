@@ -23,7 +23,7 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 - **像桌面应用一样工作**：单窗口多标签、工作区文件树与目录监听、Quick Open、查找替换、大纲、原生打开/保存对话框、会话恢复、崩溃恢复副本、独立 HTML 导出、A4 PDF 导出与打印预览。
 - **中英文界面**：English / 简体中文，可跟随系统并实时切换，不修改文档源码、选区或撤销历史。
 - **可审计的工程基础**：源码优先架构与 ADR、无头 UI 测试、race detector、模糊/属性测试、基准烟测；CI 覆盖 Linux、macOS 与 Windows。
-- **多平台原生打包与应用内更新**：MyGo 生成 Linux `.deb`/`.rpm`/AppImage/tar.gz（含 `install.sh`）、macOS universal `.dmg`、Windows NSIS 安装程序与 `install.ps1`，并生成签名更新归档、更新 Manifest 与 `SHA256SUMS`；应用内置 MyGo Updater（`File > Check for Updates…`），使用 Ed25519 更新签名验证下载与安装。项目不购买付费代码签名证书：macOS 为 Ad-hoc 未公证、Windows 未签名、Linux 不做 GPG 软件包签名。
+- **多平台原生打包与应用内更新**：MyGo 生成 Linux `.deb`/`.rpm`/AppImage/tar.gz、macOS universal `.dmg` 与 Windows NSIS 安装程序，并按平台/发行版分组发布资产，附带签名更新归档、更新 Manifest 与 `SHA256SUMS`；应用内置 MyGo Updater（`File > Check for Updates…`），使用 Ed25519 更新签名验证下载与安装。项目不购买付费代码签名证书：macOS 为 Ad-hoc 未公证、Windows 未签名、Linux 不做 GPG 软件包签名。
 
 ## 截图
 
@@ -85,33 +85,36 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 
 | 平台 | 架构 | 产物 |
 |---|---|---|
-| Linux | amd64 / arm64 | `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`paper-<version>-linux-<appimage_arch>.AppImage`、`paper-<version>-linux-<arch>.tar.gz`、`install.sh` |
-| macOS | universal（Intel + Apple Silicon） | `paper-<version>.dmg`（内含 `Paper.app`）、`install.sh` |
-| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe`（NSIS 安装程序）、`install.ps1` |
+| Linux | amd64 / arm64 | `paper-<version>-linux-deb-<arch>.deb`、`paper-<version>-linux-rpm-<rpm_arch>.rpm`、`paper-<version>-linux-appimage-<appimage_arch>.AppImage`、`paper-<version>-linux-tar-<arch>.tar.gz` |
+| macOS | universal（Intel + Apple Silicon） | `paper-<version>-macos-universal.dmg`（内含 `Paper.app`） |
+| Windows | amd64 / arm64 | `paper-<version>-windows-installer-<arch>.exe`（NSIS 安装程序） |
 
-每个 Release 还包含各平台更新归档（`paper-<version>-<target>.tar.gz`）、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；完整清单见 [docs/RELEASE.md](docs/RELEASE.md)。
+每个 Release 还包含各平台更新归档（`paper-<version>-linux-tar-<arch>.tar.gz`、`paper-<version>-macos-universal.tar.gz`、`paper-<version>-windows-update-<arch>.tar.gz`）、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；完整清单见 [docs/RELEASE.md](docs/RELEASE.md)。Release 资产按平台/发行版分组命名，只发布安装包、更新文件与校验和，不再附带 `install.sh`/`install.ps1` 安装脚本；请直接按下面说明安装。
 
 安装示例（以 `0.1.0` 为例，请替换为实际下载的版本）：
 
 ```sh
-# Linux
-sudo apt install ./paper_0.1.0_amd64.deb                                  # Debian / Ubuntu
-sudo dnf install ./paper-0.1.0-1.x86_64.rpm                               # Fedora / RHEL
-chmod +x paper-0.1.0-linux-x86_64.AppImage && ./paper-0.1.0-linux-x86_64.AppImage
-sh install.sh paper-0.1.0-linux-amd64.tar.gz                              # 安装到 ~/.local/paper.app
+# Linux：Debian / Ubuntu
+sudo apt install ./paper-0.1.0-linux-deb-amd64.deb
+# Linux：Fedora / RHEL
+sudo dnf install ./paper-0.1.0-linux-rpm-x86_64.rpm
+# Linux：AppImage（需要 FUSE；无 FUSE 可用 --appimage-extract-and-run）
+chmod +x paper-0.1.0-linux-appimage-x86_64.AppImage && ./paper-0.1.0-linux-appimage-x86_64.AppImage
+# Linux：tar.gz（解压后运行 ./paper）
+mkdir paper-0.1.0 && tar -xzf paper-0.1.0-linux-tar-amd64.tar.gz -C paper-0.1.0 && ./paper-0.1.0/paper README.md
 
-# macOS：打开 paper-0.1.0.dmg 将 Paper 拖入 Applications
-# 或 sh install.sh（从最新 Release 校验 Ed25519 签名后安装到 /Applications 或 ~/Applications）
-
-# Windows：运行 paper-setup-0.1.0-amd64.exe，或使用 install.ps1
+# macOS：打开 paper-0.1.0-macos-universal.dmg，将 Paper 拖入 Applications
+# Windows：运行 paper-0.1.0-windows-installer-amd64.exe（当前用户安装）
 
 # 校验下载文件
 sha256sum -c SHA256SUMS
 ```
 
+卸载：`sudo apt remove paper` / `sudo dnf remove paper`；AppImage 或 tar.gz 删除对应文件；macOS 将 `Paper` 从 `Applications` 移到废纸篓；Windows 在「设置 → 应用」或开始菜单卸载 `Paper`。DEB/RPM 由 APT/DNF 更新；AppImage、macOS 应用包与 Windows 当前用户安装可在应用内检查更新。
+
 系统要求：Linux 需要 GTK 4.14 或更高版本（deb/rpm 会声明依赖，AppImage 与 tar.gz 需要系统已有 GTK 4.14+）；macOS 13 或更高版本；Windows 10/11。
 
-> **签名与更新说明**：本项目不购买付费代码签名证书。macOS 产物为 MyGo 默认 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`；Windows 产物未签名，可能触发 SmartScreen 提示；Linux 包不做 GPG 签名，请用 `SHA256SUMS` 校验完整性。应用内更新使用 MyGo Updater 的 Ed25519 签名：AppImage、`install.sh` 用户目录安装、可写的 macOS 应用包和 Windows 当前用户安装可通过 `File > Check for Updates…` 检查、下载、安装并重启；DEB/RPM 由 APT/DNF 管理更新，不自我更新。详见 [docs/RELEASE.md](docs/RELEASE.md) 与 [docs/INSTALL.md](docs/INSTALL.md)。
+> **签名与更新说明**：本项目不购买付费代码签名证书。macOS 产物为 MyGo 默认 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`；Windows 产物未签名，可能触发 SmartScreen 提示；Linux 包不做 GPG 签名，请用 `SHA256SUMS` 校验完整性。应用内更新使用 MyGo Updater 的 Ed25519 签名：AppImage、可写的 macOS 应用包和 Windows 当前用户安装可通过 `File > Check for Updates…` 检查、下载、安装并重启；DEB/RPM 由 APT/DNF 管理更新，不自我更新。详见 [docs/RELEASE.md](docs/RELEASE.md) 与 [docs/INSTALL.md](docs/INSTALL.md)。
 
 ### 从源码构建
 

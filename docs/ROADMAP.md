@@ -317,8 +317,15 @@ matrix has not been run.
       (run 52491875464, commit `418ecb3`): Linux/macOS/Windows builds, `-upload`, `publish`,
       22 assets, matching `SHA256SUMS`, all manifest URLs/sizes and Ed25519 signatures verified;
       CI deb/rpm/`install.sh` install-uninstall verified (Linux).
+- [x] Release asset layout follow-up (2026-12-29): removed `install.sh`/`install.ps1` from Release
+      assets (installation steps now live in README/INSTALL.md); `publish` runs
+      `scripts/prepare-release-assets.py` on the Draft Release to delete install scripts, rename
+      packages/updates to grouped platform/distro names and rewrite `update-*.json` URLs (Ed25519
+      signatures unchanged); `scripts/release-checksums.sh` maps final grouped names (including
+      `.delta`); verified locally with scripts and a temporary draft-release probe; already-published
+      prereleases keep the old layout unless migrated.
 - [ ] Remaining release acceptance: real Windows installer shortcuts/uninstall and Updater
-      runtime flows, macOS DMG/`install.sh` install-uninstall/reinstall and Updater runtime flows,
+      runtime flows, macOS DMG drag-install and Updater runtime flows,
       and make the repository public (or configure an accessible update source) before relying on
       GitHub in-app updates; tag stable `v0.1.0` after checks.
 
