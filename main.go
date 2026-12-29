@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -135,6 +136,9 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, opts.files...)
 	mygo.App.SetName("Paper")
 	mygo.App.SetVersion(version)
+	// MyGo Updater provides the native update window, background checks and
+	// the install/relaunch flow backed by the Ed25519 key compiled into the app.
+	mygo.Use(updater.Plugin)
 	// Local diagnostics live beside the user's other Paper data. Redirecting
 	// the standard logger keeps existing failure logs while making them
 	// retrievable when a GUI launch hides stderr (for example Windows

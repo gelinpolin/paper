@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"github.com/gelinpolin/paper/internal/i18n"
 	"github.com/gelinpolin/paper/internal/shell"
@@ -51,6 +52,7 @@ const (
 	menuDeleteID        = "workspace.delete"
 	menuRefreshID       = "workspace.refresh"
 	menuSettingsID      = "file.settings"
+	menuCheckUpdatesID  = "file.check-updates"
 	menuOpenLogID       = "view.open-log-folder"
 	menuCopyDiagID      = "view.copy-diagnostics"
 	menuFocusModeID     = "view.focus-mode"
@@ -103,6 +105,7 @@ type menuActions struct {
 	exportPDF       func(*mygo.Window)
 	printPreview    func(*mygo.Window)
 	settings        func(*mygo.Window)
+	checkForUpdates func(*mygo.Window)
 	openLogFolder   func(*mygo.Window)
 	copyDiagnostics func(*mygo.Window)
 }
@@ -248,6 +251,7 @@ func fileMenuItems(actions menuActions, exportItems ...*mygo.MenuItem) []*mygo.M
 		&mygo.MenuItem{ID: menuReopenClosedID, Label: t("Reopen Closed Tab"), Accelerator: accelReopenClosed, Click: click(actions.reopenClosed)},
 		mygo.Separator(),
 		&mygo.MenuItem{ID: menuSettingsID, Label: t("Settings…"), Accelerator: accelSettings, Click: click(actions.settings)},
+		&mygo.MenuItem{ID: menuCheckUpdatesID, Label: t("Check for Updates…"), Click: click(actions.checkForUpdates)},
 		mygo.Separator(),
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
@@ -383,6 +387,9 @@ func makeMenuActions() menuActions {
 		},
 		settings: func(win *mygo.Window) {
 			withWindowWorkbench(win, func(wb *appWorkbench) { wb.OpenSettings() })
+		},
+		checkForUpdates: func(*mygo.Window) {
+			updater.CheckForUpdates()
 		},
 		openLogFolder: func(win *mygo.Window) {
 			withWindowApp(win, func(a *shell.App) { appDiagnostics.OpenLogFolderIn(appLanguage(), a.SetStatus) })

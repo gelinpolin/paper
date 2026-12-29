@@ -1,6 +1,6 @@
 # 安装、构建与发布
 
-本文档说明如何安装 Paper、从源码构建、使用 MyGo 原生打包工具生成各平台安装包，以及本地验证与故障排查。发布流程、签名 Secrets 与产物清单见 [RELEASE.md](RELEASE.md)；用户操作见 [USER_MANUAL.md](USER_MANUAL.md)。
+本文档说明如何安装 Paper、从源码构建、使用 MyGo 原生打包工具生成各平台安装包，以及本地验证与故障排查。发布流程、无付费签名策略、更新签名与产物清单见 [RELEASE.md](RELEASE.md)；用户操作见 [USER_MANUAL.md](USER_MANUAL.md)。
 
 ## 1. 环境要求
 
@@ -17,15 +17,19 @@
 
 | 平台 | 架构 | 产物 |
 |---|---|---|
-| Linux | amd64 / arm64 | `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`paper-<version>-linux-<appimage_arch>.AppImage`、`paper-<version>-linux-<arch>.tar.gz`、`paper-<version>-archlinux-<arch>.tar.gz`、`paper-<version>-linux-install.sh` |
-| macOS | universal（Intel + Apple Silicon） | `paper-<version>.dmg`（内含 `Paper.app`） |
-| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe`（NSIS 安装程序）、`paper-<version>-windows-<arch>.exe`（便携版） |
+| Linux | amd64 / arm64 | `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`paper-<version>-linux-<appimage_arch>.AppImage`、`paper-<version>-linux-<arch>.tar.gz`、`install.sh` |
+| macOS | universal（Intel + Apple Silicon） | `paper-<version>.dmg`（内含 `Paper.app`）、`install.sh` |
+| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe`（NSIS 安装程序）、`install.ps1` |
+
+每个 Release 还包含各平台更新归档（`paper-<version>-<target>.tar.gz`）、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；完整列表见 [RELEASE.md](RELEASE.md)。
 
 命名细节：
 
-- Linux 的 `<arch>` 为 `amd64` 或 `arm64`；RPM 架构名为 `x86_64`（amd64）/ `aarch64`（arm64）；AppImage 架构名为 `x86_64`（amd64）/ `arm64`（arm64）。MyGo 生成的预发布 Debian/RPM 包会把版本号中的 `-` 规范化为 `~`（例如本地 `paper_0.1.0~rc.1_amd64.deb`）；发布工作流会把文件名中的 `~` 规范化为 `-`，因此 Release 资产为 `paper_0.1.0-rc.1_amd64.deb` 与 `paper-0.1.0-rc.1-1.x86_64.rpm`，与 `SHA256SUMS` 一致。
-- `paper-<version>-archlinux-<arch>.tar.gz` 是 Arch 源码包，内含 `PKGBUILD`、对应架构的应用 `.tar.gz` 和 256/512 图标；解压后在该目录执行 `makepkg -si`。
-- `paper-<version>-linux-install.sh` 是 MyGo 生成的非 root 安装脚本：把应用安装到 `~/.local/paper.app`，把 `paper` 命令链接到 `~/.local/bin`，并注册桌面条目与文件类型；可在同目录放应用 `.tar.gz` 后执行 `sh paper-<version>-linux-install.sh`，或显式传入归档路径。脚本会检查系统 GTK 4.14+，`--uninstall` 卸载应用但保留设置与数据。
+- Linux 的 `<arch>` 为 `amd64` 或 `arm64`；RPM 架构名为 `x86_64`（amd64）/ `aarch64`（arm64）；AppImage 架构名为 `x86_64`（amd64）/ `arm64`（arm64）。
+- 发布资产名由 MyGo 固定，供 `update-<target>.json`、`install.sh`/`install.ps1` 与应用内 Updater 引用，不能按平台或发行版重命名。GitHub Release 按资产名排序；预发布版本的本地 Debian/RPM 文件名会把版本号中的 `-` 规范化为 `~`（例如 `paper_0.1.0~rc.1_amd64.deb`），上传时 GitHub 可能将其显示为 `.`，`publish` job 以实际资产名重新生成 `SHA256SUMS`。
+- 每个平台的更新归档与 Manifest 命名：Linux 为 `paper-<version>-linux-<arch>.tar.gz` 与 `update-linux-<arch>.json`；macOS 为 `paper-<version>-darwin-universal.tar.gz` 与 `update-darwin-universal.json`；Windows 为 `paper-<version>-windows-<arch>.tar.gz` 与 `update-windows-<arch>.json`。它们由 `mygo build` 签名，供应用内更新与 `install.sh` 使用。
+- `install.sh` 是 MyGo 生成的非 root 安装脚本：Linux 上把应用安装到 `~/.local/paper.app`，把 `paper` 命令链接到 `~/.local/bin`，并注册桌面条目与文件类型；可传入同目录的归档路径，或在公开仓库下直接运行并从最新 Release 的 Manifest 下载、用 OpenSSL 3.0+ 校验 Ed25519 签名后安装；macOS 上下载最新的签名归档，校验 Ed25519 后安装到 `/Applications`，不可写时回退 `~/Applications`。脚本会检查系统 GTK（Linux），`--uninstall` 卸载应用但保留设置与数据。
+- Arch 源码包（`PKGBUILD`）与 Windows 便携版 `Paper.exe` 不会被 `mygo build -upload` 作为 Release 资产上传；可在本地 `mygo build` 的 `build/` 目录找到并使用。`install.ps1` 验证安装程序的 SHA-256 后静默运行 NSIS 安装程序。
 
 安装示例（以 `0.1.0` 为例，请替换为实际版本）：
 
@@ -41,25 +45,28 @@ chmod +x paper-0.1.0-linux-x86_64.AppImage
 ./paper-0.1.0-linux-x86_64.AppImage
 
 # tar.gz（解压后运行 ./paper）
-tar -xzf paper-0.1.0-linux-amd64.tar.gz -C paper-0.1.0
+mkdir paper-0.1.0 && tar -xzf paper-0.1.0-linux-amd64.tar.gz -C paper-0.1.0
 ./paper-0.1.0/paper README.md
 
-# 或使用 install.sh（归档与脚本放在同一目录）
-sh paper-0.1.0-linux-install.sh paper-0.1.0-linux-amd64.tar.gz
+# 使用 install.sh（归档与脚本放在同一目录，显式传入归档路径）
+sh install.sh paper-0.1.0-linux-amd64.tar.gz
+# 或直接运行（公开仓库下从最新 Release 下载并校验 Ed25519 后安装）
+sh install.sh
+# 卸载（保留设置与数据）
+sh install.sh --uninstall
 
-# Arch Linux 源码包
-mkdir paper-arch && tar -xzf paper-0.1.0-archlinux-amd64.tar.gz -C paper-arch
-(cd paper-arch && makepkg -si)
+# macOS：打开 .dmg 将 Paper 拖入 Applications；也可 sh install.sh 安装/--uninstall 卸载
+# Windows：运行 paper-setup-0.1.0-amd64.exe，或使用 install.ps1
 
 # 校验下载
 sha256sum -c SHA256SUMS                 # Linux / Git Bash
 shasum -a 256 -c SHA256SUMS             # macOS
 ```
 
-- **Linux 依赖**：Debian/RPM 包和 PKGBUILD 声明 GTK 4.14+ 依赖（`libgtk-4-1 (>= 4.14)` / `gtk4>=1:4.14` 等；`linux.webview=false` 因此不依赖 WebKitGTK）；Debian 包推荐 `libsecret-1-0`。AppImage 与 tar.gz 需要系统已有 GTK 4.14+。桌面条目与图标会自动安装，并注册 `.md`/`.markdown` 文件关联；deb/rpm/PKGBUILD 还会在 `/usr/bin/paper` 安装 `paper` 命令链接。
-- **macOS**：打开 `.dmg` 后将 `Paper` 拖入 `Applications`。配置了签名 Secrets 的构建会使用 Developer ID 签名并公证；未配置时为 ad-hoc 签名且未公证，Gatekeeper 可能提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`。
-- **Windows**：运行 `paper-setup-<version>-<arch>.exe` 进行当前用户安装（默认安装到 `%LOCALAPPDATA%\Programs`，创建开始菜单快捷方式、卸载项并注册文件关联）；也可直接运行便携版 `paper-<version>-windows-<arch>.exe`（不注册系统关联）。配置签名 Secrets 时安装程序与可执行文件使用 Authenticode 签名；未配置时可能触发 SmartScreen 提示。
-- **签名与完整性**：Linux 包默认未签名，通过 `SHA256SUMS` 校验；macOS/Windows 的签名条件与 Secrets 详见 [RELEASE.md](RELEASE.md)。
+- **Linux 依赖与更新**：Debian/RPM 包声明 GTK 4.14+ 依赖（`libgtk-4-1 (>= 4.14)` / `gtk4>=1:4.14` 等；`linux.webview=false` 因此不依赖 WebKitGTK）；Debian 包推荐 `libsecret-1-0`。AppImage 与 tar.gz 需要系统已有 GTK 4.14+。桌面条目与图标会自动安装，并注册 `.md`/`.markdown` 文件关联；deb/rpm 还会在 `/usr/bin/paper` 安装 `paper` 命令链接。DEB/RPM 安装到 `/opt/paper`，由 APT/DNF 更新，应用内不自我更新；AppImage 与 `install.sh`（`~/.local/paper.app`）使用应用内 Updater 更新。
+- **macOS**：打开 `paper-<version>.dmg` 后将 `Paper` 拖入 `Applications`。产物使用 MyGo 默认 Ad-hoc 签名、未公证，Gatekeeper 可能提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`。也可运行 `sh install.sh` 下载并校验最新的 Ed25519 签名归档后安装到 `/Applications`（不可写时 `~/Applications`），`sh install.sh --uninstall` 卸载；之后通过 `File > Check for Updates…` 更新应用包。
+- **Windows**：运行 `paper-setup-<version>-<arch>.exe` 进行当前用户安装（默认安装到 `%LOCALAPPDATA%\Programs\Paper`，创建开始菜单快捷方式、卸载项并注册文件关联）；安装程序与可执行文件未签名，可能触发 SmartScreen 提示。也可在 PowerShell 中运行 `install.ps1`（验证安装程序 SHA-256 后静默安装）。完成后由应用内 Updater 更新。
+- **签名与完整性**：不购买付费代码签名证书：macOS 为 Ad-hoc/未公证，Windows 未签名，Linux 不做 GPG 软件包签名；用 `SHA256SUMS` 校验下载完整性。应用内更新使用 MyGo Updater 的 Ed25519 签名验证，详见 [RELEASE.md](RELEASE.md)。
 
 ## 3. 从源码构建
 
@@ -113,38 +120,42 @@ make clean        # 删除 ./paper 和 dist/
 - `fileAssociations`：`.md`/`.markdown` → `Markdown Document`（`text/markdown`）。macOS Info.plist、Windows 安装程序和 Linux 桌面条目/安装包会注册该关联；`main.go` 通过 `mygo.App.OnOpenFiles` 把一次打开事件的多个路径批量交给 workbench（保持顺序、重复路径聚焦现有标签、不可读文件跳过）。
 - `linux`：`comment`、`categories`、`webview: false`（不依赖 WebKitGTK）、`command: "paper"`（安装 `/usr/bin/paper` 或 `~/.local/bin/paper` 命令链接）、`formats: ["deb","rpm","pkgbuild","appimage"]`
 - `macos`：`formats: ["dmg"]`（universal DMG）
-- 签名字段不写入仓库：CI 在运行时按 Secrets 临时修改 `mygo.json`（见 [RELEASE.md](RELEASE.md)）。
+- `updates`：`publicKey`（`mygo-update.pub` 内容，用于验证更新签名）与 `github: "gelinpolin/paper"`（更新源仓库，需为公开仓库；未写入任何私钥）。
 
 ### 构建命令
 
-使用与 `go.mod` 一致的 MyGo 版本（`v1.0.0-beta.16`）。本仓库不把 MyGo CLI 加进 `go.mod` 的 `tool` 指令，避免扩大构建依赖；CI 与本地通过 `go run ...@version` 调用：
+MyGo CLI 通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.16`，本地与 CI 统一使用 `go tool mygo`：
 
 ```sh
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS="-X main.version=0.1.0" \
+  go tool mygo build \
   -platform linux/amd64,linux/arm64 \
   -version 0.1.0
 ```
 
 - `-platform` 接受逗号分隔的 `GOOS/GOARCH` 列表，例如 `linux/amd64,linux/arm64,darwin/universal,windows/amd64,windows/arm64`。
-- `-version` 覆盖 `mygo.json` 中的版本并决定包文件名；`MYGO_LDFLAGS` 用于同时注入 `main.version`。
+- `-version` 覆盖 `mygo.json` 中的版本并决定包文件名；`MYGO_LDFLAGS` 用于注入 `main.version` 等额外链接参数。
+- 提供 `MYGO_UPDATER_PRIVATE_KEY`（与 `updates.publicKey` 匹配的 Ed25519 私钥）时，同时生成并签名更新归档与 `update-<target>.json`；不提供时仍可构建应用与安装包，但不会写更新 Manifest。`-upload` 必须提供私钥，并需要 `GH_TOKEN` 与已存在的草稿 Release。
 - 每个目标输出到 `build/<goos>-<arch>/`（macOS universal 为 `build/darwin-universal/`）。
 
 ### 各平台产物与工具要求
 
-- **Linux**（可在 Linux 或任意支持的目标主机交叉构建）：`paper`、`paper.desktop`、`paper.png`、`paper-256x256.png`、`paper-512x512.png`、`.mygo-files`、`paper-<version>-linux-<arch>.tar.gz`、`paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`PKGBUILD`、`install.sh`，以及 `paper-<version>-linux-<appimage_arch>.AppImage`（需要下载 AppImage runtime）。
-- **macOS**：`Paper.app` 与 `paper-<version>.dmg` 只能在 macOS 上生成（使用 `codesign`、`hdiutil`、`ditto`）。未配置 `macos.signingIdentity` 时默认 ad-hoc 签名（`-`）；开发者签名与公证配置见 [RELEASE.md](RELEASE.md)。
-- **Windows**：`Paper.exe` 与 NSIS 安装程序 `paper-setup-<version>-<arch>.exe`。在 Windows 上 MyGo 会自动下载 NSIS；在其他系统构建安装程序需要安装 `nsis`（`makensis`）。未配置签名时为未签名可执行文件。
-- 代码签名证书（`.p12`/`.pfx`）、密钥、`.env`、生成的安装包与归档都已加入 `.gitignore`，不要提交到仓库。
+- **Linux**（可在 Linux 或任意支持的目标主机交叉构建）：`paper`、`paper.desktop`、`paper.png`、`paper-256x256.png`、`paper-512x512.png`、`.mygo-files`、`paper-<version>-linux-<arch>.tar.gz`、`paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`PKGBUILD`、`install.sh`、`paper-<version>-linux-<appimage_arch>.AppImage`（需要下载 AppImage runtime）以及 `update-linux-<arch>.json`。
+- **macOS**：`Paper.app` 与 `paper-<version>.dmg` 只能在 macOS 上生成（使用 `codesign`、`hdiutil`、`ditto`）；MyGo 使用默认 Ad-hoc 签名，不配置 Developer ID 或公证；同时生成 `paper-<version>-darwin-universal.tar.gz` 与 `update-darwin-universal.json`。
+- **Windows**：`Paper.exe` 与 NSIS 安装程序 `paper-setup-<version>-<arch>.exe`（不进行 Authenticode 签名）。在 Windows 上 MyGo 会自动下载 NSIS；在其他系统构建安装程序需要安装 `nsis`（`makensis`）；同时生成 `paper-<version>-windows-<arch>.tar.gz` 与 `update-windows-<arch>.json`。
+- 更新私钥（`mygo-update.key`）、`.env`、生成的安装包与归档都已加入 `.gitignore`，不要提交到仓库；本项目不需要 macOS/Windows 代码签名证书。
 
 ### 本地验证示例
 
 ```sh
-MYGO_LDFLAGS='-X main.version=0.1.0' \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS='-X main.version=0.1.0' \
+  go tool mygo build \
   -platform linux/amd64 -version 0.1.0
 build/linux-amd64/paper --version
 # => paper 0.1.0
+ls build/linux-amd64/update-linux-amd64.json
 ```
 
 Linux 目标不需要 `DISPLAY`/`WAYLAND_DISPLAY`。
@@ -163,13 +174,17 @@ make dist VERSION=0.1.0
 
 [.github/workflows/release.yml](../.github/workflows/release.yml) 在推送 `v*` 标签或手动 `workflow_dispatch`（输入版本标签与是否预发布）时触发：
 
-1. `verify`：gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race。
-2. `package-linux`：Ubuntu runner 上构建 Linux amd64/arm64 的 deb、rpm、Arch 源码包、AppImage、tar.gz 与 install.sh。
-3. `package-macos`：macOS runner 上构建 universal `.dmg`，按 Secrets 可选 Developer ID 签名与公证。
-4. `package-windows`：Windows runner 上构建 amd64/arm64 NSIS 安装程序与便携版，按 Secrets 可选 Authenticode 签名。
-5. `publish`：汇总全部产物，生成 `SHA256SUMS`，创建或更新 GitHub Release。
+`prepare-release` 先创建草稿 Release，随后 `verify` 与三个打包 job 并行运行，`publish` 等待 `verify` 与全部打包成功：
 
-签名 Secrets、证书准备、回退行为和手动发布步骤见 [RELEASE.md](RELEASE.md)。
+1. `meta`：解析版本标签。
+2. `verify`：gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race。
+3. `prepare-release`：创建或复用对应标签的草稿 GitHub Release。
+4. `package-linux`：Ubuntu runner 上 `go tool mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -upload`，构建并上传 Linux 安装包、更新归档、Manifest 与 `install.sh`。
+5. `package-macos`：macOS runner 上以 Ad-hoc 签名构建 universal `.dmg`、更新归档与 Manifest 并上传。
+6. `package-windows`：Windows runner 上构建未签名 NSIS 安装程序、更新归档与 Manifest 并上传。
+7. `publish`：下载全部资产、核对必需文件、按实际资产名重新生成 `SHA256SUMS` 并上传，最后将草稿 Release 发布为正式或预发布版本。
+
+三个打包 job 通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥并用 `GH_TOKEN` 上传；不配置任何付费签名 Secrets。更新签名、密钥管理与手动发布步骤见 [RELEASE.md](RELEASE.md)。
 
 ## 7. 命令行
 
@@ -205,10 +220,10 @@ CI 配置见 [.github/workflows/ci.yml](../.github/workflows/ci.yml)：Ubuntu jo
 ## 9. 常见问题
 
 - **Linux 启动失败，提示缺少 GTK 4**：安装 GTK 4.14+ 运行时（例如 Fedora 的 `gtk4`，Debian/Ubuntu 24.04+ 的 `libgtk-4-1`，Arch 的 `gtk4`）。旧发行版可升级系统，或使用打包了运行环境的 AppImage（仍需系统 GTK 4.14+，MyGo 原生应用不内嵌 GTK）。
-- **macOS 提示无法验证开发者**：只有配置了签名 Secrets 的构建才会 Developer ID 签名并公证；否则为 ad-hoc 签名、未公证。确认来源后右键打开，或 `xattr -dr com.apple.quarantine /Applications/Paper.app`。
-- **Windows 提示未知发布者**：未配置代码签名证书时 SmartScreen 会提示；配置 Secrets 后重新发布即可签名。
+- **macOS 提示无法验证开发者**：按发布策略所有构建均为 Ad-hoc 签名且未公证。确认来源后右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`。
+- **Windows 提示未知发布者**：按发布策略 Windows 产物未签名，SmartScreen 会提示；确认来源后选择「仍要运行」。
 - **Windows 双击后没有控制台输出 / 错误在哪里看日志**：GUI 构建隐藏控制台；Paper 把日志写入 `<userData>/logs/paper.log`（POSIX 通常为 `~/.config/Paper/logs/paper.log`，macOS 为 `~/Library/Application Support/Paper/logs/paper.log`，Windows 为 `%AppData%\Paper\logs\paper.log`），单文件上限 1 MiB，轮转保留 `paper.log.1`。应用内 **View > Open Log Folder** 与 **View > Copy Diagnostics** 可打开日志目录或复制版本/OS/架构/日志路径摘要；日志只保存在本机，无遥测/网络，不记录文档内容、剪贴板内容或密钥。
 - **`paper --version` 显示 `dev`**：普通 `go build` 未注入 `main.version`；使用 `make build`、带 `-ldflags "-X main.version=..."` 的手动构建，或 MyGo 打包时的 `MYGO_LDFLAGS="-X main.version=..."`。
-- **`go tool mygo` 报 `no such tool "mygo"`**：本模块没有添加 tool 指令；使用 `go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 ...` 或普通 `go build`。
+- **`go tool mygo` 报 `no such tool "mygo"`**：确认 `go.mod` 包含 `tool github.com/egoist/mygo/cmd/mygo` 且已运行 `go mod download`；不要改用未固定的 CLI 版本。
 - **双击 `.md` 仍由其他程序打开**：普通 `go build` 可执行文件不注册系统文件关联；使用 MyGo 生成的安装包（deb/rpm/安装程序/dmg），或手动把 `.md` 关联到已安装的 `paper`。
-- **Release 工作流失败但本地可构建**：检查 Go 版本（`go.mod` 要求 1.27.3+）、`go mod tidy -diff`、工作流中的 MyGo CLI 版本（`MYGO_CLI`）是否与 `go.mod` 一致，以及签名 Secrets 是否成组配置（见 [RELEASE.md](RELEASE.md)）。
+- **Release 工作流失败但本地可构建**：检查 Go 版本（`go.mod` 要求 1.27.3+）、`go mod tidy -diff`、`go.mod` 固定的 MyGo 版本、`CHANGELOG.md` 是否包含对应版本的 `## <version>` 章节、`MYGO_UPDATER_PRIVATE_KEY` Secret 是否与 `mygo.json` 的 `updates.publicKey` 匹配，以及 `updates.github` 是否指向正确仓库（见 [RELEASE.md](RELEASE.md)）。

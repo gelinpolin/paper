@@ -503,6 +503,28 @@ func TestAppMenuDocumentWorkflowEntriesAndDispatch(t *testing.T) {
 	}
 }
 
+func TestFileMenuCheckForUpdatesDispatch(t *testing.T) {
+	calls := 0
+	items := appMenuTemplate(menuActions{checkForUpdates: func(*mygo.Window) { calls++ }})
+	file, ok := fileMenuOf(t, items)
+	if !ok {
+		t.Fatal("File menu missing")
+	}
+	item := viewItem(t, file.Submenu, menuCheckUpdatesID)
+	if item.Label != "Check for Updates…" || item.Accelerator != "" {
+		t.Fatalf("Check for Updates item = %+v", item)
+	}
+	window := &mygo.Window{}
+	item.Click(item, window)
+	if calls != 1 {
+		t.Fatalf("checkForUpdates click count = %d, want 1", calls)
+	}
+	actions := makeMenuActions()
+	if actions.checkForUpdates == nil {
+		t.Fatal("makeMenuActions did not wire checkForUpdates")
+	}
+}
+
 func TestFileMenuSaveDispatch(t *testing.T) {
 	var calls int
 	var got *mygo.Window

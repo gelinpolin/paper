@@ -24,5 +24,9 @@
   },
   "macos": {
     "formats": ["dmg"]
+  },
+  "updates": {
+    "publicKey": "pGiNg8PUJkhyv0ws0BzR5YAJFUmqxSzoxYq0bJ9iAxU=",
+    "github": "gelinpolin/paper"
   }
 }

@@ -306,9 +306,18 @@ matrix has not been run.
       Windows Authenticode signing, and ad-hoc/unsigned fallback; docs `docs/RELEASE.md`/
       `INSTALL.md`/testing updated. Linux amd64+arm64 packaging and asset collection verified
       locally at 0.1.0; actual GitHub Actions runs, real signing certificates and release tagging
-      remain pending.
-- [ ] Run the release workflow on GitHub runners with real signing Secrets, verify the
-      signed/notarized macOS and signed Windows artifacts, and tag a release after manual checks.
+      remain pending. (Superseded on 2026-12-29 by the free-distribution policy + MyGo Updater;
+      see the 2026-12-29 item below.)
+- [x] Free-distribution release policy + MyGo Updater (2026-12-29): removed paid Apple/Windows
+      signing and notarization; macOS ad-hoc, Windows/Linux unsigned; `mygo.json` `updates.publicKey`
+      and `updates.github`; updater plugin + `File > Check for Updates…`; release workflow uses
+      `go tool mygo build ... -upload` with `MYGO_UPDATER_PRIVATE_KEY` to upload signed update
+      archives, per-platform manifests, install scripts and `SHA256SUMS`; docs updated.
+- [ ] Run the updated release workflow on GitHub runners (requires pushing), verify real Linux
+      DEB/RPM/install.sh install-uninstall, Windows installer shortcuts/uninstall, macOS DMG and
+      `install.sh` install/uninstall/reinstall, three-platform Updater signature/download/install/
+      relaunch and rollback, and make the repository public (or configure an accessible update
+      source) before relying on GitHub in-app updates; tag a release after manual checks.
 
 Exit condition: the new native paths pass the per-platform manual matrix with recorded
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built

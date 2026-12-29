@@ -23,7 +23,7 @@ The editing experience uses a source-first Live Preview: headings, emphasis, lin
 - **A real desktop workflow**: single-window tabs, a workspace file tree with directory watching, Quick Open, find/replace, outline, native open/save dialogs, session restore, crash-recovery sidecars, standalone HTML export, A4 PDF export and print preview.
 - **English and Simplified Chinese UI**: follows the system locale or switches live without touching document source, selection or undo history.
 - **Auditable engineering**: source-first architecture docs and ADRs, headless UI tests, race detector, fuzz/property tests and benchmark smoke jobs; CI covers Linux, macOS and Windows.
-- **Native multi-platform packaging**: MyGo builds Linux `.deb`/`.rpm`/Arch source packages/AppImage/tar.gz, macOS universal `.dmg`, Windows NSIS installers and portable executables; macOS Developer ID signing/notarization and Windows code signing can be enabled with GitHub Secrets.
+- **Native multi-platform packaging and in-app updates**: MyGo builds Linux `.deb`/`.rpm`/AppImage/tar.gz (with `install.sh`), macOS universal `.dmg`, Windows NSIS installers and `install.ps1`, plus signed update archives, update manifests and `SHA256SUMS`. The app embeds MyGo Updater (`File > Check for Updates…`) and verifies downloads and installs with its Ed25519 update signature. No paid code-signing certificates are purchased: macOS is ad-hoc and unnotarized, Windows is unsigned, and Linux packages have no GPG package signature.
 
 ## Screenshots
 
@@ -85,31 +85,33 @@ Download the assets for your platform from [GitHub Releases](https://github.com/
 
 | Platform | Architectures | Artifacts |
 |---|---|---|
-| Linux | amd64 / arm64 | `.deb`, `.rpm`, `.AppImage`, `.tar.gz`, Arch source package (`PKGBUILD` + archive + icons) and an `install.sh` script |
-| macOS | universal (Intel + Apple Silicon) | `paper-<version>.dmg` (contains `Paper.app`) |
-| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe` (NSIS installer) and `paper-<version>-windows-<arch>.exe` (portable) |
+| Linux | amd64 / arm64 | `paper_<version>_<arch>.deb`, `paper-<version>-1.<rpm_arch>.rpm`, `paper-<version>-linux-<appimage_arch>.AppImage`, `paper-<version>-linux-<arch>.tar.gz`, `install.sh` |
+| macOS | universal (Intel + Apple Silicon) | `paper-<version>.dmg` (contains `Paper.app`), `install.sh` |
+| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe` (NSIS installer), `install.ps1` |
+
+Each release also contains per-platform update archives (`paper-<version>-<target>.tar.gz`), `update-<target>.json` manifests and `SHA256SUMS`; see [docs/RELEASE.md](docs/RELEASE.md) for the full list.
 
 Examples (using `0.1.0`; replace with the version you downloaded):
 
 ```sh
 # Linux
-sudo apt install ./paper_0.1.0_amd64.deb                          # Debian / Ubuntu
-sudo dnf install ./paper-0.1.0-1.x86_64.rpm                       # Fedora / RHEL
+sudo apt install ./paper_0.1.0_amd64.deb                                  # Debian / Ubuntu
+sudo dnf install ./paper-0.1.0-1.x86_64.rpm                               # Fedora / RHEL
 chmod +x paper-0.1.0-linux-x86_64.AppImage && ./paper-0.1.0-linux-x86_64.AppImage
-sh paper-0.1.0-linux-install.sh paper-0.1.0-linux-amd64.tar.gz    # or extract the tar.gz and run ./paper
-mkdir paper-arch && tar -xzf paper-0.1.0-archlinux-amd64.tar.gz -C paper-arch
-(cd paper-arch && makepkg -si)                                    # Arch Linux
+sh install.sh paper-0.1.0-linux-amd64.tar.gz                              # installs to ~/.local/paper.app
 
-# macOS: open the .dmg and drag Paper into Applications
-# Windows: run the setup installer or run the portable .exe
+# macOS: open paper-0.1.0.dmg and drag Paper into Applications
+# or use sh install.sh (verifies the Ed25519 signature and installs into /Applications or ~/Applications)
+
+# Windows: run paper-setup-0.1.0-amd64.exe, or use install.ps1
 
 # Verify downloads
 sha256sum -c SHA256SUMS
 ```
 
-Requirements: Linux needs GTK 4.14 or newer at runtime (deb/rpm/PKGBUILD declare it; AppImage and tar.gz need system GTK 4.14+), macOS 13+, or Windows 10/11.
+Requirements: Linux needs GTK 4.14 or newer at runtime (deb/rpm declare it; AppImage and tar.gz need system GTK 4.14+), macOS 13+, or Windows 10/11.
 
-> **Signing notes**: Linux packages are unsigned and verified with `SHA256SUMS`. macOS and Windows packages are signed automatically when the corresponding GitHub Secrets are configured (macOS is also notarized). Without those secrets, macOS builds are ad-hoc signed and unnotarized and Windows builds are unsigned, so Gatekeeper/SmartScreen may warn. On macOS, right-click > Open for an unnotarized app, or run `xattr -dr com.apple.quarantine /Applications/Paper.app`. See [docs/RELEASE.md](docs/RELEASE.md) and [docs/INSTALL.md](docs/INSTALL.md).
+> **Signing and update notes**: This project does not buy paid code-signing certificates. macOS artifacts are ad-hoc signed by MyGo and not notarized, so Gatekeeper may warn on first launch (right-click > Open, or run `xattr -dr com.apple.quarantine /Applications/Paper.app`); Windows artifacts are unsigned and may trigger SmartScreen; Linux packages have no GPG package signature and should be verified with `SHA256SUMS`. In-app updates use MyGo Updater's Ed25519 signatures: AppImage, `install.sh` user-directory installs, writable macOS app bundles and Windows per-user installs can check, download, install and relaunch from `File > Check for Updates…`; DEB/RPM installs are updated by APT/DNF, not in place. See [docs/RELEASE.md](docs/RELEASE.md) and [docs/INSTALL.md](docs/INSTALL.md).
 
 ### Build from source
 
@@ -134,12 +136,12 @@ make build
 [mygo.json](mygo.json) declares the app identity, icon, file associations (`.md`/`.markdown`) and per-platform formats. Build native packages with the MyGo CLI:
 
 ```sh
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform linux/amd64,linux/arm64 -version 0.1.0
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS="-X main.version=0.1.0" \
+  go tool mygo build -platform linux/amd64,linux/arm64 -version 0.1.0
 ```
 
-Artifacts are written to `build/<goos>-<arch>/`. macOS DMGs, code signing and notarization require a macOS host; Windows installers require NSIS (downloaded automatically on Windows by MyGo). See [docs/INSTALL.md](docs/INSTALL.md) and [docs/RELEASE.md](docs/RELEASE.md) for the full matrix, signing secrets and release process.
+The MyGo CLI version is pinned by `tool github.com/egoist/mygo/cmd/mygo` in `go.mod` (`v1.0.0-beta.16`). Artifacts are written to `build/<goos>-<arch>/`; with the update private key set, MyGo also writes signed update archives and `update-<target>.json`. macOS DMGs require a macOS host; Windows installers require NSIS (downloaded automatically on Windows by MyGo). See [docs/INSTALL.md](docs/INSTALL.md) and [docs/RELEASE.md](docs/RELEASE.md) for the full matrix, update signing and release process.
 
 ## Shortcuts (selected)
 
@@ -197,7 +199,7 @@ Issues and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 |---|---|
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | User manual: per-syntax guide, tables, math, Mermaid, HTML/CSS, shortcuts, file workflow and known limitations (Chinese) |
 | [docs/INSTALL.md](docs/INSTALL.md) | Platform installation, building, MyGo native packaging, file associations and troubleshooting (Chinese) |
-| [docs/RELEASE.md](docs/RELEASE.md) | Release process, signing/notarization secrets and artifact list (Chinese) |
+| [docs/RELEASE.md](docs/RELEASE.md) | Release process, free-distribution signing policy, MyGo Updater signing and artifact list (Chinese) |
 | [docs/TESTING.md](docs/TESTING.md) | Automated tests, screenshots, performance and manual verification matrix |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Source-first architecture baseline and data flow |
 | [docs/PRODUCT.md](docs/PRODUCT.md) · [docs/ROADMAP.md](docs/ROADMAP.md) | Product scope and milestones |
@@ -212,7 +214,7 @@ Issues and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 - Remote images are not downloaded; only local PNG/JPEG/GIF/WebP/SVG are loaded.
 - No general split view, OS-native print dialog, or custom theme palette/font-family/shortcut editor; Focus/Typewriter Mode scope is documented in the user manual.
 - Interface language support is English and Simplified Chinese only; CLI usage/errors, logs and some lower-level errors remain English.
-- The per-platform real-window manual verification matrix (IME, system clipboard, accessibility, etc.) is still partly pending (see [docs/TESTING.md](docs/TESTING.md)); release signing depends on configured Secrets.
+- The per-platform real-window manual verification matrix (IME, system clipboard, accessibility, etc.) is still partly pending (see [docs/TESTING.md](docs/TESTING.md)); releases follow the free-distribution policy (macOS ad-hoc/unnotarized, Windows unsigned, Linux without GPG signatures), and in-app GitHub updates require the repository to be public.
 
 See [user manual section 17](docs/USER_MANUAL.md#17-已知限制清单) for the complete list (Chinese).
 

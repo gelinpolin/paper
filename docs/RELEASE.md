@@ -1,165 +1,168 @@
-# 发布流程与签名
+# 发布流程、更新签名与预发布验证
 
-本文档说明如何发布 Paper、各平台产物如何生成、如何配置可选的 macOS/Windows 代码签名与公证，以及验证方式。安装与本地构建见 [INSTALL.md](INSTALL.md)。
+本文档说明 Paper 的无付费代码签名发布策略、MyGo Updater 签名更新流程、GitHub Actions 发布工作流以及验收方式。安装说明见 [INSTALL.md](INSTALL.md)。
 
-## 1. 触发方式与工作流
+## 1. 签名与发布策略
 
-[.github/workflows/release.yml](../.github/workflows/release.yml) 在以下情况触发：
+- 不申请 Apple Developer ID，不进行 Apple Notarization。
+- 不购买 Windows Authenticode 代码签名证书。
+- macOS 使用 MyGo 默认 Ad-hoc 签名，不配置 Apple 签名凭据。
+- Windows 不进行 Authenticode 签名，用户可能看到 SmartScreen 提示。
+- Linux 不要求 GPG 软件包签名。
+- **保留 MyGo Updater 的 Ed25519 更新签名**：更新归档与每平台更新 Manifest 由 MyGo CLI 用更新私钥签名，应用内编译进公钥并在安装更新前验证。
+- 发布资产使用 `SHA256SUMS` 做下载完整性校验；不通过付费证书签名。
 
-- 推送匹配 `v*` 的标签（例如 `git tag v0.1.0 && git push origin v0.1.0`）；
-- 手动 `workflow_dispatch`，填写版本标签（如 `v0.1.0`）和是否预发布。
+当前仓库只需要一个 GitHub Actions Secret：
 
-工作流包含以下 job：
+| Secret | 说明 |
+|---|---|
+| `MYGO_UPDATER_PRIVATE_KEY` | `mygo keygen` 生成的 `mygo-update.key` 文件内容（Ed25519 私钥，不是文件路径） |
+
+私钥只保存在仓库 Secrets 和本地安全位置，不写入源码、`mygo.json` 或 Git；`mygo.json` 只保存对应的公钥。公钥来自本机 `mygo-update.pub`，当前配置为：
+
+```json
+"updates": {
+  "publicKey": "pGiNg8PUJkhyv0ws0BzR5YAJFUmqxSzoxYq0bJ9iAxU=",
+  "github": "gelinpolin/paper"
+}
+```
+
+> `updates.github` 必须是**公开仓库**，已安装的应用才能匿名访问 `https://github.com/gelinpolin/paper/releases/...` 获取更新 Manifest 和归档。仓库保持私有时，应用内更新无法从 GitHub 下载；本地验收可使用测试更新源。
+
+## 2. 应用内更新（MyGo Updater）
+
+Paper 在 `main.go` 中使用官方 `github.com/egoist/mygo/plugins/updater` 插件：
+
+```go
+mygo.Use(updater.Plugin)
+```
+
+- 启动约 10 秒后在后台检查更新，之后每 24 小时检查一次。
+- `File > Check for Updates…`（中文：`文件 > 检查更新…`）可手动立即检查。
+- 更新窗口显示新版本号、Markdown 版本说明（来自 `CHANGELOG.md` 的 `## <version>` 章节）以及安装、稍后提醒、跳过此版本等按钮；支持下载进度、自动下载选项和安装后重启。
+- 更新文件签名验证失败、大小不符、下载中断或解压/替换失败时，应用不会破坏现有安装：新文件先在应用目录旁的临时位置校验/解压，验证通过后才替换；失败时删除临时目录并保持旧版本可运行。
+- `install.sh` 在脚本同目录存在 `paper-<version>-<target>.tar.gz` 时优先使用该本地归档；否则（仓库公开时）从最新 Release 的 Manifest 下载并用 OpenSSL 3.0+ 校验 Ed25519 签名后安装。
+- 更新后的首次启动若在显示窗口前崩溃/退出，下次启动会自动回滚到之前的版本（MyGo Updater rollback 机制）。
+- 更新偏好保存在用户数据目录的 `updater.json`（自动检查、自动下载、跳过版本等）。
+
+### 应用在哪里支持自动更新
+
+| 安装方式 | 更新方式 |
+|---|---|
+| Linux AppImage | 应用内 MyGo Updater：替换运行中的 AppImage 文件，并校验 `appImage` 签名 |
+| Linux `install.sh`（`~/.local/paper.app`） | 应用内 MyGo Updater：安装目录可写，更新后替换应用目录文件并刷新桌面条目 |
+| Linux DEB / RPM（`/opt/paper`） | **由 APT/DNF 等系统包管理器更新**；包管理器安装的应用不可自我更新，`mygo.Updater.Enabled()` 为 false |
+| macOS DMG 拖入可写的 `/Applications` 或 `~/Applications` | 应用内 MyGo Updater（替换应用包，退出后生效） |
+| macOS `install.sh` | 下载并校验签名归档，安装到 `/Applications` 或可写时回退 `~/Applications`；之后由应用内 Updater 更新 |
+| Windows NSIS 当前用户安装（`%LOCALAPPDATA%\Programs\Paper`） | 应用内 MyGo Updater（安装目录可写，退出/重启后生效并刷新卸载项） |
+| Windows 便携可执行文件 | 需确保所在目录可写；否则无法自我更新 |
+
+## 3. 发布工作流
+
+[.github/workflows/release.yml](../.github/workflows/release.yml) 在推送 `v*` 标签或手动 `workflow_dispatch`（输入版本标签与是否预发布）时触发：
 
 | Job | Runner | 内容 |
 |---|---|---|
-| `meta` | ubuntu-latest | 解析版本标签（去掉前导 `v`），输出 `tag`/`version` |
+| `meta` | ubuntu-latest | 解析版本标签（去掉前导 `v`） |
 | `verify` | ubuntu-latest | gofmt、`go mod tidy -diff`、build、vet、完整测试与 `-race` |
-| `package-linux` | ubuntu-latest | 用 MyGo CLI 构建 Linux amd64/arm64 包并整理发布资产 |
-| `package-macos` | macos-latest | 用 MyGo CLI 构建 universal `Paper.app` 与 `.dmg`，按 Secrets 签名/公证 |
-| `package-windows` | windows-latest | 用 MyGo CLI 构建 amd64/arm64 NSIS 安装程序与便携版，按 Secrets 签名 |
-| `publish` | ubuntu-latest | 下载全部资产，生成 `SHA256SUMS`，创建或更新 GitHub Release |
+| `prepare-release` | ubuntu-latest | 创建对应标签的草稿 GitHub Release（供各平台 `-upload` 上传） |
+| `package-linux` | ubuntu-latest | `go tool mygo build -platform linux/amd64,linux/arm64 -version "$VERSION" -upload` |
+| `package-macos` | macos-latest | `go tool mygo build -platform darwin/universal -version "$VERSION" -upload`（Ad-hoc 签名） |
+| `package-windows` | windows-latest | `go tool mygo build -platform windows/amd64,windows/arm64 -version "$VERSION" -upload`（无 Authenticode 签名） |
+| `publish` | ubuntu-latest | 核对资产、重新生成完整 `SHA256SUMS`，将草稿发布为正式/预发布 Release |
 
-MyGo CLI 版本由工作流顶层环境变量 `MYGO_CLI: v1.0.0-beta.16` 固定，应与 `go.mod` 中的 `github.com/egoist/mygo` 版本保持一致；升级时同时修改 `go.mod`、`docs/INSTALL.md` 与工作流。所有打包任务都通过：
+工作流关键点：
 
-```sh
-MYGO_LDFLAGS="-X main.version=<version>" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform <targets> -version <version>
+- 使用 `go.mod` 中的 `tool github.com/egoist/mygo/cmd/mygo`（`v1.0.0-beta.16`）调用 `go tool mygo`。
+- 打包步骤通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥，并使用 `GH_TOKEN` 将资产上传到草稿 Release。
+- 打包 job 与 `verify` 并行执行；`publish` 等待 `verify` 与全部平台完成，验证失败时不会发布。
+- `publish` 在所有平台上传后下载全部资产、按实际 GitHub 资产名重新生成 `SHA256SUMS` 并上传，避免多平台并发合并校验和或预发布 Debian/RPM 文件名中的 `~` 被 GitHub 规范化造成不一致。
+- 版本号包含 `-`（预发布）或手动输入 `prerelease=true` 时，Release 标记为 prerelease。
+
+### 版本说明要求
+
+`mygo.json` 配置了 `updates` 后，MyGo 构建会从 `CHANGELOG.md` 读取 `## <version>` 章节作为更新 Manifest 的发布说明；缺少对应章节会导致构建失败。例如发布 `v0.1.0` 需要 `CHANGELOG.md` 中存在：
+
+```markdown
+## [0.1.0] - 2026-12-29
+...
 ```
 
-完成。版本号来自标签 `v<version>`，同时写入包文件名（`-version`）和 `paper --version`（`MYGO_LDFLAGS`）。
+## 4. 发布资产
 
-## 2. 发布资产
+`mygo build -upload` 上传的资产由 MyGo 的更新清单和安装脚本引用，名称应保持稳定：
 
-`publish` 上传到 GitHub Release 的资产（版本号以 `0.1.0` 为例）：
-
+- **公共**
+  - `SHA256SUMS`（`publish` 最终刷新为本次 Release 全部资产的 SHA-256）
+  - `install.sh`（Linux 用户目录安装/macOS 安装脚本；下载最新 Manifest 并校验 Ed25519 签名）
+  - `install.ps1`（Windows 安装脚本；校验安装程序 SHA-256）
 - **Linux**
-  - `paper-0.1.0-linux-amd64.tar.gz`、`paper-0.1.0-linux-arm64.tar.gz`
-  - `paper-0.1.0-linux-install.sh`（内容取自 amd64 构建；脚本按 `uname` 选择当前架构的归档）
-  - `paper_0.1.0_amd64.deb`、`paper_0.1.0_arm64.deb`
-  - `paper-0.1.0-1.x86_64.rpm`、`paper-0.1.0-1.aarch64.rpm`
-  - `paper-0.1.0-linux-x86_64.AppImage`、`paper-0.1.0-linux-arm64.AppImage`
-  - `paper-0.1.0-archlinux-amd64.tar.gz`、`paper-0.1.0-archlinux-arm64.tar.gz`（Arch 源码包：`PKGBUILD` + 应用归档 + 256/512 图标）
+  - `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`
+  - `paper-<version>-linux-<appimage_arch>.AppImage`（同时登记在 Manifest 的 `appImage`）
+  - `paper-<version>-linux-<arch>.tar.gz`（应用更新归档，也是 `install.sh` 安装源）
+  - `update-linux-amd64.json`、`update-linux-arm64.json`
 - **macOS**
-  - `paper-0.1.0.dmg`（universal `Paper.app`）
+  - `paper-<version>.dmg`（Ad-hoc 签名，未公证）
+  - `paper-<version>-darwin-universal.tar.gz`（应用更新归档）
+  - `update-darwin-universal.json`
 - **Windows**
-  - `paper-setup-0.1.0-amd64.exe`、`paper-setup-0.1.0-arm64.exe`
-  - `paper-0.1.0-windows-amd64.exe`、`paper-0.1.0-windows-arm64.exe`（便携版，由 MyGo 生成的 `Paper.exe` 重命名）
-- 预发布版本（例如 `0.1.0-rc.1`）在本地 MyGo 输出中 Debian/RPM 文件名会把版本号中的 `-` 规范化为 `~`（`paper_0.1.0~rc.1_amd64.deb`、`paper-0.1.0~rc.1-1.x86_64.rpm`）；工作流按通配符收集，并在发布前把文件名中的 `~` 规范化为 `-`（`paper_0.1.0-rc.1_amd64.deb`、`paper-0.1.0-rc.1-1.x86_64.rpm`），确保 `SHA256SUMS` 与 GitHub Release 资产名一致。
-- **校验**
-  - `SHA256SUMS`（对上述全部文件生成的 SHA-256，标准 `sha256sum` 格式）
+  - `paper-setup-<version>-<arch>.exe`（NSIS 安装程序，未签名）
+  - `paper-<version>-windows-<arch>.tar.gz`（应用更新归档）
+  - `update-windows-amd64.json`、`update-windows-arm64.json`
+- **增量更新**（后续版本且已有已发布 Manifest 时）：`paper-<from>-to-<to>-<target>.delta`，并在 Manifest 的 `deltas`/`previous` 中登记。
 
-本地校验：
+说明：
 
-```sh
-sha256sum -c SHA256SUMS        # Linux / Git Bash
-shasum -a 256 -c SHA256SUMS    # macOS
-```
+- MyGo `-upload` 不把便携版 `Paper.exe`、Arch PKGBUILD 源码包和图标作为独立资产上传；这些仍可在本地 `mygo build` 的 `build/` 目录找到。Windows 用户请使用 NSIS 安装程序；Arch 用户可使用 `paper-<version>-linux-<arch>.tar.gz` 或本地生成的 `PKGBUILD`。
+- 预发布版本的 Debian/RPM 包在本地 MyGo 输出中会把版本号里的 `-` 规范化为 `~`；GitHub 上传资产时可能将 `~` 显示为点号，`publish` 以实际上传后的资产名重新生成 `SHA256SUMS`。
+- 此前按平台/发行版把资产重命名为分组名称的发布后处理已移除：这些名称会被 `update-<target>.json` 的 URL、`install.sh`/`install.ps1` 与 Updater 直接引用，重命名会导致下载、签名校验或 `install.sh` 找不到归档；因此资产保持 MyGo 固定名称，GitHub Release 按名称排序。
 
-## 3. 代码签名与公证
+## 5. 密钥生成与配置
 
-所有签名都是**可选的**：未配置对应 Secrets 时工作流仍会完成打包并发布，但产生未签名/未公证的包。
-
-### 3.1 macOS（Developer ID + 公证）
-
-需要的 GitHub Secrets：
-
-| Secret | 说明 |
-|---|---|
-| `MACOS_CERTIFICATE` | Apple Developer ID Application 证书的 `.p12` 文件，base64 编码 |
-| `MACOS_CERTIFICATE_PASSWORD` | 导出 `.p12` 时设置的密码 |
-| `MACOS_SIGNING_IDENTITY` | 完整签名身份名，例如 `Developer ID Application: Your Name (TEAMID)`（用 `security find-identity -v -p codesigning` 查看） |
-| `APPLE_ID` | 用于公证的 Apple ID（可选，需与下面两项同时配置） |
-| `APPLE_TEAM_ID` | Apple Developer Team ID |
-| `APPLE_APP_PASSWORD` | Apple ID 的 app-specific password |
-
-行为：
-
-1. 若 `MACOS_CERTIFICATE`、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_SIGNING_IDENTITY` 都存在，工作流创建临时 keychain，导入 `.p12`，配置 `security set-key-partition-list`，并把该 keychain 加入用户搜索列表。
-2. 若 `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD` 也都存在，调用 `xcrun notarytool store-credentials "paper-notary" --keychain <临时 keychain>` 保存公证凭据。
-3. 工作流在 runner 上临时修改工作区 `mygo.json`（**不会提交**）：设置 `macos.signingIdentity`；配置了公证凭据时再设置 `macos.notarize = {"keychainProfile": "paper-notary", "keychain": "<临时 keychain>"}`。
-4. MyGo 使用 `codesign`（Developer ID、hardened runtime、安全时间戳）签名 `Paper.app`；若配置了 `notarize`，依次公证 app 与 DMG 并把票据 staple 到两者。
-5. 构建后验证：已签名时执行 `codesign --verify --deep --strict --verbose=2`；已公证时用 `xcrun stapler validate` 校验 app 与 DMG。
-6. 无论成功与否，收尾步骤删除临时 keychain。
-
-回退行为：
-
-- **没有签名 Secrets**：MyGo 使用默认的 ad-hoc 签名（`signingIdentity: "-"`），DMG 未公证；工作流发出 warning。
-- **有签名 Secrets、没有公证凭据**：生成 Developer ID 签名但未公证的 DMG；工作流发出 warning。
-- **只有公证凭据、没有签名 Secrets**：不进行公证（公证必须配合 Developer ID 身份）；工作流按未签名回退。
-
-本地准备 `.p12`：
-
-1. 在 Keychain Access 中找到 `Developer ID Application` 证书，导出为 `.p12` 并设置密码。
-2. 编码后写入 GitHub Secret：`base64 -i DeveloperID.p12 | pbcopy`（macOS）。
-3. 将身份名（`security find-identity -v -p codesigning` 的输出）写入 `MACOS_SIGNING_IDENTITY`；不要包含多余引号或换行。
-4. 公证密码是 Apple ID 的 app-specific password，不是 Apple ID 登录密码。
-
-本地手动签名/公证（可选）：把证书导入登录 keychain，执行 `xcrun notarytool store-credentials <profile> ...`，然后在本地 `mygo.json`（不要提交）中设置 `macos.signingIdentity` 与 `macos.notarize`，再执行 `mygo build -platform darwin/universal`。也可以用 `mygo build -sign "Developer ID Application: ..."` 临时指定身份。
-
-### 3.2 Windows（Authenticode）
-
-需要的 GitHub Secrets：
-
-| Secret | 说明 |
-|---|---|
-| `WINDOWS_CERTIFICATE` | 代码签名证书 `.pfx` 文件，base64 编码 |
-| `WINDOWS_CERTIFICATE_PASSWORD` | `.pfx` 密码（MyGo 通过 `MYGO_WINDOWS_CERTIFICATE_PASSWORD` 读取） |
-
-行为：
-
-1. 若两个 Secret 都存在，工作流把 `.pfx` 解码到 `RUNNER_TEMP`，临时修改 `mygo.json` 添加 `windows.certificate` 绝对路径（**不会提交**）。
-2. 构建步骤把密码通过 `MYGO_WINDOWS_CERTIFICATE_PASSWORD` 传给 MyGo；在 Windows runner 上 MyGo 使用 `signtool` 对 `Paper.exe`、NSIS 安装程序及其卸载程序签名（时间戳服务器默认 `http://timestamp.digicert.com`，可通过 `windows.timestampUrl` 配置）。
-3. 构建后用 `Get-AuthenticodeSignature` 检查安装程序与便携版的状态必须为 `Valid`。
-
-回退行为：未配置两个 Secret 时，`mygo.json` 不添加签名配置，产物为未签名可执行文件/安装程序；工作流发出 warning。
-
-本地准备 `.pfx`：从证书颁发机构或 Windows 证书管理器导出代码签名证书（含私钥）为 `.pfx`，设置密码，base64 编码后写入 `WINDOWS_CERTIFICATE`。在非 Windows 系统上本地签名需要 `osslsigncode`（MyGo 会自动调用）；Windows 上使用 Windows SDK 的 `signtool`。
-
-### 3.3 Linux
-
-MyGo 的 Linux 包格式没有内置代码签名步骤；当前发布流程对 Linux 产物提供 `SHA256SUMS` 做完整性校验。发行版仓库签名（如 GPG 签名 deb/rpm）不在当前范围内。
-
-### 3.4 安全注意事项
-
-- 绝不把证书、私钥、密码或 `.p12`/`.pfx` 提交到仓库；`.gitignore` 已忽略这些文件。
-- GitHub Actions 会屏蔽 Secrets 的日志输出；临时 keychain 与 `.p12`/`.pfx` 只存在于 runner 临时目录，工作流结束时清理 keychain。
-- `mygo.json` 中的签名配置是 CI 运行时注入的；不要为了本地测试把真实证书路径写入仓库文件。
-- 建议只在受保护的分支/标签上允许发布，并限制有权限写入仓库 Secrets 的成员范围。
-
-## 4. 本地构建每个平台
+首次搭建更新密钥（本仓库已生成，`mygo.json` 已配置公钥）：
 
 ```sh
-# Linux amd64 + arm64（任意支持 Go 的主机可交叉构建）
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform linux/amd64,linux/arm64 -version 0.1.0
-
-# macOS universal（必须在 macOS 上生成 DMG 与签名）
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform darwin/universal -version 0.1.0
-
-# Windows amd64 + arm64（NSIS 安装程序在 Windows 上自动下载；其他系统需安装 nsis）
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform windows/amd64,windows/arm64 -version 0.1.0
+go tool mygo keygen
+# 默认将 mygo-update.key / mygo-update.pub 写入用户配置目录的 mygo/update-keys
 ```
 
-产物在 `build/<goos>-<arch>/`。完整字段与产物说明见 [INSTALL.md](INSTALL.md)。
+GitHub Actions Secrets 配置：
 
-## 5. 发布前检查清单
+```sh
+gh secret set MYGO_UPDATER_PRIVATE_KEY --repo gelinpolin/paper < path/to/mygo-update.key
+```
 
-- [ ] `gofmt -l .` 无输出；`go mod tidy -diff` 无差异。
-- [ ] 本地全量 `go test -count=1 ./...` 与 `go test -race -count=1 ./...` 通过（无显示环境加 `env -u DISPLAY -u WAYLAND_DISPLAY`）。
-- [ ] `CHANGELOG.md`、必要的文档与 `mygo.json` 版本/元数据已更新。
-- [ ] 若需要签名：对应 Secrets 已配置并通过一次 dry-run/预发布验证。
-- [ ] 标签符合 `v<version>` 格式；确认发布说明与预发布标记。
-- [ ] 发布后从一个干净环境下载各平台包，校验 `SHA256SUMS`，并验证安装、卸载与文件关联。
+安全要求：
 
-## 6. 已知边界
+- 私钥不要提交到 Git；`.gitignore` 已忽略常见证书/密钥文件。
+- 丢失私钥会导致已安装应用无法验证后续更新；泄露私钥则他人可以发布被现有应用接受的更新，必须妥善备份并限制访问。
+- 更新签名密钥与 macOS/Windows 代码签名证书无关；本项目不使用付费代码签名证书。
 
-- 本仓库当前没有配置真实签名证书；签名/公证的 GitHub Actions 路径需要在配置 Secrets 后首次运行时验证。未配置 Secrets 的未签名/ad-hoc 回退路径与 Linux 打包路径已在本地验证（见 [TESTING.md](TESTING.md) 和 [PROJECT_STATE.md](PROJECT_STATE.md)）。
-- GitHub Release 发布只在 tag 或手动触发时发生；本地不执行 `gh release create/upload`。
-- MyGo CLI 版本升级可能改变包文件名/签名行为；升级时请对照 MyGo 文档并重新验证各平台工作流。
+## 6. 本地构建与更新验证
+
+```sh
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS="-X main.version=0.1.0" \
+  go tool mygo build -platform linux/amd64 -version 0.1.0
+```
+
+- 构建输出含 `update-linux-amd64.json`、`paper-0.1.0-linux-amd64.tar.gz` 和 `SHA256SUMS`；私钥必须与 `updates.publicKey` 匹配，否则构建失败。
+- 不带私钥时可以构建应用和 Linux 安装包，但不会写更新 Manifest（非 Linux 目标也不会生成更新归档）。
+- 上传需要 `-upload`、`GH_TOKEN` 和 `MYGO_UPDATER_PRIVATE_KEY`；先创建草稿 Release。
+- 本地更新验收可使用环回 HTTP 测试源：MyGo 的更新器允许 `127.0.0.1` HTTP（生产源要求 HTTPS），可用 `MYGO_LDFLAGS` 覆盖 `github.com/egoist/mygo.packageUpdateFeed`，验证签名通过/被篡改拒绝/失败不破坏安装/重启生效与回滚。
+
+## 7. 发布前检查清单
+
+- [ ] `CHANGELOG.md` 存在对应版本的 `## <version>` 章节。
+- [ ] `mygo.json` 的 `updates.publicKey` 与 `MYGO_UPDATER_PRIVATE_KEY` 对应的私钥匹配，且 `updates.github` 指向公开仓库（或在正式发布前将仓库设为公开）。
+- [ ] 本地 `gofmt -l .`、`go mod tidy -diff`、完整测试与 `-race` 通过。
+- [ ] 不配置任何付费签名 Secrets；macOS 为 Ad-hoc/未公证，Windows 与 Linux 未签名。
+- [ ] 发布后从干净环境下载各平台包，核对 `SHA256SUMS`，并验证安装、卸载、文件关联。
+- [ ] 按 [TESTING.md](TESTING.md) 完成对应平台的安装与更新验收（DEB/RPM 安装卸载、Windows 安装器快捷方式/卸载、macOS DMG 与 `install.sh` 安装/卸载/重装、三平台更新签名验证/下载/安装/重启、失败不破坏现有安装、包管理器与自更新的区分）。
+
+## 8. 已知边界
+
+- 仓库当前为私有；在仓库改为公开前，GitHub 发布源上的应用内更新无法匿名下载。CI 发布和本地测试源不依赖仓库公开。
+- macOS 产物为 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示；Windows 未签名，可能触发 SmartScreen 提示；Linux 包无 GPG 签名。
+- DEB/RPM 安装由系统包管理器持有，应用内不自我更新；应用更新只覆盖 AppImage、`install.sh` 用户目录安装、可写的 macOS 应用包与 Windows 当前用户安装。
+- 真实三平台发布/更新验收结果记录在 [TESTING.md](TESTING.md) 与 [PROJECT_STATE.md](PROJECT_STATE.md)；未执行的验证不能视为通过。

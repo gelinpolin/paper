@@ -45,16 +45,20 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test ./internal/projection -run '^$' -fuzz 
 
 ### 验证原生打包
 
-安装/打包说明见 [docs/INSTALL.md](docs/INSTALL.md)，签名 Secrets 见 [docs/RELEASE.md](docs/RELEASE.md)。Linux 上最小的本地冒烟检查（需要网络下载 MyGo CLI 依赖）：
+安装/打包说明见 [docs/INSTALL.md](docs/INSTALL.md)，更新签名与发布流程见 [docs/RELEASE.md](docs/RELEASE.md)。MyGo CLI 由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.16`，本地与 CI 统一用 `go tool mygo`。Linux 上最小的本地冒烟检查（普通构建不需要更新私钥）：
 
 ```sh
 MYGO_LDFLAGS='-X main.version=0.1.0' \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform linux/amd64 -version 0.1.0
+  go tool mygo build -platform linux/amd64 -version 0.1.0
 build/linux-amd64/paper --version       # => paper 0.1.0
+
+# 需要验证签名更新包时再提供私钥（不要写入仓库）：
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS='-X main.version=0.1.0' \
+  go tool mygo build -platform linux/amd64 -version 0.1.0
 ```
 
-不要把 MyGo CLI 加入 `go.mod` 的 `tool` 指令；`v1.0.0-beta.16` 应与 `go.mod` 保持同步。
+升级 MyGo 时同步更新 `go.mod` 的依赖版本与 `tool` 指令版本。
 
 ### 更新 README 截图
 
@@ -70,7 +74,7 @@ PAPER_SCREENSHOT=1 env -u DISPLAY -u WAYLAND_DISPLAY \
 ## CI
 
 - [.github/workflows/ci.yml](.github/workflows/ci.yml)：Linux job 运行 gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race、基准/模糊烟测；macOS/Windows job 构建全部包并运行纯 Go 包的 vet 与测试（动态列出包，新增包不会遗漏）。
-- [.github/workflows/release.yml](.github/workflows/release.yml)：`v*` 标签或手动触发时运行验证，用 MyGo CLI 构建 Linux amd64/arm64、macOS universal、Windows amd64/arm64 原生包，生成 `SHA256SUMS` 并发布 GitHub Release；签名由可选 Secrets 控制。
+- [.github/workflows/release.yml](.github/workflows/release.yml)：`v*` 标签或手动触发时运行验证，用 `go tool mygo build ... -upload` 构建并上传 Linux amd64/arm64、macOS universal、Windows amd64/arm64 原生包与签名更新归档/Manifest，`publish` 重新生成完整 `SHA256SUMS` 并发布 GitHub Release；不配置付费代码签名 Secrets，仅使用 `MYGO_UPDATER_PRIVATE_KEY` 进行更新签名。
 
 ## 测试与文档
 

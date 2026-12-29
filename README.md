@@ -23,7 +23,7 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 - **像桌面应用一样工作**：单窗口多标签、工作区文件树与目录监听、Quick Open、查找替换、大纲、原生打开/保存对话框、会话恢复、崩溃恢复副本、独立 HTML 导出、A4 PDF 导出与打印预览。
 - **中英文界面**：English / 简体中文，可跟随系统并实时切换，不修改文档源码、选区或撤销历史。
 - **可审计的工程基础**：源码优先架构与 ADR、无头 UI 测试、race detector、模糊/属性测试、基准烟测；CI 覆盖 Linux、macOS 与 Windows。
-- **多平台原生打包**：MyGo 生成 Linux `.deb`/`.rpm`/Arch 源码包/AppImage/tar.gz、macOS universal `.dmg`、Windows NSIS 安装程序与便携版；支持通过 GitHub Secrets 注入 macOS Developer ID 签名/公证与 Windows 代码签名。
+- **多平台原生打包与应用内更新**：MyGo 生成 Linux `.deb`/`.rpm`/AppImage/tar.gz（含 `install.sh`）、macOS universal `.dmg`、Windows NSIS 安装程序与 `install.ps1`，并生成签名更新归档、更新 Manifest 与 `SHA256SUMS`；应用内置 MyGo Updater（`File > Check for Updates…`），使用 Ed25519 更新签名验证下载与安装。项目不购买付费代码签名证书：macOS 为 Ad-hoc 未公证、Windows 未签名、Linux 不做 GPG 软件包签名。
 
 ## 截图
 
@@ -85,31 +85,33 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 
 | 平台 | 架构 | 产物 |
 |---|---|---|
-| Linux | amd64 / arm64 | `.deb`、`.rpm`、`.AppImage`、`.tar.gz`、Arch 源码包（`PKGBUILD` + 应用归档与图标）、`install.sh` 脚本 |
-| macOS | universal（Intel + Apple Silicon） | `paper-<version>.dmg`（内含 `Paper.app`） |
-| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe`（NSIS 安装程序）、`paper-<version>-windows-<arch>.exe`（便携版） |
+| Linux | amd64 / arm64 | `paper_<version>_<arch>.deb`、`paper-<version>-1.<rpm_arch>.rpm`、`paper-<version>-linux-<appimage_arch>.AppImage`、`paper-<version>-linux-<arch>.tar.gz`、`install.sh` |
+| macOS | universal（Intel + Apple Silicon） | `paper-<version>.dmg`（内含 `Paper.app`）、`install.sh` |
+| Windows | amd64 / arm64 | `paper-setup-<version>-<arch>.exe`（NSIS 安装程序）、`install.ps1` |
+
+每个 Release 还包含各平台更新归档（`paper-<version>-<target>.tar.gz`）、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；完整清单见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 安装示例（以 `0.1.0` 为例，请替换为实际下载的版本）：
 
 ```sh
 # Linux
-sudo apt install ./paper_0.1.0_amd64.deb                          # Debian / Ubuntu
-sudo dnf install ./paper-0.1.0-1.x86_64.rpm                       # Fedora / RHEL
+sudo apt install ./paper_0.1.0_amd64.deb                                  # Debian / Ubuntu
+sudo dnf install ./paper-0.1.0-1.x86_64.rpm                               # Fedora / RHEL
 chmod +x paper-0.1.0-linux-x86_64.AppImage && ./paper-0.1.0-linux-x86_64.AppImage
-sh paper-0.1.0-linux-install.sh paper-0.1.0-linux-amd64.tar.gz    # 或解压 tar.gz 后直接运行 ./paper
-mkdir paper-arch && tar -xzf paper-0.1.0-archlinux-amd64.tar.gz -C paper-arch
-(cd paper-arch && makepkg -si)                                    # Arch Linux
+sh install.sh paper-0.1.0-linux-amd64.tar.gz                              # 安装到 ~/.local/paper.app
 
-# macOS：打开 .dmg，将 Paper 拖入 Applications
-# Windows：运行 setup 安装程序，或直接运行便携版 .exe
+# macOS：打开 paper-0.1.0.dmg 将 Paper 拖入 Applications
+# 或 sh install.sh（从最新 Release 校验 Ed25519 签名后安装到 /Applications 或 ~/Applications）
+
+# Windows：运行 paper-setup-0.1.0-amd64.exe，或使用 install.ps1
 
 # 校验下载文件
 sha256sum -c SHA256SUMS
 ```
 
-系统要求：Linux 需要 GTK 4.14 或更高版本（deb/rpm/PKGBUILD 会声明依赖，AppImage 与 tar.gz 需要系统已有 GTK 4.14+）；macOS 13 或更高版本；Windows 10/11。
+系统要求：Linux 需要 GTK 4.14 或更高版本（deb/rpm 会声明依赖，AppImage 与 tar.gz 需要系统已有 GTK 4.14+）；macOS 13 或更高版本；Windows 10/11。
 
-> **签名说明**：Linux 包默认未签名，通过 `SHA256SUMS` 校验完整性。macOS 与 Windows 包在仓库配置了对应 GitHub Secrets 时会自动签名（macOS 还会公证）；未配置 Secrets 时，macOS 产物为 ad-hoc 签名且未公证，Windows 产物未签名，系统可能显示 Gatekeeper/SmartScreen 提示。macOS 未签名包首次打开可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`。详见 [docs/RELEASE.md](docs/RELEASE.md) 与 [docs/INSTALL.md](docs/INSTALL.md)。
+> **签名与更新说明**：本项目不购买付费代码签名证书。macOS 产物为 MyGo 默认 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`；Windows 产物未签名，可能触发 SmartScreen 提示；Linux 包不做 GPG 签名，请用 `SHA256SUMS` 校验完整性。应用内更新使用 MyGo Updater 的 Ed25519 签名：AppImage、`install.sh` 用户目录安装、可写的 macOS 应用包和 Windows 当前用户安装可通过 `File > Check for Updates…` 检查、下载、安装并重启；DEB/RPM 由 APT/DNF 管理更新，不自我更新。详见 [docs/RELEASE.md](docs/RELEASE.md) 与 [docs/INSTALL.md](docs/INSTALL.md)。
 
 ### 从源码构建
 
@@ -134,12 +136,12 @@ make build
 仓库根目录的 [`mygo.json`](mygo.json) 声明了应用标识、图标、文件关联（`.md`/`.markdown`）与各平台打包格式。使用 MyGo CLI 构建原生包：
 
 ```sh
-MYGO_LDFLAGS="-X main.version=0.1.0" \
-  go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 build \
-  -platform linux/amd64,linux/arm64 -version 0.1.0
+MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
+  MYGO_LDFLAGS="-X main.version=0.1.0" \
+  go tool mygo build -platform linux/amd64,linux/arm64 -version 0.1.0
 ```
 
-产物写入 `build/<goos>-<arch>/`。macOS 的 DMG、代码签名与公证需要在 macOS 上构建；Windows 安装程序需要 NSIS（在 Windows 上 MyGo 会自动下载）。完整的平台矩阵、签名 Secrets 与发布流程见 [docs/INSTALL.md](docs/INSTALL.md) 和 [docs/RELEASE.md](docs/RELEASE.md)。
+MyGo CLI 版本由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（`v1.0.0-beta.16`）。产物写入 `build/<goos>-<arch>/`；提供更新私钥时同时生成签名更新归档与 `update-<target>.json`。macOS 的 DMG 需要在 macOS 上构建；Windows 安装程序需要 NSIS（在 Windows 上 MyGo 会自动下载）。完整的平台矩阵、更新签名与发布流程见 [docs/INSTALL.md](docs/INSTALL.md) 和 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 快捷键（节选）
 
@@ -197,7 +199,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
 |---|---|
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 用户手册：语法逐项指南、表格、公式、Mermaid、HTML/CSS、快捷键、文件工作流与已知限制 |
 | [docs/INSTALL.md](docs/INSTALL.md) | 平台安装、构建、MyGo 原生打包、文件关联与故障排查 |
-| [docs/RELEASE.md](docs/RELEASE.md) | 发布流程、Secrets 签名/公证配置与产物清单 |
+| [docs/RELEASE.md](docs/RELEASE.md) | 发布流程、无付费签名策略、MyGo Updater 更新签名与产物清单 |
 | [docs/TESTING.md](docs/TESTING.md) | 自动化测试、截图、性能与人工验证矩阵 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 源码优先架构基线与数据流 |
 | [docs/PRODUCT.md](docs/PRODUCT.md) · [docs/ROADMAP.md](docs/ROADMAP.md) | 产品定位与里程碑 |
@@ -212,7 +214,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
 - 不下载远程图片；只加载本地 PNG/JPEG/GIF/WebP/SVG。
 - 没有通用分屏、OS 原生打印对话框、主题配色/字体族/快捷键自定义；Focus Mode 与 Typewriter Mode 的作用范围见用户手册。
 - 界面语言仅支持 English 与简体中文；CLI 用法/错误、日志和部分底层错误仍为英文。
-- 各平台真实窗口的 IME、系统剪贴板、辅助技术等人工验证矩阵仍部分待补充（见 [docs/TESTING.md](docs/TESTING.md)）；发布包签名取决于是否配置 Secrets。
+- 各平台真实窗口的 IME、系统剪贴板、辅助技术等人工验证矩阵仍部分待补充（见 [docs/TESTING.md](docs/TESTING.md)）；发布包采用无付费签名策略（macOS Ad-hoc/未公证、Windows 未签名、Linux 无 GPG 签名），应用内从 GitHub 获取更新要求仓库公开。
 
 完整清单见 [用户手册第 17 节](docs/USER_MANUAL.md#17-已知限制清单)。
 

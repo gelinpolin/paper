@@ -34,14 +34,14 @@ Paper 目前处于 pre-1.0 阶段，安全修复在 `main` 分支开发。发布
 - 本地文件链接、工作区文件树的路径包含与删除守卫；
 - 图片剪贴板/拖放导入校验与 `assets/` 写入；
 - 依赖固定与发布产物完整性；
-- 发布工作流的签名 Secrets 处理（macOS `.p12`/公证凭据、Windows `.pfx` 密码）以及临时 keychain 清理。
+- 更新签名密钥的处理（`MYGO_UPDATER_PRIVATE_KEY` 仅存于 GitHub Actions Secrets 与本地安全位置）、更新 Manifest/归档的 Ed25519 签名验证，以及应用内更新替换/回滚逻辑。
 
 固定上游模块（`github.com/egoist/mygo`、`caelyreth/untie`、Pele/goja、`fpdf`、`golang.org/x/image` 等）中的问题也应报告给上游；如果影响 Paper 的威胁模型，请同时告知我们。
 
 ## 依赖与安全更新流程
 
 - 运行时依赖固定在 `go.mod` / `go.sum`；MyGo 平台版本使用精确版本，升级时必须完成构建/vet/测试/race 验证，平台契约变化时记录 ADR。不要添加未固定的运行时依赖，也不要未经 ADR 与维护者批准 fork MyGo。
-- MyGo CLI 用于打包和发布，版本固定在 `.github/workflows/release.yml` 的 `MYGO_CLI` 中（当前 `v1.0.0-beta.16`），应与 `go.mod` 中的 MyGo 版本保持一致；不要将其作为未固定的命令随意升级。
+- MyGo CLI 用于打包和发布，版本通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（当前 `v1.0.0-beta.16`），与运行时依赖的 MyGo 版本保持一致；CI 与本地统一使用 `go tool mygo`，不要随意升级或改用未固定版本。
 - 更新流程：
   1. 在 `go.mod` 中升级依赖；
   2. 运行 `go mod tidy`，一并提交 `go.mod`/`go.sum`；
@@ -52,8 +52,8 @@ Paper 目前处于 pre-1.0 阶段，安全修复在 `main` 分支开发。发布
 
 ## 发布产物与签名
 
-- 发布工作流（`.github/workflows/release.yml`）使用 MyGo 原生打包生成 Linux 包、macOS universal DMG 和 Windows 安装程序/便携版，并发布 `SHA256SUMS` 供用户校验。
-- Linux 包没有内置代码签名，依赖 `SHA256SUMS` 做完整性校验。
-- macOS 与 Windows 包在配置了仓库 Secrets 时自动签名（macOS 额外公证）；未配置时为 ad-hoc 签名/未签名并带有警告，文档中明确说明。
-- 证书、私钥、密码绝不提交到仓库（`.gitignore` 忽略 `*.p12`、`*.pfx`、`*.pem`、`*.key`、`.env*`、`certs/` 等）；CI 只在 runner 临时目录解码证书、在运行时临时修改 `mygo.json`（不提交），并在任务结束时删除临时 keychain。
-- 发布流程与 Secrets 配置见 [docs/RELEASE.md](docs/RELEASE.md)。
+- 发布采用无付费代码签名证书策略：不申请 Apple Developer ID、不做 Apple Notarization、不购买 Windows Authenticode 证书；macOS 使用 MyGo 默认 Ad-hoc 签名且未公证，Windows 未签名，Linux 不做 GPG 软件包签名。用户可能看到 Gatekeeper/SmartScreen 提示，下载完整性依赖 `SHA256SUMS`。
+- 发布工作流（`.github/workflows/release.yml`）使用 MyGo 原生打包并通过 `go tool mygo build ... -upload` 生成 Linux 包、macOS universal DMG、Windows 安装程序、各平台签名更新归档、`update-<target>.json` 更新 Manifest、`install.sh`/`install.ps1` 与 `SHA256SUMS`。
+- **保留 MyGo Updater 的 Ed25519 更新签名**：应用内更新与安装脚本在下载后验证 Manifest 与归档的 Ed25519 签名；`mygo.json` 只保存公钥，私钥仅通过 GitHub Secrets 的 `MYGO_UPDATER_PRIVATE_KEY` 提供，不写入源码、配置或 Git。
+- 更新私钥、`.env*`、证书和生成的安装包/归档已由 `.gitignore` 忽略，绝不提交到仓库。CI 发布使用 `MYGO_UPDATER_PRIVATE_KEY` Secret 与 `GH_TOKEN`，不配置任何付费签名 Secrets。
+- 发布流程、密钥管理与更新源要求见 [docs/RELEASE.md](docs/RELEASE.md)。
