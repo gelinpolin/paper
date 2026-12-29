@@ -322,8 +322,10 @@ matrix has not been run.
       `scripts/prepare-release-assets.py` on the Draft Release to delete install scripts, rename
       packages/updates to grouped platform/distro names and rewrite `update-*.json` URLs (Ed25519
       signatures unchanged); `scripts/release-checksums.sh` maps final grouped names (including
-      `.delta`); verified locally with scripts and a temporary draft-release probe; already-published
-      prereleases keep the old layout unless migrated.
+      `.delta`); verified locally with scripts and a temporary draft-release probe, then validated on
+      GitHub Actions for `v0.1.0-rc.5` (run 52531077398: all 7 jobs green, 20 grouped assets, no
+      install scripts, checksums and Ed25519 signatures verified); already-published prereleases
+      (`v0.1.0-rc.3`/`v0.1.0-rc.4`) intentionally keep the old layout.
 - [ ] Remaining release acceptance: real Windows installer shortcuts/uninstall and Updater
       runtime flows, macOS DMG drag-install and Updater runtime flows,
       and make the repository public (or configure an accessible update source) before relying on
