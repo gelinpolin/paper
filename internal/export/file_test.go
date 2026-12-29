@@ -3,6 +3,7 @@ package export_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -133,7 +134,9 @@ func TestWriteFileOverwritesAtomicallyAndKeepsMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// Windows does not represent POSIX permission bits; Go reports synthetic
+	// modes there, so only assert mode preservation on POSIX platforms.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %o, want existing 600 preserved", info.Mode().Perm())
 	}
 	entries, err := os.ReadDir(dir)
@@ -186,8 +189,9 @@ func TestWriteFileErrorsKeepExistingContent(t *testing.T) {
 	}
 
 	// An unwritable directory fails before touching an existing file. Root
-	// ignores mode bits, so this part only runs as an ordinary user.
-	if os.Geteuid() != 0 {
+	// ignores mode bits, and Windows does not enforce read-only directory mode
+	// bits, so this part only runs as an ordinary POSIX user.
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		ro := filepath.Join(dir, "ro")
 		if err := os.Mkdir(ro, 0o755); err != nil {
 			t.Fatal(err)

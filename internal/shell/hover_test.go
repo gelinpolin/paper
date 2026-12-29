@@ -60,7 +60,7 @@ func TestCtrlHoverHighlightsTheLink(t *testing.T) {
 	}
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
 
-	tr.HoldModifiers(ui.Ctrl)
+	tr.HoldModifiers(ui.Cmd)
 	tr.MoveTo(p)
 	tr.Frame()
 	got := a.State().TextBackgrounds
@@ -112,7 +112,7 @@ func TestCtrlHoverShowsLinkPointerCursor(t *testing.T) {
 	if got := tr.Cursor(); got != s.CursorText {
 		t.Fatalf("pointer over link without Ctrl: %v, want I-beam", got)
 	}
-	tr.HoldModifiers(ui.Ctrl)
+	tr.HoldModifiers(ui.Cmd)
 	tr.Frame()
 	if got := tr.Cursor(); got != s.CursorPointer {
 		t.Fatalf("pointer over link with Ctrl: %v, want hand", got)
@@ -180,7 +180,7 @@ func TestCtrlHoverUnderlinesWholeLink(t *testing.T) {
 
 	point := ui.Point{X: field.Bounds.X + rStart.X + 2, Y: field.Bounds.Y + rStart.Y + rStart.H/2}
 	tr.MoveTo(point)
-	tr.HoldModifiers(ui.Ctrl)
+	tr.HoldModifiers(ui.Cmd)
 	tr.Frame()
 	if got := tr.Cursor(); got != s.CursorPointer {
 		t.Fatalf("cursor over link = %v, want hand", got)
@@ -270,7 +270,7 @@ func TestCtrlHoverPaints(t *testing.T) {
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
 	before := tr.Image()
 
-	tr.HoldModifiers(ui.Ctrl)
+	tr.HoldModifiers(ui.Cmd)
 	tr.MoveTo(p)
 	tr.Frame()
 	after := tr.Image()

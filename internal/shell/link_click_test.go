@@ -27,7 +27,7 @@ func TestCtrlClickOpensLink(t *testing.T) {
 		t.Fatalf("no rect for offset %d", off)
 	}
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-	tr.Press(p, ui.Ctrl)
+	tr.Press(p, ui.Cmd)
 	tr.Release(p)
 
 	got := tr.OpenedURLs()
@@ -72,7 +72,7 @@ func TestCtrlClickOpensEveryLinkInFixture(t *testing.T) {
 		}
 		want++
 		p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-		tr.Press(p, ui.Ctrl)
+		tr.Press(p, ui.Cmd)
 		tr.Release(p)
 	}
 	got := tr.OpenedURLs()

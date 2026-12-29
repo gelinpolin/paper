@@ -53,7 +53,7 @@ func TestAnchorLinksScrollToHeadings(t *testing.T) {
 				t.Fatalf("no rect for link at %d", linkOff)
 			}
 			p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-			tr.Press(p, ui.Ctrl)
+			tr.Press(p, ui.Cmd)
 			tr.Release(p)
 			tr.Frame()
 			settleMotion(tr)
@@ -93,7 +93,7 @@ func TestMissingAnchorDoesNothing(t *testing.T) {
 		t.Fatalf("no rect for link at %d", linkOff)
 	}
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-	tr.Press(p, ui.Ctrl)
+	tr.Press(p, ui.Cmd)
 	tr.Release(p)
 	tr.Frame()
 	if len(tr.OpenedURLs()) != 0 || st.ScrollY() != 0 {

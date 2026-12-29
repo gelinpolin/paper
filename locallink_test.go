@@ -24,7 +24,7 @@ func ctrlClickOffset(t *testing.T, tr *ui.Tester, app *shell.App, offset int) {
 		t.Fatalf("editor field not found: %v", tr.Texts())
 	}
 	p := ui.Point{X: rect.X + rect.W/2 + editor.Bounds.X, Y: rect.Y + rect.H/2 + editor.Bounds.Y}
-	tr.Press(p, ui.Ctrl)
+	tr.Press(p, ui.Cmd)
 	tr.Release(p)
 }
 

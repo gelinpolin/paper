@@ -36,7 +36,7 @@ func TestRawHTMLAnchorLinkJumpsToHeading(t *testing.T) {
 		t.Fatalf("no rect for raw HTML anchor text at %d", off)
 	}
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-	tr.Press(p, ui.Ctrl)
+	tr.Press(p, ui.Cmd)
 	tr.Release(p)
 	tr.Frame()
 	settleMotion(tr)
@@ -76,7 +76,7 @@ func TestRawHTMLAnchorLinkOpensExternalURL(t *testing.T) {
 		t.Fatalf("no rect for HTML link text at %d", off)
 	}
 	p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-	tr.Press(p, ui.Ctrl)
+	tr.Press(p, ui.Cmd)
 	tr.Release(p)
 	got := tr.OpenedURLs()
 	if len(got) != 1 || got[0] != "https://example.com/html?x=1&y=2" {

@@ -63,7 +63,7 @@ func TestSection10LinksOpen(t *testing.T) {
 		}
 		want = append(want, n.Dest)
 		p := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
-		tr.Press(p, ui.Ctrl)
+		tr.Press(p, ui.Cmd)
 		tr.Release(p)
 	}
 	got := tr.OpenedURLs()
