@@ -28,21 +28,21 @@ Prerelease validating the release pipeline and signed MyGo Updater updates.
 
 ## [0.1.0] - 2026-12-29
 
-First public release of Paper, a native source-first Markdown editor built with Go and MyGo Native UI.
+First stable release of Paper, a native source-first Markdown editor built with Go and MyGo Native UI.
 
 ### Highlights
 
 - Live Preview editing with source-range reveal; Markdown extensions for footnotes, GitHub alerts, front matter and `[TOC]`; interactive tables, syntax-highlighted code, Untie math, Mermaid diagrams, local images with viewer, and a safe native HTML/CSS subset.
 - Single-window document tabs, workspace file tree with watcher, Outline, Quick Open, find/replace, session restore, crash-recovery copies, Settings (theme, font size, zoom, sidebar, language), and English/Simplified Chinese UI.
 - Standalone HTML export, A4 PDF export with bookmarks/embedded fonts, PDF preview printing, and local diagnostics logs.
-- Native packages for Linux (deb/rpm/Arch source/AppImage/tar.gz), macOS universal DMG, and Windows NSIS installer, with `SHA256SUMS`.
+- Native packages for Linux (deb/rpm/AppImage/tar.gz), macOS universal DMG, and Windows NSIS installer, with `SHA256SUMS`.
 
 ### Packaging and updates
 
 - Code signing: macOS builds are ad-hoc signed and not notarized; Windows and Linux packages are unsigned. Users may see Gatekeeper/SmartScreen warnings.
-- Signed in-app updates use MyGo Updater with an Ed25519 key: update archives and per-platform manifests are signed by `mygo build`. AppImage and MyGo user-directory installs (including `install.sh`) update in place; DEB/RPM installations remain managed by APT/DNF and are not self-updated.
+- Signed in-app updates use MyGo Updater with an Ed25519 key: update archives and per-platform manifests are signed by `mygo build`. AppImage, writable macOS app bundles and Windows per-user installs update in place; DEB/RPM installations remain managed by APT/DNF and are not self-updated.
 - MyGo Updater plugin is integrated with background checks, `File > Check for Updates…` (`文件 > 检查更新…`), release notes from this changelog, download progress, install/relaunch and rollback after a failed first start; `mygo.json` configures `updates.publicKey` and `updates.github` (no private key in the repository).
-- Release workflow uses `go tool mygo build ... -upload` with `MYGO_UPDATER_PRIVATE_KEY` to upload signed update archives, per-platform `update-<target>.json` manifests, `install.sh`/`install.ps1` and `SHA256SUMS`; publish checks expected assets and refreshes `SHA256SUMS` from actual uploaded names. Release assets use MyGo's output names.
+- Release assets use grouped platform/distro names (`paper-<version>-linux-{deb,rpm,appimage,tar}-...`, `paper-<version>-macos-universal.{dmg,tar.gz}`, `paper-<version>-windows-{installer,update}-...`) plus `update-<target>.json` manifests and `SHA256SUMS`; `install.sh`/`install.ps1` are not included. Installation steps are in README and `docs/INSTALL.md`.
 
 ## Unreleased (2026-12-27)
 
