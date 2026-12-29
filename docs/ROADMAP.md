@@ -313,11 +313,14 @@ matrix has not been run.
       and `updates.github`; updater plugin + `File > Check for Updates…`; release workflow uses
       `go tool mygo build ... -upload` with `MYGO_UPDATER_PRIVATE_KEY` to upload signed update
       archives, per-platform manifests, install scripts and `SHA256SUMS`; docs updated.
-- [ ] Run the updated release workflow on GitHub runners (requires pushing), verify real Linux
-      DEB/RPM/install.sh install-uninstall, Windows installer shortcuts/uninstall, macOS DMG and
-      `install.sh` install/uninstall/reinstall, three-platform Updater signature/download/install/
-      relaunch and rollback, and make the repository public (or configure an accessible update
-      source) before relying on GitHub in-app updates; tag a release after manual checks.
+- [x] Updated release workflow validated on GitHub runners for prerelease `v0.1.0-rc.3`
+      (run 52491875464, commit `418ecb3`): Linux/macOS/Windows builds, `-upload`, `publish`,
+      22 assets, matching `SHA256SUMS`, all manifest URLs/sizes and Ed25519 signatures verified;
+      CI deb/rpm/`install.sh` install-uninstall verified (Linux).
+- [ ] Remaining release acceptance: real Windows installer shortcuts/uninstall and Updater
+      runtime flows, macOS DMG/`install.sh` install-uninstall/reinstall and Updater runtime flows,
+      and make the repository public (or configure an accessible update source) before relying on
+      GitHub in-app updates; tag stable `v0.1.0` after checks.
 
 Exit condition: the new native paths pass the per-platform manual matrix with recorded
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built

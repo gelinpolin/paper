@@ -5,7 +5,7 @@
 - Date/time: 2026-12-29 (Asia/Shanghai)
 - Agent role: root architect/developer session (free-distribution signing policy, MyGo Updater integration, release workflow, Linux install/update acceptance)
 - Workspace / repository path: /path/to/paper (docs use relative paths)
-- Branch: main (base `858800d`; all changes in this session are uncommitted in the working tree)
+- Branch: main (base `858800d`; implementation committed and pushed as `418ecb3`, followed by a docs/evidence commit on `main`)
 - Related ADRs: none added (application update plugin, release workflow and docs; no source-first or architecture invariant changed)
 - Issues: owner natural-language request for unsigned cross-platform releases with MyGo Updater, signed update publishing via `mygo build -upload`, in-app update UI and real install/update acceptance (no GitHub Issue filed)
 
@@ -40,19 +40,19 @@ Adopt a release policy without paid code-signing certificates and wire MyGo Upda
 - Linux updater (temporary build-tagged acceptance hook invoking the same `mygo.Updater.Check`/`Install` API; hook removed afterward): signed 0.2.0 check returned version + notes; tampered archive failed signature verification and kept the 0.1.0 binary hash/version; valid archive installed 0.2.0 and refreshed desktop entry; first start with `GDK_BACKEND=invalid` failed before a window and the next start restored 0.1.0 (hash match, `.mygo-previous` removed, log `version 0.2.0 did not start well after its update`); uninstall cleaned up.
 - AppImage self-update under isolated HOME (tracking AppImageLauncher-integrated path): tampered 0.2.0 AppImage rejected; valid signed 0.2.0 replaced the running AppImage (matching SHA-256, `paper 0.2.0`) and kept `.previous`. Non-writable parent directory (package-manager-like layout) reported `Updater.Enabled() == false`.
 - Windows amd64 cross-build in a Debian container with NSIS produced unsigned `Paper.exe`, `paper-setup-0.1.0-amd64.exe`, `install.ps1`, `SHA256SUMS`; `sh -n build/linux-amd64/install.sh` passes and includes the macOS functions.
+- GitHub Actions prerelease validation: pushed `418ecb3` and ran `workflow_dispatch` for `v0.1.0-rc.3` with `prerelease=true` ([run 52491875464](https://github.com/gelinpolin/paper/actions/runs/52491875464)); all 7 jobs succeeded (`meta`, `verify`, `prepare-release`, Linux, macOS, Windows, `publish`). Release `v0.1.0-rc.3` is prerelease (not draft) on commit `418ecb3` with 22 assets. All assets downloaded via `gh release download`: `sha256sum -c SHA256SUMS` passed; all 5 manifests version `0.1.0-rc.3`, URLs/sizes match existing assets, `signature2` present; OpenSSL Ed25519 `signature` verification passed for all 7 archives/AppImages against `mygo.json` public key. CI `install.sh` installed/uninstalled `paper 0.1.0-rc.3`; CI deb/rpm installed/uninstalled in Debian/Fedora containers and report `paper 0.1.0-rc.3`; deb/rpm `~` was normalized by GitHub to `.` and `publish` generated matching `SHA256SUMS`. DMG (UDIF `koly` trailer), Windows setup exe, `install.ps1`, darwin/windows update archives are present and checksum-valid.
 
 ## Not Verified / Limitations
 
-- **Windows installer real install/shortcuts/uninstall:** not verified; no Windows runner/host was used (Wine test was abandoned and its temporary prefix cleaned). The unsigned NSIS installer cross-build is verified, but installed behavior needs a real Windows host/GitHub runner.
-- **macOS:** DMG build, Gatekeeper flow and `install.sh` install/uninstall/reinstall are not verified (requires macOS).
-- **Windows/macOS Updater flows:** signature verification, download, install, relaunch and rollback were verified on Linux/AppImage only; Windows/macOS still need real-host/runner verification.
-- **GitHub Actions/`-upload`:** workflow YAML/bash syntax was checked earlier, but the updated workflow, draft Release upload, `publish` asset verification and final `SHA256SUMS` have not run on GitHub Actions. `MYGO_UPDATER_PRIVATE_KEY` exists in repository Secrets.
+- **Windows installer real install/shortcuts/uninstall:** not verified at runtime; CI produced and published unsigned setup exe assets (checksum-valid), but no Windows host/runner executed the installer (Wine test was abandoned and its temporary prefix cleaned).
+- **macOS:** CI produced the universal DMG and update archive (checksum/signature valid; DMG has UDIF `koly` trailer), but mounting the DMG, Gatekeeper flow and `install.sh` install/uninstall/reinstall were not run on macOS.
+- **Windows/macOS Updater flows:** artifact signatures and manifests are verified from the CI release, but runtime check/download/install/relaunch/rollback were exercised only on Linux/AppImage; still need real Windows/macOS hosts/runners.
 - **Repository visibility:** `gelinpolin/paper` is still private; `updates.github` requires a public repository for anonymous in-app GitHub updates. Visibility was not changed.
-- **Real-window manual UI matrix** (IME, clipboard, accessibility, native menus/dialogs, update window interaction on real desktops) remains pending; no commit/push/tag was performed.
+- **Real-window manual UI matrix** (IME, clipboard, accessibility, native menus/dialogs, update window interaction on real desktops) remains pending; `v0.1.0` stable tag not created.
 
 ## Next Action
 
-1. Owner review the combined uncommitted diff; with explicit approval commit and push (do not push/tag or change repository visibility without approval).
-2. Decide whether to make the repository public (or configure an accessible HTTPS update source) so installed apps can use GitHub updates.
-3. After push, run `.github/workflows/release.yml` via `workflow_dispatch` as a prerelease to validate `-upload` on Linux/macOS/Windows runners, `publish` asset checks/`SHA256SUMS`, macOS DMG + `install.sh` install/uninstall/reinstall, Windows installer shortcuts/uninstall, and Windows/macOS Updater flows; record real evidence in `docs/TESTING.md`/`docs/PROJECT_STATE.md`.
-4. Optionally run the existing real-window manual matrix, including `File > Check for Updates…` and the update window, on real Linux/macOS/Windows desktops.
+1. Decide whether to make the repository public (or configure an accessible HTTPS update source) so installed apps can use GitHub updates; do not change visibility without explicit approval.
+2. Verify on real Windows/macOS hosts or runners: Windows installer shortcuts/uninstall/file association, macOS DMG mount/`install.sh` install-uninstall-reinstall, and Windows/macOS Updater check/download/install/relaunch/rollback; record real evidence in `docs/TESTING.md`/`docs/PROJECT_STATE.md`.
+3. Optionally run the existing real-window manual matrix, including `File > Check for Updates…` and the update window, on real Linux/macOS/Windows desktops.
+4. When ready and approved, tag the stable `v0.1.0` release (and optionally address remaining product follow-ups).
