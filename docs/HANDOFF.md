@@ -1,5 +1,12 @@
 # Latest Session Handoff
 
+## Stable release v0.1.0 (2026-12-29)
+
+- Finalized stable release: updated `mygo.json.version` to `0.1.0` and `CHANGELOG.md` `## [0.1.0] - 2026-12-29` release notes, committed as `1d6a3fe` and pushed to `main`.
+- Ran `workflow_dispatch` with `version=v0.1.0`, `prerelease=false` ([run 52548902968](https://github.com/gelinpolin/paper/actions/runs/52548902968)); all 7 jobs succeeded (~6m14s). Release `v0.1.0` published as stable (not draft, not prerelease) targeting `main`/`1d6a3fe` with 20 assets (14 grouped packages/updates + 5 manifests + `SHA256SUMS`), no install scripts; `SHA256SUMS` 19 entries passed `sha256sum -c`; all 5 manifests version `0.1.0` with matching URLs/sizes; Ed25519 `signature2` and legacy `signature` verified with OpenSSL for all 7 archives/AppImages; Windows installers and macOS DMG present/valid.
+- Also pushed `ae2d3f5` (`docs: rewrite user-facing wording`); no functional code changes in these commits.
+- Not verified: real Windows/macOS installer and Updater runtime flows; repository still private, so public-repository GitHub in-app updates are not available yet.
+
 ## Release asset layout follow-up (2026-12-29, uncommitted on top of `11b4e64`)
 
 - Removed `install.sh`/`install.ps1` from GitHub Release assets; installation instructions now live only in `README.md`/`README.en.md`/`docs/INSTALL.md`.
@@ -66,11 +73,11 @@ Adopt a release policy without paid code-signing certificates and wire MyGo Upda
 - **macOS:** CI produced the universal DMG and update archive (checksum/signature valid; DMG has UDIF `koly` trailer), but mounting the DMG, Gatekeeper flow and `install.sh` install/uninstall/reinstall were not run on macOS.
 - **Windows/macOS Updater flows:** artifact signatures and manifests are verified from the CI release, but runtime check/download/install/relaunch/rollback were exercised only on Linux/AppImage; still need real Windows/macOS hosts/runners.
 - **Repository visibility:** `gelinpolin/paper` is still private; `updates.github` requires a public repository for anonymous in-app GitHub updates. Visibility was not changed.
-- **Real-window manual UI matrix** (IME, clipboard, accessibility, native menus/dialogs, update window interaction on real desktops) remains pending; `v0.1.0` stable tag not created.
+- **Real-window manual UI matrix** (IME, clipboard, accessibility, native menus/dialogs, update window interaction on real desktops) remains pending (stable `v0.1.0` is published).
 
 ## Next Action
 
 1. Decide whether to make the repository public (or configure an accessible HTTPS update source) so installed apps can use GitHub updates; do not change visibility without explicit approval.
 2. Verify on real Windows/macOS hosts or runners: Windows installer shortcuts/uninstall/file association, macOS DMG drag-install/Gatekeeper, and Windows/macOS Updater check/download/install/relaunch/rollback; record real evidence in `docs/TESTING.md`/`docs/PROJECT_STATE.md`.
 3. Optionally run the existing real-window manual matrix, including `File > Check for Updates…` and the update window, on real Linux/macOS/Windows desktops.
-4. When ready and approved, tag the stable `v0.1.0` release (and optionally address remaining product follow-ups).
+4. Continue with follow-up releases or product improvements as approved by the owner.

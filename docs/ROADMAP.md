@@ -326,10 +326,14 @@ matrix has not been run.
       GitHub Actions for `v0.1.0-rc.5` (run 52531077398: all 7 jobs green, 20 grouped assets, no
       install scripts, checksums and Ed25519 signatures verified); already-published prereleases
       (`v0.1.0-rc.3`/`v0.1.0-rc.4`) intentionally keep the old layout.
+- [x] Stable release `v0.1.0` (2026-12-29): `workflow_dispatch` run 52548902968 succeeded all
+      7 jobs; published as a stable release with 20 grouped assets (no install scripts),
+      `SHA256SUMS` (19 entries) and five manifests verified, Ed25519 signatures verified for all
+      7 archives/AppImages.
 - [ ] Remaining release acceptance: real Windows installer shortcuts/uninstall and Updater
       runtime flows, macOS DMG drag-install and Updater runtime flows,
       and make the repository public (or configure an accessible update source) before relying on
-      GitHub in-app updates; tag stable `v0.1.0` after checks.
+      GitHub in-app updates.
 
 Exit condition: the new native paths pass the per-platform manual matrix with recorded
 evidence, the export menus match their ADRs, and any release artifacts are intentionally built
