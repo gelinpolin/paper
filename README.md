@@ -23,7 +23,7 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 - **像桌面应用一样工作**：单窗口多标签、工作区文件树与目录监听、Quick Open、查找替换、大纲、原生打开/保存对话框、会话恢复、崩溃恢复副本、独立 HTML 导出、A4 PDF 导出与打印预览。
 - **中英文界面**：English / 简体中文，可跟随系统并实时切换，不修改文档源码、选区或撤销历史。
 - **可审计的工程基础**：源码优先架构与 ADR、无头 UI 测试、race detector、模糊/属性测试、基准烟测；CI 覆盖 Linux、macOS 与 Windows。
-- **多平台原生打包与应用内更新**：MyGo 生成 Linux `.deb`/`.rpm`/AppImage/tar.gz、macOS universal `.dmg` 与 Windows NSIS 安装程序，并按平台/发行版分组发布资产，附带签名更新归档、更新 Manifest 与 `SHA256SUMS`；应用内置 MyGo Updater（`File > Check for Updates…`），使用 Ed25519 更新签名验证下载与安装。项目不购买付费代码签名证书：macOS 为 Ad-hoc 未公证、Windows 未签名、Linux 不做 GPG 软件包签名。
+- **多平台原生打包与应用内更新**：提供 Linux `.deb`/`.rpm`/AppImage/tar.gz、macOS universal `.dmg` 与 Windows NSIS 安装程序；应用内支持 `File > Check for Updates…` 检查更新。
 
 ## 截图
 
@@ -89,7 +89,7 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 | macOS | universal（Intel + Apple Silicon） | `paper-<version>-macos-universal.dmg`（内含 `Paper.app`） |
 | Windows | amd64 / arm64 | `paper-<version>-windows-installer-<arch>.exe`（NSIS 安装程序） |
 
-每个 Release 还包含各平台更新归档（`paper-<version>-linux-tar-<arch>.tar.gz`、`paper-<version>-macos-universal.tar.gz`、`paper-<version>-windows-update-<arch>.tar.gz`）、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；完整清单见 [docs/RELEASE.md](docs/RELEASE.md)。Release 资产按平台/发行版分组命名，只发布安装包、更新文件与校验和，不再附带 `install.sh`/`install.ps1` 安装脚本；请直接按下面说明安装。
+下载后可用 `SHA256SUMS` 校验文件完整性；更多安装与打包细节见 [docs/INSTALL.md](docs/INSTALL.md)。
 
 安装示例（以 `0.1.0` 为例，请替换为实际下载的版本）：
 
@@ -110,11 +110,11 @@ mkdir paper-0.1.0 && tar -xzf paper-0.1.0-linux-tar-amd64.tar.gz -C paper-0.1.0 
 sha256sum -c SHA256SUMS
 ```
 
-卸载：`sudo apt remove paper` / `sudo dnf remove paper`；AppImage 或 tar.gz 删除对应文件；macOS 将 `Paper` 从 `Applications` 移到废纸篓；Windows 在「设置 → 应用」或开始菜单卸载 `Paper`。DEB/RPM 由 APT/DNF 更新；AppImage、macOS 应用包与 Windows 当前用户安装可在应用内检查更新。
+卸载：`sudo apt remove paper` / `sudo dnf remove paper`；AppImage 或 tar.gz 删除对应文件；macOS 将 `Paper` 从 `Applications` 移到废纸篓；Windows 在「设置 → 应用」或开始菜单卸载 `Paper`。
 
 系统要求：Linux 需要 GTK 4.14 或更高版本（deb/rpm 会声明依赖，AppImage 与 tar.gz 需要系统已有 GTK 4.14+）；macOS 13 或更高版本；Windows 10/11。
 
-> **签名与更新说明**：本项目不购买付费代码签名证书。macOS 产物为 MyGo 默认 Ad-hoc 签名且未公证，首次打开可能触发 Gatekeeper 提示，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`；Windows 产物未签名，可能触发 SmartScreen 提示；Linux 包不做 GPG 签名，请用 `SHA256SUMS` 校验完整性。应用内更新使用 MyGo Updater 的 Ed25519 签名：AppImage、可写的 macOS 应用包和 Windows 当前用户安装可通过 `File > Check for Updates…` 检查、下载、安装并重启；DEB/RPM 由 APT/DNF 管理更新，不自我更新。详见 [docs/RELEASE.md](docs/RELEASE.md) 与 [docs/INSTALL.md](docs/INSTALL.md)。
+> **首次打开提示**：macOS 首次打开可能提示无法验证开发者，可在 Finder 中右键选择「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/Paper.app`；Windows 可能弹出 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。AppImage、macOS 应用包和 Windows 当前用户安装可在应用内检查并安装更新；DEB/RPM 由 APT/DNF 更新。
 
 ### 从源码构建
 
@@ -202,7 +202,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
 |---|---|
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 用户手册：语法逐项指南、表格、公式、Mermaid、HTML/CSS、快捷键、文件工作流与已知限制 |
 | [docs/INSTALL.md](docs/INSTALL.md) | 平台安装、构建、MyGo 原生打包、文件关联与故障排查 |
-| [docs/RELEASE.md](docs/RELEASE.md) | 发布流程、无付费签名策略、MyGo Updater 更新签名与产物清单 |
+| [docs/RELEASE.md](docs/RELEASE.md) | 发布流程、更新签名与产物清单 |
 | [docs/TESTING.md](docs/TESTING.md) | 自动化测试、截图、性能与人工验证矩阵 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 源码优先架构基线与数据流 |
 | [docs/PRODUCT.md](docs/PRODUCT.md) · [docs/ROADMAP.md](docs/ROADMAP.md) | 产品定位与里程碑 |
@@ -217,7 +217,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
 - 不下载远程图片；只加载本地 PNG/JPEG/GIF/WebP/SVG。
 - 没有通用分屏、OS 原生打印对话框、主题配色/字体族/快捷键自定义；Focus Mode 与 Typewriter Mode 的作用范围见用户手册。
 - 界面语言仅支持 English 与简体中文；CLI 用法/错误、日志和部分底层错误仍为英文。
-- 各平台真实窗口的 IME、系统剪贴板、辅助技术等人工验证矩阵仍部分待补充（见 [docs/TESTING.md](docs/TESTING.md)）；发布包采用无付费签名策略（macOS Ad-hoc/未公证、Windows 未签名、Linux 无 GPG 签名），应用内从 GitHub 获取更新要求仓库公开。
+- 各平台真实窗口的 IME、系统剪贴板、辅助技术等人工验证矩阵仍部分待补充（见 [docs/TESTING.md](docs/TESTING.md)）。
 
 完整清单见 [用户手册第 17 节](docs/USER_MANUAL.md#17-已知限制清单)。
 

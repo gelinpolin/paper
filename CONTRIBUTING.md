@@ -74,7 +74,7 @@ PAPER_SCREENSHOT=1 env -u DISPLAY -u WAYLAND_DISPLAY \
 ## CI
 
 - [.github/workflows/ci.yml](.github/workflows/ci.yml)：Linux job 运行 gofmt、`go mod tidy -diff`、构建、vet、完整测试与 race、基准/模糊烟测；macOS/Windows job 构建全部包并运行纯 Go 包的 vet 与测试（动态列出包，新增包不会遗漏）。
-- [.github/workflows/release.yml](.github/workflows/release.yml)：`v*` 标签或手动触发时运行验证，用 `go tool mygo build ... -upload` 构建并上传 Linux amd64/arm64、macOS universal、Windows amd64/arm64 原生包与签名更新归档/Manifest，`publish` 重新生成完整 `SHA256SUMS` 并发布 GitHub Release；不配置付费代码签名 Secrets，仅使用 `MYGO_UPDATER_PRIVATE_KEY` 进行更新签名。
+- [.github/workflows/release.yml](.github/workflows/release.yml)：`v*` 标签或手动触发时运行验证，用 `go tool mygo build ... -upload` 构建并上传 Linux amd64/arm64、macOS universal、Windows amd64/arm64 原生包与签名更新归档/Manifest；`publish` 整理资产、生成完整 `SHA256SUMS` 并发布 GitHub Release；更新签名使用 `MYGO_UPDATER_PRIVATE_KEY`。
 
 ## 测试与文档
 

@@ -1870,7 +1870,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 文件读写（仅显式保存或提示保存）、关闭/退出提示（无后台自动保存；`workbench` 对每个已编辑标签逐个弹保存/放弃/取消）、冲突/只读/删除提示与恢复副本由单窗口 `workbench` 与 `internal/recovery` 管理（ADR 0042/0044）；MyGo `Documents` 多窗口控制器不再使用；恢复副本覆盖文件型标签与已编辑 Untitled 草稿（Untitled 上限 1 MiB，空/未修改/非法草稿不存，变为不可存储时下一次 keeper tick（≤200 ms）清除旧副本）；`internal/recovery` 同时负责旧版恢复副本的启动一次性导入。
 - 本地诊断日志为纯文本（标准 `log` 时间戳），只保留当前文件与一个 `paper.log.1` 备份，无应用内日志查看器、日志级别、按日轮转或额外保留策略；日志写入失败时回退为仅 stderr，不阻塞启动。日志只写本机（无网络/遥测），不包含文档内容、剪贴板内容或密钥，但会包含文件路径与错误文本；分享日志前请自行检查路径等本地信息。
 - 不做 BOM/编码转换：文件按字节读取为 UTF-8；非 UTF-8 内容不保证正常显示。应用级复制的文本来自 LF 快照，CRLF/CR 文件的复制换行会规范化为 LF；保存则逐行保留原行尾。
-- 发布包由 MyGo 原生打包生成并按平台/发行版分组命名：Linux `.deb`/`.rpm`/AppImage/tar.gz、macOS universal `.dmg`（`Paper.app`）和 Windows NSIS 安装程序，并附带各平台签名更新归档、`update-<target>.json` 更新 Manifest 与 `SHA256SUMS`；Release 不再附带安装脚本，安装说明见 README 与 `docs/INSTALL.md`（详见 `docs/RELEASE.md`）。项目不购买付费代码签名证书：macOS 为 Ad-hoc 签名且未公证、Windows 未签名、Linux 不做 GPG 软件包签名，用户可能看到 Gatekeeper/SmartScreen 提示。应用内通过 `File > Check for Updates…`（中文：`文件 > 检查更新…`）使用 MyGo Updater 检查并安装 Ed25519 签名更新，支持版本说明、下载、安装与重启；DEB/RPM 由 APT/DNF 更新，不应用内自我更新。真实 macOS/Windows 菜单、对话框、剪贴板/拖放与更新行为仍待逐项人工验证。
+- 发布包提供 Linux `.deb`/`.rpm`/AppImage/tar.gz、macOS universal `.dmg`（`Paper.app`）和 Windows NSIS 安装程序；可通过 `File > Check for Updates…`（中文：`文件 > 检查更新…`）在应用内检查更新（支持版本说明、下载、安装与重启），DEB/RPM 由 APT/DNF 更新，不应用内自我更新。安装步骤与首次打开提示见 [INSTALL.md](INSTALL.md)，发布与更新签名说明见 [RELEASE.md](RELEASE.md)。
 
 ### 17.2 解析与性能
 
@@ -1951,7 +1951,7 @@ MyGo 编辑器继承且不冲突的默认键位（未列出者仍可在上下文
 - 表情短代码仅在正文/单个空选区触发，名称表固定，最多 32 字节；代码内保持字面；表格单元格内不触发（由单元格编辑器输入）。
 - 设置文件损坏时只记日志并回退默认值，本次运行中的偏好修改仍会尝试写回新文件；无法确定用户数据目录时设置无法持久化（仍使用内存默认值）。
 - 真实窗口人工验证矩阵（各平台 IME、系统剪贴板图片、真实 Ctrl/Cmd+click、辅助技术朗读、崩溃/强杀恢复、关闭/退出保存提示、菜单/对话框、文件拖放、全屏、明暗主题视觉）仍需人工执行；CI 的无头 `ui.Tester` 不能替代真实桌面/无障碍/OS 集成验证。
-- 本次交付环境为 Linux；macOS/Windows 的菜单/对话框/文件打开事件/全屏/快捷键与回收站行为由同一 Go/MyGo 代码与平台键位表推导，未在本机真实窗口逐项验证。发布包使用 MyGo 原生打包生成（无付费代码签名：macOS Ad-hoc/未公证、Windows 未签名、Linux 无 GPG 签名；更新签名使用 MyGo Updater Ed25519），详见 `docs/INSTALL.md` 与 `docs/RELEASE.md`。
+- 本次交付环境为 Linux；macOS/Windows 的菜单/对话框/文件打开事件/全屏/快捷键与回收站行为由同一 Go/MyGo 代码与平台键位表推导，未在本机真实窗口逐项验证。发布包使用 MyGo 原生打包生成，应用内更新使用 MyGo Updater；详见 `docs/INSTALL.md` 与 `docs/RELEASE.md`。
 
 ---
 

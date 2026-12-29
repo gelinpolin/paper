@@ -23,7 +23,7 @@ The editing experience uses a source-first Live Preview: headings, emphasis, lin
 - **A real desktop workflow**: single-window tabs, a workspace file tree with directory watching, Quick Open, find/replace, outline, native open/save dialogs, session restore, crash-recovery sidecars, standalone HTML export, A4 PDF export and print preview.
 - **English and Simplified Chinese UI**: follows the system locale or switches live without touching document source, selection or undo history.
 - **Auditable engineering**: source-first architecture docs and ADRs, headless UI tests, race detector, fuzz/property tests and benchmark smoke jobs; CI covers Linux, macOS and Windows.
-- **Native multi-platform packaging and in-app updates**: MyGo builds Linux `.deb`/`.rpm`/AppImage/tar.gz, macOS universal `.dmg` and Windows NSIS installers, publishing platform/distribution-grouped assets with signed update archives, update manifests and `SHA256SUMS`. The app embeds MyGo Updater (`File > Check for Updates…`) and verifies downloads and installs with its Ed25519 update signature. No paid code-signing certificates are purchased: macOS is ad-hoc and unnotarized, Windows is unsigned, and Linux packages have no GPG package signature.
+- **Native multi-platform packaging and in-app updates**: Linux `.deb`/`.rpm`/AppImage/tar.gz, macOS universal `.dmg` and Windows NSIS installers are available, with built-in update checks (`File > Check for Updates…`).
 
 ## Screenshots
 
@@ -89,7 +89,7 @@ Download the assets for your platform from [GitHub Releases](https://github.com/
 | macOS | universal (Intel + Apple Silicon) | `paper-<version>-macos-universal.dmg` (contains `Paper.app`) |
 | Windows | amd64 / arm64 | `paper-<version>-windows-installer-<arch>.exe` (NSIS installer) |
 
-Each release also contains per-platform update archives (`paper-<version>-linux-tar-<arch>.tar.gz`, `paper-<version>-macos-universal.tar.gz`, `paper-<version>-windows-update-<arch>.tar.gz`), `update-<target>.json` manifests and `SHA256SUMS`; see [docs/RELEASE.md](docs/RELEASE.md) for the full list. Release assets are grouped by platform/distribution and no longer include `install.sh`/`install.ps1` scripts; install directly as shown below.
+Use `SHA256SUMS` to verify downloaded files; see [docs/INSTALL.md](docs/INSTALL.md) for more installation and packaging details.
 
 Examples (using `0.1.0`; replace with the version you downloaded):
 
@@ -110,11 +110,11 @@ mkdir paper-0.1.0 && tar -xzf paper-0.1.0-linux-tar-amd64.tar.gz -C paper-0.1.0 
 sha256sum -c SHA256SUMS
 ```
 
-Uninstall: `sudo apt remove paper` / `sudo dnf remove paper`; delete the AppImage or tar.gz files; move `Paper` from `Applications` to the Trash on macOS; uninstall `Paper` from Settings > Apps or the Start menu on Windows. DEB/RPM installs update through APT/DNF; AppImage, macOS app bundles and Windows per-user installs can check for updates in the app.
+Uninstall: `sudo apt remove paper` / `sudo dnf remove paper`; delete the AppImage or tar.gz files; move `Paper` from `Applications` to the Trash on macOS; uninstall `Paper` from Settings > Apps or the Start menu on Windows.
 
 Requirements: Linux needs GTK 4.14 or newer at runtime (deb/rpm declare it; AppImage and tar.gz need system GTK 4.14+), macOS 13+, or Windows 10/11.
 
-> **Signing and update notes**: This project does not buy paid code-signing certificates. macOS artifacts are ad-hoc signed by MyGo and not notarized, so Gatekeeper may warn on first launch (right-click > Open, or run `xattr -dr com.apple.quarantine /Applications/Paper.app`); Windows artifacts are unsigned and may trigger SmartScreen; Linux packages have no GPG package signature and should be verified with `SHA256SUMS`. In-app updates use MyGo Updater's Ed25519 signatures: AppImage, writable macOS app bundles and Windows per-user installs can check, download, install and relaunch from `File > Check for Updates…`; DEB/RPM installs are updated by APT/DNF, not in place. See [docs/RELEASE.md](docs/RELEASE.md) and [docs/INSTALL.md](docs/INSTALL.md).
+> **First launch**: macOS may warn that the developer cannot be verified on first open — right-click the app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/Paper.app`. Windows may show a SmartScreen prompt — choose More info > Run anyway. AppImage, macOS app bundles and Windows per-user installs can check for and install updates in the app; DEB/RPM installs update through APT/DNF.
 
 ### Build from source
 
@@ -202,7 +202,7 @@ Issues and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 |---|---|
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | User manual: per-syntax guide, tables, math, Mermaid, HTML/CSS, shortcuts, file workflow and known limitations (Chinese) |
 | [docs/INSTALL.md](docs/INSTALL.md) | Platform installation, building, MyGo native packaging, file associations and troubleshooting (Chinese) |
-| [docs/RELEASE.md](docs/RELEASE.md) | Release process, free-distribution signing policy, MyGo Updater signing and artifact list (Chinese) |
+| [docs/RELEASE.md](docs/RELEASE.md) | Release process, update signing and artifact list (Chinese) |
 | [docs/TESTING.md](docs/TESTING.md) | Automated tests, screenshots, performance and manual verification matrix |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Source-first architecture baseline and data flow |
 | [docs/PRODUCT.md](docs/PRODUCT.md) · [docs/ROADMAP.md](docs/ROADMAP.md) | Product scope and milestones |
@@ -217,7 +217,7 @@ Issues and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 - Remote images are not downloaded; only local PNG/JPEG/GIF/WebP/SVG are loaded.
 - No general split view, OS-native print dialog, or custom theme palette/font-family/shortcut editor; Focus/Typewriter Mode scope is documented in the user manual.
 - Interface language support is English and Simplified Chinese only; CLI usage/errors, logs and some lower-level errors remain English.
-- The per-platform real-window manual verification matrix (IME, system clipboard, accessibility, etc.) is still partly pending (see [docs/TESTING.md](docs/TESTING.md)); releases follow the free-distribution policy (macOS ad-hoc/unnotarized, Windows unsigned, Linux without GPG signatures), and in-app GitHub updates require the repository to be public.
+- The per-platform real-window manual verification matrix (IME, system clipboard, accessibility, etc.) is still partly pending (see [docs/TESTING.md](docs/TESTING.md)).
 
 See [user manual section 17](docs/USER_MANUAL.md#17-已知限制清单) for the complete list (Chinese).
 

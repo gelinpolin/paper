@@ -52,8 +52,8 @@ Paper 目前处于 pre-1.0 阶段，安全修复在 `main` 分支开发。发布
 
 ## 发布产物与签名
 
-- 发布采用无付费代码签名证书策略：不申请 Apple Developer ID、不做 Apple Notarization、不购买 Windows Authenticode 证书；macOS 使用 MyGo 默认 Ad-hoc 签名且未公证，Windows 未签名，Linux 不做 GPG 软件包签名。用户可能看到 Gatekeeper/SmartScreen 提示，下载完整性依赖 `SHA256SUMS`。
-- 发布工作流（`.github/workflows/release.yml`）使用 MyGo 原生打包并通过 `go tool mygo build ... -upload` 生成 Linux 包、macOS universal DMG、Windows 安装程序、各平台签名更新归档与 `update-<target>.json` 更新 Manifest；`publish` 在 Draft Release 上删除 `install.sh`/`install.ps1`，按平台/发行版分组重命名资产并同步改写 Manifest 中指向本 Release 的 URL（不修改签名），再生成 `SHA256SUMS` 并发布。安装说明写在 README 与 `docs/INSTALL.md`。
-- **保留 MyGo Updater 的 Ed25519 更新签名**：应用内更新在下载后验证 Manifest 与归档的 Ed25519 签名；`mygo.json` 只保存公钥，私钥仅通过 GitHub Secrets 的 `MYGO_UPDATER_PRIVATE_KEY` 提供，不写入源码、配置或 Git。
-- 更新私钥、`.env*`、证书和生成的安装包/归档已由 `.gitignore` 忽略，绝不提交到仓库。CI 发布使用 `MYGO_UPDATER_PRIVATE_KEY` Secret 与 `GH_TOKEN`，不配置任何付费签名 Secrets。
+- 发布包的签名状态：macOS 使用 MyGo 默认 Ad-hoc 签名且未公证，Windows 未签名，Linux 不做 GPG 软件包签名。用户可能看到 Gatekeeper/SmartScreen 提示；下载完整性由 `SHA256SUMS` 校验。
+- 发布工作流（`.github/workflows/release.yml`）使用 MyGo 原生打包并通过 `go tool mygo build ... -upload` 生成 Linux 包、macOS universal DMG、Windows 安装程序、各平台签名更新归档与 `update-<target>.json` 更新 Manifest；发布前统一资产名称并同步改写 Manifest 中指向本 Release 的 URL（不修改签名），最终生成 `SHA256SUMS` 并发布。安装说明写在 README 与 `docs/INSTALL.md`。
+- **MyGo Updater 的 Ed25519 更新签名**：应用内更新在下载后验证 Manifest 与归档的 Ed25519 签名；`mygo.json` 只保存公钥，私钥仅通过 GitHub Secrets 的 `MYGO_UPDATER_PRIVATE_KEY` 提供，不写入源码、配置或 Git。
+- 更新私钥、`.env*`、证书和生成的安装包/归档已由 `.gitignore` 忽略，绝不提交到仓库。CI 发布使用 `MYGO_UPDATER_PRIVATE_KEY` Secret 与 `GH_TOKEN`。
 - 发布流程、密钥管理与更新源要求见 [docs/RELEASE.md](docs/RELEASE.md)。

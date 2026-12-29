@@ -306,10 +306,10 @@ matrix has not been run.
       Windows Authenticode signing, and ad-hoc/unsigned fallback; docs `docs/RELEASE.md`/
       `INSTALL.md`/testing updated. Linux amd64+arm64 packaging and asset collection verified
       locally at 0.1.0; actual GitHub Actions runs, real signing certificates and release tagging
-      remain pending. (Superseded on 2026-12-29 by the free-distribution policy + MyGo Updater;
-      see the 2026-12-29 item below.)
-- [x] Free-distribution release policy + MyGo Updater (2026-12-29): removed paid Apple/Windows
-      signing and notarization; macOS ad-hoc, Windows/Linux unsigned; `mygo.json` `updates.publicKey`
+      remain pending. (Superseded on 2026-12-29 by the MyGo Updater release flow; see the
+      2026-12-29 items below.)
+- [x] MyGo Updater release flow (2026-12-29): macOS ad-hoc, Windows/Linux unsigned;
+      `mygo.json` `updates.publicKey`
       and `updates.github`; updater plugin + `File > Check for Updates…`; release workflow uses
       `go tool mygo build ... -upload` with `MYGO_UPDATER_PRIVATE_KEY` to upload signed update
       archives, per-platform manifests, install scripts and `SHA256SUMS`; docs updated.
