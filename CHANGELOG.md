@@ -7,7 +7,7 @@ Paper's notable changes, compiled from repository commits and dated history. Pre
 - Upgraded MyGo from `v1.0.0-beta.16` to `v1.0.0-beta.19` (latest upstream tag; no stable `v1.0.0`), with transitive `github.com/klauspost/compress` `v1.18.6` → `v1.20.5`.
 - Adapted footnote label tests to MyGo beta.19's Unicode case-folded reference labels and added `TestFootnoteUnicodeCaseFoldAliases` (`Straße`/`STRASSE`, `İ`/`i\u0307`, `ﬀ`/`ff`).
 - Settings dialog now stacks field labels above controls so every control stays inside the narrow dialog panel introduced by MyGo beta.19 (ADR 0048 amendment).
-- Fixed Backspace at the start of an ATX heading: clearing a heading's text and pressing Backspace now removes the whole heading prefix (all `#`s, including tab separators and closing-hash empty headings) in one undoable source edit while preserving container prefixes, indentation and line endings; empty heading markers reveal on their line (ADR 0004).
+- Fixed heading markers staying hidden after clearing a heading's text: heading prefixes now reveal whenever the caret is on their line (ADR 0004), including empty headings and tab separators, and Backspace edits Markdown source characters one at a time (space, then each `#`) instead of removing the whole prefix at once; heading opening markers now include a tab separator.
 
 ## [0.1.0-rc.5] - 2026-12-29
 

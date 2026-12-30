@@ -255,69 +255,6 @@ func SetHeading(buf *editor.Buffer, sel editor.Selection, level int) editor.Sele
 	return applyEdits(buf, sel, edits)
 }
 
-// BackspaceHeadingPrefix removes an ATX heading's opening marker when the
-// caret sits at the start of its content (right after "#"s and their optional
-// space), so Backspace turns a heading back into a paragraph and clears an
-// empty heading instead of getting stuck on hidden markers. doc must be the
-// parse of buf; lines that are not ATX headings in that parse (including code
-// and HTML blocks) are left alone.
-func BackspaceHeadingPrefix(buf *editor.Buffer, doc *markdown.Doc, sel editor.Selection) (editor.Selection, bool) {
-	if doc == nil || !sel.Empty() {
-		return sel, false
-	}
-	s := doc.Src()
-	pos := sel.Head
-	if pos <= 0 || pos > len(s) {
-		return sel, false
-	}
-	// Cheap reject for ordinary Backspaces: an ATX prefix ends with its
-	// hashes or one space/tab after them, so anything else cannot be at
-	// its content start.
-	i := pos
-	if s[i-1] == ' ' || s[i-1] == '\t' {
-		i--
-	}
-	if i == 0 || s[i-1] != '#' {
-		return sel, false
-	}
-	line := doc.LineOf(pos)
-	ls, le := doc.LineStart(line), doc.LineTextEnd(line)
-	if ls < 0 || ls > le || le > len(s) {
-		return sel, false
-	}
-	for _, n := range doc.Nodes() {
-		if n.Kind != markdown.Heading || n.Setext || n.Line != line || len(n.Markers) == 0 {
-			continue
-		}
-		open := n.Markers[0]
-		if open.Start < ls || open.End > le || pos != open.End {
-			return sel, false
-		}
-		closingStart, closingEnd := 0, 0
-		for _, m := range n.Markers[1:] {
-			if m.Start < open.End || m.End > le || m.Start >= m.End {
-				continue
-			}
-			closingStart, closingEnd = m.Start, m.End
-			break
-		}
-		contentEnd := le
-		if closingStart < closingEnd {
-			contentEnd = closingStart
-		}
-		// An empty heading (including a closing run of hashes) loses its
-		// whole heading source on the line, so no hashes remain and another
-		// Backspace cannot get stuck. Container prefixes before open.Start
-		// and the line ending stay as written.
-		if strings.Trim(s[open.End:contentEnd], " \t") == "" &&
-			(closingStart == closingEnd || strings.Trim(s[closingEnd:le], " \t") == "") {
-			return applyEdits(buf, sel, []editOp{{open.Start, le, ""}}), true
-		}
-		return applyEdits(buf, sel, []editOp{{open.Start, open.End, ""}}), true
-	}
-	return sel, false
-}
-
 // AdjustHeading changes the heading level of each touched line by one:
 // increasing makes it more prominent (paragraph -> H1, H3 -> H2, H1 stays
 // H1); decreasing makes it less prominent (H1 -> H2, H6 -> paragraph).

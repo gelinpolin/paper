@@ -168,10 +168,10 @@ func TestProjectionFollowsCaret(t *testing.T) {
 	}
 }
 
-// Clearing a heading's text and pressing Backspace once more removes the
-// whole ATX prefix as one undoable edit, like Typora; the empty heading's
-// markers are revealed while the caret is on its line.
-func TestHeadingBackspaceClearsPrefix(t *testing.T) {
+// Clearing a heading's text reveals its markers on the line; further
+// Backspaces delete source characters one at a time (space, then each `#`),
+// never the whole ATX prefix at once.
+func TestHeadingBackspaceDeletesSourceMarkersOneByOne(t *testing.T) {
 	for _, level := range []int{1, 2, 3, 6} {
 		marker := strings.Repeat("#", level) + " "
 		t.Run(strings.Repeat("#", level), func(t *testing.T) {
@@ -195,66 +195,45 @@ func TestHeadingBackspaceClearsPrefix(t *testing.T) {
 			if rs := st.Replacements(); len(rs) != 0 {
 				t.Fatalf("empty heading markers stayed hidden: %+v", rs)
 			}
+			// Each Backspace removes exactly one source byte.
 			tr.Key(0, ui.KeyBackspace)
 			tr.Frame()
-			if got := a.Document().Buffer().String(); got != "" {
-				t.Fatalf("Backspace at empty heading source = %q, want empty", got)
+			want := marker[:len(marker)-1]
+			if got := a.Document().Buffer().String(); got != want {
+				t.Fatalf("one Backspace source = %q, want %q", got, want)
 			}
-			if cur := st.Cursor(); cur != 0 {
-				t.Fatalf("caret = %d, want 0", cur)
+			if cur := st.Cursor(); cur != len(want) {
+				t.Fatalf("caret = %d, want %d", cur, len(want))
 			}
-			if rs := st.Replacements(); len(rs) != 0 {
-				t.Fatalf("replacements after clearing heading: %+v", rs)
-			}
-			tr.Key(ui.Cmd, ui.KeyZ)
-			tr.Frame()
-			if got := a.Document().Buffer().String(); got != marker {
-				t.Fatalf("undo restored %q, want %q", got, marker)
-			}
-			if cur := st.Cursor(); cur != len(marker) {
-				t.Fatalf("undo caret = %d, want %d", cur, len(marker))
-			}
-			tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
-			tr.Frame()
-			if got := a.Document().Buffer().String(); got != "" {
-				t.Fatalf("redo restored %q, want empty", got)
-			}
-			if cur := st.Cursor(); cur != 0 {
-				t.Fatalf("redo caret = %d, want 0", cur)
+			for len(want) > 0 {
+				tr.Key(0, ui.KeyBackspace)
+				tr.Frame()
+				want = want[:len(want)-1]
+				if got := a.Document().Buffer().String(); got != want {
+					t.Fatalf("Backspace left %q, want %q", got, want)
+				}
+				if cur := st.Cursor(); cur != len(want) {
+					t.Fatalf("caret = %d, want %d", cur, len(want))
+				}
 			}
 		})
 	}
 }
 
-// With more than one cursor Backspace keeps MyGo's own multi-cursor edit;
-// the heading-prefix command only runs for a single caret.
-func TestHeadingPrefixBackspaceLeavesMultiCursorToEditor(t *testing.T) {
-	a, tr := blockApp(t, "## \nfoo\n")
-	st := a.State()
-	st.SetSelections(editor.Selection{Anchor: 3, Head: 3}, editor.Selection{Anchor: 7, Head: 7})
-	tr.Frame()
-	tr.Key(0, ui.KeyBackspace)
-	tr.Frame()
-	if got := a.Document().Buffer().String(); got != "##\nfo\n" {
-		t.Fatalf("multi-cursor Backspace source = %q, want %q", got, "##\nfo\n")
-	}
-	if sels := st.Selections(); len(sels) != 2 {
-		t.Fatalf("multi-cursor Backspace left selections %+v, want 2", sels)
-	}
-}
-
-func TestBackspaceAtHeadingContentStartKeepsText(t *testing.T) {
+// Backspace in a non-empty heading edits one source byte like any paragraph;
+// it does not turn the heading into a paragraph by deleting its prefix.
+func TestBackspaceAtHeadingContentStartDeletesOneCharacter(t *testing.T) {
 	a, tr := blockApp(t, "## hello")
 	st := a.State()
 	st.Select(3, 3)
 	tr.Frame()
 	tr.Key(0, ui.KeyBackspace)
 	tr.Frame()
-	if got := a.Document().Buffer().String(); got != "hello" {
-		t.Fatalf("source = %q, want hello", got)
+	if got := a.Document().Buffer().String(); got != "##hello" {
+		t.Fatalf("source = %q, want ##hello", got)
 	}
-	if cur := st.Cursor(); cur != 0 {
-		t.Fatalf("caret = %d, want 0", cur)
+	if cur := st.Cursor(); cur != 2 {
+		t.Fatalf("caret = %d, want 2", cur)
 	}
 	tr.Key(ui.Cmd, ui.KeyZ)
 	tr.Frame()
@@ -266,42 +245,15 @@ func TestBackspaceAtHeadingContentStartKeepsText(t *testing.T) {
 	}
 	tr.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	tr.Frame()
-	if got := a.Document().Buffer().String(); got != "hello" {
-		t.Fatalf("redo source = %q, want hello", got)
+	if got := a.Document().Buffer().String(); got != "##hello" {
+		t.Fatalf("redo source = %q, want ##hello", got)
 	}
-	if cur := st.Cursor(); cur != 0 {
-		t.Fatalf("redo caret = %d, want 0", cur)
-	}
-}
-
-func TestHeadingBackspacePrefixTabAndClosingHashes(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		src       string
-		caret     int
-		want      string
-		wantCaret int
-	}{
-		{"tab separator", "##\tTitle", 3, "Title", 0},
-		{"quoted closing hashes", "> ## ##\n", 5, "> \n", 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, tr := blockApp(t, tc.src)
-			a.State().Select(tc.caret, tc.caret)
-			tr.Frame()
-			tr.Key(0, ui.KeyBackspace)
-			tr.Frame()
-			if got := a.Document().Buffer().String(); got != tc.want {
-				t.Fatalf("source = %q, want %q", got, tc.want)
-			}
-			if cur := a.State().Cursor(); cur != tc.wantCaret {
-				t.Fatalf("caret = %d, want %d", cur, tc.wantCaret)
-			}
-		})
+	if cur := st.Cursor(); cur != 2 {
+		t.Fatalf("redo caret = %d, want 2", cur)
 	}
 }
 
-func TestHeadingBackspacePrefixPreservesCRLFLineEndings(t *testing.T) {
+func TestHeadingBackspacePreservesCRLFLineEndings(t *testing.T) {
 	a := shell.New(document.New("t.md", "## \r\nnext\r\n"))
 	tr := ui.NewTester(a.Mount, 900, 700)
 	t.Cleanup(tr.Close)
@@ -311,23 +263,11 @@ func TestHeadingBackspacePrefixPreservesCRLFLineEndings(t *testing.T) {
 	tr.Frame()
 	tr.Key(0, ui.KeyBackspace)
 	tr.Frame()
-	if got := a.Document().Buffer().String(); got != "\nnext\n" {
-		t.Fatalf("buffer source = %q, want %q", got, "\nnext\n")
+	if got := a.Document().Buffer().String(); got != "##\nnext\n" {
+		t.Fatalf("buffer source = %q, want %q", got, "##\nnext\n")
 	}
-	if got := string(a.Document().Bytes()); got != "\r\nnext\r\n" {
+	if got := string(a.Document().Bytes()); got != "##\r\nnext\r\n" {
 		t.Fatalf("written bytes = %q, want CRLF preserved", got)
-	}
-}
-
-func TestHeadingPrefixBackspaceSkipsSourceMode(t *testing.T) {
-	a, tr := blockApp(t, "## hello")
-	a.ToggleSourceMode()
-	a.State().Select(3, 3)
-	tr.Frame()
-	tr.Key(0, ui.KeyBackspace)
-	tr.Frame()
-	if got := a.Document().Buffer().String(); got != "##hello" {
-		t.Fatalf("source mode Backspace = %q, want ##hello", got)
 	}
 }
 
