@@ -193,6 +193,10 @@ func (a *App) onInput(ev editor.InputEvent) bool {
 			case ui.Shift:
 				return a.indentList(-1)
 			}
+		case ui.KeyBackspace:
+			if ev.Mods == 0 && a.backspaceHeadingPrefix() {
+				return true
+			}
 		case ui.KeyEnter:
 			if ev.Mods == ui.Cmd && a.cell == nil && len(a.st.Selections()) == 1 {
 				doc := a.ensureParsed()
@@ -479,6 +483,27 @@ func (a *App) copySelection(filtered bool) bool {
 	}
 	ui.Current().WriteClipboard(text)
 	a.status.Set(a.t("Copied"))
+	return true
+}
+
+// backspaceHeadingPrefix removes an ATX heading's opening marker when the
+// caret is at the start of its content, in the live preview only: after
+// clearing an empty heading's text the hidden prefix cannot be reached by
+// Backspace, and Typora-style Backspace clears all of its hashes at once.
+func (a *App) backspaceHeadingPrefix() bool {
+	if a.cell != nil || a.sourceMode || len(a.st.Selections()) != 1 {
+		return false
+	}
+	sel := a.st.Selection()
+	if !sel.Empty() {
+		return false
+	}
+	next, ok := editing.BackspaceHeadingPrefix(a.doc.Buffer(), a.ensureParsed(), sel)
+	if !ok {
+		return false
+	}
+	a.st.SetSelections(next)
+	a.Apply()
 	return true
 }
 

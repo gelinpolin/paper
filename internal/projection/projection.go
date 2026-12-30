@@ -1171,6 +1171,12 @@ func resolveRuns(runs []Run) []Run {
 }
 
 func revealed(doc *markdown.Doc, n markdown.Node, sels []Selection, mode Mode) bool {
+	// A heading prefix is a line construct (ADR 0004): reveal it with the
+	// caret anywhere on its line, including after the trailing space of an
+	// empty heading, which the parsed node's End does not include.
+	if n.Kind == markdown.Heading && lineRevealed(doc, n.Line, sels) {
+		return true
+	}
 	for _, s := range sels {
 		switch mode {
 		case RevealSpan:

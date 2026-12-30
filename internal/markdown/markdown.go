@@ -374,7 +374,7 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 			hashes++
 		}
 		end := b.Start + hashes
-		if end < len(d.src) && d.src[end] == ' ' {
+		if end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '	') {
 			end++
 		}
 		n.Markers = append(n.Markers, Range{Start: b.Start, End: end})

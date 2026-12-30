@@ -117,6 +117,28 @@ func TestHeadingLevels(t *testing.T) {
 	}
 }
 
+func TestHeadingMarkersIncludeTabSeparator(t *testing.T) {
+	for _, src := range []string{"##\tTitle\n", "> ##\tTitle\n", "- ##\tTitle\n"} {
+		found := false
+		for _, n := range markdown.Parse(src).Nodes() {
+			if n.Kind != markdown.Heading {
+				continue
+			}
+			found = true
+			if len(n.Markers) == 0 {
+				t.Fatalf("%q: heading has no markers", src)
+			}
+			m := n.Markers[0]
+			if got := src[m.Start:m.End]; got != "##\t" {
+				t.Fatalf("%q: opening marker = %q, want %q", src, got, "##\t")
+			}
+		}
+		if !found {
+			t.Fatalf("%q: no heading node", src)
+		}
+	}
+}
+
 func TestLines(t *testing.T) {
 	d := markdown.Parse("one\n\nthree\n")
 	if got := d.LineOf(0); got != 0 {

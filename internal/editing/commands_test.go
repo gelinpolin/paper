@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/gelinpolin/paper/internal/editing"
+	"github.com/gelinpolin/paper/internal/markdown"
 )
 
 func sel(a, b int) editor.Selection { return editor.Selection{Anchor: a, Head: b} }
@@ -29,6 +30,70 @@ func TestSetHeading(t *testing.T) {
 	editing.SetHeading(buf, sel(0, buf.Len()), 0)
 	if want := "hello\n  world\nold\n"; buf.String() != want {
 		t.Fatalf("got %q, want %q", buf.String(), want)
+	}
+}
+
+func TestBackspaceHeadingPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		src       string
+		caret     int
+		selEnd    int
+		want      string
+		wantCaret int
+		changed   bool
+	}{
+		{"empty h2", "## ", 3, 3, "", 0, true},
+		{"h2 text", "## hello", 3, 3, "hello", 0, true},
+		{"empty h6", "###### ", 7, 7, "", 0, true},
+		{"quoted", "> ## ", 5, 5, "> ", 2, true},
+		{"indented", "  ### title", 6, 6, "  title", 2, true},
+		{"bullet heading", "- ## hello\n", 5, 5, "- hello\n", 2, true},
+		{"ordered heading", "1. ## hello\n", 6, 6, "1. hello\n", 3, true},
+		{"quoted list heading", "> - ## hello\n", 7, 7, "> - hello\n", 4, true},
+		{"task heading", "- [ ] ## hello\n", 9, 9, "- [ ] hello\n", 6, true},
+		{"footnote heading", "[^a]: ## hello\n", 9, 9, "[^a]: hello\n", 6, true},
+		{"continuation heading", "- item\n  ## hello\n", 12, 12, "- item\n  hello\n", 9, true},
+		{"empty no space", "##", 2, 2, "", 0, true},
+		{"tab heading", "##\tTitle\n", 3, 3, "Title\n", 0, true},
+		{"quoted tab heading", "> ##\tTitle\n", 5, 5, "> Title\n", 2, true},
+		{"list tab heading", "- ##\tTitle\n", 5, 5, "- Title\n", 2, true},
+		{"task tab heading", "- [ ] ##\tTitle\n", 9, 9, "- [ ] Title\n", 6, true},
+		{"indented tab heading", "  ##\tTitle\n", 5, 5, "  Title\n", 2, true},
+		{"empty tab heading", "##\t\n", 3, 3, "\n", 0, true},
+		{"closing hashes empty", "## ##\n", 3, 3, "\n", 0, true},
+		{"closing hash empty h1", "# #\n", 2, 2, "\n", 0, true},
+		{"spaced closing hashes empty", "##  ##\n", 3, 3, "\n", 0, true},
+		{"quoted closing hashes empty", "> ## ##\n", 5, 5, "> \n", 2, true},
+		{"non-empty closing hashes", "## hello ##\n", 3, 3, "hello ##\n", 0, true},
+		{"unicode space is content", "## \u00a0\n", 3, 3, "\u00a0\n", 0, true},
+		{"ideographic space is content", "## \u3000 ##\n", 3, 3, "\u3000 ##\n", 0, true},
+		{"crlf", "## \r\nnext", 3, 3, "\nnext", 0, true},
+		{"caret mid text", "## hello", 5, 5, "## hello", 5, false},
+		{"caret after text", "## hello", 8, 8, "## hello", 8, false},
+		{"not atx", "##hello", 2, 2, "##hello", 2, false},
+		{"setext", "Title\n=====", 3, 3, "Title\n=====", 3, false},
+		{"fenced code", "```\n## \n```\n", 7, 7, "```\n## \n```\n", 7, false},
+		{"selection", "## ", 0, 3, "## ", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := editor.NewBuffer(tc.src)
+			doc := markdown.Parse(buf.String())
+			got, ok := editing.BackspaceHeadingPrefix(buf, doc, sel(tc.caret, tc.selEnd))
+			if ok != tc.changed {
+				t.Fatalf("changed = %v, want %v", ok, tc.changed)
+			}
+			if buf.String() != tc.want {
+				t.Fatalf("source = %q, want %q", buf.String(), tc.want)
+			}
+			wantSel := sel(tc.wantCaret, tc.wantCaret)
+			if !tc.changed {
+				wantSel = sel(tc.caret, tc.selEnd)
+			}
+			if got != wantSel {
+				t.Fatalf("selection = %+v, want %+v", got, wantSel)
+			}
+		})
 	}
 }
 

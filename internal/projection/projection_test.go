@@ -72,6 +72,34 @@ func TestRevealIsInclusiveAtEdges(t *testing.T) {
 	}
 }
 
+func TestEmptyHeadingRevealsOnItsLine(t *testing.T) {
+	const src = "## "
+	const away = "## \n\nbody\n"
+	for _, mode := range []projection.Mode{projection.RevealSpan, projection.RevealLine, projection.RevealBlock} {
+		res := projection.Build(markdown.Parse(src), []projection.Selection{{Anchor: 3, Head: 3}}, mode)
+		if len(res.Replacements) != 0 {
+			t.Fatalf("%s: caret at empty heading content hid %q", mode, ranges(res.Replacements))
+		}
+		res = projection.Build(markdown.Parse(away), []projection.Selection{{Anchor: len(away), Head: len(away)}}, mode)
+		if got := ranges(res.Replacements); got != "0:3" {
+			t.Fatalf("%s: caret away from empty heading hid %q, want 0:3", mode, got)
+		}
+	}
+}
+
+func TestTabHeadingRevealsOnItsLine(t *testing.T) {
+	const src = "##\tTitle\n"
+	d := markdown.Parse(src)
+	res := projection.Build(d, []projection.Selection{{Anchor: 3, Head: 3}}, projection.RevealSpan)
+	if len(res.Replacements) != 0 {
+		t.Fatalf("caret on tab heading hid %q", ranges(res.Replacements))
+	}
+	res = projection.Build(d, []projection.Selection{{Anchor: len(src), Head: len(src)}}, projection.RevealSpan)
+	if got := ranges(res.Replacements); got != "0:3" {
+		t.Fatalf("caret away from tab heading hid %q, want 0:3", got)
+	}
+}
+
 func TestHeadings(t *testing.T) {
 	d := markdown.Parse("# One\n\ntext\n\n### Three\n")
 	res := projection.Build(d, nil, projection.RevealSpan)

@@ -1,5 +1,15 @@
 # Latest Session Handoff
 
+## Heading Backspace prefix fix (2026-12-30)
+
+- Request: owner reported that typing `## `, text, then Backspacing all text left the hidden `#` markers unreachable; Typora v2 clears all `#` with one more Backspace at the start of an empty heading. Required reviewer pass and fixes before commit.
+- Root cause: empty ATX heading node range (`End` before trailing space/tab) did not touch the caret after the hidden prefix range `0:3`, so projection hid the prefix and MyGo Backspace skipped the replacement permanently.
+- Fix: (1) `projection.revealed` reveals Heading markers when the caret touches the heading line (ADR 0004); (2) new `editing.BackspaceHeadingPrefix` uses the parsed Heading `Markers[0]` range (and removes closing-hash empty headings wholesale while preserving container prefixes/indentation/line endings); (3) `markdown.go` includes `\t` in ATX heading opening markers; (4) shell `onInput` intercepts plain Backspace only in live preview with a single empty selection and non-cell focus.
+- Reviewer rounds (`agents/reviewer.md`): R1 Request changes (multi-cursor losing other selections; list/task/footnote container headings; performance) fixed with single-selection guard, parser marker ranges, O(1) prefilter. R2 Request changes (tab-separated ATX headings; closing-hash empty headings) fixed with markdown tab marker + empty-heading whole-line removal and new tests. R3 Approve with Minor (Unicode whitespace treated as empty) fixed to ASCII `" \t"` trimming with tests.
+- Verification on 2026-12-30: `gofmt -l .` no output; `go mod tidy -diff` clean; `go build ./...`/`go vet ./...` exit 0; full `go test -count=1 ./...` all 18 packages ok; full `go test -race -count=1 ./...` all 18 packages ok. Real-window IME/manual checks remain pending.
+- Changed files: `internal/editing/commands.go`, `internal/editing/commands_test.go`, `internal/markdown/markdown.go`, `internal/markdown/markdown_test.go`, `internal/projection/projection.go`, `internal/projection/projection_test.go`, `internal/shell/input.go`, `internal/shell/shell_test.go`, plus state docs (`CHANGELOG.md`, `docs/{PROJECT_STATE,HANDOFF,TESTING,WORK_LOCK}.md`).
+- Exact next action: real-window check on Linux/macOS/Windows (type `## ` text, backspace all text, verify markers reveal and one more Backspace clears all `#`; container/tab/IME cases). Worktree lock released FREE; changes preserved uncommitted until commit.
+
 ## MyGo v1.0.0-beta.16 → v1.0.0-beta.19 upgrade (2026-12-30)
 
 - Date/time: 2026-12-30 (Asia/Shanghai); role: root architect/developer session; branch `main` at base commit `c3bc423`; working tree uncommitted.
