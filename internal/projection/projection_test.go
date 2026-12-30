@@ -100,6 +100,57 @@ func TestTabHeadingRevealsOnItsLine(t *testing.T) {
 	}
 }
 
+func TestEmptyHeadingRevealsAcrossContainers(t *testing.T) {
+	for _, src := range []string{
+		"## \n\nbody\n",
+		"##\t\n\nbody\n",
+		"> ## \n\nbody\n",
+		"- ## \n\nbody\n",
+		"1. ## \n\nbody\n",
+		"- [ ] ## \n\nbody\n",
+		"[^a]: ## \n\nbody\n",
+		"  ## \n\nbody\n",
+		"## ##\n\nbody\n",
+		"##  ##\n\nbody\n",
+	} {
+		d := markdown.Parse(src)
+		var markers []markdown.Range
+		for _, n := range d.Nodes() {
+			if n.Kind == markdown.Heading {
+				markers = append(markers, n.Markers...)
+				break
+			}
+		}
+		if len(markers) == 0 {
+			t.Fatalf("%q: no heading markers", src)
+		}
+		for _, mode := range []projection.Mode{projection.RevealSpan, projection.RevealLine, projection.RevealBlock} {
+			res := projection.Build(d, []projection.Selection{{Anchor: markers[0].End, Head: markers[0].End}}, mode)
+			for _, r := range res.Replacements {
+				for _, m := range markers {
+					if r.Start < m.End && r.End > m.Start {
+						t.Fatalf("%q %s: caret on line hid marker %d:%d in %q", src, mode, m.Start, m.End, ranges(res.Replacements))
+					}
+				}
+			}
+			away := len(src)
+			res = projection.Build(d, []projection.Selection{{Anchor: away, Head: away}}, mode)
+			for _, m := range markers {
+				found := false
+				for _, r := range res.Replacements {
+					if r.Start <= m.Start && r.End >= m.End {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("%q %s: caret away did not hide marker %d:%d in %q", src, mode, m.Start, m.End, ranges(res.Replacements))
+				}
+			}
+		}
+	}
+}
+
 func TestHeadings(t *testing.T) {
 	d := markdown.Parse("# One\n\ntext\n\n### Three\n")
 	res := projection.Build(d, nil, projection.RevealSpan)

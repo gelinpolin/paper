@@ -368,19 +368,23 @@ func (d *Doc) heading(p *parser.Document, i int, b *parser.Block) {
 	// to CommonMark and can then be underlined.
 	lineEnd := d.LineTextEnd(line)
 	atx := atxOpening(d.src, b.Start, lineEnd)
+	openEnd := b.Start
 	if atx {
 		hashes := 0
 		for b.Start+hashes < len(d.src) && d.src[b.Start+hashes] == '#' {
 			hashes++
 		}
 		end := b.Start + hashes
-		if end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '	') {
+		if end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '\t') {
 			end++
 		}
+		openEnd = end
 		n.Markers = append(n.Markers, Range{Start: b.Start, End: end})
 	}
 	// A closing run of "#"s, as in "## Title ##", is not part of the block.
-	if restStart := b.End; atx && restStart < lineEnd {
+	// Empty headings have b.End before their opening marker, so never treat
+	// the opening prefix itself as a closing run.
+	if restStart := max(b.End, openEnd); atx && restStart < lineEnd {
 		rest := d.src[restStart:lineEnd]
 		if strings.Contains(rest, "#") && strings.TrimSpace(rest) != "" && strings.Trim(rest, " \t#") == "" {
 			n.Markers = append(n.Markers, Range{Start: restStart, End: restStart + len(rest)})

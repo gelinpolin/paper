@@ -139,6 +139,34 @@ func TestHeadingMarkersIncludeTabSeparator(t *testing.T) {
 	}
 }
 
+func TestEmptyHeadingMarkersAreUnique(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"## \n", "## "},
+		{"##\t\n", "##\t"},
+		{"##\n", "##"},
+		{"> ## \n", "## "},
+	} {
+		var heading markdown.Node
+		found := false
+		for _, n := range markdown.Parse(tc.src).Nodes() {
+			if n.Kind == markdown.Heading {
+				heading, found = n, true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%q: no heading", tc.src)
+		}
+		if len(heading.Markers) != 1 {
+			t.Fatalf("%q: markers = %+v, want one", tc.src, heading.Markers)
+		}
+		m := heading.Markers[0]
+		if got := tc.src[m.Start:m.End]; got != tc.want {
+			t.Fatalf("%q: marker = %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
 func TestLines(t *testing.T) {
 	d := markdown.Parse("one\n\nthree\n")
 	if got := d.LineOf(0); got != 0 {

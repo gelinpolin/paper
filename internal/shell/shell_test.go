@@ -253,6 +253,43 @@ func TestBackspaceAtHeadingContentStartDeletesOneCharacter(t *testing.T) {
 	}
 }
 
+func TestHeadingBackspaceContainerAndTabFlow(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		src    string
+		caret  int
+		after1 string
+		caret1 int
+		after2 string
+		caret2 int
+	}{
+		{"quote", "> ## ", 5, "> ##", 4, "> #", 3},
+		{"list", "- ## ", 5, "- ##", 4, "- #", 3},
+		{"task", "- [ ] ## ", 9, "- [ ] ##", 8, "- [ ] #", 7},
+		{"tab", "##\t", 3, "##", 2, "#", 1},
+		{"closing hashes", "## ##", 3, "####", 2, "###", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tr := blockApp(t, tc.src)
+			a.State().Select(tc.caret, tc.caret)
+			tr.Frame()
+			for i, want := range []struct {
+				src   string
+				caret int
+			}{{tc.after1, tc.caret1}, {tc.after2, tc.caret2}} {
+				tr.Key(0, ui.KeyBackspace)
+				tr.Frame()
+				if got := a.Document().Buffer().String(); got != want.src {
+					t.Fatalf("Backspace %d source = %q, want %q", i+1, got, want.src)
+				}
+				if cur := a.State().Cursor(); cur != want.caret {
+					t.Fatalf("Backspace %d caret = %d, want %d", i+1, cur, want.caret)
+				}
+			}
+		})
+	}
+}
+
 func TestHeadingBackspacePreservesCRLFLineEndings(t *testing.T) {
 	a := shell.New(document.New("t.md", "## \r\nnext\r\n"))
 	tr := ui.NewTester(a.Mount, 900, 700)
