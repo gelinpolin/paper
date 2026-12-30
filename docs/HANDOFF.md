@@ -1,5 +1,17 @@
 # Latest Session Handoff
 
+## MyGo v1.0.0-beta.16 → v1.0.0-beta.19 upgrade (2026-12-30)
+
+- Date/time: 2026-12-30 (Asia/Shanghai); role: root architect/developer session; branch `main` at base commit `c3bc423`; working tree uncommitted.
+- Request: owner asked to update MyGo to the latest version. Upstream latest tag is `v1.0.0-beta.19` (no stable `v1.0.0`). `go get github.com/egoist/mygo@v1.0.0-beta.19` + `go mod tidy` bumped MyGo and transitive `github.com/klauspost/compress` v1.18.6 → v1.20.5; `go.mod` tool pin follows the module.
+- No public API breakage in the packages paper uses. Two behavioral changes required adaptation:
+  - Footnote/link label normalization now uses Unicode `cases.Fold` (upstream #4783), so normalized footnote keys are lowercase folded strings (`a`, `strasse`). Production code already routes through `markdown.NormalizeLabel`; export tests now compare via `footnoteLabel` helper, and `TestFootnoteUnicodeCaseFoldAliases` covers `Straße`/`STRASSE`, `İ`/`i\u0307`, `ﬀ`/`ff`, `A`/`a`.
+  - MyGo beta.19 keeps dialog panels inside narrow windows (upstream #4618, `60e7e2ee`). At 500×450 zoom 2 the Settings panel becomes ~194 DIP wide; `ui.Form`'s side label column left the control column too narrow so the `+` step buttons were clipped and unclickable. `internal/shell/settings.go` now uses a vertical column of `ui.Field`s (labels above controls) and a larger column gap; a dynamic side/stacked switch was tried and rejected because rebuilding on width/zoom change lost focus. ADR 0048 amended; existing `TestSettingsDialogUsableAtHighZoomAndSmallWindow` covers the regression.
+- Docs updated for the beta.19 pin/current state: `README.md`, `README.en.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md` ([Unreleased]), `docs/{ARCHITECTURE,INSTALL,RELEASE,TESTING,USER_MANUAL,PROJECT_STATE,HANDOFF,WORK_LOCK}.md`. Historical changelog/project-state/research entries keep beta.16 as history.
+- Verification executed on 2026-12-30: `gofmt -l .` no output; `go mod tidy -diff` clean; `go build ./...` exit 0 (`BUILD_OK`); `go vet ./...` exit 0 (`VET_OK`); `go test -count=1 ./...` all 18 packages ok (root 16.707s, export 5.643s, shell 5.538s, projection 0.862s); `go test -race -count=1 ./...` all 18 packages ok (root 27.172s, export 43.762s, shell 33.604s).
+- Not verified: real-window visual/manual checks for the stacked Settings layout and beta.19 behavior on Linux/macOS/Windows; no commit or push performed. `docs/WORK_LOCK.md` released FREE with the uncommitted changes preserved.
+- Exact next action: owner review + commit the upgrade (or request a commit); then run the real-window Settings dialog check at 2×/3× zoom and 500×450 and refresh any affected screenshot/manual evidence if desired.
+
 ## Stable release v0.1.0 (2026-12-29)
 
 - Finalized stable release: updated `mygo.json.version` to `0.1.0` and `CHANGELOG.md` `## [0.1.0] - 2026-12-29` release notes, committed as `1d6a3fe` and pushed to `main`.

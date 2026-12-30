@@ -41,7 +41,7 @@ Paper 目前处于 pre-1.0 阶段，安全修复在 `main` 分支开发。发布
 ## 依赖与安全更新流程
 
 - 运行时依赖固定在 `go.mod` / `go.sum`；MyGo 平台版本使用精确版本，升级时必须完成构建/vet/测试/race 验证，平台契约变化时记录 ADR。不要添加未固定的运行时依赖，也不要未经 ADR 与维护者批准 fork MyGo。
-- MyGo CLI 用于打包和发布，版本通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（当前 `v1.0.0-beta.16`），与运行时依赖的 MyGo 版本保持一致；CI 与本地统一使用 `go tool mygo`，不要随意升级或改用未固定版本。
+- MyGo CLI 用于打包和发布，版本通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（当前 `v1.0.0-beta.19`），与运行时依赖的 MyGo 版本保持一致；CI 与本地统一使用 `go tool mygo`，不要随意升级或改用未固定版本。
 - 更新流程：
   1. 在 `go.mod` 中升级依赖；
   2. 运行 `go mod tidy`，一并提交 `go.mod`/`go.sum`；

@@ -115,7 +115,7 @@ make clean        # 删除 ./paper 和 dist/
 
 ### 构建命令
 
-MyGo CLI 通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.16`，本地与 CI 统一使用 `go tool mygo`：
+MyGo CLI 通过 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.19`，本地与 CI 统一使用 `go tool mygo`：
 
 ```sh
 MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \

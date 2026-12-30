@@ -1,8 +1,9 @@
 # Architecture Baseline
 
 Status: baseline, verified through the M0 spike. MyGo **v1.0.0-beta.12** was the audited platform
-(`docs/research/MYGO_EDITOR_AUDIT.md`); the current pin is **v1.0.0-beta.16** (2026-12-26 bump;
-accessibility callback migrated to `ui.AccessText`); the parser boundary is decided in
+(`docs/research/MYGO_EDITOR_AUDIT.md`); the current pin is **v1.0.0-beta.19** (2026-12-30 bump;
+accessibility callback migrated to `ui.AccessText` on beta.16, Settings form stacked for narrow
+dialogs and parser labels follow Unicode case folding on beta.19); the parser boundary is decided in
 `docs/decisions/0003-markdown-parser-boundary.md` and the reveal policy in
 `docs/decisions/0004-live-preview-reveal.md`. M0's code lives in `internal/markdown`,
 `internal/projection`, `internal/document`, `internal/editing` and `internal/shell`.
@@ -48,8 +49,8 @@ The exact package layout changed during implementation; the responsibilities abo
 ## 3. MyGo Integration Strategy
 
 Verified against `github.com/egoist/mygo` v0.11.1 and v1.0.0-beta.12; the current pin is
-v1.0.0-beta.16 (2026-12-26 bump; removed `Element.Access` replaced by `ui.AccessText` in
-`internal/shell`). Citations are in
+v1.0.0-beta.19 (2026-12-30 bump; beta.16 replaced `Element.Access` with `ui.AccessText` in
+`internal/shell`; beta.19 keeps dialogs inside narrow windows). Citations are in
 `docs/research/MYGO_EDITOR_AUDIT.md`. The projection surface is exactly four primitives:
 
 - `editor.Buffer` — the authoritative source text: UTF-8 byte offsets, per-line line endings,

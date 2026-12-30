@@ -30,7 +30,7 @@ var (
 		s.MinHeight(0), s.Direction(s.Vertical), s.Gap(12))
 	settingsTitle  = s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.NoShrink(true))
 	settingsScroll = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-	settingsForm   = s.Of(s.Width(s.Fill), s.MinWidth(0))
+	settingsForm   = s.Of(s.Width(s.Fill), s.MinWidth(0), s.Direction(s.Vertical), s.Gap(12))
 	settingsRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MinWidth(0))
 	settingsInput  = s.Of(s.Width(80), s.MinWidth(0))
 	settingsRead   = s.Of(s.TextColor(s.Palette.TextMuted), s.Wrap(true))
@@ -225,7 +225,7 @@ func (w *Window) showSettings() {
 			// The form scrolls while the title and Close footer stay pinned, so
 			// every control remains reachable at 2x/3x zoom and in short windows.
 			ui.ScrollView().Style(settingsScroll).Children(func() {
-				ui.Form(func() {
+				ui.Column().Style(settingsForm).Children(func() {
 					ui.Field(w.t("Appearance"), func() {
 						ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, w.settingsThemeName).
 							Label(w.t("Appearance"))
@@ -280,7 +280,7 @@ func (w *Window) showSettings() {
 						w.settingsFocusLang = false
 						langSelect.Focus()
 					}
-				}).Style(settingsForm)
+				})
 			})
 			ui.Row().Style(settingsFoot).Children(func() {
 				ui.Button(w.t("Close")).OnClick(func() { w.settingsOpen.Set(false) })

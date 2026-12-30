@@ -144,7 +144,7 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
   go tool mygo build -platform linux/amd64,linux/arm64 -version 0.1.0
 ```
 
-The MyGo CLI version is pinned by `tool github.com/egoist/mygo/cmd/mygo` in `go.mod` (`v1.0.0-beta.16`). Artifacts are written to `build/<goos>-<arch>/`; with the update private key set, MyGo also writes signed update archives and `update-<target>.json`. macOS DMGs require a macOS host; Windows installers require NSIS (downloaded automatically on Windows by MyGo). See [docs/INSTALL.md](docs/INSTALL.md) and [docs/RELEASE.md](docs/RELEASE.md) for the full matrix, update signing and release process.
+The MyGo CLI version is pinned by `tool github.com/egoist/mygo/cmd/mygo` in `go.mod` (`v1.0.0-beta.19`). Artifacts are written to `build/<goos>-<arch>/`; with the update private key set, MyGo also writes signed update archives and `update-<target>.json`. macOS DMGs require a macOS host; Windows installers require NSIS (downloaded automatically on Windows by MyGo). See [docs/INSTALL.md](docs/INSTALL.md) and [docs/RELEASE.md](docs/RELEASE.md) for the full matrix, update signing and release process.
 
 ## Shortcuts (selected)
 

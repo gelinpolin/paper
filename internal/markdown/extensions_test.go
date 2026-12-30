@@ -171,6 +171,35 @@ func TestFootnoteDuplicateDefinitionAndAliases(t *testing.T) {
 	}
 }
 
+func TestFootnoteUnicodeCaseFoldAliases(t *testing.T) {
+	for _, pair := range [][2]string{{"Straße", "STRASSE"}, {"İ", "i\u0307"}, {"ﬀ", "ff"}, {"A", "a"}} {
+		if got, want := markdown.NormalizeLabel(pair[0]), markdown.NormalizeLabel(pair[1]); got != want {
+			t.Errorf("NormalizeLabel(%q) = %q, NormalizeLabel(%q) = %q; want equal", pair[0], got, pair[1], want)
+		}
+	}
+	src := "a[^Straße] b[^STRASSE]\n\n[^STRASSE]: note\n"
+	d := markdown.Parse(src)
+	refs := 0
+	for _, n := range d.Nodes() {
+		if n.Kind == markdown.FootnoteRef {
+			refs++
+			if n.Index != 1 {
+				t.Fatalf("footnote ref %q Index = %d, want 1", n.Label, n.Index)
+			}
+		}
+	}
+	if refs != 2 {
+		t.Fatalf("footnote refs = %d, want 2", refs)
+	}
+	if got := d.FootnoteNumber("strasse"); got != 1 {
+		t.Fatalf("FootnoteNumber(strasse) = %d, want 1", got)
+	}
+	def, ok := d.FootnoteDef("strasse")
+	if !ok || d.FootnoteContent(def) != "note" {
+		t.Fatalf("FootnoteDef(strasse) = %+v (%q), %v", def, d.FootnoteContent(def), ok)
+	}
+}
+
 func TestAlertsParsing(t *testing.T) {
 	cases := []struct {
 		name string

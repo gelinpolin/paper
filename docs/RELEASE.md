@@ -67,7 +67,7 @@ mygo.Use(updater.Plugin)
 
 工作流关键点：
 
-- 使用 `go.mod` 中的 `tool github.com/egoist/mygo/cmd/mygo`（`v1.0.0-beta.16`）调用 `go tool mygo`；Actions 使用当前稳定主版本（`checkout@v7`、`setup-go@v7`、`upload-artifact@v7`、`download-artifact@v8`）。
+- 使用 `go.mod` 中的 `tool github.com/egoist/mygo/cmd/mygo`（`v1.0.0-beta.19`）调用 `go tool mygo`；Actions 使用当前稳定主版本（`checkout@v7`、`setup-go@v7`、`upload-artifact@v7`、`download-artifact@v8`）。
 - `prepare-release` 在 `workflow_dispatch` 且远端没有 Tag 时按提交创建 Tag（已有 Tag 时以 Tag 指向的提交为准）；所有 `verify`/打包/发布 job 都显式 `checkout` `${{ needs.meta.outputs.tag }}`，不依赖手动触发时选择的分支。
 - 版本一致性：`v$(jq -r .version mygo.json)` 必须等于 Release Tag；构建命令不传 `-version`，直接使用 `mygo.json` 中的版本。
 - 打包步骤通过 `MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}` 读取更新私钥，并使用 `GH_TOKEN` 将资产上传到草稿 Release。

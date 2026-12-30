@@ -13,7 +13,7 @@ the exact versions below. Upstream license texts remain authoritative.
 
 | Module | Version | License | Notes |
 |---|---|---|---|
-| `github.com/egoist/mygo` | `v1.0.0-beta.16` | MIT | Copyright (c) 2026 MyGo contributors. Native UI, editor, Markdown parser and app runtime. |
+| `github.com/egoist/mygo` | `v1.0.0-beta.19` | MIT | Copyright (c) 2026 MyGo contributors. Native UI, editor, Markdown parser and app runtime. |
 | `github.com/caelyreth/untie` | `v0.5.1` | MIT OR Apache-2.0 | Copyright (c) 2026 Yu (Caelyreth). Used by `internal/math` for TeX layout. The module ships `NOTICE` and a `licenses/` directory with third-party texts (see below). |
 | `github.com/dop251/goja` | `v0.0.0-20261213222414-9017140e7b25` | MIT | Copyright (c) 2016 Dmitry Panov; Copyright (c) 2012 Robert Krimen. Pure-Go JavaScript runtime used by `internal/mermaid` to run Pele. |
 | `github.com/go-pdf/fpdf` | `v0.9.0` | MIT | Copyright (c) 2021 The Go-PDF authors; Copyright (c) 2020 David Barnes; Copyright (c) 2017 Kurt Jung and contributors. Pure-Go PDF document generator used by `internal/export` for PDF export. |

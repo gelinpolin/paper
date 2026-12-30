@@ -45,7 +45,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test ./internal/projection -run '^$' -fuzz 
 
 ### 验证原生打包
 
-安装/打包说明见 [docs/INSTALL.md](docs/INSTALL.md)，更新签名与发布流程见 [docs/RELEASE.md](docs/RELEASE.md)。MyGo CLI 由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.16`，本地与 CI 统一用 `go tool mygo`。Linux 上最小的本地冒烟检查（普通构建不需要更新私钥）：
+安装/打包说明见 [docs/INSTALL.md](docs/INSTALL.md)，更新签名与发布流程见 [docs/RELEASE.md](docs/RELEASE.md)。MyGo CLI 由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定为 `v1.0.0-beta.19`，本地与 CI 统一用 `go tool mygo`。Linux 上最小的本地冒烟检查（普通构建不需要更新私钥）：
 
 ```sh
 MYGO_LDFLAGS='-X main.version=0.1.0' \

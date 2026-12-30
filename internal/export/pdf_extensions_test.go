@@ -5,7 +5,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/gelinpolin/paper/internal/markdown"
 )
+
+func footnoteLabel(s string) string { return markdown.NormalizeLabel(s) }
 
 var pdfPageCountRe = regexp.MustCompile(`/Type /Page\s`)
 
@@ -68,7 +72,7 @@ func TestPDFExtensionsTOCInternalLinks(t *testing.T) {
 	}
 	// Footnote collector order reflects document order across blocks.
 	st := root.state.footnotes
-	if st == nil || len(st.order) != 1 || st.order[0] != "A" || st.nums["A"] != 1 {
+	if st == nil || len(st.order) != 1 || st.order[0] != footnoteLabel("A") || st.nums[footnoteLabel("A")] != 1 {
 		t.Fatalf("footnote state = %+v", st)
 	}
 }
@@ -92,7 +96,8 @@ func TestPDFExtensionsSkipFrontMatterAndOrderFootnotes(t *testing.T) {
 		t.Fatalf("footnote order = %+v", st)
 	}
 	for i, want := range []string{"Q", "L", "C"} {
-		if st.order[i] != want || st.nums[want] != i+1 {
+		key := footnoteLabel(want)
+		if st.order[i] != key || st.nums[key] != i+1 {
 			t.Fatalf("footnote %d: order=%v nums=%v", i, st.order, st.nums)
 		}
 	}
@@ -209,7 +214,7 @@ func TestPDFExtensionsNestedFootnotes(t *testing.T) {
 	p.renderBlocks(root, pdfCtx{})
 	p.renderFootnotes(root, pdfCtx{})
 	st := root.state.footnotes
-	if st == nil || len(st.order) != 2 || st.order[0] != "A" || st.order[1] != "B" {
+	if st == nil || len(st.order) != 2 || st.order[0] != footnoteLabel("A") || st.order[1] != footnoteLabel("B") {
 		t.Fatalf("nested footnote order = %+v", st)
 	}
 	if p.y <= p.marginTop {
@@ -299,7 +304,7 @@ func TestPDFExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
 		t.Fatalf("repro1 heading targets = %+v, want H1", p.headingTargets)
 	}
 	st := root.state.footnotes
-	if st == nil || len(st.order) != 1 || st.order[0] != "C" || st.nums["C"] != 1 {
+	if st == nil || len(st.order) != 1 || st.order[0] != footnoteLabel("C") || st.nums[footnoteLabel("C")] != 1 {
 		t.Fatalf("repro1 footnote state = %+v", st)
 	}
 	out, err := PDF(repro1, PDFOptions{})
@@ -323,10 +328,10 @@ func TestPDFExtensionsFootnoteNumberingMatchesExport(t *testing.T) {
 	p.renderBlocks(root, pdfCtx{})
 	p.renderFootnotes(root, pdfCtx{})
 	st = root.state.footnotes
-	if st == nil || len(st.order) != 3 || st.order[0] != "C" || st.order[1] != "A" || st.order[2] != "B" {
+	if st == nil || len(st.order) != 3 || st.order[0] != footnoteLabel("C") || st.order[1] != footnoteLabel("A") || st.order[2] != footnoteLabel("B") {
 		t.Fatalf("repro2 footnote order = %+v, want [C A B]", st)
 	}
-	if st.nums["C"] != 1 || st.nums["A"] != 2 || st.nums["B"] != 3 {
+	if st.nums[footnoteLabel("C")] != 1 || st.nums[footnoteLabel("A")] != 2 || st.nums[footnoteLabel("B")] != 3 {
 		t.Fatalf("repro2 footnote nums = %+v, want C=1 A=2 B=3", st.nums)
 	}
 	if len(p.headingTargets) != 1 || p.headingTargets[0].label != "H1" {

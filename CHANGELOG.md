@@ -2,6 +2,12 @@
 
 Paper's notable changes, compiled from repository commits and dated history. Prerelease tags (for example `v0.1.0-rc.1`/`v0.1.0-rc.2`) have been published; entries are grouped by date rather than invented version numbers. Dates are commit dates in local history (Asia/Shanghai session timezone).
 
+## [Unreleased]
+
+- Upgraded MyGo from `v1.0.0-beta.16` to `v1.0.0-beta.19` (latest upstream tag; no stable `v1.0.0`), with transitive `github.com/klauspost/compress` `v1.18.6` → `v1.20.5`.
+- Adapted footnote label tests to MyGo beta.19's Unicode case-folded reference labels and added `TestFootnoteUnicodeCaseFoldAliases` (`Straße`/`STRASSE`, `İ`/`i\u0307`, `ﬀ`/`ff`).
+- Settings dialog now stacks field labels above controls so every control stays inside the narrow dialog panel introduced by MyGo beta.19 (ADR 0048 amendment).
+
 ## [0.1.0-rc.5] - 2026-12-29
 
 Prerelease validating the grouped release asset layout and the removal of install scripts from Release assets.

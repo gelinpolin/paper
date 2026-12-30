@@ -120,3 +120,18 @@ broadcast.
 - Real-window visual verification of the dialog, native menu accelerator and
   theme repaint remains part of the manual test matrix; headless tests cover
   schema, accessibility, live application, persistence and source invariants.
+
+## Amendment (2026-12-30, MyGo v1.0.0-beta.19): stacked Settings fields
+
+MyGo beta.19 keeps a dialog panel inside a narrow window (upstream #4618, `60e7e2ee`). At
+500×450 with 2× zoom the Settings panel is about 194 DIP wide rather than overflowing the
+window; with `ui.Form`'s side label column the remaining control column was too narrow for
+the Body font size and Zoom rows, so the `+` step buttons were clipped and could not be
+clicked (the existing `TestSettingsDialogUsableAtHighZoomAndSmallWindow` caught this).
+
+The Settings dialog now lays its `ui.Field`s out in a vertical column with labels above
+controls (the paragraph form style). Every field, label, description, validation error,
+accessible name, tab order, persistence callback and source-first invariant is unchanged;
+controls stay inside the scroll viewport at all supported sizes and zoom levels. A dynamic
+side/stacked switch was tried and rejected because rebuilding the form on a width or zoom
+change loses focus. The stacked layout was chosen to stay stable across resize and zoom.

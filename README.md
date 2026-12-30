@@ -144,7 +144,7 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat path/to/mygo-update.key)" \
   go tool mygo build -platform linux/amd64,linux/arm64 -version 0.1.0
 ```
 
-MyGo CLI 版本由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（`v1.0.0-beta.16`）。产物写入 `build/<goos>-<arch>/`；提供更新私钥时同时生成签名更新归档与 `update-<target>.json`。macOS 的 DMG 需要在 macOS 上构建；Windows 安装程序需要 NSIS（在 Windows 上 MyGo 会自动下载）。完整的平台矩阵、更新签名与发布流程见 [docs/INSTALL.md](docs/INSTALL.md) 和 [docs/RELEASE.md](docs/RELEASE.md)。
+MyGo CLI 版本由 `go.mod` 的 `tool github.com/egoist/mygo/cmd/mygo` 固定（`v1.0.0-beta.19`）。产物写入 `build/<goos>-<arch>/`；提供更新私钥时同时生成签名更新归档与 `update-<target>.json`。macOS 的 DMG 需要在 macOS 上构建；Windows 安装程序需要 NSIS（在 Windows 上 MyGo 会自动下载）。完整的平台矩阵、更新签名与发布流程见 [docs/INSTALL.md](docs/INSTALL.md) 和 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 快捷键（节选）
 
