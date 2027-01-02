@@ -184,12 +184,12 @@ func (a *App) drawTable(e ui.Element, t markdown.Table, index int, active *table
 								if cl, ok := t.Cell(row, col); ok {
 									raw := a.doc.Src()[cl.Start:cl.End]
 									if cellMayHaveImage(raw) {
-										if ps, n := cellPiecesWithImagesBase(raw, a.defsText, bodySize); n > 0 {
+										if ps, n := cellPiecesWithImagesColor(raw, a.defsText, bodySize, a.linkColor()); n > 0 {
 											pieces, hasImageCell = ps, true
 										}
 									}
 									if !hasImageCell {
-										spans = cellSpansWithDefsBase(raw, a.defsText, bodySize)
+										spans = cellSpansWithDefsColor(raw, a.defsText, bodySize, a.linkColor())
 									}
 								}
 								display := spansDisplayText(spans)
@@ -930,6 +930,10 @@ func (a *App) syncCellEditor(st *editor.State) {
 // matching the document editor's token faces. The faces compose: a run can be
 // bold, italic and struck at once.
 func cellRunStyle(style projection.Style) s.Attr {
+	return cellRunStyleColor(style, linkColor())
+}
+
+func cellRunStyleColor(style projection.Style, link s.Color) s.Attr {
 	var attrs []s.Attr
 	if style&projection.Code != 0 {
 		attrs = append(attrs, s.Font("monospace"))
@@ -947,7 +951,7 @@ func cellRunStyle(style projection.Style) s.Attr {
 		attrs = append(attrs, s.Underline(true))
 	}
 	if style&projection.Link != 0 {
-		attrs = append(attrs, s.TextColor(linkColor()))
+		attrs = append(attrs, s.TextColor(link))
 	}
 	return s.Of(attrs...)
 }
@@ -965,6 +969,10 @@ func cellSpansWithDefs(text, defs string) []ui.Span {
 }
 
 func cellSpansWithDefsBase(text, defs string, baseFontSize float32) []ui.Span {
+	return cellSpansWithDefsColor(text, defs, baseFontSize, linkColor())
+}
+
+func cellSpansWithDefsColor(text, defs string, baseFontSize float32, link s.Color) []ui.Span {
 	if baseFontSize <= 0 {
 		baseFontSize = documentFontSize
 	}
@@ -979,7 +987,7 @@ func cellSpansWithDefsBase(text, defs string, baseFontSize float32) []ui.Span {
 		if i > 0 {
 			spans = append(spans, ui.Span{Text: "\n"})
 		}
-		spans = appendCellLineSpansBase(spans, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize)
+		spans = appendCellLineSpansColor(spans, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize, link)
 	}
 	return spans
 }
@@ -992,6 +1000,10 @@ func appendCellLineSpans(dst []ui.Span, text string, lineStart, lineEnd int, run
 }
 
 func appendCellLineSpansBase(dst []ui.Span, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32) []ui.Span {
+	return appendCellLineSpansColor(dst, text, lineStart, lineEnd, runs, rs, scripts, baseFontSize, linkColor())
+}
+
+func appendCellLineSpansColor(dst []ui.Span, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32, link s.Color) []ui.Span {
 	if lineEnd <= lineStart {
 		return dst
 	}
@@ -1002,7 +1014,7 @@ func appendCellLineSpansBase(dst []ui.Span, text string, lineStart, lineEnd int,
 		rel := pos - lineStart
 		for _, run := range runs {
 			if run.Start <= rel && rel < run.End {
-				return cellRunStyle(run.Style)
+				return cellRunStyleColor(run.Style, link)
 			}
 		}
 		return s.Attr{}
@@ -1036,7 +1048,7 @@ func appendCellLineSpansBase(dst []ui.Span, text string, lineStart, lineEnd int,
 				next = limit
 			}
 			at := min(lineStart+next, to)
-			add(text[from:at], cellRunStyle(style))
+			add(text[from:at], cellRunStyleColor(style, link))
 			from = at
 		}
 	}
@@ -1757,7 +1769,7 @@ func (a *App) activateCursor(cur tableCursor) {
 		NoScrollbars: true,
 		NoFolding:    true,
 		Label:        a.tf("Row %d, column %d", cur.row+1, cur.col+1),
-		Theme:        editorTheme(),
+		Theme:        a.editorTheme(),
 		// Match the main editor: visible spacing controls are not shown and
 		// the caret glides over short moves (snapping under Reduce Motion).
 		NoInvisibleCharacters: true,

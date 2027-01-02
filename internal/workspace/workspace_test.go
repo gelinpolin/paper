@@ -286,6 +286,21 @@ func TestMarkdownFilesBoundedSortedAndFiltered(t *testing.T) {
 	}
 }
 
+func TestMarkdownFilesSkipsDirectoryNamedLikeMarkdown(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "folder.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "real.md"), "x")
+	files, truncated, err := MarkdownFiles(dir, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if truncated || len(files) != 1 || files[0] != filepath.Join(dir, "real.md") {
+		t.Fatalf("MarkdownFiles = %q truncated=%v, want only real.md", files, truncated)
+	}
+}
+
 func TestMarkdownFilesSkipsSymlinks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation needs privileges on Windows")

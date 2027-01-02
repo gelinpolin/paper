@@ -244,6 +244,38 @@ func TestPreferencesStorePersistsFontSizeAndTheme(t *testing.T) {
 	}
 }
 
+func TestPreferencesStorePersistsNamedThemeAndAppliesBeforeMount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := loadPreferences(path)
+	if err != nil {
+		t.Fatalf("loadPreferences: %v", err)
+	}
+	if err := store.ApplyShellPreferences(shell.Preferences{
+		Workspace: "/ws", FontSize: 20, Theme: shell.ThemeOneDark, Zoom: 1,
+	}); err != nil {
+		t.Fatalf("ApplyShellPreferences: %v", err)
+	}
+	saved, err := settings.Load(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if saved.Theme != settings.ThemeOneDark || saved.FontSize != 20 {
+		t.Fatalf("saved named theme settings = %+v", saved)
+	}
+	prefs := shellPreferencesFromSettings(saved)
+	if prefs.Theme != shell.ThemeOneDark {
+		t.Fatalf("shellPreferencesFromSettings theme = %q, want %q", prefs.Theme, shell.ThemeOneDark)
+	}
+	app := shell.New(document.New("note.md", "body\n"))
+	app.SetPreferences(prefs)
+	if got := app.Theme(); got != shell.ThemeOneDark {
+		t.Fatalf("app theme = %q, want %q", got, shell.ThemeOneDark)
+	}
+	if !app.ThemeDark() {
+		t.Fatal("One Dark preference did not report dark before mount")
+	}
+}
+
 func TestPreferencesApplyToShellAppFontAndThemeHeadless(t *testing.T) {
 	values := settings.Values{
 		FontSize: 22, Theme: settings.ThemeDark, Zoom: 1,

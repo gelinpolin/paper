@@ -1065,7 +1065,7 @@ func (a *App) openDiagramFullscreenBlock(d projection.Diagram, label string, vie
 		NoFolding:      true,
 		NoStickyScroll: true,
 		Label:          a.t("Mermaid source"),
-		Theme:          editorTheme(),
+		Theme:          a.editorTheme(),
 		// Match the main editor's pre-upgrade invisible-character display and
 		// smooth caret (MyGo snaps the caret under Reduce Motion).
 		NoInvisibleCharacters: true,

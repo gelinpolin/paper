@@ -11,10 +11,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/gelinpolin/paper/internal/i18n"
+	apptheme "github.com/gelinpolin/paper/internal/theme"
 )
 
 // DefaultFontSize is the document body size in DIPs when the settings file does
@@ -38,11 +38,22 @@ const (
 )
 
 // Appearance choices persisted as the Theme setting. "system" follows the
-// desktop's light/dark appearance; an empty or unknown value falls back to it.
+// desktop's light/dark appearance; the named themes select a fixed palette;
+// an empty or unknown value falls back to System.
 const (
-	ThemeSystem = "system"
-	ThemeLight  = "light"
-	ThemeDark   = "dark"
+	ThemeSystem          = apptheme.System
+	ThemeLight           = apptheme.Light
+	ThemeDark            = apptheme.Dark
+	ThemeGitHubLight     = apptheme.GitHubLight
+	ThemeGitHubDark      = apptheme.GitHubDark
+	ThemeOneDark         = apptheme.OneDark
+	ThemeDracula         = apptheme.Dracula
+	ThemeNord            = apptheme.Nord
+	ThemeSolarizedLight  = apptheme.SolarizedLight
+	ThemeSolarizedDark   = apptheme.SolarizedDark
+	ThemeMonokai         = apptheme.Monokai
+	ThemeTokyoNight      = apptheme.TokyoNight
+	ThemeCatppuccinMocha = apptheme.CatppuccinMocha
 )
 
 const (
@@ -59,8 +70,9 @@ const (
 type Values struct {
 	// FontSize is the document body size in DIPs, or 0 for DefaultFontSize.
 	FontSize float32 `json:"fontSize,omitempty"`
-	// Theme is the appearance choice: ThemeSystem, ThemeLight or ThemeDark.
-	// An empty or unknown value normalizes to ThemeSystem.
+	// Theme is the appearance choice: one of the theme package's canonical
+	// IDs (system, light, dark, or a named coding theme). An empty or unknown
+	// value normalizes to ThemeSystem.
 	Theme string `json:"theme,omitempty"`
 	// Language is the interface language choice: i18n.System, i18n.English or
 	// i18n.Chinese. An empty or unknown value normalizes to System (follow
@@ -125,12 +137,7 @@ func Normalize(v Values) Values {
 	if v.Zoom > maxZoom {
 		v.Zoom = maxZoom
 	}
-	switch theme := strings.ToLower(strings.TrimSpace(v.Theme)); theme {
-	case ThemeLight, ThemeDark, ThemeSystem:
-		v.Theme = theme
-	default:
-		v.Theme = ThemeSystem
-	}
+	v.Theme = apptheme.Normalize(v.Theme)
 	v.Language = i18n.NormalizeChoice(v.Language)
 	if math.IsNaN(float64(v.SidebarWidth)) || math.IsInf(float64(v.SidebarWidth), 0) || v.SidebarWidth == 0 {
 		v.SidebarWidth = DefaultSidebarWidth
@@ -193,11 +200,7 @@ func ValidFontSize(size float32) bool {
 
 // ValidTheme reports whether theme is one of the persisted appearance choices.
 func ValidTheme(theme string) bool {
-	switch theme {
-	case ThemeSystem, ThemeLight, ThemeDark:
-		return true
-	}
-	return false
+	return apptheme.Known(theme)
 }
 
 // Load reads preferences from path. A missing file yields Default with no

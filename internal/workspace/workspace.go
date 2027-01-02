@@ -161,8 +161,14 @@ func MarkdownFiles(root string, limit int) (files []string, truncated bool, err 
 				}
 				continue
 			}
+			// Filter by name before statting: a large workspace has far more
+			// non-Markdown files than the bounded Markdown candidates Quick
+			// Open needs.
+			if !MarkdownExt(name) {
+				continue
+			}
 			info, err := item.Info()
-			if err != nil || !info.Mode().IsRegular() || !MarkdownExt(name) {
+			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
 			if len(files) >= limit {

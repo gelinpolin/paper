@@ -4,6 +4,11 @@
 
 Accepted — implemented on `feat/settings-theme-ui`.
 
+Amended by ADR 0054 (2027-01-02, named coding theme presets): System, Light and
+Dark keep their behavior below, and the Appearance selector additionally
+offers fixed coding palettes. All settings/focus/source invariants in this ADR
+remain unchanged.
+
 ## Context
 
 Paper persisted `settings.json` values for workspace, sidebar, zoom and the
@@ -114,9 +119,10 @@ broadcast.
   appearance, body typography, zoom and sidebar controls.
 - Existing settings files remain valid; new files include `theme`.
 - Theme support is bounded by MyGo's themes (light/dark/system with desktop
-  preference following); there is no custom palette editor, custom font family
-  preference, or shortcut customization. Native OS menu-bar appearance remains
-  controlled by the platform.
+  preference following) plus the fixed named coding presets added by ADR 0054;
+  there is no custom palette editor, custom font family preference, or shortcut
+  customization. Native OS menu-bar appearance remains controlled by the
+  platform.
 - Real-window visual verification of the dialog, native menu accelerator and
   theme repaint remains part of the manual test matrix; headless tests cover
   schema, accessibility, live application, persistence and source invariants.

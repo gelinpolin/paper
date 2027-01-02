@@ -169,7 +169,7 @@ func (a *App) floatImageBlock(img projection.Image) editor.Block {
 	}
 	raw := a.doc.Src()[max(0, min(img.TextStart, len(a.doc.Src()))):max(0, min(img.TextEnd, len(a.doc.Src())))]
 	text := floatParagraphText(raw)
-	spans := cellSpansWithDefs(text, a.defsText)
+	spans := cellSpansWithDefsColor(text, a.defsText, documentFontSize, a.linkColor())
 	blockH := max(dh, a.floatTextHeight(text, textW)) + 2*imagePadY
 	return editor.Block{
 		Line:   img.Line,

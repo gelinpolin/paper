@@ -100,19 +100,24 @@ func (a *App) syncModeTheme() {
 	if a.st == nil {
 		return
 	}
-	if a.focusMode {
-		a.st.Theme = focusEditorTheme()
-	} else {
-		a.st.Theme = editorTheme()
-	}
+	a.st.Theme = a.modeEditorTheme()
 	a.st.Refresh()
 }
 
-// focusEditorTheme is editorTheme with Focus Mode's dim token painted at
-// focusDimAlpha of the theme's text colour. Alpha resolves against the light
-// or dark palette, so dimmed text blends with the matching background.
-func focusEditorTheme() *editor.Theme {
-	th := editorTheme()
+// modeEditorTheme is the active theme's editor template, with Focus Mode's dim
+// token muted while Focus Mode is on.
+func (a *App) modeEditorTheme() *editor.Theme {
+	if a.focusMode {
+		return a.focusEditorTheme()
+	}
+	return a.editorTheme()
+}
+
+// focusEditorTheme is the active editor theme with Focus Mode's dim token
+// painted at focusDimAlpha of the theme's text colour. Alpha resolves against
+// the active palette, so dimmed text blends with the matching background.
+func (a *App) focusEditorTheme() *editor.Theme {
+	th := a.editorTheme()
 	th.Tokens[focusDimToken].Color = s.Palette.Text.Alpha(focusDimAlpha)
 	return th
 }

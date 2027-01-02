@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gelinpolin/paper/internal/i18n"
+	apptheme "github.com/gelinpolin/paper/internal/theme"
 )
 
 // Sidebar tab identifiers shared with the settings store, menu and tests.
@@ -15,11 +16,21 @@ const (
 
 // Appearance preferences shared with the settings package and desktop host.
 // ThemeSystem follows the desktop's light or dark appearance; ThemeLight and
-// ThemeDark force one.
+// ThemeDark force one; the named constants select common coding palettes.
 const (
-	ThemeSystem = "system"
-	ThemeLight  = "light"
-	ThemeDark   = "dark"
+	ThemeSystem          = apptheme.System
+	ThemeLight           = apptheme.Light
+	ThemeDark            = apptheme.Dark
+	ThemeGitHubLight     = apptheme.GitHubLight
+	ThemeGitHubDark      = apptheme.GitHubDark
+	ThemeOneDark         = apptheme.OneDark
+	ThemeDracula         = apptheme.Dracula
+	ThemeNord            = apptheme.Nord
+	ThemeSolarizedLight  = apptheme.SolarizedLight
+	ThemeSolarizedDark   = apptheme.SolarizedDark
+	ThemeMonokai         = apptheme.Monokai
+	ThemeTokyoNight      = apptheme.TokyoNight
+	ThemeCatppuccinMocha = apptheme.CatppuccinMocha
 )
 
 const (
@@ -55,9 +66,10 @@ type Preferences struct {
 	// preferences store treats zero as omitted for partial older callers.)
 	// Headings, inline code, tables, math and image geometry scale from it.
 	FontSize float32
-	// Theme is ThemeSystem, ThemeLight or ThemeDark; empty or unknown follows
-	// the system when applied as a full Preferences snapshot. (The store
-	// treats an empty theme as omitted for partial older callers.)
+	// Theme is ThemeSystem, ThemeLight, ThemeDark or a named coding theme;
+	// empty or unknown follows the system when applied as a full Preferences
+	// snapshot. (The store treats an empty theme as omitted for partial older
+	// callers.)
 	Theme string
 	// Language is the interface language choice: i18n.System, i18n.English
 	// or i18n.Chinese. Empty/unknown normalizes to System.
@@ -96,16 +108,7 @@ func clampFontSize(size float32) float32 {
 
 func normalizeLanguage(lang string) string { return i18n.NormalizeChoice(lang) }
 
-func normalizeTheme(theme string) string {
-	switch strings.ToLower(strings.TrimSpace(theme)) {
-	case ThemeLight:
-		return ThemeLight
-	case ThemeDark:
-		return ThemeDark
-	default:
-		return ThemeSystem
-	}
-}
+func normalizeTheme(theme string) string { return apptheme.Normalize(theme) }
 
 func clampZoom(z float32) float32 {
 	f := float64(z)

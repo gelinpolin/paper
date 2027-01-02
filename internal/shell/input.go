@@ -441,7 +441,7 @@ func (a *App) drawLinkUnderline(p *ui.Painter, r ui.Rect) {
 		// Source Code Mode shows the whole link syntax: underline that range.
 		segs = a.linkUnderlineRects(link)
 	}
-	color := linkColor()
+	color := a.linkColor()
 	for _, seg := range segs {
 		fill := ui.Rect{X: r.X + seg.X, Y: r.Y + seg.Y, W: seg.W, H: seg.H}
 		if fill.X < r.X {

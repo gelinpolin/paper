@@ -70,7 +70,7 @@ const (
 // line: accent left border, icon and title. Body lines keep their colored
 // quote bar from the projection.
 func (a *App) alertBlock(al projection.Alert) editor.Block {
-	accent := alertAccent(al.Kind)
+	accent := a.alertAccent(al.Kind)
 	title := al.Title
 	if title == "" {
 		title = markdown.AlertTitle(al.Kind)
@@ -125,7 +125,7 @@ func (a *App) footnoteRefReplacement(fr projection.FootnoteRef) editor.Replaceme
 				KeepFocus().Role(ui.RoleLink).Label(label).
 				OnClick(func() { a.jumpToFootnote(fr.Label) }).Children(func() {
 				ui.Text(text).Style(s.Of(s.Font(family), s.FontSize(size),
-					s.BaselineShift(shift), s.TextColor(linkColor())))
+					s.BaselineShift(shift), s.TextColor(a.linkColor())))
 			})
 		},
 	}
@@ -157,7 +157,7 @@ func (a *App) footnoteBadgeReplacement(fn projection.Footnote) editor.Replacemen
 				KeepFocus().Role(ui.RoleLink).Label(label).
 				OnClick(func() { a.jumpToFootnoteRef(fn.Label) }).Children(func() {
 				ui.Text(text).Style(s.Of(s.Font(family), s.FontSize(size*0.9),
-					s.FontWeight(s.Bold), s.TextColor(linkColor())))
+					s.FontWeight(s.Bold), s.TextColor(a.linkColor())))
 			})
 		},
 	}
@@ -288,7 +288,7 @@ func (a *App) tocBlock(t projection.TOC) editor.Block {
 									a.editor.Focus()
 								}
 							}).Children(func() {
-							ui.Text(text).Style(s.Of(s.FontSize(14), s.TextColor(linkColor())))
+							ui.Text(text).Style(s.Of(s.FontSize(14), s.TextColor(a.linkColor())))
 						})
 					}
 				})

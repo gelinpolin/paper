@@ -24,34 +24,69 @@ func (a *App) themePreference() string {
 // FontSize returns the document body text size in DIPs.
 func (a *App) FontSize() float32 { return a.bodyFontSize() }
 
-// Theme returns the appearance preference: ThemeSystem, ThemeLight or
-// ThemeDark.
+// Theme returns the appearance preference: ThemeSystem, ThemeLight, ThemeDark
+// or one of the named coding themes.
 func (a *App) Theme() string { return a.themePreference() }
 
 // ThemeDark reports whether the mounted window is currently showing a dark
-// theme. Before mount it reports the forced dark preference.
+// theme. Before mount it reports the preference's appearance.
 func (a *App) ThemeDark() bool {
 	if a != nil && a.ctx != nil {
 		return ui.Untrack(func() bool { return a.ctx.Theme().Dark })
+	}
+	if a == nil {
+		return false
+	}
+	if t := a.activeTheme(); t != nil {
+		return t.dark
 	}
 	return a.themePreference() == ThemeDark
 }
 
 // applyThemePreference applies the appearance preference to the mounted
-// window: forcing light or dark, or following the system's appearance again.
+// window: forcing light or dark, following the system's appearance, or
+// selecting named coding palette. The editor themes are refreshed even before
+// mount so an unmounted App already reports the selected preference's colors.
 // It changes only window chrome, menus, dialogs and derived previews; the
 // document source is never touched.
 func (a *App) applyThemePreference() {
-	if a == nil || a.ctx == nil {
+	if a == nil {
 		return
 	}
-	switch a.themePreference() {
-	case ThemeDark:
-		a.ctx.SetTheme(ui.DarkTheme().WithPreferences(a.ctx.Preferences()))
-	case ThemeLight:
-		a.ctx.SetTheme(ui.LightTheme().WithPreferences(a.ctx.Preferences()))
-	default:
-		a.ctx.SetThemes(nil, nil)
+	if a.ctx != nil {
+		switch a.themePreference() {
+		case ThemeDark:
+			a.ctx.SetTheme(ui.DarkTheme().WithPreferences(a.ctx.Preferences()))
+		case ThemeLight:
+			a.ctx.SetTheme(ui.LightTheme().WithPreferences(a.ctx.Preferences()))
+		case ThemeSystem:
+			a.ctx.SetThemes(nil, nil)
+		default:
+			if t := a.activeTheme(); t != nil {
+				th := t.palette
+				a.ctx.SetTheme(th.WithPreferences(a.ctx.Preferences()))
+			} else {
+				a.ctx.SetThemes(nil, nil)
+			}
+		}
+	}
+	a.refreshThemeEditors()
+}
+
+// refreshThemeEditors points every live editor state at the template for the
+// active theme and normal/focus mode, without touching buffers or history.
+func (a *App) refreshThemeEditors() {
+	if a.st != nil {
+		a.st.Theme = a.modeEditorTheme()
+		a.st.Refresh()
+	}
+	if a.cellState != nil {
+		a.cellState.Theme = a.editorTheme()
+		a.cellState.Refresh()
+	}
+	if a.diagramFull.source != nil {
+		a.diagramFull.source.Theme = a.editorTheme()
+		a.diagramFull.source.Refresh()
 	}
 }
 

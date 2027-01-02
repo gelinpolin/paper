@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gelinpolin/paper/internal/i18n"
+	apptheme "github.com/gelinpolin/paper/internal/theme"
 )
 
 // SettingsValues is the snapshot the Settings dialog shows and reports back.
@@ -188,16 +189,40 @@ func clampFloat(v, lo, hi float64) float64 {
 	return v
 }
 
-func settingsThemeName(theme string) string {
+// themeDisplayName is the canonical English label of an appearance choice.
+// Brand-like coding theme names stay the same in every interface language.
+func themeDisplayName(theme string) string {
 	switch normalizeTheme(theme) {
 	case ThemeLight:
 		return "Light"
 	case ThemeDark:
 		return "Dark"
+	case ThemeGitHubLight:
+		return "GitHub Light"
+	case ThemeGitHubDark:
+		return "GitHub Dark"
+	case ThemeOneDark:
+		return "One Dark"
+	case ThemeDracula:
+		return "Dracula"
+	case ThemeNord:
+		return "Nord"
+	case ThemeSolarizedLight:
+		return "Solarized Light"
+	case ThemeSolarizedDark:
+		return "Solarized Dark"
+	case ThemeMonokai:
+		return "Monokai"
+	case ThemeTokyoNight:
+		return "Tokyo Night"
+	case ThemeCatppuccinMocha:
+		return "Catppuccin Mocha"
 	default:
 		return "System"
 	}
 }
+
+func settingsThemeName(theme string) string { return themeDisplayName(theme) }
 
 func (w *Window) settingsThemeName(theme string) string {
 	switch normalizeTheme(theme) {
@@ -205,8 +230,10 @@ func (w *Window) settingsThemeName(theme string) string {
 		return w.t("Light")
 	case ThemeDark:
 		return w.t("Dark")
-	default:
+	case ThemeSystem:
 		return w.t("System")
+	default:
+		return themeDisplayName(theme)
 	}
 }
 
@@ -227,9 +254,9 @@ func (w *Window) showSettings() {
 			ui.ScrollView().Style(settingsScroll).Children(func() {
 				ui.Column().Style(settingsForm).Children(func() {
 					ui.Field(w.t("Appearance"), func() {
-						ui.SelectNamed(w.settingsTheme, []string{ThemeSystem, ThemeLight, ThemeDark}, w.settingsThemeName).
+						ui.SelectNamed(w.settingsTheme, apptheme.All(), w.settingsThemeName).
 							Label(w.t("Appearance"))
-					}).Description(w.t("Follow the desktop, or force light or dark."))
+					}).Description(w.t("Follow the desktop, or choose a light, dark or coding theme."))
 
 					ui.Field(w.t("Body font size"), func() {
 						ui.Row().Style(settingsRow).Children(func() {

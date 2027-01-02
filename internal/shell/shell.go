@@ -411,7 +411,7 @@ func New(doc *document.Document) *App {
 		doc: doc,
 		st: &editor.State{
 			Buffer: doc.Buffer(), Font: editor.Font{Size: documentFontSize},
-			SoftWrap: true, LineNumbers: editor.LineNumbersOff, Theme: editorTheme(),
+			SoftWrap: true, LineNumbers: editor.LineNumbersOff,
 			// Keep the pre-upgrade appearance: draw invisible and non-U+0020
 			// spacing characters as the font does instead of warning marks.
 			NoInvisibleCharacters: true,
@@ -469,6 +469,7 @@ func New(doc *document.Document) *App {
 		promptError:     ui.NewSignal(""),
 		promptConfirm:   ui.NewSignal(""),
 	}
+	a.st.Theme = a.editorTheme()
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
 		Tokenizer: editor.HighlighterFunc(func(editor.Snapshot, func()) editor.Highlighter {
@@ -1656,7 +1657,7 @@ func (a *App) Apply() {
 	// bar fills the row, so adjacent quote lines join, and a press falls
 	// through to the text because the replacement is not interactive.
 	for _, b := range res.QuoteBars {
-		barStyle := quoteBarFor(b.Alert)
+		barStyle := a.quoteBarFor(b.Alert)
 		rs = append(rs, editor.Replacement{
 			Start: b.Start, End: b.End, Width: quoteBarWidth,
 			Content: func(e ui.Element, _ editor.Replacement) {

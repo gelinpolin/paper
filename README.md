@@ -66,7 +66,7 @@ Paper 是一个用 Go 和 MyGo Native UI 编写的桌面 Markdown 编辑器。�
 - **Source Code Mode**：`Ctrl/Cmd+/` 在渲染视图与完整 Markdown 源码编辑之间切换。
 - **Focus Mode（`F8`）与 Typewriter Mode（`F9`）**：聚焦当前块的对比度，或让光标行保持在视口中央；两者只改变视图，持久化到 `settings.json`。
 - **常用快捷键**：标题、引用、列表、代码围栏、数学块、表格、链接、图片、行内格式等常用操作均有快捷键。
-- **设置对话框**：外观主题（跟随系统/浅色/深色）、正文字号、缩放、侧栏、界面语言；另有可拖动调整宽度的侧栏（Outline / Files）。
+- **设置对话框**：外观主题（跟随系统/浅色/深色，以及 GitHub Light/Dark、One Dark、Dracula、Nord、Solarized Light/Dark、Monokai、Tokyo Night、Catppuccin Mocha 等常见编码配色）、正文字号、缩放、侧栏、界面语言；另有可拖动调整宽度的侧栏（Outline / Files）。
 
 ### 文件、工作区与导出
 
@@ -215,7 +215,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -race -count=1 ./...
 - Markdown 解析器为 MyGo 内置实现，不是 CommonMark 一致性认证；每次源码变化会完整解析，超大文档可能停顿。
 - HTML/CSS 是安全的原生子集：不执行脚本、不加载外部资源，不支持媒体查询、完整 grid/flex 等；PDF 导出仅支持 A4，且不做复杂文字整形或双向重排。
 - 不下载远程图片；只加载本地 PNG/JPEG/GIF/WebP/SVG。
-- 没有通用分屏、OS 原生打印对话框、主题配色/字体族/快捷键自定义；Focus Mode 与 Typewriter Mode 的作用范围见用户手册。
+- 没有通用分屏、OS 原生打印对话框或用户自定义主题配色/字体族/快捷键编辑器（内置系统/浅色/深色及常见编码主题预设）；Focus Mode 与 Typewriter Mode 的作用范围见用户手册。
 - 界面语言仅支持 English 与简体中文；CLI 用法/错误、日志和部分底层错误仍为英文。
 - 各平台真实窗口的 IME、系统剪贴板、辅助技术等人工验证矩阵仍部分待补充（见 [docs/TESTING.md](docs/TESTING.md)）。
 

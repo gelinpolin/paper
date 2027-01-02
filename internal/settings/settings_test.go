@@ -302,17 +302,29 @@ func TestThemeNormalizeAndValid(t *testing.T) {
 		{"  DARK ", ThemeDark},
 		{"Light", ThemeLight},
 		{ThemeSystem, ThemeSystem},
+		{"  ONE-DARK ", ThemeOneDark},
+		{"GitHub-Dark", ThemeGitHubDark},
+		{ThemeSolarizedLight, ThemeSolarizedLight},
+		{ThemeCatppuccinMocha, ThemeCatppuccinMocha},
 	} {
 		if got := Normalize(Values{Theme: tc.in}).Theme; got != tc.want {
 			t.Errorf("Normalize(Theme=%q).Theme = %q, want %q", tc.in, got, tc.want)
 		}
 	}
-	for _, theme := range []string{ThemeSystem, ThemeLight, ThemeDark} {
+	all := []string{
+		ThemeSystem, ThemeLight, ThemeDark,
+		ThemeGitHubLight, ThemeGitHubDark, ThemeOneDark, ThemeDracula, ThemeNord,
+		ThemeSolarizedLight, ThemeSolarizedDark, ThemeMonokai, ThemeTokyoNight, ThemeCatppuccinMocha,
+	}
+	for _, theme := range all {
 		if !ValidTheme(theme) {
 			t.Errorf("ValidTheme(%q) = false, want true", theme)
 		}
+		if got := Normalize(Values{Theme: theme}).Theme; got != theme {
+			t.Errorf("Normalize(%q) = %q, want round trip", theme, got)
+		}
 	}
-	for _, theme := range []string{"", "auto", "sepia", "Dark"} {
+	for _, theme := range []string{"", "auto", "sepia", "Dark", "onedark"} {
 		if ValidTheme(theme) {
 			t.Errorf("ValidTheme(%q) = true, want false", theme)
 		}
@@ -324,7 +336,11 @@ func TestThemeNormalizeAndValid(t *testing.T) {
 
 func TestThemeRoundTripAndLegacyFallback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	for _, theme := range []string{ThemeSystem, ThemeLight, ThemeDark} {
+	for _, theme := range []string{
+		ThemeSystem, ThemeLight, ThemeDark,
+		ThemeGitHubLight, ThemeGitHubDark, ThemeOneDark, ThemeDracula, ThemeNord,
+		ThemeSolarizedLight, ThemeSolarizedDark, ThemeMonokai, ThemeTokyoNight, ThemeCatppuccinMocha,
+	} {
 		if err := Save(path, Values{FontSize: 19, Theme: theme, SessionTabs: []string{"/a.md"}}); err != nil {
 			t.Fatalf("Save theme %q: %v", theme, err)
 		}

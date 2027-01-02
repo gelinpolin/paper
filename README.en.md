@@ -66,7 +66,7 @@ More screenshots (outline, images, table interactions, Mermaid zoom/full-screen,
 - **Source Code Mode**: `Ctrl/Cmd+/` toggles between rendered view and full Markdown source editing.
 - **Focus Mode (`F8`) and Typewriter Mode (`F9`)**: dim non-active editor text or keep the caret row centered; both are view-only and persisted in `settings.json`.
 - **Practical shortcuts**: headings, quotes, lists, code fences, math blocks, tables, links, images and inline formatting all have shortcuts.
-- **Settings dialog**: appearance (system/light/dark), body font size, zoom, sidebar and interface language; the Outline/Files sidebar is also mouse-resizable.
+- **Settings dialog**: appearance (system/light/dark plus common coding schemes: GitHub Light/Dark, One Dark, Dracula, Nord, Solarized Light/Dark, Monokai, Tokyo Night and Catppuccin Mocha), body font size, zoom, sidebar and interface language; the Outline/Files sidebar is also mouse-resizable.
 
 ### Files, workspace and export
 
@@ -215,7 +215,7 @@ Issues and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 - The Markdown parser is MyGo's built-in implementation and is not CommonMark-certified; every source change triggers a full parse, so very large documents may pause.
 - HTML/CSS is a safe native subset: scripts never run and external resources are never loaded; media queries, full grid/flex and other features are not supported. PDF export is A4-only and does not do complex shaping or bidi reordering.
 - Remote images are not downloaded; only local PNG/JPEG/GIF/WebP/SVG are loaded.
-- No general split view, OS-native print dialog, or custom theme palette/font-family/shortcut editor; Focus/Typewriter Mode scope is documented in the user manual.
+- No general split view, OS-native print dialog, or user-authored theme palette/font-family/shortcut editor (built-in system/light/dark and common coding theme presets are included); Focus/Typewriter Mode scope is documented in the user manual.
 - Interface language support is English and Simplified Chinese only; CLI usage/errors, logs and some lower-level errors remain English.
 - The per-platform real-window manual verification matrix (IME, system clipboard, accessibility, etc.) is still partly pending (see [docs/TESTING.md](docs/TESTING.md)).
 

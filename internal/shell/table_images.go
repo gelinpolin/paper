@@ -69,6 +69,10 @@ func cellPiecesWithImages(raw, defs string) ([]cellPiece, int) {
 }
 
 func cellPiecesWithImagesBase(raw, defs string, baseFontSize float32) ([]cellPiece, int) {
+	return cellPiecesWithImagesColor(raw, defs, baseFontSize, linkColor())
+}
+
+func cellPiecesWithImagesColor(raw, defs string, baseFontSize float32, link s.Color) ([]cellPiece, int) {
 	if baseFontSize <= 0 {
 		baseFontSize = documentFontSize
 	}
@@ -87,7 +91,7 @@ func cellPiecesWithImagesBase(raw, defs string, baseFontSize float32) ([]cellPie
 		if i > 0 {
 			pieces = append(pieces, cellPiece{Text: "\n"})
 		}
-		pieces = appendCellLinePiecesBase(pieces, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize)
+		pieces = appendCellLinePiecesColor(pieces, local, starts[i], cellLineEnd(local, starts, i), runs, rs, scripts, baseFontSize, link)
 	}
 	return mergeCellImages(pieces, images), len(images)
 }
@@ -347,6 +351,10 @@ func appendCellLinePieces(dst []cellPiece, text string, lineStart, lineEnd int, 
 }
 
 func appendCellLinePiecesBase(dst []cellPiece, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32) []cellPiece {
+	return appendCellLinePiecesColor(dst, text, lineStart, lineEnd, runs, rs, scripts, baseFontSize, linkColor())
+}
+
+func appendCellLinePiecesColor(dst []cellPiece, text string, lineStart, lineEnd int, runs []projection.Run, rs []editor.Replacement, scripts []projection.Script, baseFontSize float32, link s.Color) []cellPiece {
 	if lineEnd <= lineStart {
 		return dst
 	}
@@ -357,7 +365,7 @@ func appendCellLinePiecesBase(dst []cellPiece, text string, lineStart, lineEnd i
 		rel := pos - lineStart
 		for _, run := range runs {
 			if run.Start <= rel && rel < run.End {
-				return cellRunStyle(run.Style)
+				return cellRunStyleColor(run.Style, link)
 			}
 		}
 		return s.Attr{}
@@ -391,7 +399,7 @@ func appendCellLinePiecesBase(dst []cellPiece, text string, lineStart, lineEnd i
 				next = limit
 			}
 			at := min(lineStart+next, to)
-			addPlain(from, at, cellRunStyle(style))
+			addPlain(from, at, cellRunStyleColor(style, link))
 			from = at
 		}
 	}
