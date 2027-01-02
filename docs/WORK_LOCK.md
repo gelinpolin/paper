@@ -3,9 +3,9 @@
 Default policy: one coding agent writes to one Git working tree at a time.
 
 - Status: FREE
-- Owner Session / Agent: root architect/developer session (2027-01-02 lazy asynchronous workspace file tree fix; ADR 0053; committed as `dad03cf`)
-- Issue: owner-requested fix for slow startup with large workspace folders such as `~` (no GitHub Issue filed)
-- Branch: main (base `c453eec`; committed as `dad03cf`)
+- Owner Session / Agent: root architect/developer session (2027-01-02 named coding theme presets + workspace scan optimization; ADR 0054; committed as `093df6b`)
+- Issue: owner-requested common coding theme support and autonomous follow-up optimization/push (no GitHub Issue filed)
+- Branch: main (base `36adb50`; feature committed as `093df6b`; state-docs follow-up committed on `main`)
 - Worktree path: /path/to/paper
-- Scope: `internal/shell/{filetree.go,shell.go,preferences.go}`, `internal/workspace/workspace.go`, related tests in `internal/shell`, `internal/workspace`, `workspace_watch_test.go` and `workbench_test.go`, plus docs (`docs/decisions/0053-lazy-async-file-tree.md`, ADR 0036/0041/0049 amendments, `CHANGELOG.md`, `docs/{ARCHITECTURE,TESTING,PROJECT_STATE,HANDOFF,WORK_LOCK}.md`).
-- Released at: 2027-01-02 (Asia/Shanghai); no active writer. Worktree clean after commit; not pushed. Do not reset/clean/overwrite without owner approval. For parallel implementation, use separate Git worktrees rather than sharing one checkout.
+- Scope: `internal/theme/`, `internal/shell/themes.go` + theme wiring in `internal/shell` and `internal/settings`, `internal/workspace/workspace.go` MarkdownFiles stat optimization, tests, ADR 0048/0054, README/CHANGELOG/USER_MANUAL/TESTING/ARCHITECTURE and state docs.
+- Released at: 2027-01-02 (Asia/Shanghai); no active writer. Worktree clean after commit; pushed to `main/main`. Do not reset/clean/overwrite without owner approval. For parallel implementation, use separate Git worktrees rather than sharing one checkout.
