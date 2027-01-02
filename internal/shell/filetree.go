@@ -13,10 +13,6 @@ import (
 	work "github.com/gelinpolin/paper/internal/workspace"
 )
 
-// maxTreeDepth bounds how deep the file tree reads a workspace. Folders past
-// it keep no children; the normal project tree is far shallower.
-const maxTreeDepth = 32
-
 var (
 	// filePanel fills the area above the bottom sidebar tabs: the Files
 	// header, the tree (rooted at the workspace folder) and the Add Folder
@@ -128,19 +124,25 @@ func (a *App) ReloadWorkspaceTree() {
 // expands the bound document's ancestors, and keeps the current-document
 // highlight derived from host state. It never reveals the Files tab, edits
 // status text, changes preferences or touches a document buffer.
+//
+// Listings are asynchronous: expansion keys survive the reload, and the
+// chosen row is checked as the reloaded folders arrive rather than against
+// the previous tree.
 func (a *App) RefreshWorkspaceTree() {
 	root := normalizePath(a.workspaceRoot.Peek())
 	if root == "" {
 		return
 	}
 	a.loadWorkspace()
+	a.treeValidateChosen = true
 	chosen := normalizePath(a.treeChosen.Peek())
-	if chosen != "" && findEntry(a.treeRoots, chosen) == nil {
-		a.treeChosen.Set("")
+	if chosen != "" && withinRoot(root, chosen) {
+		a.expandAncestors(chosen)
 	}
 	if cur := a.currentFile(); cur != "" && withinRoot(root, cur) {
 		a.expandAncestors(cur)
 	}
+	a.reconcileTree()
 }
 
 // FileTreeVisible reports whether the Files tab is the shown sidebar panel.
@@ -638,18 +640,26 @@ func (a *App) fileOutsideWorkspace() bool {
 }
 
 // syncCurrentFile selects the bound file in the tree and expands its parent
-// folders so the highlighted row is visible.
+// folders so the highlighted row is visible. Folders load lazily, so the
+// ancestors are requested now and the row is selected as soon as its folder
+// listing materializes it.
 func (a *App) syncCurrentFile(path string) {
 	root := normalizePath(a.workspaceRoot.Peek())
 	cur := normalizePath(path)
 	if root == "" || cur == "" || !withinRoot(root, cur) {
 		return
 	}
-	if findEntry(a.treeRoots, cur) == nil {
+	a.expandAncestors(cur)
+	if a.treeRootPath != root || !a.treeLoadedDirs[root] {
+		a.treeReveal = cur
 		return
 	}
-	a.expandAncestors(cur)
-	a.treeChosen.Set(cur)
+	if findEntry(a.treeRoots, cur) != nil {
+		a.treeChosen.Set(cur)
+		a.treeReveal = ""
+		return
+	}
+	a.treeReveal = cur
 }
 
 func (a *App) expandAncestors(path string) {
@@ -754,45 +764,400 @@ func (a *App) workspaceErrorText() string {
 	return a.workspaceErrorTextFor(a.workspaceErr)
 }
 
-// loadWorkspace reads the workspace folder into the tree. A missing or
-// unreadable folder leaves an empty error state rather than crashing the UI.
+// workspaceDirResult is one directory listing posted back to the UI thread
+// by its worker goroutine, tagged with the tree generation that asked for it.
+type workspaceDirResult struct {
+	gen     uint64
+	dir     string
+	isRoot  bool
+	entries []work.Entry
+	kind    workspaceErrorKind
+	detail  string
+}
+
+// hasTreeRootState reports whether the current tree state belongs to root and
+// a load was requested or applied for it, so preferences or tab activation do
+// not start a duplicate root load (including for an empty folder).
+func (a *App) hasTreeRootState(root string) bool {
+	return root != "" && a.treeRootPath == root &&
+		(a.treeRootAttempted || a.treeRootPending || a.treeRootLoading)
+}
+
+// loadWorkspace starts an asynchronous reload of the workspace folder into the
+// tree. Only the root directory is listed eagerly; expanded folders are listed
+// on demand, so opening a huge workspace never walks its whole tree and never
+// performs filesystem I/O on the UI thread. A missing or unreadable folder
+// resolves to the existing error state when its root listing returns.
 func (a *App) loadWorkspace() {
 	root := normalizePath(a.workspaceRoot.Peek())
-	var roots []work.Entry
-	var werr workspaceErrorState
+	sameRoot := root != "" && a.treeRootPath == root && a.treeRootAttempted
+	a.treeLoadGen++
+	a.treeLoadedDirs = make(map[string]bool)
+	a.treeLoadingDirs = make(map[string]bool)
+	a.treePending = 0
+	a.treeRootLoading = false
+	a.treeRootPending = false
+	a.treeRootAttempted = false
+	a.treeResultStatus = ""
+	a.treeResultReportErr = false
+	a.treeRootPath = root
 	if root == "" {
-		roots = nil
-	} else if info, err := os.Stat(root); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			werr = workspaceErrorState{kind: workspaceErrNotFound}
-		} else {
-			werr = workspaceErrorState{kind: workspaceErrOpen, detail: err.Error()}
-		}
-	} else if !info.IsDir() {
-		werr = workspaceErrorState{kind: workspaceErrNotFolder}
-	} else if entries, err := work.Tree(root, maxTreeDepth); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			werr = workspaceErrorState{kind: workspaceErrNotFound}
-		} else {
-			werr = workspaceErrorState{kind: workspaceErrRead, detail: err.Error()}
-		}
-	} else {
-		roots = entries
+		a.treeRoots = nil
+		a.treeReveal = ""
+		a.treeValidateChosen = false
+		a.workspaceErr = workspaceErrorState{}
+		a.workspaceError.Set("")
+		a.treeVersion.Set(a.treeVersion.Peek() + 1)
+		return
 	}
-	if werr.kind != workspaceErrNone {
+	if !sameRoot {
+		a.treeRoots = nil
+		a.treeReveal = ""
+		a.treeValidateChosen = false
+	}
+	a.workspaceErr = workspaceErrorState{}
+	a.workspaceError.Set("")
+	a.treeRootPending = true
+	if !sameRoot {
+		a.treeVersion.Set(a.treeVersion.Peek() + 1)
+	}
+	// Starts now when the view is mounted (the read stays off this
+	// goroutine), otherwise Mount starts it when the context exists.
+	a.startPendingWorkspaceLoad()
+}
+
+// startPendingWorkspaceLoad launches a queued root listing once the view has a
+// context to post its result to.
+func (a *App) startPendingWorkspaceLoad() {
+	if !a.treeRootPending || a.treeRootLoading || a.treeRootPath == "" || !a.mounted || a.ctx == nil {
+		return
+	}
+	a.treeRootPending = false
+	a.startDirLoad(a.treeRootPath, true)
+}
+
+// listWorkspaceDir performs the blocking directory read and classifies root
+// failures for the existing localized workspace error states. It runs on the
+// listing goroutine and touches no App field.
+func listWorkspaceDir(dir string, isRoot bool, list func(string) ([]work.Entry, error)) ([]work.Entry, workspaceErrorKind, string) {
+	if isRoot {
+		info, err := os.Stat(dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, workspaceErrNotFound, ""
+			}
+			return nil, workspaceErrOpen, err.Error()
+		}
+		if !info.IsDir() {
+			return nil, workspaceErrNotFolder, ""
+		}
+	}
+	entries, err := list(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, workspaceErrNotFound, ""
+		}
+		return nil, workspaceErrRead, err.Error()
+	}
+	return entries, workspaceErrNone, ""
+}
+
+// startDirLoad reads one directory on a worker goroutine and posts its result
+// back to the UI thread. The captured generation rejects results from a
+// superseded workspace or reload, and the captured lister avoids reading App
+// state off the UI thread.
+func (a *App) startDirLoad(dir string, isRoot bool) {
+	dir = normalizePath(dir)
+	if dir == "" || !a.mounted || a.ctx == nil {
+		return
+	}
+	if a.treeLoadingDirs[dir] || (!isRoot && a.treeLoadedDirs[dir]) {
+		return
+	}
+	list := a.listDir
+	if list == nil {
+		list = work.ListDir
+	}
+	ctx := a.ctx
+	gen := a.treeLoadGen
+	a.treeLoadingDirs[dir] = true
+	if isRoot {
+		a.treeRootLoading = true
+	}
+	a.treePending++
+	a.treeWG.Add(1)
+	go func() {
+		defer a.treeWG.Done()
+		entries, kind, detail := listWorkspaceDir(dir, isRoot, list)
+		ctx.Post(func() {
+			a.applyDirLoad(workspaceDirResult{
+				gen: gen, dir: dir, isRoot: isRoot,
+				entries: entries, kind: kind, detail: detail,
+			})
+		})
+	}()
+}
+
+// applyDirLoad installs one directory listing on the UI thread. Folder rows
+// start with a non-nil empty Children slice so the tree keeps its expand arrow
+// until the folder's own listing arrives.
+func (a *App) applyDirLoad(res workspaceDirResult) {
+	if res.gen != a.treeLoadGen {
+		return
+	}
+	if !a.mounted || a.ctx == nil {
+		if a.treePending > 0 {
+			a.treePending--
+		}
+		delete(a.treeLoadingDirs, res.dir)
+		if res.isRoot {
+			a.treeRootLoading = false
+			a.treeRootPending = true
+		}
+		return
+	}
+	if a.treePending > 0 {
+		a.treePending--
+	}
+	delete(a.treeLoadingDirs, res.dir)
+	if res.isRoot {
+		a.treeRootLoading = false
+		a.treeRootAttempted = true
+	}
+	if res.isRoot && res.kind != workspaceErrNone {
+		a.treeRoots = nil
 		a.treeExpanded.Clear()
-		log.Printf("paper: workspace %s: %s", root, a.workspaceErrorTextFor(werr))
+		a.treeLoadedDirs = make(map[string]bool)
+		a.workspaceErr = workspaceErrorState{kind: res.kind, detail: res.detail}
+		a.workspaceError.Set(a.workspaceErrorTextFor(a.workspaceErr))
+		log.Printf("paper: workspace %s: %s", res.dir, a.workspaceErrorTextFor(a.workspaceErr))
+		if a.treeResultReportErr {
+			a.SetStatus(a.workspaceErrorTextFor(a.workspaceErr))
+		}
+		a.treeResultStatus = ""
+		a.treeResultReportErr = false
+		a.treeReveal = ""
+		if a.treeValidateChosen {
+			a.treeValidateChosen = false
+			if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" && withinRoot(a.treeRootPath, chosen) {
+				a.treeChosen.Set("")
+			}
+		}
+		a.treeVersion.Set(a.treeVersion.Peek() + 1)
+		return
 	}
-	if root != "" && werr.kind == workspaceErrNone {
+	if res.isRoot {
+		a.workspaceErr = workspaceErrorState{}
+		a.workspaceError.Set("")
+		a.treeRoots = withPlaceholderChildren(res.entries)
+		a.treeLoadedDirs[res.dir] = true
 		// The synthetic root row is open by default so the workspace
-		// contents are visible as soon as a folder is chosen or loaded.
-		a.treeExpanded.Add(root)
+		// contents are visible as soon as the folder is loaded.
+		a.treeExpanded.Add(res.dir)
+		if a.treeResultStatus != "" {
+			a.SetStatus(a.treeResultStatus)
+		}
+		a.treeResultStatus = ""
+		a.treeResultReportErr = false
+	} else {
+		children := withPlaceholderChildren(res.entries)
+		if res.kind != workspaceErrNone {
+			children = []work.Entry{}
+		}
+		if setEntryChildren(a.treeRoots, res.dir, children) {
+			a.treeLoadedDirs[res.dir] = true
+		}
 	}
-	a.treeRoots = roots
-	a.workspaceErr = werr
-	a.workspaceError.Set(a.workspaceErrorTextFor(werr))
+	a.reconcileTree()
 	a.treeVersion.Set(a.treeVersion.Peek() + 1)
 }
+
+// withPlaceholderChildren makes every folder's Children non-nil while it is
+// unloaded: MyGo's tree draws an expand arrow for a non-nil empty slice, and a
+// listing replaces it when the folder opens.
+func withPlaceholderChildren(entries []work.Entry) []work.Entry {
+	if entries == nil {
+		entries = []work.Entry{}
+	}
+	for i := range entries {
+		if entries[i].IsDir && entries[i].Children == nil {
+			entries[i].Children = []work.Entry{}
+		}
+	}
+	return entries
+}
+
+// setEntryChildren replaces one folder's Children in the materialized tree and
+// reports whether the folder row was found.
+func setEntryChildren(entries []work.Entry, dir string, children []work.Entry) bool {
+	for i := range entries {
+		if normalizePath(entries[i].Path) == dir {
+			if !entries[i].IsDir {
+				return false
+			}
+			entries[i].Children = children
+			return true
+		}
+		if entries[i].IsDir && len(entries[i].Children) > 0 {
+			if setEntryChildren(entries[i].Children, dir, children) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// requestExpandedTreeLoads starts a listing for every expanded folder whose
+// row is materialized and whose children are not loaded yet. It runs from the
+// mount effect after treeVersion or the expanded set changes.
+func (a *App) requestExpandedTreeLoads(keys []string) {
+	if !a.mounted || a.ctx == nil {
+		return
+	}
+	root := a.treeRootPath
+	if root == "" || a.treeRootPending || a.treeRootLoading || !a.treeLoadedDirs[root] {
+		return
+	}
+	if normalizePath(a.workspaceRoot.Peek()) != root {
+		return
+	}
+	for _, key := range keys {
+		dir := normalizePath(key)
+		if dir == "" || dir == root || !withinRoot(root, dir) {
+			continue
+		}
+		if a.treeLoadedDirs[dir] || a.treeLoadingDirs[dir] {
+			continue
+		}
+		e := findEntry(a.treeRoots, dir)
+		if e == nil || !e.IsDir {
+			continue
+		}
+		a.startDirLoad(dir, false)
+	}
+}
+
+// reconcileTree advances the deferred current-file reveal and refresh
+// selection validation as folder listings land.
+func (a *App) reconcileTree() {
+	root := a.treeRootPath
+	if root == "" {
+		return
+	}
+	if a.treeReveal != "" {
+		target := normalizePath(a.treeReveal)
+		if !withinRoot(root, target) {
+			a.treeReveal = ""
+		} else if chosen := normalizePath(a.treeChosen.Peek()); chosen != "" && chosen != target {
+			// A later user choice (or another selection) wins over a
+			// deferred reveal: never move the selection after the fact.
+			a.treeReveal = ""
+		} else {
+			a.expandAncestors(target)
+			if findEntry(a.treeRoots, target) != nil {
+				a.treeChosen.Set(target)
+				a.treeReveal = ""
+			}
+		}
+	}
+	if !a.treeValidateChosen {
+		return
+	}
+	chosen := normalizePath(a.treeChosen.Peek())
+	switch {
+	case chosen == "" || chosen == root:
+		a.treeValidateChosen = false
+	case !withinRoot(root, chosen):
+		a.treeValidateChosen = false
+		a.treeChosen.Set("")
+	case a.treePathMissingNow(chosen):
+		a.treeValidateChosen = false
+		a.treeChosen.Set("")
+	case findEntry(a.treeRoots, chosen) != nil:
+		a.treeValidateChosen = false
+	}
+}
+
+// treePathMissingNow reports whether path is definitively absent from the
+// materialized tree: every ancestor up to the missing entry has a fresh
+// listing. An ancestor whose listing is pending returns false (unknown).
+func (a *App) treePathMissingNow(path string) bool {
+	root := a.treeRootPath
+	if root == "" || path == root || !withinRoot(root, path) {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	cur := root
+	entries := a.treeRoots
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		if !a.treeLoadedDirs[cur] {
+			return false
+		}
+		next := normalizePath(filepath.Join(cur, part))
+		var found *work.Entry
+		for i := range entries {
+			if normalizePath(entries[i].Path) == next {
+				found = &entries[i]
+				break
+			}
+		}
+		if found == nil {
+			return true
+		}
+		if next == path {
+			return false
+		}
+		if !found.IsDir {
+			return true
+		}
+		cur = next
+		entries = found.Children
+	}
+	return false
+}
+
+// WorkspaceTreeSettled reports whether the configured workspace tree has no
+// pending listings and every expanded folder row has its children loaded. It
+// is for tests; the UI renders while listings are pending.
+func (a *App) WorkspaceTreeSettled() bool {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" || root != a.treeRootPath {
+		return true
+	}
+	if a.treeRootPending || a.treeRootLoading || a.treePending > 0 || !a.treeRootAttempted {
+		return false
+	}
+	if a.workspaceErr.kind != workspaceErrNone {
+		return true
+	}
+	if !a.treeLoadedDirs[root] {
+		return false
+	}
+	for _, key := range a.treeExpanded.PeekKeys() {
+		dir := normalizePath(key)
+		if dir == "" || dir == root || !withinRoot(root, dir) {
+			continue
+		}
+		if a.treeLoadedDirs[dir] || a.treeLoadingDirs[dir] {
+			continue
+		}
+		if e := findEntry(a.treeRoots, dir); e != nil && e.IsDir {
+			return false
+		}
+	}
+	return !a.treeValidateChosen
+}
+
+// WaitWorkspaceTree blocks until every directory listing started so far has
+// finished reading on its worker. It is for tests; the UI never waits on a
+// listing.
+func (a *App) WaitWorkspaceTree() { a.treeWG.Wait() }
 
 // OpenFolder shows the workspace host's folder picker and, when a folder is
 // chosen, loads it and reveals the Files tab. Canceling leaves state and the
@@ -802,16 +1167,14 @@ func (a *App) OpenFolder() { a.openFolderDialog() }
 // RefreshWorkspace reloads the workspace tree from disk, reveals the Files
 // tab when a workspace is configured, and reports any error in the status bar.
 func (a *App) RefreshWorkspace() {
-	if a.workspaceRoot.Peek() != "" {
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root != "" {
 		a.showSidebarTab(sidebarTabFilesIndex)
 	}
 	a.loadWorkspace()
-	if errMsg := a.workspaceError.Peek(); errMsg != "" {
-		a.SetStatus(errMsg)
-		return
-	}
-	if root := a.workspaceRoot.Peek(); root != "" {
-		a.SetStatus(a.tf("Refreshed %s", filepath.Base(root)))
+	if root != "" {
+		a.treeResultStatus = a.tf("Refreshed %s", filepath.Base(root))
+		a.treeResultReportErr = true
 	}
 	a.workspaceEdited()
 }
@@ -842,12 +1205,9 @@ func (a *App) openWorkspace(dir string) {
 	a.workspaceRoot.Set(root)
 	a.treeExpanded.Clear()
 	a.loadWorkspace()
-	if errMsg := a.workspaceError.Peek(); errMsg != "" {
-		a.SetStatus(errMsg)
-	} else {
-		a.SetStatus(a.tf("Opened %s", filepath.Base(root)))
-		a.syncCurrentFile(a.currentFile())
-	}
+	a.treeResultStatus = a.tf("Opened %s", filepath.Base(root))
+	a.treeResultReportErr = true
+	a.syncCurrentFile(a.currentFile())
 	a.notifyPreferences()
 }
 

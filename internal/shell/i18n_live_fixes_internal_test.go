@@ -28,6 +28,9 @@ func newLangWindow(t *testing.T, app *App) (*Window, *ui.Tester) {
 	tr.SetDark(false)
 	tr.Frame()
 	tr.Frame()
+	if !app.WorkspaceTreeSettled() {
+		settleTestWorkspaceTree(t, app, tr)
+	}
 	return win, tr
 }
 

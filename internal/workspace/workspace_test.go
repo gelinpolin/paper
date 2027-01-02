@@ -48,6 +48,27 @@ func TestListDirFiltersSortsAndHides(t *testing.T) {
 	}
 }
 
+func TestListDirDirectoryNamedLikeMarkdown(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "notes.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "real.md"), "x")
+	entries, err := ListDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("entries = %+v, want notes.md dir and real.md file", entries)
+	}
+	if entries[0].Name != "notes.md" || !entries[0].IsDir {
+		t.Fatalf("first entry = %+v, want directory notes.md", entries[0])
+	}
+	if entries[1].Name != "real.md" || entries[1].IsDir {
+		t.Fatalf("second entry = %+v, want file real.md", entries[1])
+	}
+}
+
 func TestTreeDepthAndChildren(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "notes", "sub", "deep.md"), "deep")

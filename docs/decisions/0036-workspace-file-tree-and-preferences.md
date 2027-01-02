@@ -8,6 +8,8 @@
   `mygo.Dialog`, `mygo.Documents.Open`
 - Supersedes: the default-only menu and session-only sidebar visibility from
   ADR 0035
+- Amended by: ADR 0053 (lazy asynchronous workspace tree; §2's eager
+  `workspace.Tree(root, 32)` loading is replaced, file operations stay the same)
 
 ## Context
 

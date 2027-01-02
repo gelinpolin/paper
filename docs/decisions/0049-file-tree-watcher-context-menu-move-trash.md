@@ -9,6 +9,8 @@
   `ui.Tree`/`TreeRow`/`MenuKeepsSelection` and list row context-menu key routing,
   `ui.Element.Drag`/`OnDrop`/`OnDragOver`/`OnDragging`, `mygo.Shell.TrashItem`,
   `mygo.Shell.RevealItem`, `mygo.Clipboard.WriteText`
+- Amended by: ADR 0053 (lazy asynchronous file tree; tree refreshes now
+  read the root and expanded folders instead of the whole depth-32 tree)
 - Supersedes/amends: ADR 0036 limits (manual-refresh tree, permanent
   `os.RemoveAll` delete, no tree drag/drop) and ADR 0041/0042 Workspace menu
   action list (adds Move to…); all source-first, path-containment, prompt and
@@ -148,9 +150,11 @@ manager reveal, and clipboard text.
 
 ## Limits and known risks
 
-- The watcher refreshes the whole recursive tree (depth 32) per debounced
-  batch; very large trees may hit MyGo's entry limit (`ErrWatchLimit`) or OS
-  watch limits, in which case the failure is logged and manual Refresh remains
+- The watcher refreshes every tab's tree per debounced batch; since ADR 0053
+  that refresh loads lazily (root and expanded folders, not the whole depth-32
+  tree). The watcher itself still recursively scans the root in the background;
+  very large trees may hit MyGo's entry limit (`ErrWatchLimit`) or OS watch
+  limits, in which case the failure is logged and manual Refresh remains
   available. Root deletion logs the runtime watch end and closes the watch
   goroutine; a recreated root needs a same-root resync (manual Refresh,
   workspace preferences update, new tab or remount) to restart the watch,

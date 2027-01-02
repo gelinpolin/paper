@@ -189,7 +189,7 @@ func (a *App) SetPreferences(p Preferences) {
 		a.workspaceRoot.Set(root)
 		a.treeExpanded.Clear()
 	}
-	if changed || (root != "" && len(a.treeRoots) == 0 && a.workspaceError.Peek() == "") {
+	if changed || (root != "" && !a.hasTreeRootState(root)) {
 		a.loadWorkspace()
 	}
 	if changed {

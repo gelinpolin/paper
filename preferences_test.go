@@ -308,6 +308,7 @@ func TestPreferencesApplyToShellAppHeadless(t *testing.T) {
 	tr.Frame()
 	tr.Advance(250 * time.Millisecond)
 	tr.Frame()
+	settleWorkspaceTree(t, tr, app)
 	tree, ok := tr.AccessByRole(ui.RoleTree, "Files")
 	if !ok || tree.Bounds.W <= 0 {
 		t.Fatalf("file tree did not mount: %+v found=%v", tree, ok)

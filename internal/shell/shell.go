@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -224,20 +225,49 @@ type App struct {
 	// next/previous tab, reopen closed tab), wired by the workbench.
 	docCommands DocumentCommands
 
-	// File-tree sidebar state: the workspace folder and its recursive listing,
-	// the expanded directory keys, the selected row path, and the last load
-	// error. treeRoots is read through treeVersion so the tree rebuilds when a
-	// workspace refresh replaces it. The tree never edits a document buffer.
+	// File-tree sidebar state: the workspace folder and its lazily loaded
+	// directory listing, the expanded directory keys, the selected row path
+	// and the last load error. Only the root and expanded folders are read,
+	// each on a worker goroutine; treeRoots and its loaded Children are read
+	// through treeVersion so the tree rebuilds when a listing lands. The tree
+	// never edits a document buffer.
 	workspaceRoot  *ui.Signal[string]
 	workspaceError *ui.Signal[string]
 	// workspaceErr keeps the structured cause of workspaceError so a live
 	// language change can re-localize the message shown in the Files panel.
-	workspaceErr   workspaceErrorState
-	treeVersion    *ui.Signal[uint64]
-	treeRoots      []work.Entry
-	treeExpanded   *ui.Set[string]
-	treeChosen     *ui.Signal[string]
-	treeDropHover  *ui.Signal[string]
+	workspaceErr  workspaceErrorState
+	treeVersion   *ui.Signal[uint64]
+	treeRoots     []work.Entry
+	treeExpanded  *ui.Set[string]
+	treeChosen    *ui.Signal[string]
+	treeDropHover *ui.Signal[string]
+	// treeLoadedDirs holds the directories whose children are materialized in
+	// treeRoots for treeRootPath (the root included); treeLoadingDirs holds
+	// the directories with a listing request in flight. treePending counts
+	// in-flight listings, treeLoadGen invalidates results from a superseded
+	// workspace/refresh, and treeWG lets tests wait for running listings.
+	treeRootPath      string
+	treeRootAttempted bool
+	treeRootPending   bool
+	treeRootLoading   bool
+	treeLoadedDirs    map[string]bool
+	treeLoadingDirs   map[string]bool
+	treePending       int
+	treeLoadGen       uint64
+	treeWG            sync.WaitGroup
+	// treeReveal is a path the tree should select as soon as its ancestors
+	// and row are loaded (the bound document after startup or a reload).
+	// treeValidateChosen asks refresh to clear a chosen row that vanished.
+	treeReveal         string
+	treeValidateChosen bool
+	// treeResultStatus and treeResultReportErr carry the optimistic status of
+	// a workspace refresh/open until its root listing settles.
+	treeResultStatus    string
+	treeResultReportErr bool
+	// listDir is the directory listing seam tests replace to gate or count
+	// loads; nil uses work.ListDir. It is read on the UI thread before a
+	// worker starts, never inside the worker.
+	listDir        func(string) ([]work.Entry, error)
 	workspaceHost  WorkspaceHost
 	onPrefs        func(Preferences)
 	zoom           float32
@@ -414,28 +444,30 @@ func New(doc *document.Document) *App {
 		tableLayoutEpoch:   ui.NewSignal[uint64](0),
 		outline: ui.NewSignalFunc[[]markdown.OutlineEntry](nil,
 			func(a, b []markdown.OutlineEntry) bool { return slices.Equal(a, b) }).OwnedWrite(),
-		sidebarVisible: ui.NewSignal(false),
-		sidebarTab:     ui.NewSignal(sidebarTabOutlineIndex),
-		sidebarWidth:   ui.NewSignal(outlineWidth),
-		workspaceWidth: ui.NewSignal[float32](0),
-		outlineChosen:  ui.NewSignal(""),
-		workspaceRoot:  ui.NewSignal(""),
-		workspaceError: ui.NewSignal(""),
-		treeVersion:    ui.NewSignal[uint64](0),
-		treeExpanded:   ui.NewSet[string](),
-		treeChosen:     ui.NewSignal(""),
-		treeDropHover:  ui.NewSignal(""),
-		workspaceHost:  nil,
-		zoom:           1,
-		fontSize:       documentFontSize,
-		theme:          ThemeSystem,
-		languageChoice: i18n.System,
-		lang:           i18n.Resolve(i18n.System),
-		promptOpen:     ui.NewSignal(false),
-		promptTitle:    ui.NewSignal(""),
-		promptValue:    ui.NewSignal(""),
-		promptError:    ui.NewSignal(""),
-		promptConfirm:  ui.NewSignal(""),
+		sidebarVisible:  ui.NewSignal(false),
+		sidebarTab:      ui.NewSignal(sidebarTabOutlineIndex),
+		sidebarWidth:    ui.NewSignal(outlineWidth),
+		workspaceWidth:  ui.NewSignal[float32](0),
+		outlineChosen:   ui.NewSignal(""),
+		workspaceRoot:   ui.NewSignal(""),
+		workspaceError:  ui.NewSignal(""),
+		treeVersion:     ui.NewSignal[uint64](0),
+		treeExpanded:    ui.NewSet[string](),
+		treeLoadedDirs:  make(map[string]bool),
+		treeLoadingDirs: make(map[string]bool),
+		treeChosen:      ui.NewSignal(""),
+		treeDropHover:   ui.NewSignal(""),
+		workspaceHost:   nil,
+		zoom:            1,
+		fontSize:        documentFontSize,
+		theme:           ThemeSystem,
+		languageChoice:  i18n.System,
+		lang:            i18n.Resolve(i18n.System),
+		promptOpen:      ui.NewSignal(false),
+		promptTitle:     ui.NewSignal(""),
+		promptValue:     ui.NewSignal(""),
+		promptError:     ui.NewSignal(""),
+		promptConfirm:   ui.NewSignal(""),
 	}
 	doc.Buffer().SetLanguage(&editor.Language{
 		Name: "Markdown",
@@ -933,6 +965,20 @@ func (a *App) Mount() {
 		size := a.editor.Size().Get()
 		ui.Untrack(func() struct{} { a.typewriterResize(size.Width, size.Height); return struct{}{} })
 	})
+	// Lazily load the children of every expanded folder. The tree only
+	// materializes the root and folders the user opened (or reveal needs), so
+	// mounting a huge workspace never walks the whole tree on the UI thread.
+	ui.Effect(func() {
+		a.treeVersion.Get()
+		keys := a.treeExpanded.Keys()
+		ui.Untrack(func() struct{} {
+			a.requestExpandedTreeLoads(keys)
+			return struct{}{}
+		})
+	})
+	// A workspace configured before the view mounted starts its root listing
+	// now; the listing runs on a worker and posts back to this context.
+	a.startPendingWorkspaceLoad()
 }
 
 // sidebarView builds the one sidebar slot: a tab strip naming Outline and
@@ -1397,11 +1443,12 @@ func (a *App) hideSidebar() {
 // ensureWorkspaceLoaded reads a configured workspace into the tree once when
 // the Files tab is opened before the tree was loaded.
 func (a *App) ensureWorkspaceLoaded() {
-	if root := normalizePath(a.workspaceRoot.Peek()); root != "" &&
-		len(a.treeRoots) == 0 && a.workspaceError.Peek() == "" {
-		a.loadWorkspace()
-		a.syncCurrentFile(a.currentFile())
+	root := normalizePath(a.workspaceRoot.Peek())
+	if root == "" || a.hasTreeRootState(root) {
+		return
 	}
+	a.loadWorkspace()
+	a.syncCurrentFile(a.currentFile())
 }
 
 // WaitImages waits until every block image asked for so far has been read and

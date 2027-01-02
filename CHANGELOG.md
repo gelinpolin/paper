@@ -4,6 +4,7 @@ Paper's notable changes, compiled from repository commits and dated history. Pre
 
 ## [Unreleased]
 
+- Fixed slow startup with large workspace folders (for example `~`): the file tree now materializes only the workspace root and folders the user expands, and every directory listing runs on a worker goroutine and posts back to the UI thread (ADR 0053). `SetPreferences`, `Mount` and refreshes no longer call recursive `workspace.Tree(root, 32)` on the main thread; stale listings are rejected by generation, expansion/selection/current-file reveal and workspace errors are preserved, and `workspace.ListDir` avoids statting unrelated non-Markdown files. Regression tests cover root-only initial listing, non-blocking mount while a listing is gated, and stale results after switching workspaces.
 - Upgraded MyGo from `v1.0.0-beta.16` to `v1.0.0-beta.19` (latest upstream tag; no stable `v1.0.0`), with transitive `github.com/klauspost/compress` `v1.18.6` → `v1.20.5`.
 - Adapted footnote label tests to MyGo beta.19's Unicode case-folded reference labels and added `TestFootnoteUnicodeCaseFoldAliases` (`Straße`/`STRASSE`, `İ`/`i\u0307`, `ﬀ`/`ff`).
 - Settings dialog now stacks field labels above controls so every control stays inside the narrow dialog panel introduced by MyGo beta.19 (ADR 0048 amendment).

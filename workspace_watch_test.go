@@ -131,6 +131,20 @@ func watchClickTreeItem(t *testing.T, tr *ui.Tester, name string) {
 	tr.Frame()
 }
 
+// settleWorkspaceTree pumps posted directory results until app's lazily
+// loaded workspace tree has no listing left in flight.
+func settleWorkspaceTree(t *testing.T, tr *ui.Tester, app *shell.App) {
+	t.Helper()
+	for i := 0; i < 10000; i++ {
+		app.WaitWorkspaceTree()
+		tr.Frame()
+		if app.WorkspaceTreeSettled() {
+			return
+		}
+	}
+	t.Fatalf("workspace tree did not settle: %q", tr.Texts())
+}
+
 type watchLogBuffer struct {
 	mu sync.Mutex
 	b  strings.Builder
@@ -568,6 +582,7 @@ func TestWorkspaceWatcherFailureKeepsManualRefresh(t *testing.T) {
 	}
 	wb.ActiveApp().RefreshWorkspace()
 	tr.Frame()
+	settleWorkspaceTree(t, tr, wb.ActiveApp())
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "manual.md"); !ok {
 		t.Fatalf("manual Refresh did not pick up manual.md: %q", tr.Texts())
 	}
@@ -636,6 +651,7 @@ func TestWorkbenchMoveRetargetsTabsSessionRecoveryAndReopen(t *testing.T) {
 	oldRow, _ := tr.AccessByRole(ui.RoleTreeItem, "old")
 	tr.ClickAt(oldRow.Bounds.Center())
 	tr.Frame()
+	settleWorkspaceTree(t, tr, wb.ActiveApp())
 	wb.ActiveApp().MoveSelected()
 	tr.Frame()
 	if _, ok := tr.AccessByRole(ui.RoleTextField, "Folder"); !ok {
@@ -704,6 +720,7 @@ func TestWorkbenchMoveRetargetsTabsSessionRecoveryAndReopen(t *testing.T) {
 
 	// The moved tree row is visible under archive (expanded by the move).
 	tr.Frame()
+	settleWorkspaceTree(t, tr, wb.ActiveApp())
 	if info, ok := tr.AccessByRole(ui.RoleTreeItem, "old"); !ok || info.Level != 3 {
 		t.Fatalf("moved folder row = %+v found=%v, want level 3 under archive: %q", info, ok, tr.Texts())
 	}

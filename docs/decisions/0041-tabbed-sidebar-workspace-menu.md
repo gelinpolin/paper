@@ -7,6 +7,7 @@
   (workspace file tree, preferences, View menu and zoom), ADR 0038/0039 (export
   menus), MyGo `v1.0.0-beta.14` `ui.Tabs`, `ui.TabPanels`, `ui.RoleTabList`,
   `ui.RoleTab`, `ui.RoleTabPanel`, `mygo.MenuItem`
+- Amended by: ADR 0053 (lazy asynchronous workspace tree)
 - Supersedes: the mutually exclusive one-pane-at-a-time sidebar pane/switch
   rules in ADR 0036 §1 and the separate Files/Outline status switches in ADR
   0015's 2026-12-23 amendment; ADR 0015's outline derivation, click/keyboard
@@ -156,8 +157,10 @@ custom tab rendering or synthetic accessibility roles are needed.
   selected outline row remains session-only and is cleared when leaving or
   hiding the Outline panel. Workspace file operations remain permanent for
   delete (`os.RemoveAll`), with no trash, filesystem undo, watcher,
-  multi-select, drag-to-tree or lazy loading; the tree is still a depth-32
-  snapshot refreshed explicitly or by a Workspace action.
+  multi-select, drag-to-tree or lazy loading; this list describes the
+  2026-12-23 state (later amended by ADR 0049 for watcher/move/trash and by
+  ADR 0053 for lazy root-and-expanded-folder loading; the eager depth-32
+  snapshot is no longer used).
 - Menu items are always enabled; invoking a Files operation without a workspace
   or selected entry keeps the existing status messages rather than showing a
   disabled menu state. `Rename…`/`Delete…` act on the tree's selected entry,

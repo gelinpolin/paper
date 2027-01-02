@@ -113,6 +113,7 @@ func TestFileTreeRowContextMenuActionsAndRootGuards(t *testing.T) {
 
 	// Expand docs so its file row and the folder row are both visible.
 	clickTreeItem(t, tr, "docs")
+	settleWorkspaceTree(t, app, tr)
 	if !tr.HasExactText("note.md") {
 		t.Fatalf("docs did not expand: %q", tr.Texts())
 	}
@@ -174,6 +175,7 @@ func TestFileTreeRowContextMenuActionsAndRootGuards(t *testing.T) {
 	tr.Type("child")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	child := filepath.Join(base, "docs", "child.md")
 	if _, err := os.Stat(child); err != nil {
 		t.Fatalf("context New File did not create %s: %v", child, err)
@@ -193,6 +195,7 @@ func TestFileTreeRowContextMenuActionsAndRootGuards(t *testing.T) {
 	tr.Type("sub")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if info, err := os.Stat(filepath.Join(base, "docs", "sub")); err != nil || !info.IsDir() {
 		t.Fatalf("context New Folder did not create docs/sub: %v", err)
 	}
@@ -354,6 +357,7 @@ func TestFileTreeContextMenuKeyboardAndMovePrompt(t *testing.T) {
 	tr.Type("docs")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	moved := filepath.Join(base, "docs", "active.md")
 	if data, err := os.ReadFile(moved); err != nil || string(data) != source {
 		t.Fatalf("moved file = %q %v", data, err)
@@ -437,6 +441,7 @@ func TestFileTreeDragDropMovesWithCollisionAndGuards(t *testing.T) {
 
 	// Drag a file onto a folder row: one rename, tree refresh, callback once.
 	dragTreeItem(t, tr, "a.md", "docs")
+	settleWorkspaceTree(t, app, tr)
 	movedA := filepath.Join(base, "docs", "a.md")
 	if data, err := os.ReadFile(movedA); err != nil || string(data) != "A" {
 		t.Fatalf("dragged file = %q %v", data, err)
@@ -461,6 +466,7 @@ func TestFileTreeDragDropMovesWithCollisionAndGuards(t *testing.T) {
 	// docs already shows its own b.md, so drag the root-level b.md explicitly.
 	tr.Drag(treeItemAtLevel(t, tr, "b.md", 2).Bounds.Center(), treeItemInfo(t, tr, "docs").Bounds.Center())
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	uniqueB := filepath.Join(base, "docs", "b 2.md")
 	if data, err := os.ReadFile(uniqueB); err != nil || string(data) != "B" {
 		t.Fatalf("collision move = %q %v", data, err)
@@ -477,6 +483,7 @@ func TestFileTreeDragDropMovesWithCollisionAndGuards(t *testing.T) {
 
 	// Drag back onto the workspace root row.
 	dragTreeItem(t, tr, "b 2.md", "ws")
+	settleWorkspaceTree(t, app, tr)
 	if data, err := os.ReadFile(filepath.Join(base, "b 2.md")); err != nil || string(data) != "B" {
 		t.Fatalf("root drop = %q %v", data, err)
 	}
@@ -489,6 +496,7 @@ func TestFileTreeDragDropMovesWithCollisionAndGuards(t *testing.T) {
 
 	// Drag a folder with contents onto another folder.
 	dragTreeItem(t, tr, "folder", "docs")
+	settleWorkspaceTree(t, app, tr)
 	movedFolder := filepath.Join(base, "docs", "folder")
 	if data, err := os.ReadFile(filepath.Join(movedFolder, "child.md")); err != nil || string(data) != "child" {
 		t.Fatalf("moved folder content = %q %v", data, err)
@@ -519,10 +527,12 @@ func TestFileTreeDragDropMovesWithCollisionAndGuards(t *testing.T) {
 	// Moving a folder into itself or a descendant is refused with a clear
 	// status and leaves the tree untouched.
 	clickTreeItem(t, tr, "parent")
+	settleWorkspaceTree(t, app, tr)
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "inner"); !ok {
 		t.Fatalf("parent did not expand: %q", tr.Texts())
 	}
 	clickTreeItem(t, tr, "inner")
+	settleWorkspaceTree(t, app, tr)
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "keep.md"); !ok {
 		t.Fatalf("inner did not expand: %q", tr.Texts())
 	}
@@ -576,6 +586,7 @@ func TestFileTreeDeleteMovesToTrashAndIsRestorable(t *testing.T) {
 	if err := chooseMenu(t, tr, "Delete…"); err != nil {
 		t.Fatal(err)
 	}
+	settleWorkspaceTree(t, app, tr)
 	note := filepath.Join(base, "note.md")
 	if _, err := os.Stat(note); !os.IsNotExist(err) {
 		t.Fatalf("trashed note.md still at original path: %v", err)
@@ -604,6 +615,7 @@ func TestFileTreeDeleteMovesToTrashAndIsRestorable(t *testing.T) {
 	}
 	app.RefreshWorkspaceTree()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if data, err := os.ReadFile(note); err != nil || string(data) != "keep me" {
 		t.Fatalf("restored content = %q %v", data, err)
 	}
@@ -640,7 +652,9 @@ func TestRefreshWorkspaceTreePreservesExpansionSelectionAndHighlight(t *testing.
 	const source = "# Active\n\nbody\n"
 
 	clickTreeItem(t, tr, "docs")
+	settleWorkspaceTree(t, app, tr)
 	clickTreeItem(t, tr, "extra")
+	settleWorkspaceTree(t, app, tr)
 	clickTreeItem(t, tr, "root.md")
 	if !tr.HasText("Current") {
 		t.Fatalf("current badge missing before refresh: %q", tr.Texts())
@@ -657,6 +671,7 @@ func TestRefreshWorkspaceTreePreservesExpansionSelectionAndHighlight(t *testing.
 	writeWorkspaceFile(t, filepath.Join(base, "active.md"), "changed on disk only")
 	app.RefreshWorkspaceTree()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 
 	for _, want := range []string{"new.md", "created", "docs", "extra"} {
 		treeItemInfo(t, tr, want)
@@ -696,6 +711,7 @@ func TestRefreshWorkspaceTreePreservesExpansionSelectionAndHighlight(t *testing.
 	}
 	app.RefreshWorkspaceTree()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "root.md"); ok {
 		t.Fatalf("deleted root.md row remained: %q", tr.Texts())
 	}

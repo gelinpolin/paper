@@ -250,6 +250,7 @@ func TestWorkbenchWorkspaceTreeStaysInSyncAcrossTabs(t *testing.T) {
 	// Simulate another tab creating new.md; the active tab must pick it up.
 	wb.syncWorkspaceTrees(wb.tabs[0])
 	tr.Frame()
+	settleWorkspaceTree(t, tr, wb.ActiveApp())
 	if !tr.HasText("new.md") {
 		t.Fatalf("created file missing after cross-tab sync: %q", tr.Texts())
 	}
@@ -260,6 +261,7 @@ func TestWorkbenchWorkspaceTreeStaysInSyncAcrossTabs(t *testing.T) {
 	// Deleting it again must remove the stale row from this tab's tree.
 	wb.syncWorkspaceTrees(wb.tabs[0])
 	tr.Frame()
+	settleWorkspaceTree(t, tr, wb.ActiveApp())
 	if tr.HasText("new.md") {
 		t.Fatalf("deleted file still shown after cross-tab sync: %q", tr.Texts())
 	}

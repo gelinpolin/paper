@@ -46,6 +46,16 @@ func ListDir(dir string) ([]Entry, error) {
 			continue
 		}
 		path := filepath.Join(dir, name)
+		// The directory entry's type is enough for directories and to filter
+		// out non-Markdown files, so listing a large folder does not stat
+		// every unrelated file. Stat only ambiguous or Markdown-named entries.
+		if item.IsDir() {
+			out = append(out, Entry{Name: name, Path: path, IsDir: true})
+			continue
+		}
+		if !MarkdownExt(name) && item.Type() != 0 {
+			continue
+		}
 		info, err := item.Info()
 		if err != nil {
 			continue

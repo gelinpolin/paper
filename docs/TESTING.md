@@ -60,6 +60,14 @@ env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestCh
 env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'TestWorkbenchChinese|TestWorkbenchSettingsLanguageSelector' -v
 ```
 
+Lazy asynchronous workspace tree (ADR 0053, 2027-01-02):
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/shell -run 'TestWorkspaceTreeLoadsOnlyRootUntilExpanded|TestWorkspaceMountDoesNotBlockOnListing|TestWorkspaceStaleListingIsIgnoredAfterSwitch' -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 ./internal/workspace -v
+env -u DISPLAY -u WAYLAND_DISPLAY go test -count=1 . -run 'TestWorkspaceWatcher|TestRefreshWorkspaceTree|TestWorkbenchWorkspaceTreeStaysInSyncAcrossTabs|TestWorkbenchMoveRetargets' -v
+```
+
 Sidebar resizable width (ADR 0042 2026-12-26 amendment):
 
 ```sh

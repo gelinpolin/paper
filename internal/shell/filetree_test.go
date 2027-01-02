@@ -105,6 +105,21 @@ func writeWorkspaceFile(t *testing.T, path, text string) {
 	}
 }
 
+// settleWorkspaceTree pumps posted directory results and waits for every
+// lazily started listing until the materialized tree is complete. Directory
+// reads happen on worker goroutines, so a frame alone is not a barrier.
+func settleWorkspaceTree(t *testing.T, app *shell.App, tr *ui.Tester) {
+	t.Helper()
+	for i := 0; i < 10000; i++ {
+		app.WaitWorkspaceTree()
+		tr.Frame()
+		if app.WorkspaceTreeSettled() {
+			return
+		}
+	}
+	t.Fatalf("workspace tree did not settle: %q", tr.Texts())
+}
+
 func fileTreeApp(t *testing.T, ws string, host shell.WorkspaceHost, docPath string) (*shell.App, *ui.Tester) {
 	t.Helper()
 	if docPath == "" {
@@ -127,6 +142,7 @@ func fileTreeApp(t *testing.T, ws string, host shell.WorkspaceHost, docPath stri
 	tr.Frame()
 	settleMotion(tr)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	return app, tr
 }
 
@@ -329,7 +345,7 @@ func TestFileTreeExpandsNestedFoldersAndOpensFiles(t *testing.T) {
 	writeWorkspaceFile(t, filepath.Join(base, "root.md"), "root")
 
 	host := &fakeWorkspaceHost{}
-	_, tr := fileTreeApp(t, base, host, "")
+	app, tr := fileTreeApp(t, base, host, "")
 	if tr.HasExactText("guide.md") {
 		t.Fatalf("subfolder contents shown before expanding: %q", tr.Texts())
 	}
@@ -337,6 +353,7 @@ func TestFileTreeExpandsNestedFoldersAndOpensFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if !tr.HasExactText("guide.md") || !tr.HasExactText("sub") {
 		t.Fatalf("expanding docs did not show children: %q", tr.Texts())
 	}
@@ -344,6 +361,7 @@ func TestFileTreeExpandsNestedFoldersAndOpensFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if !tr.HasExactText("deep.md") {
 		t.Fatalf("expanding nested subfolder did not show deep.md: %q", tr.Texts())
 	}
@@ -397,6 +415,7 @@ func TestFileTreeHighlightsBoundDocumentFromHostState(t *testing.T) {
 	tr.Frame()
 	settleMotion(tr)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 
 	info, ok := tr.AccessByRole(ui.RoleTreeItem, "note.md")
 	if !ok {
@@ -465,6 +484,7 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	tr.Type("new")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	path := filepath.Join(base, "new.md")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("New File did not create new.md: %v", err)
@@ -485,6 +505,7 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	}
 	app.DeleteSelected()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("DeleteSelected kept newly created file: %v", err)
 	}
@@ -504,6 +525,7 @@ func TestFileTreePromptValidationAndCreate(t *testing.T) {
 	tr.Type("draft")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if info, err := os.Stat(filepath.Join(base, "draft")); err != nil || !info.IsDir() {
 		t.Fatalf("New Folder did not create draft: %v", err)
 	}
@@ -546,6 +568,7 @@ func TestFileTreeRenameNotifiesPathCallback(t *testing.T) {
 	tr.Type("renamed.md")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	wantOld := filepath.Join(base, "note.md")
 	wantNew := filepath.Join(base, "renamed.md")
 	if filepath.Clean(oldPath) != wantOld || filepath.Clean(newPath) != wantNew {
@@ -601,6 +624,7 @@ func TestFileTreeRenameEnforcesMarkdownExtensionForFiles(t *testing.T) {
 	tr.Type("renamed")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
 		t.Fatalf("extensionless rename did not create renamed.md: %v", err)
 	}
@@ -639,6 +663,7 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	tr.Type("renamed.md")
 	tr.Key(0, ui.KeyEnter)
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, err := os.Stat(filepath.Join(base, "renamed.md")); err != nil {
 		t.Fatalf("rename did not create renamed.md: %v", err)
 	}
@@ -669,6 +694,7 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	host.confirm = true
 	app.DeleteSelected()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, err := os.Stat(filepath.Join(base, "renamed.md")); !os.IsNotExist(err) {
 		t.Fatal("confirmed delete kept the file")
 	}
@@ -686,6 +712,7 @@ func TestFileTreeRenameDeleteAndRefresh(t *testing.T) {
 	}
 	app.RefreshWorkspace()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if !app.SidebarVisible() || app.SidebarTab() != shell.SidebarTabFiles {
 		t.Fatalf("Refresh did not reveal Files: visible=%v tab=%q", app.SidebarVisible(), app.SidebarTab())
 	}
@@ -715,6 +742,7 @@ func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "gone")
 	app.SetPreferences(shell.Preferences{Workspace: missing, SidebarVisible: true, SidebarTab: shell.SidebarTabFiles, Zoom: 1})
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if !tr.HasText("Folder not found") {
 		t.Fatalf("missing workspace error missing: %q", tr.Texts())
 	}
@@ -731,6 +759,7 @@ func TestFileTreeEmptyAndMissingWorkspaceStates(t *testing.T) {
 	app.OnPreferencesChanged(func(p shell.Preferences) { got = append(got, p) })
 	app.OpenFolder()
 	tr.Frame()
+	settleWorkspaceTree(t, app, tr)
 	if _, ok := tr.AccessByRole(ui.RoleTreeItem, "picked.md"); !ok {
 		t.Fatalf("chosen workspace not listed: %q", tr.Texts())
 	}
